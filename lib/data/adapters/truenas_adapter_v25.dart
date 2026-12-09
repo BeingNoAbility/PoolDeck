@@ -141,6 +141,17 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
       otpToken: otpToken,
     );
 
+    // Server-enforced READONLY_ADMIN accounts cannot call `api_key.create`;
+    // degrade gracefully into a session-only read-only login instead of
+    // throwing a permission error when the user leaves Full Admin selected.
+    if (user.isServerReadOnly) {
+      return ProvisionedApiKeyResult(
+        apiKey: '',
+        user: user,
+        apiKeyId: null,
+      );
+    }
+
     final safeLabel =
         deviceLabel.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '').trim();
     final keyName =
@@ -358,7 +369,12 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
         if (rawTemps is Map) {
           for (final entry in rawTemps.entries) {
             if (entry.value is num) {
-              map[entry.key.toString()] = (entry.value as num).round();
+              final rounded = (entry.value as num).round();
+              // Ignore bogus non-sensor readings (TrueNAS reports 0.0 / null
+              // for USB/virtual drives without SMART thermal sensors).
+              if (rounded > 0 && rounded < 120) {
+                map[entry.key.toString()] = rounded;
+              }
             }
           }
         }

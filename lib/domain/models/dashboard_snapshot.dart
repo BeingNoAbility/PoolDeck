@@ -206,6 +206,92 @@ class DatasetSpaceSummary {
   }
 }
 
+/// First-class Spaces presentation item representing either:
+/// - a ZFS dataset (with its root SMB share if present), OR
+/// - a subdirectory SMB share exported beneath a backing ZFS dataset.
+class SharedSpaceViewItem {
+  const SharedSpaceViewItem({
+    required this.backingDataset,
+    this.focusedShare,
+  });
+
+  final DatasetSpaceSummary backingDataset;
+  final SmbShareDto? focusedShare;
+
+  static String normalizePath(String path) {
+    final trimmed = path.trim();
+    if (trimmed.length > 1 && trimmed.endsWith('/')) {
+      return trimmed.substring(0, trimmed.length - 1);
+    }
+    return trimmed;
+  }
+
+  /// True when [focusedShare] points to a subdirectory inside [backingDataset]
+  /// instead of the dataset root mountpoint itself.
+  bool get isSubdirectoryShare {
+    final share = focusedShare;
+    if (share == null) return false;
+    final sharePath = normalizePath(share.path);
+    final dsPath = normalizePath(backingDataset.dataset.mountpoint);
+    return dsPath.isNotEmpty &&
+        sharePath.isNotEmpty &&
+        sharePath != dsPath &&
+        sharePath.startsWith('$dsPath/');
+  }
+
+  /// Stable UI selection key distinguishing root datasets and sibling
+  /// subdirectory SMB shares hosted under the same dataset.
+  String get itemKey => focusedShare != null
+      ? 'smb:${focusedShare!.id}:${backingDataset.dataset.id}'
+      : 'ds:${backingDataset.dataset.id}';
+
+  String get displayName =>
+      focusedShare?.name ??
+      backingDataset.smbShare?.name ??
+      backingDataset.dataset.name;
+
+  String get browsePath {
+    final share = focusedShare;
+    if (share != null && share.path.trim().isNotEmpty) {
+      return normalizePath(share.path);
+    }
+    return normalizePath(backingDataset.dataset.mountpoint);
+  }
+
+  String get backingDatasetTitle =>
+      backingDataset.smbShare?.name ??
+      backingDataset.dataset.name.split('/').last;
+
+  String get relativeSubpath {
+    if (!isSubdirectoryShare) return '';
+    final dsPath = normalizePath(backingDataset.dataset.mountpoint);
+    final sharePath = browsePath;
+    if (sharePath.startsWith('$dsPath/')) {
+      return sharePath.substring(dsPath.length + 1);
+    }
+    return sharePath;
+  }
+
+  String get plainDescription {
+    if (isSubdirectoryShare) {
+      final raw = focusedShare?.comment.trim() ?? '';
+      if (raw.isEmpty) return '';
+      final cleaned = raw
+          .replaceAll(RegExp(r'\[PoolDeck\]', caseSensitive: false), '')
+          .replaceAll(RegExp(r'pooldeck:managed', caseSensitive: false), '')
+          .replaceAll(RegExp(r'^\s*[-·|:]+\s*'), '')
+          .replaceAll(RegExp(r'\s*[-·|:]+\s*$'), '')
+          .trim();
+      if (cleaned.isEmpty ||
+          cleaned.toLowerCase() == displayName.toLowerCase()) {
+        return '';
+      }
+      return cleaned;
+    }
+    return backingDataset.plainDescription;
+  }
+}
+
 class DashboardSnapshot {
   const DashboardSnapshot({
     required this.serverProfile,
@@ -292,6 +378,36 @@ class DashboardSnapshot {
       securityPosture: securityPosture,
       systemPulse: systemPulse ?? this.systemPulse,
     );
+  }
+
+  /// All SMB-shared spaces as first-class items, expanding both dataset-root
+  /// shares and subdirectory SMB shares beneath a parent dataset (with each
+  /// dataset's root share listed first, followed by its subdirectory shares).
+  List<SharedSpaceViewItem> get sharedSpaceItems {
+    final items = <SharedSpaceViewItem>[];
+    final seenShareIds = <int>{};
+    for (final ds in datasets) {
+      final shares = ds.effectiveSmbShares;
+      if (shares.isEmpty) continue;
+      final dsMount = SharedSpaceViewItem.normalizePath(ds.dataset.mountpoint);
+      final sorted = [...shares]..sort((a, b) {
+          final aIsRoot = SharedSpaceViewItem.normalizePath(a.path) == dsMount;
+          final bIsRoot = SharedSpaceViewItem.normalizePath(b.path) == dsMount;
+          if (aIsRoot != bIsRoot) return aIsRoot ? -1 : 1;
+          return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        });
+      for (final share in sorted) {
+        if (seenShareIds.add(share.id)) {
+          items.add(
+            SharedSpaceViewItem(
+              backingDataset: ds,
+              focusedShare: share,
+            ),
+          );
+        }
+      }
+    }
+    return items;
   }
 
   /// Non-admin, non-privileged local SMB family members ready for permission assignment.

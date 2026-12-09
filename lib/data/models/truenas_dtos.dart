@@ -1233,6 +1233,8 @@ class VmSummaryDto {
     required this.vcpus,
     required this.memoryMiB,
     this.autostart = false,
+    this.domainState,
+    this.pid,
   });
 
   final int id;
@@ -1241,24 +1243,37 @@ class VmSummaryDto {
   final int vcpus;
   final int memoryMiB;
   final bool autostart;
+  final String? domainState;
+  final int? pid;
 
   bool get isRunning => status == 'RUNNING';
   bool get hasError => status == 'ERROR';
+
+  /// True when TrueNAS libvirt reports `ERROR` on a VM with no live QEMU
+  /// process (`pid == null`) — commonly caused by PCIe/USB passthrough
+  /// binding/detachment or libvirt domain metadata checks on a powered-off VM.
+  bool get isStoppedDomainError => hasError && pid == null;
 
   factory VmSummaryDto.fromJson(Map<String, dynamic> json) {
     final st = json['status'];
     final stateStr = st is Map
         ? (st['state']?.toString() ?? 'STOPPED')
         : (st?.toString() ?? 'STOPPED');
-    final vcpus = ((json['vcpus'] as num?)?.toInt() ?? 1) *
-        ((json['cores'] as num?)?.toInt() ?? 1);
+    final domainStateStr =
+        st is Map ? st['domain_state']?.toString() : null;
+    final pidVal = st is Map ? (st['pid'] as num?)?.toInt() : null;
+    final sockets = ((json['vcpus'] as num?)?.toInt() ?? 1).clamp(1, 256);
+    final cores = ((json['cores'] as num?)?.toInt() ?? 1).clamp(1, 256);
+    final threads = ((json['threads'] as num?)?.toInt() ?? 1).clamp(1, 16);
     return VmSummaryDto(
       id: (json['id'] as num?)?.toInt() ?? 0,
       name: json['name']?.toString() ?? 'VM #${json['id'] ?? ''}',
       status: stateStr.toUpperCase(),
-      vcpus: vcpus,
+      vcpus: sockets * cores * threads,
       memoryMiB: (json['memory'] as num?)?.toInt() ?? 0,
       autostart: json['autostart'] as bool? ?? false,
+      domainState: domainStateStr?.toUpperCase(),
+      pid: pidVal,
     );
   }
 }

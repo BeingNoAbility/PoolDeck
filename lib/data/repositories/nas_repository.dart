@@ -76,6 +76,7 @@ class NasRepository {
   NasServerProfile? get activeProfile => _activeProfile;
   ResolvedEndpoint? get activeEndpoint => _activeEndpoint;
   AuthUserDto? get currentUser => _currentUser;
+  String? get activeSessionApiKey => _activeSessionApiKey;
   SessionAccessMode get accessMode => _accessMode;
   bool get isReadOnlySession => _accessMode.isReadOnly;
   bool get canUnlockFullAdmin => _accessMode.canUnlockToAdmin;
@@ -146,7 +147,8 @@ class NasRepository {
             deviceLabel: deviceLabel,
             otpToken: otpToken,
           );
-          effectiveKey = provisioned.apiKey;
+          effectiveKey =
+              provisioned.apiKey.isNotEmpty ? provisioned.apiKey : null;
           provisionedApiKeyId = provisioned.apiKeyId;
           user = provisioned.user;
           // Revoke any previously provisioned PoolDeck API key for this profile
@@ -407,19 +409,44 @@ class NasRepository {
     }
 
     // Match every SMB share to its deepest matching filesystem mountpoint
-    // (supporting both exact mountpoint shares, multi-shares, and subpath shares!)
+    // (supporting exact dataset shares, multi-shares, subdirectory shares, and
+    // shares placed directly beneath a pool root dataset).
+    String normMount(String raw) => SharedSpaceViewItem.normalizePath(raw);
     final sharesByDatasetId = <String, List<SmbShareDto>>{};
     final sortedByMountDesc = List<DatasetDto>.from(filesystemDatasets)
-      ..sort((a, b) => b.mountpoint.length.compareTo(a.mountpoint.length));
+      ..sort(
+        (a, b) => normMount(b.mountpoint).length.compareTo(
+          normMount(a.mountpoint).length,
+        ),
+      );
+    final rootFallbackDatasets = <String, DatasetDto>{};
     for (final share in smbShares) {
+      final sharePath = normMount(share.path);
+      if (sharePath.isEmpty) continue;
+      var matched = false;
       for (final ds in sortedByMountDesc) {
-        if (ds.mountpoint.isEmpty) continue;
-        if (share.path == ds.mountpoint ||
-            share.path.startsWith('${ds.mountpoint}/')) {
+        final dsMount = normMount(ds.mountpoint);
+        if (dsMount.isEmpty) continue;
+        if (sharePath == dsMount || sharePath.startsWith('$dsMount/')) {
           sharesByDatasetId.putIfAbsent(ds.id, () => []).add(share);
+          matched = true;
           break;
         }
       }
+      if (!matched) {
+        for (final rootDs in rootDatasetByPool.values) {
+          final rootMount = normMount(rootDs.mountpoint);
+          if (rootMount.isEmpty) continue;
+          if (sharePath == rootMount || sharePath.startsWith('$rootMount/')) {
+            rootFallbackDatasets[rootDs.id] = rootDs;
+            sharesByDatasetId.putIfAbsent(rootDs.id, () => []).add(share);
+            break;
+          }
+        }
+      }
+    }
+    if (rootFallbackDatasets.isNotEmpty) {
+      filesystemDatasets.addAll(rootFallbackDatasets.values);
     }
 
     // v0.5 performance optimization: ONLY fetch `filesystem.getacl` eagerly for
@@ -456,8 +483,9 @@ class NasRepository {
     final datasetSummaries = <DatasetSpaceSummary>[];
     for (final ds in filesystemDatasets) {
       final attachedShares = sharesByDatasetId[ds.id] ?? const <SmbShareDto>[];
+      final dsMount = normMount(ds.mountpoint);
       final directShare = attachedShares.cast<SmbShareDto?>().firstWhere(
-            (s) => s?.path == ds.mountpoint,
+            (s) => s != null && normMount(s.path) == dsMount,
             orElse: () => attachedShares.isNotEmpty ? attachedShares.first : null,
           );
       final acl = aclByDatasetId[ds.id];

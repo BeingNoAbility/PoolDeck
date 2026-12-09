@@ -71,11 +71,14 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
-    if (state == AppLifecycleState.paused) {
-      _backgroundPausedAt = DateTime.now();
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _backgroundPausedAt ??= DateTime.now();
+      _connectionVm.onAppPaused();
     } else if (state == AppLifecycleState.resumed) {
       final pausedAt = _backgroundPausedAt;
       _backgroundPausedAt = null;
+      _connectionVm.onAppResumed();
       if (pausedAt != null &&
           _prefsVm.biometricLockEnabled &&
           DateTime.now().difference(pausedAt) >= widget.biometricGracePeriod &&

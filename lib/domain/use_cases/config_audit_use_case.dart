@@ -15,11 +15,13 @@ class ConfigAuditUseCase {
 
   ConfigAuditSnapshot captureSnapshot(
     DashboardSnapshot snap, {
-    List<SnapshotTaskDto> snapshotTasks = const [],
-    List<ServiceStatusDto> services = const [],
+    List<SnapshotTaskDto>? snapshotTasks,
+    List<ServiceStatusDto>? services,
     DateTime? now,
   }) {
     final ts = now ?? DateTime.now();
+    final effectiveSnapshotTasks = snapshotTasks ?? snap.snapshotTasks;
+    final effectiveServices = services ?? snap.services;
 
     final poolSummaries = <String, String>{};
     var hasStripe = false;
@@ -33,9 +35,12 @@ class ConfigAuditUseCase {
 
     final spaceSummaries = <String, String>{};
     for (final s in snap.datasets) {
-      final shareLabel = s.smbShare != null
-          ? 'SMB:${s.smbShare!.name} (${s.smbShare!.enabled ? 'on' : 'off'})'
-          : 'No SMB';
+      final shares = s.effectiveSmbShares;
+      final shareLabel = shares.isEmpty
+          ? 'No SMB'
+          : shares.length == 1
+              ? 'SMB:${shares.first.name} (${shares.first.enabled ? 'on' : 'off'})'
+              : 'SMB:${shares.map((sh) => sh.name).join(',')}';
       spaceSummaries[s.dataset.name] =
           '$shareLabel • ${s.guardrail.status.name} • ${s.familyAccess.length} family ACLs';
     }
@@ -48,7 +53,7 @@ class ConfigAuditUseCase {
     }
 
     final taskSummaries = <String, String>{};
-    for (final t in snapshotTasks) {
+    for (final t in effectiveSnapshotTasks) {
       taskSummaries['${t.dataset}#${t.id}'] =
           'keep ${t.lifetimeValue} ${t.lifetimeUnit} • enabled:${t.enabled}';
     }
@@ -62,7 +67,7 @@ class ConfigAuditUseCase {
     }
 
     final serviceSummaries = <String, String>{};
-    for (final svc in services) {
+    for (final svc in effectiveServices) {
       if (const {'cifs', 'ssh', 'nfs', 'smartd', 'ups'}.contains(svc.service)) {
         serviceSummaries[svc.service] =
             '${svc.state} • autostart:${svc.enabled}';

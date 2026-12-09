@@ -48,6 +48,7 @@ class TrueNasRpcClient {
   int _nextId = 1;
   int _inFlight = 0;
   int _peakInFlight = 0;
+  bool _appBackgrounded = false;
   final Queue<Completer<void>> _slotQueue = Queue<Completer<void>>();
   final Map<int, _PendingCall> _pending = {};
   final Map<String, Set<StreamController<Map<String, dynamic>>>> _subscriptions =
@@ -472,15 +473,53 @@ class TrueNasRpcClient {
     }
   }
 
+  /// Pauses periodic keepalive pings while the host OS suspends the app in the
+  /// background (preventing false consecutive ping failures on Android/iOS) and
+  /// resumes them immediately upon returning to foreground.
+  void setAppBackgrounded(bool backgrounded) {
+    if (_appBackgrounded == backgrounded) return;
+    _appBackgrounded = backgrounded;
+    if (backgrounded) {
+      _pingTimer?.cancel();
+      _pingTimer = null;
+      _consecutivePingFailures = 0;
+    } else if (isConnected) {
+      _startKeepalive();
+    }
+  }
+
+  /// Sends a single fast `core.ping` probe (e.g. immediately upon returning
+  /// from Android background). If the OS silently dropped the half-open TCP/TLS
+  /// socket while backgrounded, tears it down immediately into `reconnecting`
+  /// so [ConnectionViewModel] can silently re-establish the session without
+  /// waiting 20+ seconds for periodic keepalive timeouts.
+  Future<bool> probeConnectionHealth({
+    Duration timeout = const Duration(seconds: 3),
+  }) async {
+    if (!isConnected) return false;
+    try {
+      await call('core.ping', const [], timeout);
+      _consecutivePingFailures = 0;
+      return true;
+    } catch (_) {
+      if (isConnected) {
+        await _handleZombieSocket();
+      }
+      return false;
+    }
+  }
+
   void _startKeepalive() {
     _pingTimer?.cancel();
     _consecutivePingFailures = 0;
+    if (_appBackgrounded) return;
     _pingTimer = Timer.periodic(pingInterval, (_) async {
-      if (!isConnected) return;
+      if (!isConnected || _appBackgrounded) return;
       try {
         await call('core.ping', const [], const Duration(seconds: 5));
         _consecutivePingFailures = 0;
       } catch (_) {
+        if (_appBackgrounded) return;
         _consecutivePingFailures++;
         if (_consecutivePingFailures >= 2 && isConnected) {
           // Zombie/half-open socket detected: actively tear down and signal

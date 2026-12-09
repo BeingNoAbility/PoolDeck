@@ -287,21 +287,38 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
     final l10n = AppLocalizations.of(context);
     final vm = context.watch<DashboardViewModel>();
     final prefs = context.watch<AppPreferencesViewModel>();
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final colors = context.semanticColors;
     final snap = vm.snapshot;
     final allDatasets = snap?.datasets ?? const <DatasetSpaceSummary>[];
-    final sharedDatasets =
-        allDatasets.where((d) => d.hasAnySmbShare).toList(growable: false);
-    final datasets = (_showAllTree || sharedDatasets.isEmpty)
-        ? allDatasets
-        : sharedDatasets;
+    final sharedDatasetsCount =
+        allDatasets.where((d) => d.hasAnySmbShare).length;
+    final sharedItems = snap?.sharedSpaceItems ?? const <SharedSpaceViewItem>[];
+    final treeItems = allDatasets
+        .map(
+          (d) => SharedSpaceViewItem(
+            backingDataset: d,
+            focusedShare: d.smbShare,
+          ),
+        )
+        .toList(growable: false);
+    final items =
+        (_showAllTree || sharedItems.isEmpty) ? treeItems : sharedItems;
+    final showViewToggle = sharedItems.isNotEmpty &&
+        (allDatasets.length > sharedDatasetsCount ||
+            sharedItems.any((i) => i.isSubdirectoryShare));
     final familyMembers = snap?.familyMembers ?? const [];
 
-    final selected = datasets.isEmpty
+    final selectedItem = items.isEmpty
         ? null
-        : datasets.firstWhere(
-            (d) => d.dataset.id == _selectedId,
-            orElse: () => datasets.first,
+        : items.firstWhere(
+            (it) =>
+                it.itemKey == _selectedId ||
+                it.backingDataset.dataset.id == _selectedId,
+            orElse: () => items.first,
           );
+    final selected = selectedItem?.backingDataset;
+    final selectedShare = selectedItem?.focusedShare ?? selected?.smbShare;
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -361,16 +378,12 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                               size: 18,
                             ),
                             label: Text(
-                              Localizations.localeOf(context).languageCode ==
-                                      'zh'
-                                  ? '管理成员'
-                                  : 'Manage Members',
+                              isZh ? '管理成员' : 'Manage Members',
                             ),
                           ),
                       ],
                     ),
-                    if (allDatasets.length > sharedDatasets.length &&
-                        sharedDatasets.isNotEmpty) ...[
+                    if (showViewToggle) ...[
                       const SizedBox(height: 10),
                       SizedBox(
                         width: double.infinity,
@@ -405,87 +418,155 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
                   children: [
-                    for (final space in datasets)
-                      Padding(
-                        padding: EdgeInsets.only(
-                          left: _showAllTree
-                              ? ((space.dataset.nestingDepth - 1)
-                                  .clamp(0, 4) *
-                                  12.0)
-                              : 0,
-                          bottom: 10,
-                        ),
-                        child: Card(
-                          margin: EdgeInsets.zero,
-                          clipBehavior: Clip.antiAlias,
-                          child: ListTile(
-                            selected: selected?.dataset.id == space.dataset.id,
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 8,
+                    for (final item in items) ...[
+                      Builder(
+                        builder: (context) {
+                          final space = item.backingDataset;
+                          final share = item.focusedShare ?? space.smbShare;
+                          final isSelected =
+                              selectedItem?.itemKey == item.itemKey;
+                          return Padding(
+                            padding: EdgeInsets.only(
+                              left: _showAllTree
+                                  ? ((space.dataset.nestingDepth - 1)
+                                          .clamp(0, 4) *
+                                      12.0)
+                                  : 0,
+                              bottom: 10,
                             ),
-                            title: Text(
-                              space.smbShare?.name ?? space.dataset.name,
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                            subtitle: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                if (space.plainDescription.isNotEmpty) ...[
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    space.plainDescription,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodySmall
-                                        ?.copyWith(fontWeight: FontWeight.w600),
-                                  ),
-                                ],
-                                const SizedBox(height: 2),
-                                Text(
-                                  space.dataset.mountpoint,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                            child: Card(
+                              key: item.isSubdirectoryShare
+                                  ? Key(
+                                      'desktop_subdir_space_tile_${item.focusedShare!.name}',
+                                    )
+                                  : null,
+                              margin: EdgeInsets.zero,
+                              clipBehavior: Clip.antiAlias,
+                              child: ListTile(
+                                selected: isSelected,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 8,
                                 ),
-                                const SizedBox(height: 6),
-                                Wrap(
-                                  spacing: 6,
-                                  runSpacing: 4,
+                                title: Text(
+                                  item.displayName,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                subtitle: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    GuardrailBadge(assessment: space.guardrail),
-                                    if (space.smbShare != null &&
-                                        !space.smbShare!.browsable)
-                                      Chip(
-                                        visualDensity: VisualDensity.compact,
-                                        label: Text(
-                                          l10n.spacesHiddenShareBadge,
-                                          style: const TextStyle(fontSize: 10),
-                                        ),
+                                    if (item.plainDescription.isNotEmpty) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        item.plainDescription,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w600,
+                                            ),
                                       ),
-                                    if (space.smbShares.length > 1)
-                                      Chip(
-                                        visualDensity: VisualDensity.compact,
-                                        label: Text(
-                                          '+${space.smbShares.length - 1} SMB',
-                                          style: const TextStyle(fontSize: 10),
+                                    ],
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      item.browsePath,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 4,
+                                      children: [
+                                        if (item.isSubdirectoryShare)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 7,
+                                              vertical: 3,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .secondaryContainer
+                                                  .withValues(alpha: 0.7),
+                                              borderRadius:
+                                                  BorderRadius.circular(7),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  Icons
+                                                      .subdirectory_arrow_right_rounded,
+                                                  size: 12,
+                                                  color: Theme.of(context)
+                                                      .colorScheme
+                                                      .onSecondaryContainer,
+                                                ),
+                                                const SizedBox(width: 3),
+                                                Text(
+                                                  isZh
+                                                      ? '子目录 · ${item.backingDatasetTitle}'
+                                                      : 'Subfolder · ${item.backingDatasetTitle}',
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .labelSmall
+                                                      ?.copyWith(
+                                                        fontSize: 10.5,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        color: Theme.of(context)
+                                                            .colorScheme
+                                                            .onSecondaryContainer,
+                                                      ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        GuardrailBadge(
+                                          assessment: space.guardrail,
                                         ),
-                                      ),
+                                        if (share != null && !share.browsable)
+                                          Chip(
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            label: Text(
+                                              l10n.spacesHiddenShareBadge,
+                                              style:
+                                                  const TextStyle(fontSize: 10),
+                                            ),
+                                          ),
+                                        if (_showAllTree &&
+                                            space.effectiveSmbShares.length > 1)
+                                          Chip(
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            label: Text(
+                                              '+${space.effectiveSmbShares.length - 1} SMB',
+                                              style:
+                                                  const TextStyle(fontSize: 10),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
                                   ],
                                 ),
-                              ],
+                                onTap: () {
+                                  setState(() => _selectedId = item.itemKey);
+                                  if (space.acl == null) {
+                                    vm.hydrateDatasetAcl(space.dataset.id);
+                                  }
+                                },
+                              ),
                             ),
-                            onTap: () {
-                              setState(() => _selectedId = space.dataset.id);
-                              if (space.acl == null) {
-                                vm.hydrateDatasetAcl(space.dataset.id);
-                              }
-                            },
-                          ),
-                        ),
+                          );
+                        },
                       ),
+                    ],
                   ],
                 ),
               ),
@@ -495,12 +576,10 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
         const VerticalDivider(width: 1),
         // Right Detail Inspector
         Expanded(
-          child: selected == null
+          child: selectedItem == null || selected == null
               ? Center(
                   child: Text(
-                    Localizations.localeOf(context).languageCode == 'zh'
-                        ? '暂未发现共享空间'
-                        : 'No shared spaces yet',
+                    isZh ? '暂未发现共享空间' : 'No shared spaces yet',
                   ),
                 )
               : SingleChildScrollView(
@@ -514,14 +593,54 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(
-                            selected.smbShare?.name ?? selected.dataset.name,
+                            selectedItem.displayName,
                             style: Theme.of(context)
                                 .textTheme
                                 .headlineSmall
                                 ?.copyWith(fontWeight: FontWeight.w800),
                           ),
+                          if (selectedItem.isSubdirectoryShare)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .secondaryContainer,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.subdirectory_arrow_right_rounded,
+                                    size: 14,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSecondaryContainer,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    isZh
+                                        ? '子目录共享 · 归属 ${selectedItem.backingDatasetTitle}'
+                                        : 'Subfolder Share · in ${selectedItem.backingDatasetTitle}',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelSmall
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSecondaryContainer,
+                                        ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           GuardrailBadge(assessment: selected.guardrail),
-                          if (selected.plainDescription.isNotEmpty)
+                          if (selectedItem.plainDescription.isNotEmpty)
                             Container(
                               key: const Key('space_detail_plain_description'),
                               padding: const EdgeInsets.symmetric(
@@ -536,7 +655,7 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
-                                selected.plainDescription,
+                                selectedItem.plainDescription,
                                 style: Theme.of(context)
                                     .textTheme
                                     .bodySmall
@@ -546,13 +665,17 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                           OutlinedButton.icon(
                             key: const Key('space_browse_files_btn'),
                             onPressed: (!selected.dataset.locked &&
-                                    selected.dataset.mountpoint
-                                        .startsWith('/mnt/'))
+                                    selectedItem.browsePath.startsWith('/mnt/'))
                                 ? () => showPoolDeckActionSheet<void>(
                                       context: context,
                                       desktopWidth: 620,
                                       builder: (_) => SpaceFileBrowserSheet(
                                         space: selected,
+                                        initialRootPath:
+                                            selectedItem.browsePath,
+                                        titleOverride: selectedItem.displayName,
+                                        smbShareNameOverride:
+                                            selectedShare?.name,
                                       ),
                                     )
                                 : null,
@@ -560,12 +683,7 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                               Icons.folder_open_rounded,
                               size: 16,
                             ),
-                            label: Text(
-                              Localizations.localeOf(context).languageCode ==
-                                      'zh'
-                                  ? '浏览文件'
-                                  : 'Browse Files',
-                            ),
+                            label: Text(isZh ? '浏览文件' : 'Browse Files'),
                           ),
                           OutlinedButton.icon(
                             key: const Key('desktop_time_machine_btn'),
@@ -578,37 +696,34 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                             icon: const Icon(Icons.history_rounded, size: 16),
                             label: Text(l10n.timeMachineAction),
                           ),
-                          if (selected.smbShare != null)
+                          if (selectedShare != null)
                             OutlinedButton.icon(
                               key: const Key('desktop_family_card_btn'),
                               onPressed: () => _openFamilyCard(
                                 context,
                                 vm,
-                                selected.smbShare!.name,
+                                selectedShare.name,
                                 space: selected,
                               ),
                               icon: const Icon(Icons.share_rounded, size: 16),
                               label: Text(l10n.familyCardAction),
                             ),
-                          if (selected.smbShare != null &&
+                          if (selectedShare != null &&
                               vm.supportsOneClickSmbMount)
                             FilledButton.icon(
                               onPressed: () async {
                                 final ok = await vm.mountSmbShare(
-                                  selected.smbShare!.name,
+                                  selectedShare.name,
                                   space: selected,
                                 );
                                 if (!context.mounted) return;
-                                final isZh = Localizations.localeOf(context)
-                                        .languageCode ==
-                                    'zh';
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
                                     content: Text(
                                       ok
                                           ? (isZh
-                                              ? '已在系统文件管理器打开共享：${selected.smbShare!.name}'
-                                              : 'Opened share ${selected.smbShare!.name}')
+                                              ? '已在系统文件管理器打开共享：${selectedShare.name}'
+                                              : 'Opened share ${selectedShare.name}')
                                           : (isZh
                                               ? '未能拉起系统文件管理器，请使用“发给家人的连接卡片”手动连接'
                                               : 'Could not launch OS SMB mount'),
@@ -622,13 +737,13 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                               ),
                               label: Text(l10n.mountSmbAction),
                             ),
-                          if (vm.shareSpaceUseCase
-                              .canSafelyDeleteSpace(selected))
+                          if (!selectedItem.isSubdirectoryShare &&
+                              vm.shareSpaceUseCase
+                                  .canSafelyDeleteSpace(selected))
                             TextButton.icon(
                               key: const Key('desktop_delete_space_btn'),
                               style: TextButton.styleFrom(
-                                foregroundColor:
-                                    context.semanticColors.critical,
+                                foregroundColor: colors.critical,
                               ),
                               onPressed: vm.isReadOnlySession
                                   ? null
@@ -642,20 +757,19 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                                 Icons.delete_outline_rounded,
                                 size: 16,
                               ),
-                              label: Text(
-                                Localizations.localeOf(context).languageCode ==
-                                        'zh'
-                                    ? '删除空间'
-                                    : 'Delete Space',
-                              ),
+                              label: Text(isZh ? '删除空间' : 'Delete Space'),
                             ),
                         ],
                       ),
                       const SizedBox(height: 14),
                       Text(
-                        Localizations.localeOf(context).languageCode == 'zh'
-                            ? '数据集: ${selected.dataset.name}  •  挂载路径: ${selected.dataset.mountpoint}'
-                            : 'Dataset: ${selected.dataset.name}  •  Mountpoint: ${selected.dataset.mountpoint}',
+                        selectedItem.isSubdirectoryShare
+                            ? (isZh
+                                ? '共享路径: ${selectedItem.browsePath}  •  归属数据集: ${selected.dataset.name}'
+                                : 'Share path: ${selectedItem.browsePath}  •  Parent dataset: ${selected.dataset.name}')
+                            : (isZh
+                                ? '数据集: ${selected.dataset.name}  •  挂载路径: ${selected.dataset.mountpoint}'
+                                : 'Dataset: ${selected.dataset.name}  •  Mountpoint: ${selected.dataset.mountpoint}'),
                         style: const TextStyle(
                           fontFamily: 'monospace',
                           fontFamilyFallback: kPoolDeckMonoFontFallback,
@@ -663,10 +777,56 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        Localizations.localeOf(context).languageCode == 'zh'
-                            ? '已用空间: ${PoolDeckFormatters.formatBytes(selected.dataset.usedBytes)} • 可用空间: ${PoolDeckFormatters.formatBytes(selected.dataset.availableBytes)}'
-                            : 'Used: ${PoolDeckFormatters.formatBytes(selected.dataset.usedBytes)} • Available: ${PoolDeckFormatters.formatBytes(selected.dataset.availableBytes)}',
+                        selectedItem.isSubdirectoryShare
+                            ? (isZh
+                                ? '归属数据集已用: ${PoolDeckFormatters.formatBytes(selected.dataset.usedBytes)} • 可用空间: ${PoolDeckFormatters.formatBytes(selected.dataset.availableBytes)}'
+                                : 'Parent dataset used: ${PoolDeckFormatters.formatBytes(selected.dataset.usedBytes)} • Available: ${PoolDeckFormatters.formatBytes(selected.dataset.availableBytes)}')
+                            : (isZh
+                                ? '已用空间: ${PoolDeckFormatters.formatBytes(selected.dataset.usedBytes)} • 可用空间: ${PoolDeckFormatters.formatBytes(selected.dataset.availableBytes)}'
+                                : 'Used: ${PoolDeckFormatters.formatBytes(selected.dataset.usedBytes)} • Available: ${PoolDeckFormatters.formatBytes(selected.dataset.availableBytes)}'),
                       ),
+                      if (!selectedItem.isSubdirectoryShare &&
+                          selected.effectiveSmbShares.length > 1) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          isZh
+                              ? '此数据集下发布的全部 SMB 共享 (${selected.effectiveSmbShares.length})'
+                              : 'SMB Shares Hosted in This Dataset (${selected.effectiveSmbShares.length})',
+                          style: Theme.of(context)
+                              .textTheme
+                              .labelMedium
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            for (final sub in selected.effectiveSmbShares)
+                              ActionChip(
+                                visualDensity: VisualDensity.compact,
+                                avatar: const Icon(
+                                  Icons.folder_shared_outlined,
+                                  size: 15,
+                                ),
+                                label: Text(sub.name),
+                                onPressed: !selected.dataset.locked &&
+                                        sub.path.startsWith('/mnt/')
+                                    ? () => showPoolDeckActionSheet<void>(
+                                          context: context,
+                                          desktopWidth: 620,
+                                          builder: (_) => SpaceFileBrowserSheet(
+                                            space: selected,
+                                            initialRootPath: sub.path,
+                                            titleOverride: sub.name,
+                                            smbShareNameOverride: sub.name,
+                                          ),
+                                        )
+                                    : null,
+                              ),
+                          ],
+                        ),
+                      ],
                       if (prefs.showTechnicalDetails) ...[
                         const SizedBox(height: 10),
                         Wrap(
@@ -733,7 +893,71 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                       ],
                       const SizedBox(height: 22),
 
-                      if (selected.guardrail.isReadOnly)
+                      if (selectedItem.isSubdirectoryShare)
+                        Card(
+                          key: const Key('desktop_subdir_share_info_card'),
+                          child: Padding(
+                            padding: const EdgeInsets.all(18),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(
+                                      Icons.subdirectory_arrow_right_rounded,
+                                      size: 18,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .primary,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      isZh
+                                          ? '子目录 SMB 共享说明'
+                                          : 'Subdirectory SMB Share',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  isZh
+                                      ? '该共享指向数据集「${selected.dataset.name}」内的子目录（${selectedItem.browsePath}）。文件浏览、SMB 挂载和家庭连接卡片均直接定位此子目录；ZFS 快照与数据集级 ACL 权限归属于父数据集，为防误删同级数据已隐藏整数据集删除操作。'
+                                      : 'This SMB share exports subfolder "${selectedItem.browsePath}" inside dataset "${selected.dataset.name}". Browsing, SMB mounting, and Family Cards target this subfolder directly; ZFS snapshots and dataset ACLs belong to the parent dataset.',
+                                ),
+                                const SizedBox(height: 12),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  children: [
+                                    if (snap != null)
+                                      OutlinedButton.icon(
+                                        onPressed: () => vm.openNativeWebUi(
+                                          snap.endpoint.nativeWebUiUri
+                                              .replace(path: '/sharing/smb'),
+                                        ),
+                                        icon: const Icon(
+                                          Icons.open_in_new_rounded,
+                                          size: 16,
+                                        ),
+                                        label: Text(
+                                          isZh
+                                              ? '打开 TrueNAS SMB 共享设置'
+                                              : 'Open TrueNAS SMB Settings',
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      else if (selected.guardrail.isReadOnly)
                         Card(
                           child: Padding(
                             padding: const EdgeInsets.all(18),
@@ -746,7 +970,7 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                                       .textTheme
                                       .titleSmall
                                       ?.copyWith(
-                                        color: context.semanticColors.protected,
+                                        color: colors.protected,
                                         fontWeight: FontWeight.w700,
                                       ),
                                 ),
@@ -754,11 +978,8 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                                 Text(l10n.guardrailReadOnlyTooltip),
                                 const SizedBox(height: 8),
                                 for (final reason
-                                    in selected.guardrail.localizedReasons(
-                                  isZh: Localizations.localeOf(context)
-                                          .languageCode ==
-                                      'zh',
-                                ))
+                                    in selected.guardrail
+                                        .localizedReasons(isZh: isZh))
                                   Text('• $reason'),
                                 const SizedBox(height: 12),
                                 OutlinedButton.icon(

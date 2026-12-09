@@ -9,6 +9,7 @@ import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/zh_plan_localizer.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:provider/provider.dart';
@@ -1403,11 +1404,36 @@ class OpsProtectionSummaryStrip extends StatelessWidget {
     if (!snapshot.hasOpsProtectionStripData) return const SizedBox.shrink();
     final l10n = AppLocalizations.of(context);
     final colors = context.semanticColors;
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final ups = snapshot.upsStatus;
     final runningVms = snapshot.vms.where((v) => v.isRunning).length;
-    final errorVms = snapshot.vms.where((v) => v.hasError).length;
+    final errorVmList =
+        snapshot.vms.where((v) => v.hasError).toList(growable: false);
+    final errorVms = errorVmList.length;
     final replErrors = snapshot.replications.where((r) => r.hasError).length;
     final cloudErrors = snapshot.cloudSyncs.where((c) => c.hasError).length;
+
+    void openVmOverview() {
+      VmOverviewSheet.show(
+        context,
+        snapshot: snapshot,
+        onOpenNativeWebUi: onOpenNativeWebUi,
+      );
+    }
+
+    String vmErrorChipLabel() {
+      if (errorVmList.length == 1) {
+        return isZh
+            ? '虚拟机状态异常：${errorVmList.first.name}'
+            : 'VM error: ${errorVmList.first.name}';
+      }
+      if (errorVmList.length == 2) {
+        return isZh
+            ? '虚拟机状态异常：${errorVmList[0].name}、${errorVmList[1].name}'
+            : 'VM errors: ${errorVmList[0].name}, ${errorVmList[1].name}';
+      }
+      return l10n.opsVmErrorAlert(errorVms);
+    }
 
     return PoolDeckHoverCard(
       key: const Key('ops_protection_strip'),
@@ -1502,6 +1528,7 @@ class OpsProtectionSummaryStrip extends StatelessWidget {
                   ),
                 if (snapshot.vms.isNotEmpty)
                   ActionChip(
+                    key: const Key('ops_vm_summary_chip'),
                     visualDensity: VisualDensity.compact,
                     avatar: Icon(
                       Icons.computer_rounded,
@@ -1512,9 +1539,7 @@ class OpsProtectionSummaryStrip extends StatelessWidget {
                       l10n.opsVmsSummary(runningVms, snapshot.vms.length),
                       style: const TextStyle(fontSize: 12),
                     ),
-                    onPressed: () => onOpenNativeWebUi(
-                      snapshot.endpoint.nativeWebUiUri.replace(path: '/vm'),
-                    ),
+                    onPressed: openVmOverview,
                   ),
                 if (errorVms > 0)
                   ActionChip(
@@ -1528,19 +1553,245 @@ class OpsProtectionSummaryStrip extends StatelessWidget {
                       color: colors.critical,
                     ),
                     label: Text(
-                      l10n.opsVmErrorAlert(errorVms),
+                      vmErrorChipLabel(),
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                         color: colors.critical,
                       ),
                     ),
-                    onPressed: () => onOpenNativeWebUi(
-                      snapshot.endpoint.nativeWebUiUri.replace(path: '/vm'),
-                    ),
+                    onPressed: openVmOverview,
                   ),
               ],
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Transparent read-only VM diagnostic sheet showing every KVM VM reported by
+/// TrueNAS `vm.query`, including exact `status.state` / `domain_state` / `pid`
+/// and plain-language guidance when a powered-off VM reports `ERROR`.
+class VmOverviewSheet extends StatelessWidget {
+  const VmOverviewSheet({
+    super.key,
+    required this.snapshot,
+    required this.onOpenNativeWebUi,
+  });
+
+  final DashboardSnapshot snapshot;
+  final Future<bool> Function([Uri? overrideUri]) onOpenNativeWebUi;
+
+  static Future<void> show(
+    BuildContext context, {
+    required DashboardSnapshot snapshot,
+    required Future<bool> Function([Uri? overrideUri]) onOpenNativeWebUi,
+  }) {
+    return showPoolDeckActionSheet<void>(
+      context: context,
+      desktopWidth: 580,
+      builder: (_) => VmOverviewSheet(
+        snapshot: snapshot,
+        onOpenNativeWebUi: onOpenNativeWebUi,
+      ),
+    );
+  }
+
+  String _formatRam(int memoryMiB) {
+    if (memoryMiB <= 0) return '—';
+    if (memoryMiB >= 1024) {
+      final gib = memoryMiB / 1024;
+      final text =
+          memoryMiB % 1024 == 0 ? gib.toStringAsFixed(0) : gib.toStringAsFixed(1);
+      return '$text GiB';
+    }
+    return '$memoryMiB MiB';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    final vms = snapshot.vms;
+    final errorVms = vms.where((v) => v.hasError).toList(growable: false);
+    final hasStoppedError = errorVms.any((v) => v.isStoppedDomainError);
+
+    return PoolDeckSheetScaffold(
+      title: isZh ? '虚拟机状态总览' : 'Virtual Machines Overview',
+      subtitle: isZh
+          ? '实时同步自 TrueNAS `vm.query`（只读查看）'
+          : 'Live status reported by TrueNAS `vm.query` (read-only)',
+      icon: Icons.computer_rounded,
+      actions: [
+        OutlinedButton.icon(
+          key: const Key('vm_overview_open_native_btn'),
+          onPressed: () {
+            onOpenNativeWebUi(
+              snapshot.endpoint.nativeWebUiUri.replace(path: '/vm'),
+            );
+          },
+          icon: const Icon(Icons.open_in_new_rounded, size: 16),
+          label: Text(isZh ? '打开 TrueNAS 虚拟机管理' : 'Open TrueNAS VMs'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(isZh ? '关闭' : 'Close'),
+        ),
+      ],
+      body: Column(
+        key: const Key('vm_overview_sheet'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (errorVms.isNotEmpty) ...[
+            Container(
+              key: const Key('vm_overview_error_hint'),
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: colors.attentionContainer.withValues(alpha: 0.55),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: colors.attention.withValues(alpha: 0.4),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.info_outline_rounded,
+                    size: 18,
+                    color: colors.attention,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      hasStoppedError
+                          ? (isZh
+                              ? '为什么提示异常？TrueNAS 底层 libvirt 对「${errorVms.map((v) => v.name).join('、')}」返回了 ERROR 状态（当前无运行进程 PID）。这通常发生在已关机的虚拟机上，例如直通 PCIe/USB 设备变动、驱动绑定冲突或域状态检查报错，不会影响其他正在正常运行的虚拟机；可点击下方按钮在 TrueNAS 原生后台核对设备直通配置。'
+                              : 'Why is an error shown? TrueNAS libvirt reported ERROR (with no live PID) for ${errorVms.map((v) => v.name).join(', ')}. On powered-off VMs this is commonly caused by PCIe/USB passthrough device changes or libvirt domain checks and does not affect your other running VMs. Open TrueNAS VMs to review device attachments.')
+                          : (isZh
+                              ? 'TrueNAS 底层对「${errorVms.map((v) => v.name).join('、')}」返回了 ERROR 状态，建议打开 TrueNAS 原生虚拟机页面查看详细日志。'
+                              : 'TrueNAS reported ERROR for ${errorVms.map((v) => v.name).join(', ')}. Open the native TrueNAS VM screen for full libvirt logs.'),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        height: 1.4,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
+          for (final vm in vms) ...[
+            Builder(
+              builder: (context) {
+                final (badgeLabel, badgeFg, badgeBg, icon) = vm.isRunning
+                    ? (
+                        isZh ? '运行中' : 'Running',
+                        colors.healthy,
+                        colors.healthyContainer,
+                        Icons.play_circle_outline_rounded,
+                      )
+                    : vm.hasError
+                        ? (
+                            isZh ? 'TrueNAS 报告异常' : 'Reported ERROR',
+                            colors.critical,
+                            colors.criticalContainer,
+                            Icons.error_outline_rounded,
+                          )
+                        : (
+                            isZh ? '已关机' : 'Stopped',
+                            theme.colorScheme.onSurfaceVariant,
+                            theme.colorScheme.surfaceContainerHighest,
+                            Icons.power_settings_new_rounded,
+                          );
+
+                final metaParts = <String>[
+                  '${vm.vcpus} vCPU',
+                  _formatRam(vm.memoryMiB),
+                  if (vm.autostart) (isZh ? '开机自启' : 'Autostart'),
+                  if (vm.pid != null) 'PID ${vm.pid}',
+                  if (vm.hasError && vm.pid == null)
+                    (isZh ? '未运行 (PID 无)' : 'Not running (no PID)'),
+                ];
+
+                return Card(
+                  key: Key('vm_overview_item_${vm.name}'),
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                vm.name,
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: badgeBg,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(icon, size: 14, color: badgeFg),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    badgeLabel,
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: badgeFg,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          metaParts.join('  •  '),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        if (vm.hasError && vm.domainState != null) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            'TrueNAS status: ${vm.status} (domain_state: ${vm.domainState})',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontFamily: 'monospace',
+                              fontFamilyFallback: const [
+                                'Roboto',
+                                'DejaVu Sans Mono',
+                                'sans-serif',
+                              ],
+                              color: colors.critical,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
         ],
       ),
     );
@@ -1684,9 +1935,19 @@ class _SessionConnectionStatusBannerState
             ? '自动切换通道时遇到未信任的 TLS 证书，请核验指纹后继续重连'
             : 'Untrusted TLS certificate encountered during reconnect — verify fingerprint to resume';
       case SessionPhase.disconnected:
-        message = isZh
-            ? '与 TrueNAS 的连接已断开，当前显示离线缓存数据'
-            : 'Disconnected from TrueNAS — displaying cached data';
+        if (conn.pendingTwoFactorChallenge) {
+          message = isZh
+              ? '2FA 会话已断开，需重新输入动态验证码，请返回登录页重新连接'
+              : '2FA session disconnected — return to sign in with a fresh OTP code';
+        } else if (!conn.canAutoReconnect) {
+          message = isZh
+              ? '与 TrueNAS 的连接已断开且需重新认证，请返回登录页重新连接'
+              : 'Disconnected from TrueNAS — return to sign in to re-authenticate';
+        } else {
+          message = isZh
+              ? '与 TrueNAS 的连接已断开，当前显示离线缓存数据'
+              : 'Disconnected from TrueNAS — displaying cached data';
+        }
       case SessionPhase.unauthenticated:
       case SessionPhase.connecting:
       case SessionPhase.connected:
@@ -1751,17 +2012,25 @@ class _SessionConnectionStatusBannerState
                   onPressed: () => _openReconnectTofuDialog(conn, challenge),
                   child: Text(isZh ? '验证证书' : 'Verify cert'),
                 )
-              else
+              else if (conn.canAutoReconnect ||
+                  phase == SessionPhase.reconnecting)
                 TextButton(
                   key: const Key('session_banner_retry_btn'),
                   onPressed: conn.triggerReconnectNow,
                   child: Text(isZh ? '立即重试' : 'Retry now'),
                 ),
-              TextButton(
-                key: const Key('session_banner_logout_btn'),
-                onPressed: () => conn.disconnect(),
-                child: Text(isZh ? '返回登录' : 'Sign out'),
-              ),
+              if (phase == SessionPhase.disconnected && !conn.canAutoReconnect)
+                FilledButton.tonal(
+                  key: const Key('session_banner_logout_btn'),
+                  onPressed: () => conn.disconnect(),
+                  child: Text(isZh ? '返回登录' : 'Sign out'),
+                )
+              else
+                TextButton(
+                  key: const Key('session_banner_logout_btn'),
+                  onPressed: () => conn.disconnect(),
+                  child: Text(isZh ? '返回登录' : 'Sign out'),
+                ),
             ],
           ),
         ],

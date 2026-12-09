@@ -55,12 +55,33 @@ class ConnectionViewModel extends ChangeNotifier {
   Timer? _reconnectTimer;
   NasServerProfile? _lastAutoReconnectProfile;
   bool _lastAutoReconnectReadOnly = false;
+  // Strictly volatile RAM-only credentials for the CURRENT active session
+  // (enables silent Android background→resume & "Retry Now" recovery for
+  // Read-Only password sessions that intentionally mint NO API key on disk).
+  // NEVER persisted to storage; wiped immediately on disconnect/dispose.
+  String? _volatileSessionUsername;
+  String? _volatileSessionPassword;
   bool _hasEstablishedSession = false;
   bool _isReconnecting = false;
+  bool _reconnectInFlight = false;
   int _reconnectAttempt = 0;
 
   bool get isReconnecting => _isReconnecting;
   int get reconnectAttempt => _reconnectAttempt;
+  bool get hasVolatilePasswordSession =>
+      _volatileSessionUsername != null &&
+      _volatileSessionUsername!.isNotEmpty &&
+      _volatileSessionPassword != null &&
+      _volatileSessionPassword!.isNotEmpty;
+
+  /// True when an interrupted real-NAS session has either a persisted API key
+  /// or volatile RAM-only password credentials available to recover silently.
+  bool get canAutoReconnect {
+    final profile = _lastAutoReconnectProfile;
+    if (profile == null || profile.isDemo) return false;
+    if (hasVolatilePasswordSession) return true;
+    return _profilesWithApiKey.contains(profile.id);
+  }
 
   SessionPhase get sessionPhase {
     if (repository.isConnected) return SessionPhase.connected;
@@ -86,6 +107,12 @@ class ConnectionViewModel extends ChangeNotifier {
 
   List<NasServerProfile> _savedProfiles = const [];
   List<NasServerProfile> get savedProfiles => _savedProfiles;
+  Set<String> _profilesWithApiKey = const {};
+
+  /// Whether a saved profile has a persisted device API key in SecureVault.
+  /// Read-Only password profiles intentionally mint no API key on TrueNAS.
+  bool hasSavedApiKey(String profileId) =>
+      _profilesWithApiKey.contains(profileId);
 
   List<DiscoveredNas> _discoveredDevices = const [];
   List<DiscoveredNas> get discoveredDevices => _discoveredDevices;
@@ -123,8 +150,21 @@ class ConnectionViewModel extends ChangeNotifier {
   bool _retryReadOnlyMode = false;
 
   Future<void> initialize() async {
-    _savedProfiles = await vaultService.loadProfiles();
+    await _reloadSavedProfiles();
     notifyListeners();
+  }
+
+  Future<void> _reloadSavedProfiles() async {
+    final profiles = await vaultService.loadProfiles();
+    final withKey = <String>{};
+    for (final p in profiles) {
+      final k = await vaultService.getApiKey(p.id);
+      if (k != null && k.isNotEmpty) {
+        withKey.add(p.id);
+      }
+    }
+    _savedProfiles = profiles;
+    _profilesWithApiKey = withKey;
   }
 
   void startLanScan() {
@@ -183,12 +223,30 @@ class ConnectionViewModel extends ChangeNotifier {
         readOnlyMode: readOnlyMode,
       );
       _clearRetryCredentials();
-      _savedProfiles = await vaultService.loadProfiles();
+      await _reloadSavedProfiles();
       final active = repository.activeProfile;
       _hasEstablishedSession = true;
       if (active != null && !active.isDemo) {
         _lastAutoReconnectProfile = active;
         _lastAutoReconnectReadOnly = repository.isReadOnlySession;
+        // Retain volatile RAM-only password strictly while this session stays
+        // open if no persistent API key was minted (Read-Only password /
+        // server-enforced READONLY_ADMIN), so Android background→resume and
+        // "Retry now" recover seamlessly without storing any password on disk.
+        if (repository.activeSessionApiKey == null &&
+            username != null &&
+            username.isNotEmpty &&
+            password != null &&
+            password.isNotEmpty) {
+          _volatileSessionUsername = username;
+          _volatileSessionPassword = password;
+        } else {
+          _volatileSessionUsername = null;
+          _volatileSessionPassword = null;
+        }
+      } else {
+        _volatileSessionUsername = null;
+        _volatileSessionPassword = null;
       }
       _cancelAutoReconnect();
       _isConnecting = false;
@@ -363,12 +421,41 @@ class ConnectionViewModel extends ChangeNotifier {
     _hasEstablishedSession = false;
     _pendingCertChallenge = null;
     _lastAutoReconnectProfile = null;
+    _volatileSessionUsername = null;
+    _volatileSessionPassword = null;
     await repository.disconnect(revokeApiKey: revokeApiKey);
     if (_demoServer != null) {
       await _demoServer!.stop();
       _demoServer = null;
     }
     notifyListeners();
+  }
+
+  /// Called when Android/iOS moves the app to background: pauses periodic
+  /// keepalive pings so OS process suspension never triggers false drops.
+  void onAppPaused() {
+    repository.rpcClient.setAppBackgrounded(true);
+  }
+
+  /// Called when Android/iOS resumes to foreground: probes the live socket
+  /// immediately and silently recovers if the OS severed it while backgrounded.
+  Future<void> onAppResumed() async {
+    repository.rpcClient.setAppBackgrounded(false);
+    if (!_hasEstablishedSession ||
+        _lastAutoReconnectProfile == null ||
+        _lastAutoReconnectProfile!.isDemo ||
+        _isConnecting ||
+        _pendingCertChallenge != null) {
+      return;
+    }
+    if (repository.isConnected) {
+      final alive = await repository.rpcClient.probeConnectionHealth();
+      if (!alive && _hasEstablishedSession && _lastAutoReconnectProfile != null) {
+        await triggerReconnectNow();
+      }
+    } else {
+      await triggerReconnectNow();
+    }
   }
 
   /// Immediately retries reconnecting an interrupted session (e.g. when the
@@ -378,6 +465,8 @@ class ConnectionViewModel extends ChangeNotifier {
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _reconnectAttempt = 0;
+    _isReconnecting = true;
+    notifyListeners();
     await _attemptAutoReconnectOnce();
   }
 
@@ -436,30 +525,55 @@ class ConnectionViewModel extends ChangeNotifier {
 
   Future<void> _attemptAutoReconnectOnce() async {
     final profile = _lastAutoReconnectProfile;
-    if (profile == null || profile.isDemo || _isConnecting) return;
-    final savedKey = await vaultService.getApiKey(profile.id);
-    if (savedKey == null || savedKey.isEmpty) {
-      _isReconnecting = false;
-      notifyListeners();
+    if (profile == null ||
+        profile.isDemo ||
+        _isConnecting ||
+        _reconnectInFlight) {
       return;
     }
+    _reconnectInFlight = true;
     try {
-      await repository.connect(
-        profile: profile,
-        apiKey: savedKey,
-        readOnlyMode: _lastAutoReconnectReadOnly,
-      );
+      final savedKey = await vaultService.getApiKey(profile.id);
+      final hasKey = savedKey != null && savedKey.isNotEmpty;
+      final hasVolatilePass = hasVolatilePasswordSession;
+      if (!hasKey && !hasVolatilePass) {
+        _isReconnecting = false;
+        notifyListeners();
+        return;
+      }
+      if (hasKey) {
+        await repository.connect(
+          profile: profile,
+          apiKey: savedKey,
+          readOnlyMode: _lastAutoReconnectReadOnly,
+        );
+      } else {
+        await repository.connect(
+          profile: profile,
+          username: _volatileSessionUsername,
+          password: _volatileSessionPassword,
+          readOnlyMode: _lastAutoReconnectReadOnly,
+        );
+      }
       _cancelAutoReconnect();
       _pendingCertChallenge = null;
+      notifyListeners();
+    } on TwoFactorRequiredException catch (e) {
+      // 2FA password session cannot auto-reconnect silently without fresh OTP.
+      _isReconnecting = false;
+      _volatileSessionPassword = null;
+      _pendingTwoFactorUsername = e.username;
       notifyListeners();
     } on UntrustedCertificateException catch (e) {
       // Surface remote failover TOFU challenge instead of swallowing it!
       _isReconnecting = false;
+      final savedKey = await vaultService.getApiKey(profile.id);
+      final hasKey = savedKey != null && savedKey.isNotEmpty;
       _retainRetryCredentials(
         profile,
-        null,
-        null,
-        savedKey,
+        hasKey ? null : _volatileSessionUsername,
+        hasKey ? null : _volatileSessionPassword,
+        hasKey ? savedKey : null,
         _lastAutoReconnectReadOnly,
       );
       final actualWsUri = e.wsUri ??
@@ -476,11 +590,13 @@ class ConnectionViewModel extends ChangeNotifier {
       notifyListeners();
     } on CertificateMismatchException catch (e) {
       _isReconnecting = false;
+      final savedKey = await vaultService.getApiKey(profile.id);
+      final hasKey = savedKey != null && savedKey.isNotEmpty;
       _retainRetryCredentials(
         profile,
-        null,
-        null,
-        savedKey,
+        hasKey ? null : _volatileSessionUsername,
+        hasKey ? null : _volatileSessionPassword,
+        hasKey ? savedKey : null,
         _lastAutoReconnectReadOnly,
       );
       final actualWsUri = e.wsUri ??
@@ -500,6 +616,8 @@ class ConnectionViewModel extends ChangeNotifier {
       if (_lastAutoReconnectProfile != null && _hasEstablishedSession) {
         _scheduleAutoReconnect();
       }
+    } finally {
+      _reconnectInFlight = false;
     }
   }
 
@@ -508,12 +626,12 @@ class ConnectionViewModel extends ChangeNotifier {
       await repository.revokeActiveDeviceApiKey();
     }
     await vaultService.deleteProfile(profileId);
-    _savedProfiles = await vaultService.loadProfiles();
+    await _reloadSavedProfiles();
     notifyListeners();
   }
 
   Future<void> refreshSavedProfiles() async {
-    _savedProfiles = await vaultService.loadProfiles();
+    await _reloadSavedProfiles();
     notifyListeners();
   }
 
@@ -542,6 +660,8 @@ class ConnectionViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _cancelAutoReconnect();
+    _volatileSessionUsername = null;
+    _volatileSessionPassword = null;
     _rpcStateSub?.cancel();
     _scanSub?.cancel();
     _demoServer?.stop();

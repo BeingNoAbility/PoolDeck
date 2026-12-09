@@ -812,6 +812,32 @@ class EmbeddedDemoTrueNasServer {
     _server = null;
   }
 
+  /// Drops all active client WebSocket connections without stopping the server,
+  /// simulating mobile OS background suspension or transient LAN disconnects.
+  Future<void> disconnectAllClients() async {
+    for (final client in List.of(_clients)) {
+      try {
+        await client.close();
+      } catch (_) {}
+    }
+    _clients.clear();
+    _subscriptions.clear();
+  }
+
+  /// Injects an additional SMB share (e.g. a subdirectory share) for tests.
+  void addDemoSmbShare(Map<String, dynamic> share) {
+    _smbShares.add(Map<String, dynamic>.from(share));
+  }
+
+  /// Injects a virtual directory & optional file into the demo filesystem.
+  void addDemoDirectory(String dirPath) {
+    _demoDirs.add(dirPath);
+  }
+
+  void addDemoFile(String filePath, List<int> bytes) {
+    _demoFiles[filePath] = Uint8List.fromList(bytes);
+  }
+
   void _send(WebSocket socket, Map<String, dynamic> payload) {
     try {
       socket.add(jsonEncode(payload));

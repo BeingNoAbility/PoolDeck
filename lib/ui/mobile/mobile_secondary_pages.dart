@@ -210,14 +210,29 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
     final l10n = AppLocalizations.of(context);
     final vm = context.watch<DashboardViewModel>();
     final prefs = context.watch<AppPreferencesViewModel>();
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final snap = vm.snapshot;
     final allDatasets = snap?.datasets ?? const <DatasetSpaceSummary>[];
-    final sharedDatasets =
-        allDatasets.where((d) => d.hasAnySmbShare).toList(growable: false);
-    final datasets = (_showAllTree || sharedDatasets.isEmpty)
-        ? allDatasets
-        : sharedDatasets;
-    _scheduleLazyAclHydration(vm, datasets);
+    final sharedDatasetsCount =
+        allDatasets.where((d) => d.hasAnySmbShare).length;
+    final sharedItems = snap?.sharedSpaceItems ?? const <SharedSpaceViewItem>[];
+    final treeItems = allDatasets
+        .map(
+          (d) => SharedSpaceViewItem(
+            backingDataset: d,
+            focusedShare: d.smbShare,
+          ),
+        )
+        .toList(growable: false);
+    final items =
+        (_showAllTree || sharedItems.isEmpty) ? treeItems : sharedItems;
+    final showViewToggle = sharedItems.isNotEmpty &&
+        (allDatasets.length > sharedDatasetsCount ||
+            sharedItems.any((i) => i.isSubdirectoryShare));
+    _scheduleLazyAclHydration(
+      vm,
+      items.map((it) => it.backingDataset).toList(growable: false),
+    );
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
@@ -255,16 +270,11 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
                     ? () => ManageFamilyMembersDialog.show(context)
                     : null,
                 icon: const Icon(Icons.manage_accounts_outlined, size: 18),
-                label: Text(
-                  Localizations.localeOf(context).languageCode == 'zh'
-                      ? '管理成员'
-                      : 'Manage Members',
-                ),
+                label: Text(isZh ? '管理成员' : 'Manage Members'),
               ),
           ],
         ),
-        if (allDatasets.length > sharedDatasets.length &&
-            sharedDatasets.isNotEmpty) ...[
+        if (showViewToggle) ...[
           const SizedBox(height: 10),
           SegmentedButton<bool>(
             key: const Key('mobile_spaces_view_toggle'),
@@ -283,260 +293,427 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
           ),
         ],
         const SizedBox(height: 14),
-        for (final space in datasets) ...[
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+        for (final item in items) ...[
+          Builder(
+            builder: (context) {
+              final space = item.backingDataset;
+              final share = item.focusedShare ?? space.smbShare;
+              final isSubdir = item.isSubdirectoryShare;
+              final browseKey = isSubdir
+                  ? Key('mobile_browse_files_btn_smb_${item.focusedShare!.id}')
+                  : Key('mobile_browse_files_btn_${space.dataset.name}');
+              final tmKey = isSubdir
+                  ? Key('mobile_time_machine_btn_smb_${item.focusedShare!.id}')
+                  : Key('mobile_time_machine_btn_${space.dataset.name}');
+              return Card(
+                key: isSubdir
+                    ? Key('mobile_subdir_space_card_${item.focusedShare!.name}')
+                    : null,
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Text(
-                          space.smbShare?.name ?? space.dataset.name,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              item.displayName,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          GuardrailBadge(assessment: space.guardrail),
+                        ],
+                      ),
+                      if (isSubdir || (share != null && !share.browsable)) ...[
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            if (isSubdir)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .secondaryContainer
+                                      .withValues(alpha: 0.75),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.subdirectory_arrow_right_rounded,
+                                      size: 13,
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .onSecondaryContainer,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      isZh
+                                          ? '子目录共享 · 归属 ${item.backingDatasetTitle}'
+                                          : 'Subfolder share · in ${item.backingDatasetTitle}',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelSmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w600,
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .onSecondaryContainer,
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            if (share != null && !share.browsable)
+                              Chip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(
+                                  l10n.spacesHiddenShareBadge,
+                                  style: const TextStyle(fontSize: 10.5),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                      if (item.plainDescription.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          item.plainDescription,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                           style: Theme.of(context)
                               .textTheme
-                              .titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
+                              .bodySmall
+                              ?.copyWith(fontWeight: FontWeight.w600),
                         ),
+                      ],
+                      const SizedBox(height: 6),
+                      Text(
+                        isSubdir
+                            ? (isZh
+                                ? '${item.browsePath} • 所属数据集已用 ${PoolDeckFormatters.formatBytes(space.dataset.usedBytes)}'
+                                : '${item.browsePath} • Parent used ${PoolDeckFormatters.formatBytes(space.dataset.usedBytes)}')
+                            : (isZh
+                                ? '已用 ${PoolDeckFormatters.formatBytes(space.dataset.usedBytes)} • ${space.dataset.mountpoint}'
+                                : '${PoolDeckFormatters.formatBytes(space.dataset.usedBytes)} used • ${space.dataset.mountpoint}'),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
+                            ),
                       ),
-                      GuardrailBadge(assessment: space.guardrail),
+                      if (_showAllTree &&
+                          !isSubdir &&
+                          space.effectiveSmbShares.length > 1) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            for (final sub in space.effectiveSmbShares)
+                              ActionChip(
+                                visualDensity: VisualDensity.compact,
+                                avatar: const Icon(
+                                  Icons.folder_shared_outlined,
+                                  size: 14,
+                                ),
+                                label: Text(
+                                  sub.name,
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                                onPressed: !space.dataset.locked &&
+                                        sub.path.startsWith('/mnt/')
+                                    ? () => showPoolDeckActionSheet<void>(
+                                          context: context,
+                                          builder: (_) => SpaceFileBrowserSheet(
+                                            space: space,
+                                            initialRootPath: sub.path,
+                                            titleOverride: sub.name,
+                                            smbShareNameOverride: sub.name,
+                                          ),
+                                        )
+                                    : null,
+                              ),
+                          ],
+                        ),
+                      ],
+                      if (prefs.showTechnicalDetails) ...[
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: [
+                            if (space.dataset.recordSize.isNotEmpty)
+                              Chip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(
+                                  'recordsize: ${space.dataset.recordSize}',
+                                  style: const TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontFamilyFallback:
+                                        kPoolDeckMonoFontFallback,
+                                    fontSize: 10.5,
+                                  ),
+                                ),
+                              ),
+                            if (space.dataset.compression.isNotEmpty)
+                              Chip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(
+                                  'compression: ${space.dataset.compression}',
+                                  style: const TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontFamilyFallback:
+                                        kPoolDeckMonoFontFallback,
+                                    fontSize: 10.5,
+                                  ),
+                                ),
+                              ),
+                            if (space.dataset.isEncrypted)
+                              Chip(
+                                visualDensity: VisualDensity.compact,
+                                label: Text(
+                                  space.dataset.locked
+                                      ? 'LOCKED'
+                                      : 'ENCRYPTED',
+                                  style: const TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontFamilyFallback:
+                                        kPoolDeckMonoFontFallback,
+                                    fontSize: 10.5,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      if (isSubdir)
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            if (!space.dataset.locked &&
+                                item.browsePath.startsWith('/mnt/'))
+                              OutlinedButton.icon(
+                                key: browseKey,
+                                onPressed: () => showPoolDeckActionSheet<void>(
+                                  context: context,
+                                  builder: (_) => SpaceFileBrowserSheet(
+                                    space: space,
+                                    initialRootPath: item.browsePath,
+                                    titleOverride: item.displayName,
+                                    smbShareNameOverride: share?.name,
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.folder_open_rounded,
+                                  size: 16,
+                                ),
+                                label: Text(isZh ? '浏览文件' : 'Browse Files'),
+                              ),
+                            if (share != null)
+                              OutlinedButton.icon(
+                                onPressed: () => _openFamilyCard(
+                                  context,
+                                  vm,
+                                  share.name,
+                                  space: space,
+                                ),
+                                icon: const Icon(Icons.share_rounded, size: 16),
+                                label: Text(l10n.familyCardAction),
+                              ),
+                            OutlinedButton.icon(
+                              key: tmKey,
+                              onPressed: () => showPoolDeckActionSheet<void>(
+                                context: context,
+                                builder: (_) => TimeMachineDialog(space: space),
+                              ),
+                              icon: const Icon(Icons.history_rounded, size: 16),
+                              label: Text(l10n.timeMachineAction),
+                            ),
+                            if (snap != null)
+                              OutlinedButton.icon(
+                                onPressed: () => vm.openNativeWebUi(
+                                  snap.endpoint.nativeWebUiUri
+                                      .replace(path: '/sharing/smb'),
+                                ),
+                                icon: const Icon(
+                                  Icons.open_in_new_rounded,
+                                  size: 16,
+                                ),
+                                label: Text(l10n.actionOpenNative),
+                              ),
+                          ],
+                        )
+                      else if (space.guardrail.isReadOnly) ...[
+                        if (prefs.showTechnicalDetails &&
+                            space.guardrail.reasons.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Text(
+                              space.guardrail
+                                  .localizedReasons(isZh: isZh)
+                                  .join(' • '),
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            if (!space.dataset.locked &&
+                                item.browsePath.startsWith('/mnt/'))
+                              OutlinedButton.icon(
+                                key: browseKey,
+                                onPressed: () => showPoolDeckActionSheet<void>(
+                                  context: context,
+                                  builder: (_) => SpaceFileBrowserSheet(
+                                    space: space,
+                                    initialRootPath: item.browsePath,
+                                    titleOverride: item.displayName,
+                                    smbShareNameOverride: share?.name,
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.folder_open_rounded,
+                                  size: 16,
+                                ),
+                                label: Text(isZh ? '浏览文件' : 'Browse Files'),
+                              ),
+                            OutlinedButton.icon(
+                              key: tmKey,
+                              onPressed: () => showPoolDeckActionSheet<void>(
+                                context: context,
+                                builder: (_) => TimeMachineDialog(space: space),
+                              ),
+                              icon: const Icon(Icons.history_rounded, size: 16),
+                              label: Text(l10n.timeMachineAction),
+                            ),
+                            if (share != null)
+                              OutlinedButton.icon(
+                                key: Key(
+                                  'mobile_readonly_family_card_btn_${space.dataset.name}',
+                                ),
+                                onPressed: () => _openFamilyCard(
+                                  context,
+                                  vm,
+                                  share.name,
+                                  space: space,
+                                ),
+                                icon: const Icon(Icons.share_rounded, size: 16),
+                                label: Text(l10n.familyCardAction),
+                              ),
+                            OutlinedButton.icon(
+                              onPressed: () => vm.openNativeWebUi(
+                                space.guardrail.nativeWebUiUri,
+                              ),
+                              icon: const Icon(
+                                Icons.open_in_new_rounded,
+                                size: 16,
+                              ),
+                              label: Text(l10n.actionOpenNative),
+                            ),
+                          ],
+                        ),
+                      ] else
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            FilledButton.tonalIcon(
+                              onPressed: vm.isReadOnlySession
+                                  ? null
+                                  : () => _openMobilePermissionsSheet(
+                                        context,
+                                        vm,
+                                        space,
+                                        prefs.showTechnicalDetails,
+                                      ),
+                              icon: const Icon(Icons.tune_rounded, size: 16),
+                              label: Text(l10n.editPermissionsAction),
+                            ),
+                            if (!space.dataset.locked &&
+                                item.browsePath.startsWith('/mnt/'))
+                              OutlinedButton.icon(
+                                key: browseKey,
+                                onPressed: () => showPoolDeckActionSheet<void>(
+                                  context: context,
+                                  builder: (_) => SpaceFileBrowserSheet(
+                                    space: space,
+                                    initialRootPath: item.browsePath,
+                                    titleOverride: item.displayName,
+                                    smbShareNameOverride: share?.name,
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.folder_open_rounded,
+                                  size: 16,
+                                ),
+                                label: Text(isZh ? '浏览文件' : 'Browse Files'),
+                              ),
+                            OutlinedButton.icon(
+                              key: tmKey,
+                              onPressed: () => showPoolDeckActionSheet<void>(
+                                context: context,
+                                builder: (_) => TimeMachineDialog(space: space),
+                              ),
+                              icon: const Icon(Icons.history_rounded, size: 16),
+                              label: Text(l10n.timeMachineAction),
+                            ),
+                            if (share != null)
+                              OutlinedButton.icon(
+                                onPressed: () => _openFamilyCard(
+                                  context,
+                                  vm,
+                                  share.name,
+                                  space: space,
+                                ),
+                                icon: const Icon(Icons.share_rounded, size: 16),
+                                label: Text(l10n.familyCardAction),
+                              ),
+                            if (vm.shareSpaceUseCase
+                                .canSafelyDeleteSpace(space))
+                              TextButton.icon(
+                                key: Key(
+                                  'mobile_delete_space_btn_${space.dataset.name}',
+                                ),
+                                style: TextButton.styleFrom(
+                                  foregroundColor:
+                                      context.semanticColors.critical,
+                                ),
+                                onPressed: vm.isReadOnlySession
+                                    ? null
+                                    : () => _deleteManagedSpace(
+                                          context,
+                                          vm,
+                                          space,
+                                          prefs.showTechnicalDetails,
+                                        ),
+                                icon: const Icon(
+                                  Icons.delete_outline_rounded,
+                                  size: 16,
+                                ),
+                                label: Text(isZh ? '删除' : 'Delete'),
+                              ),
+                          ],
+                        ),
                     ],
                   ),
-                  if (space.plainDescription.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      space.plainDescription,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodySmall
-                          ?.copyWith(fontWeight: FontWeight.w600),
-                    ),
-                  ],
-                  const SizedBox(height: 6),
-                  Text(
-                    Localizations.localeOf(context).languageCode == 'zh'
-                        ? '已用 ${PoolDeckFormatters.formatBytes(space.dataset.usedBytes)} • ${space.dataset.mountpoint}'
-                        : '${PoolDeckFormatters.formatBytes(space.dataset.usedBytes)} used • ${space.dataset.mountpoint}',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                  ),
-                  if (prefs.showTechnicalDetails) ...[
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        if (space.dataset.recordSize.isNotEmpty)
-                          Chip(
-                            visualDensity: VisualDensity.compact,
-                            label: Text(
-                              'recordsize: ${space.dataset.recordSize}',
-                              style: const TextStyle(
-                                fontFamily: 'monospace',
-                                fontFamilyFallback: kPoolDeckMonoFontFallback,
-                                fontSize: 10.5,
-                              ),
-                            ),
-                          ),
-                        if (space.dataset.compression.isNotEmpty)
-                          Chip(
-                            visualDensity: VisualDensity.compact,
-                            label: Text(
-                              'compression: ${space.dataset.compression}',
-                              style: const TextStyle(
-                                fontFamily: 'monospace',
-                                fontFamilyFallback: kPoolDeckMonoFontFallback,
-                                fontSize: 10.5,
-                              ),
-                            ),
-                          ),
-                        if (space.dataset.isEncrypted)
-                          Chip(
-                            visualDensity: VisualDensity.compact,
-                            label: Text(
-                              space.dataset.locked ? 'LOCKED' : 'ENCRYPTED',
-                              style: const TextStyle(
-                                fontFamily: 'monospace',
-                                fontFamilyFallback: kPoolDeckMonoFontFallback,
-                                fontSize: 10.5,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                  const SizedBox(height: 12),
-                  if (space.guardrail.isReadOnly) ...[
-                    if (prefs.showTechnicalDetails &&
-                        space.guardrail.reasons.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Text(
-                          space.guardrail
-                              .localizedReasons(
-                                isZh: Localizations.localeOf(context)
-                                        .languageCode ==
-                                    'zh',
-                              )
-                              .join(' • '),
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        if (!space.dataset.locked &&
-                            space.dataset.mountpoint.startsWith('/mnt/'))
-                          OutlinedButton.icon(
-                            key: Key(
-                              'mobile_browse_files_btn_${space.dataset.name}',
-                            ),
-                            onPressed: () => showPoolDeckActionSheet<void>(
-                              context: context,
-                              builder: (_) =>
-                                  SpaceFileBrowserSheet(space: space),
-                            ),
-                            icon: const Icon(
-                              Icons.folder_open_rounded,
-                              size: 16,
-                            ),
-                            label: Text(
-                              Localizations.localeOf(context).languageCode ==
-                                      'zh'
-                                  ? '浏览文件'
-                                  : 'Browse Files',
-                            ),
-                          ),
-                        OutlinedButton.icon(
-                          key: Key(
-                            'mobile_time_machine_btn_${space.dataset.name}',
-                          ),
-                          onPressed: () => showPoolDeckActionSheet<void>(
-                            context: context,
-                            builder: (_) => TimeMachineDialog(space: space),
-                          ),
-                          icon: const Icon(Icons.history_rounded, size: 16),
-                          label: Text(l10n.timeMachineAction),
-                        ),
-                        if (space.smbShare != null)
-                          OutlinedButton.icon(
-                            key: Key(
-                              'mobile_readonly_family_card_btn_${space.dataset.name}',
-                            ),
-                            onPressed: () => _openFamilyCard(
-                              context,
-                              vm,
-                              space.smbShare!.name,
-                              space: space,
-                            ),
-                            icon: const Icon(Icons.share_rounded, size: 16),
-                            label: Text(l10n.familyCardAction),
-                          ),
-                        OutlinedButton.icon(
-                          onPressed: () => vm
-                              .openNativeWebUi(space.guardrail.nativeWebUiUri),
-                          icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                          label: Text(l10n.actionOpenNative),
-                        ),
-                      ],
-                    ),
-                  ] else
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        FilledButton.tonalIcon(
-                          onPressed: vm.isReadOnlySession
-                              ? null
-                              : () => _openMobilePermissionsSheet(
-                                    context,
-                                    vm,
-                                    space,
-                                    prefs.showTechnicalDetails,
-                                  ),
-                          icon: const Icon(Icons.tune_rounded, size: 16),
-                          label: Text(l10n.editPermissionsAction),
-                        ),
-                        if (!space.dataset.locked &&
-                            space.dataset.mountpoint.startsWith('/mnt/'))
-                          OutlinedButton.icon(
-                            key: Key(
-                              'mobile_browse_files_btn_${space.dataset.name}',
-                            ),
-                            onPressed: () => showPoolDeckActionSheet<void>(
-                              context: context,
-                              builder: (_) =>
-                                  SpaceFileBrowserSheet(space: space),
-                            ),
-                            icon: const Icon(
-                              Icons.folder_open_rounded,
-                              size: 16,
-                            ),
-                            label: Text(
-                              Localizations.localeOf(context).languageCode ==
-                                      'zh'
-                                  ? '浏览文件'
-                                  : 'Browse Files',
-                            ),
-                          ),
-                        OutlinedButton.icon(
-                          key: Key('mobile_time_machine_btn_${space.dataset.name}'),
-                          onPressed: () => showPoolDeckActionSheet<void>(
-                            context: context,
-                            builder: (_) => TimeMachineDialog(space: space),
-                          ),
-                          icon: const Icon(Icons.history_rounded, size: 16),
-                          label: Text(l10n.timeMachineAction),
-                        ),
-                        if (space.smbShare != null)
-                          OutlinedButton.icon(
-                            onPressed: () => _openFamilyCard(
-                              context,
-                              vm,
-                              space.smbShare!.name,
-                              space: space,
-                            ),
-                            icon: const Icon(Icons.share_rounded, size: 16),
-                            label: Text(l10n.familyCardAction),
-                          ),
-                        if (vm.shareSpaceUseCase.canSafelyDeleteSpace(space))
-                          TextButton.icon(
-                            key: Key(
-                              'mobile_delete_space_btn_${space.dataset.name}',
-                            ),
-                            style: TextButton.styleFrom(
-                              foregroundColor: context.semanticColors.critical,
-                            ),
-                            onPressed: vm.isReadOnlySession
-                                ? null
-                                : () => _deleteManagedSpace(
-                                      context,
-                                      vm,
-                                      space,
-                                      prefs.showTechnicalDetails,
-                                    ),
-                            icon: const Icon(
-                              Icons.delete_outline_rounded,
-                              size: 16,
-                            ),
-                            label: Text(
-                              Localizations.localeOf(context).languageCode ==
-                                      'zh'
-                                  ? '删除'
-                                  : 'Delete',
-                            ),
-                          ),
-                      ],
-                    ),
-                ],
-              ),
-            ),
+                ),
+              );
+            },
           ),
           const SizedBox(height: 10),
         ],

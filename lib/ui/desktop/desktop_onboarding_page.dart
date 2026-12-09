@@ -21,6 +21,8 @@ class DesktopOnboardingPage extends StatefulWidget {
 }
 
 class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
+  final _manualFormKey = GlobalKey();
+  final _passwordFocusNode = FocusNode();
   final _hostCtrl = TextEditingController();
   final _remoteCtrl = TextEditingController();
   final _userCtrl = TextEditingController(text: 'truenas_admin');
@@ -45,6 +47,7 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
 
   @override
   void dispose() {
+    _passwordFocusNode.dispose();
     _hostCtrl.dispose();
     _remoteCtrl.dispose();
     _userCtrl.dispose();
@@ -161,13 +164,30 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
       setState(() {
         _hostCtrl.text = profile.lanDisplayAddress;
         _remoteCtrl.text = profile.remoteDisplayAddress ?? '';
-        _userCtrl.text = profile.username ?? 'truenas_admin';
+        _userCtrl.text = (profile.username != null &&
+                profile.username!.trim().isNotEmpty)
+            ? profile.username!
+            : 'truenas_admin';
+        _passwordCtrl.clear();
         _useTls = profile.useTls;
         _readOnlyMode = profile.defaultReadOnly;
         _useApiKey = false;
         _reconnectNotice = isZh
-            ? '该服务器上次以只读密码模式登录（零写入未创建 API Key），已自动回填地址，请输入密码后点击连接。'
-            : 'This profile used Read-Only password mode (zero writes, no stored API key). Endpoints are prefilled — enter your password to reconnect.';
+            ? '该服务器上次以只读密码模式登录（零写入未创建 API Key），已自动回填地址与账号，请输入密码后点击连接。'
+            : 'This profile used Read-Only password mode (zero writes, no stored API key). Address & username are prefilled — enter your password to reconnect.';
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final formCtx = _manualFormKey.currentContext;
+        if (formCtx != null) {
+          Scrollable.ensureVisible(
+            formCtx,
+            duration: const Duration(milliseconds: 240),
+            curve: Curves.easeOutCubic,
+            alignment: 0.15,
+          );
+        }
+        _passwordFocusNode.requestFocus();
       });
       return;
     }
@@ -403,10 +423,14 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                               : () => _connectSaved(vm, profile),
                           title: Text(profile.name),
                           subtitle: Text(
-                            profile.remoteDisplayAddress != null
-                                ? '${profile.lanDisplayAddress} • ${profile.remoteDisplayAddress}'
-                                : profile.lanDisplayAddress,
-                            maxLines: 1,
+                            () {
+                              final addr = profile.remoteDisplayAddress != null
+                                  ? '${profile.lanDisplayAddress} • ${profile.remoteDisplayAddress}'
+                                  : profile.lanDisplayAddress;
+                              if (vm.hasSavedApiKey(profile.id)) return addr;
+                              return '$addr • ${isZh ? '密码登录' : 'Password login'}';
+                            }(),
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
                           trailing: Row(
@@ -559,6 +583,7 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                     ),
                     const SizedBox(height: 18),
                     Card(
+                      key: _manualFormKey,
                       child: Padding(
                         padding: const EdgeInsets.all(24),
                         child: Column(
@@ -631,7 +656,9 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                                   const SizedBox(width: 12),
                                   Expanded(
                                     child: TextField(
+                                      key: const Key('desktop_password_field'),
                                       controller: _passwordCtrl,
+                                      focusNode: _passwordFocusNode,
                                       obscureText: true,
                                       onSubmitted: (_) => _connectManual(vm),
                                       decoration: InputDecoration(

@@ -20,6 +20,9 @@ class MobileOnboardingPage extends StatefulWidget {
 }
 
 class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
+  final _scrollCtrl = ScrollController();
+  final _manualFormKey = GlobalKey();
+  final _passwordFocusNode = FocusNode();
   final _hostCtrl = TextEditingController();
   final _remoteCtrl = TextEditingController();
   final _userCtrl = TextEditingController(text: 'truenas_admin');
@@ -54,13 +57,20 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
             final bt = b.lastConnectedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
             return bt.compareTo(at);
           });
-        await _connectSaved(vm, sorted.first);
+        // Only auto-connect on cold launch when a persisted API key exists;
+        // Read-Only password profiles require explicit password entry and must
+        // not silently hijack or auto-scroll away from the landing screen.
+        if (vm.hasSavedApiKey(sorted.first.id)) {
+          await _connectSaved(vm, sorted.first);
+        }
       }
     });
   }
 
   @override
   void dispose() {
+    _scrollCtrl.dispose();
+    _passwordFocusNode.dispose();
     _hostCtrl.dispose();
     _remoteCtrl.dispose();
     _userCtrl.dispose();
@@ -179,13 +189,30 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
       setState(() {
         _hostCtrl.text = profile.lanDisplayAddress;
         _remoteCtrl.text = profile.remoteDisplayAddress ?? '';
-        _userCtrl.text = profile.username ?? 'truenas_admin';
+        _userCtrl.text = (profile.username != null &&
+                profile.username!.trim().isNotEmpty)
+            ? profile.username!
+            : 'truenas_admin';
+        _passwordCtrl.clear();
         _useTls = profile.useTls;
         _readOnlyMode = profile.defaultReadOnly;
         _useApiKey = false;
         _reconnectNotice = isZh
-            ? '该服务器上次以只读密码模式登录（零写入未创建 API Key），已自动回填地址，请输入密码后连接。'
-            : 'This profile used Read-Only password mode (zero writes, no stored API key). Endpoints are prefilled — enter your password below to reconnect.';
+            ? '该服务器上次以只读密码模式登录（零写入未创建 API Key），已自动回填地址与账号，请在下方输入密码后连接。'
+            : 'This profile used Read-Only password mode (zero writes, no stored API key). Address & username are prefilled — enter your password below to reconnect.';
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final formCtx = _manualFormKey.currentContext;
+        if (formCtx != null) {
+          Scrollable.ensureVisible(
+            formCtx,
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeOutCubic,
+            alignment: 0.12,
+          );
+        }
+        _passwordFocusNode.requestFocus();
       });
       return;
     }
@@ -238,9 +265,12 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
 
     return Scaffold(
       body: SafeArea(
-        child: ListView(
+        child: SingleChildScrollView(
+          controller: _scrollCtrl,
           padding: const EdgeInsets.fromLTRB(18, 12, 18, 32),
-          children: [
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
             Align(
               alignment: Alignment.centerRight,
               child: SegmentedButton<String>(
@@ -369,6 +399,9 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
                         ListTile(
                           contentPadding: EdgeInsets.zero,
                           leading: const Icon(Icons.storage_rounded),
+                          onTap: vm.isConnecting
+                              ? null
+                              : () => _connectSaved(vm, profile),
                           title: Text(
                             profile.name,
                             maxLines: 1,
@@ -376,10 +409,14 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
                             style: const TextStyle(fontWeight: FontWeight.w700),
                           ),
                           subtitle: Text(
-                            profile.remoteDisplayAddress != null
-                                ? '${profile.lanDisplayAddress} • ${profile.remoteDisplayAddress}'
-                                : profile.lanDisplayAddress,
-                            maxLines: 1,
+                            () {
+                              final addr = profile.remoteDisplayAddress != null
+                                  ? '${profile.lanDisplayAddress} • ${profile.remoteDisplayAddress}'
+                                  : profile.lanDisplayAddress;
+                              if (vm.hasSavedApiKey(profile.id)) return addr;
+                              return '$addr • ${isZh ? '密码登录' : 'Password login'}';
+                            }(),
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                           ),
                           trailing: Row(
@@ -569,6 +606,7 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
 
             // Manual Connection Form
             Card(
+              key: _manualFormKey,
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
@@ -637,8 +675,11 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
                       ),
                       const SizedBox(height: 12),
                       TextField(
+                        key: const Key('mobile_password_field'),
                         controller: _passwordCtrl,
+                        focusNode: _passwordFocusNode,
                         obscureText: true,
+                        onSubmitted: (_) => _connectManual(vm),
                         decoration: InputDecoration(
                           labelText: l10n.onboardingPasswordLabel,
                           prefixIcon: const Icon(Icons.lock_outline_rounded),
@@ -724,6 +765,7 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
               ),
             ),
           ],
+        ),
         ),
       ),
     );

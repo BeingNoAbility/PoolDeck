@@ -1016,9 +1016,13 @@ class _AppCenterHubState extends State<AppCenterHub> {
                               ? '读取官方目录失败：${vm.catalogError}'
                               : 'Failed to load catalog: ${vm.catalogError}')
                           : (officialApps.isEmpty && externalApps.isEmpty
-                              ? (isZh
-                                  ? '官方应用目录当前为空（可能 TrueNAS 刚部署尚未同步目录，或处于离线内网）。'
-                                  : 'Official catalog is currently empty (TrueNAS may not have synced yet or is offline).')
+                              ? (vm.isReadOnlySession
+                                  ? (isZh
+                                      ? 'TrueNAS 官方应用目录当前为空（NAS 端尚未同步官方 Catalog），且当前为只读模式无法触发在线同步。您已部署的自定义 Docker / Compose 应用均可在「我的应用」页查看。'
+                                      : 'TrueNAS official catalog is empty (not synced on the NAS yet) and Read-Only mode cannot trigger a catalog sync. Your deployed Custom Compose apps remain visible in "My Apps".')
+                                  : (isZh
+                                      ? '官方应用目录当前为空（可能 TrueNAS 刚部署尚未同步目录，或处于离线内网）。'
+                                      : 'Official catalog is currently empty (TrueNAS may not have synced yet or is offline).'))
                               : (isZh
                                   ? '未找到匹配的应用，试试换个关键词。'
                                   : 'No matching apps found. Try another keyword.')),

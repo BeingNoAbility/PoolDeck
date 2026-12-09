@@ -24,18 +24,32 @@ class SpaceFileBrowserSheet extends StatefulWidget {
   const SpaceFileBrowserSheet({
     super.key,
     required this.space,
+    this.initialRootPath,
+    this.titleOverride,
+    this.smbShareNameOverride,
   });
 
   final DatasetSpaceSummary space;
+  final String? initialRootPath;
+  final String? titleOverride;
+  final String? smbShareNameOverride;
 
   static Future<void> show(
     BuildContext context, {
     required DatasetSpaceSummary space,
+    String? initialRootPath,
+    String? titleOverride,
+    String? smbShareNameOverride,
   }) {
     return showPoolDeckActionSheet<void>(
       context: context,
       desktopWidth: 680,
-      builder: (_) => SpaceFileBrowserSheet(space: space),
+      builder: (_) => SpaceFileBrowserSheet(
+        space: space,
+        initialRootPath: initialRootPath,
+        titleOverride: titleOverride,
+        smbShareNameOverride: smbShareNameOverride,
+      ),
     );
   }
 
@@ -60,10 +74,9 @@ class _SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
   @override
   void initState() {
     super.initState();
-    _rootPath = widget.space.dataset.mountpoint.trim();
-    if (_rootPath.endsWith('/') && _rootPath.length > 1) {
-      _rootPath = _rootPath.substring(0, _rootPath.length - 1);
-    }
+    _rootPath = SharedSpaceViewItem.normalizePath(
+      widget.initialRootPath ?? widget.space.dataset.mountpoint,
+    );
     _currentPath = _rootPath;
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadDir(_currentPath));
   }
@@ -548,8 +561,10 @@ class _SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
     final colors = context.semanticColors;
     final vm = context.watch<DashboardViewModel>();
     final canWrite = vm.canWriteToSpaceFiles(widget.space);
-    final rootLabel =
-        widget.space.smbShare?.name ?? widget.space.dataset.name.split('/').last;
+    final rootLabel = widget.titleOverride ??
+        widget.smbShareNameOverride ??
+        widget.space.smbShare?.name ??
+        widget.space.dataset.name.split('/').last;
     final crumbs = _buildBreadcrumbs(rootLabel);
     final query = _filterCtrl.text.trim().toLowerCase();
     final filtered = query.isEmpty
@@ -564,7 +579,7 @@ class _SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
     final fbUrl = installedFb != null
         ? vm.effectivePortalUrlFor(installedFb)
         : null;
-    final smbShareName = widget.space.smbShare?.name;
+    final smbShareName = widget.smbShareNameOverride ?? widget.space.smbShare?.name;
 
     return PoolDeckSheetScaffold(
       title: isZh ? '浏览文件：$rootLabel' : 'Browse Files: $rootLabel',
