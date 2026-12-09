@@ -267,7 +267,7 @@ class _ContainerLiveLogsSheetState extends State<ContainerLiveLogsSheet> {
               key: const Key('live_logs_viewport'),
               height: 320,
               width: double.infinity,
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               decoration: BoxDecoration(
                 color: const Color(0xFF14181F),
                 borderRadius: BorderRadius.circular(12),
@@ -291,6 +291,7 @@ class _ContainerLiveLogsSheetState extends State<ContainerLiveLogsSheet> {
                     )
                   : ListView.builder(
                       controller: _scrollCtrl,
+                      padding: EdgeInsets.zero,
                       itemCount: visible.length,
                       itemBuilder: (_, idx) {
                         final line = visible[idx];
@@ -301,7 +302,7 @@ class _ContainerLiveLogsSheetState extends State<ContainerLiveLogsSheet> {
                             fontFamily: 'monospace',
                             fontFamilyFallback: kPoolDeckMonoFontFallback,
                             fontSize: 12,
-                            height: 1.4,
+                            height: 1.28,
                           ),
                         );
                       },

@@ -12,8 +12,29 @@ import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
 
-class MobileDashboardPage extends StatelessWidget {
+class MobileDashboardPage extends StatefulWidget {
   const MobileDashboardPage({super.key});
+
+  @override
+  State<MobileDashboardPage> createState() => _MobileDashboardPageState();
+}
+
+class _MobileDashboardPageState extends State<MobileDashboardPage> {
+  final GlobalKey _alertsSectionKey = GlobalKey();
+
+  void _scrollToAlerts() {
+    final target = _alertsSectionKey.currentContext;
+    if (target == null) return;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    Scrollable.ensureVisible(
+      target,
+      duration: disableAnimations
+          ? Duration.zero
+          : const Duration(milliseconds: 320),
+      curve: Curves.easeOutCubic,
+      alignment: 0.08,
+    );
+  }
 
   Future<void> _previewAndRunUpdate(
     BuildContext context,
@@ -111,6 +132,8 @@ class MobileDashboardPage extends StatelessWidget {
             level: snapshot.overallHealth,
             alertCount: snapshot.activeAlerts.length,
             hasNoPools: snapshot.pools.isEmpty,
+            onTapAlerts:
+                snapshot.activeAlerts.isNotEmpty ? _scrollToAlerts : null,
           ),
           if (snapshot.pools.isEmpty ||
               snapshot.datasets.isEmpty ||
@@ -317,6 +340,7 @@ class MobileDashboardPage extends StatelessWidget {
           // Active Alerts
           Text(
             l10n.dashboardAlertsTitle,
+            key: _alertsSectionKey,
             style: theme.textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.w800,
             ),
@@ -442,6 +466,13 @@ class MobileDashboardPage extends StatelessWidget {
             snapshot: snapshot,
             compact: true,
             showTechnicalDetails: prefs.showTechnicalDetails,
+            refreshPreset: prefs.refreshPreset,
+            lastUpdatedAt: vm.lastPulseUpdatedAt,
+            onRefreshPresetChanged: (p) {
+              prefs.setRefreshPreset(p);
+              vm.setRefreshPreset(p);
+            },
+            onManualRefresh: () => vm.refresh(forceRefresh: true),
           ),
         ],
         ),

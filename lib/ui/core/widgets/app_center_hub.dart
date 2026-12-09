@@ -425,7 +425,6 @@ class _AppCenterHubState extends State<AppCenterHub> {
     final visibleScenarios = (_selectedScenarioCategory == null
             ? vm.curatedAppsUseCase.coreScenarios
             : vm.curatedAppsUseCase.templatesForCategory(_selectedScenarioCategory!))
-        .where((t) => t.id != CuratedAppId.tailscale)
         .toList();
 
     Widget buildScenarioCard(CuratedAppTemplate template) {
@@ -624,8 +623,13 @@ class _AppCenterHubState extends State<AppCenterHub> {
 
         if (_selectedScenarioCategory == null ||
             _selectedScenarioCategory == CloudServiceCategory.remoteAccess) ...[
-          const TailscaleRemoteHeroCard(),
-          const SizedBox(height: 18),
+          RemoteAccessStatusStrip(
+            onExploreRemoteOptions: () => setState(
+              () => _selectedScenarioCategory =
+                  CloudServiceCategory.remoteAccess,
+            ),
+          ),
+          const SizedBox(height: 16),
         ],
 
         if (widget.isCompactMobile)

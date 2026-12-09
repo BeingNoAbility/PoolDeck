@@ -252,6 +252,88 @@ void main() {
         reason: 'NasRepository must hard-gate ACL mutations via DatasetWritePolicy',
       );
     });
+
+    test(
+        '12. v0.7.0 KeychainSecureVaultService refuses password persistence under volatile fallback',
+        () async {
+      final src =
+          File('lib/data/services/os_bridge/secure_vault_service.dart')
+              .readAsStringSync();
+      expect(
+        src,
+        contains(
+          'OS Keychain is unavailable; refusing to persist password without hardware keychain.',
+        ),
+      );
+      expect(
+        src,
+        contains(
+          'OS Keychain write failed; refusing to persist password in fallback storage.',
+        ),
+      );
+
+      final volatileVault = InMemorySecureVaultService()
+        ..simulateVolatileFallback = true;
+      await expectLater(
+        volatileVault.savePassword('srv-volatile', 'secret'),
+        throwsA(isA<StateError>()),
+      );
+      expect(await volatileVault.getSavedPassword('srv-volatile'), isNull);
+    });
+
+    test(
+        '13. v0.7.0 all 7 deep-audit RPC methods are strictly read-only and whitelisted in kReadOnlyAllowedMethods',
+        () {
+      const deepAuditMethods = <String>[
+        'certificate.query',
+        'system.general.config',
+        'alertservice.query',
+        'interface.query',
+        'cronjob.query',
+        'initshutdownscript.query',
+        'sharing.nfs.query',
+      ];
+      for (final m in deepAuditMethods) {
+        expect(
+          TrueNasRpcClient.kReadOnlyAllowedMethods.contains(m),
+          isTrue,
+          reason: '$m must be explicitly whitelisted in kReadOnlyAllowedMethods',
+        );
+        expect(
+          m.endsWith('.query') || m.endsWith('.config'),
+          isTrue,
+          reason: '$m must be strictly read-only',
+        );
+      }
+    });
+
+    test(
+        '14. v0.7.1 app.config & disk thermal RPCs are whitelisted read-only while app.update stays write-locked',
+        () {
+      const readOnlyTelemetryAndInspect = <String>[
+        'app.config',
+        'disk.temperature_agg',
+        'disk.temperature_alerts',
+      ];
+      for (final m in readOnlyTelemetryAndInspect) {
+        expect(
+          TrueNasRpcClient.kReadOnlyAllowedMethods.contains(m),
+          isTrue,
+          reason: '$m must be allowed in Read-Only Inspection Mode',
+        );
+      }
+      expect(
+        TrueNasRpcClient.kReadOnlyAllowedMethods.contains('app.update'),
+        isFalse,
+        reason: 'app.update mutates apps and must NEVER be in kReadOnlyAllowedMethods',
+      );
+      final editSheetSrc =
+          File('lib/ui/core/widgets/installed_app_edit_sheet.dart')
+              .readAsStringSync();
+      expect(editSheetSrc, contains('DatasetWritePolicy'));
+      expect(editSheetSrc, contains('ComposeAdapterAndLinter'));
+      expect(editSheetSrc, contains('DryRunPreviewDialog'));
+    });
   });
 
   group('Phase 4.2 — Runtime Crypto, Volatile Fallback, UNC & Expired Cert TOFU',

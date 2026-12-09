@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/domain/use_cases/pool_wizard_use_case.dart';
 import 'package:pooldeck/domain/use_cases/share_space_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
@@ -1061,6 +1062,44 @@ class _AddFamilyMemberDialogState extends State<AddFamilyMemberDialog> {
       });
       return;
     }
+
+    // Honor PoolDeck's 100% write-preview promise with strict secret redaction:
+    // the password is ALWAYS masked as '••••••' in Dry-Run preview!
+    bool showTech = false;
+    try {
+      showTech = context.read<AppPreferencesViewModel>().showTechnicalDetails;
+    } catch (_) {}
+    final plan = ExecutionPlan(
+      title: isZh ? '添加家庭成员账号：$fullName' : 'Create Family Member: $fullName',
+      summary: isZh
+          ? '将在 TrueNAS 上创建一个本地 SMB 文件共享账号（登录名：$username），密码已脱敏隐藏，不赋予系统管理员权限。'
+          : 'Creates a local SMB-enabled TrueNAS user ($username) for shared folders without system admin privileges. Password is redacted.',
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh
+              ? '创建本地 SMB 用户 $username（$fullName）'
+              : 'Create local SMB user $username ($fullName)',
+          rpcMethod: 'user.create',
+          rpcParamsPreview: [
+            {
+              'username': username,
+              'full_name': fullName,
+              'password': '••••••',
+              'smb': true,
+              'group_create': true,
+            },
+          ],
+        ),
+      ],
+    );
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => DryRunPreviewDialog(
+        plan: plan,
+        initiallyExpanded: showTech,
+      ),
+    );
+    if (confirmed != true || !mounted) return;
 
     setState(() {
       _saving = true;

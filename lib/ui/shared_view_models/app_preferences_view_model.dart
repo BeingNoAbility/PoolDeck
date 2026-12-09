@@ -4,8 +4,77 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/services/os_bridge/android_saf_export_bridge.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 
+/// Configurable two-tier dashboard auto-refresh cadence.
+///
+/// Decouples lightweight System Pulse telemetry (1 cheap `reporting.get_data`
+/// RPC for CPU/RAM/ARC/NIC rates) from heavier full-state sync (pools, disks,
+/// datasets, shares, apps, VMs, alerts) so users can enjoy responsive live
+/// charts without hammering their TrueNAS middleware or draining battery.
+enum DashboardRefreshPreset {
+  realtime(
+    pulseInterval: Duration(seconds: 5),
+    fullInterval: Duration(seconds: 30),
+  ),
+  balanced(
+    pulseInterval: Duration(seconds: 15),
+    fullInterval: Duration(seconds: 60),
+  ),
+  eco(
+    pulseInterval: Duration(seconds: 30),
+    fullInterval: Duration(seconds: 120),
+  ),
+  lowPower(
+    pulseInterval: Duration(seconds: 60),
+    fullInterval: Duration(seconds: 300),
+  ),
+  manual(
+    pulseInterval: null,
+    fullInterval: null,
+  );
+
+  const DashboardRefreshPreset({
+    required this.pulseInterval,
+    required this.fullInterval,
+  });
+
+  final Duration? pulseInterval;
+  final Duration? fullInterval;
+
+  bool get isAutomatic => pulseInterval != null || fullInterval != null;
+
+  String shortBadge({required bool isZh}) => switch (this) {
+        DashboardRefreshPreset.realtime => isZh ? '5s 自动' : '5s Auto',
+        DashboardRefreshPreset.balanced => isZh ? '15s 自动' : '15s Auto',
+        DashboardRefreshPreset.eco => isZh ? '30s 自动' : '30s Auto',
+        DashboardRefreshPreset.lowPower => isZh ? '60s 自动' : '60s Auto',
+        DashboardRefreshPreset.manual => isZh ? '仅手动' : 'Manual',
+      };
+
+  String localizedTitle({required bool isZh}) => switch (this) {
+        DashboardRefreshPreset.realtime =>
+          isZh ? '实时（5 秒脉搏 / 30 秒全量）' : 'Real-Time (5s pulse / 30s full)',
+        DashboardRefreshPreset.balanced => isZh
+            ? '标准（15 秒脉搏 / 60 秒全量，推荐）'
+            : 'Balanced (15s pulse / 60s full, Recommended)',
+        DashboardRefreshPreset.eco =>
+          isZh ? '节能（30 秒脉搏 / 2 分钟全量）' : 'Eco (30s pulse / 2m full)',
+        DashboardRefreshPreset.lowPower =>
+          isZh ? '低频（60 秒脉搏 / 5 分钟全量）' : 'Low Power (60s pulse / 5m full)',
+        DashboardRefreshPreset.manual =>
+          isZh ? '仅手动刷新（仍保留实时告警推送）' : 'Manual Only (Live alert push stays on)',
+      };
+
+  static DashboardRefreshPreset fromStorage(String? raw) {
+    if (raw == null || raw.isEmpty) return DashboardRefreshPreset.balanced;
+    for (final v in values) {
+      if (v.name == raw) return v;
+    }
+    return DashboardRefreshPreset.balanced;
+  }
+}
+
 /// App-wide user preferences (Theme, Locale, Progressive Disclosure toggle,
-/// and Biometric lock setting), persisted locally across cold starts.
+/// Refresh Cadence, and Biometric lock setting), persisted locally across cold starts.
 class AppPreferencesViewModel extends ChangeNotifier {
   AppPreferencesViewModel({
     required this.vaultService,
@@ -23,6 +92,7 @@ class AppPreferencesViewModel extends ChangeNotifier {
   static const _prefShowTech = 'show_technical_details';
   static const _prefAutoReconnect = 'auto_reconnect_last_server';
   static const _prefScreenCaptureProtection = 'screen_capture_protection';
+  static const _prefRefreshPreset = 'dashboard_refresh_preset';
 
   final SecureVaultService vaultService;
   final bool _hasExplicitInitialLocale;
@@ -50,6 +120,9 @@ class AppPreferencesViewModel extends ChangeNotifier {
   /// so normal users are never blocked from taking screenshots).
   bool _screenCaptureProtectionEnabled = false;
   bool get screenCaptureProtectionEnabled => _screenCaptureProtectionEnabled;
+
+  DashboardRefreshPreset _refreshPreset = DashboardRefreshPreset.balanced;
+  DashboardRefreshPreset get refreshPreset => _refreshPreset;
 
   bool _initialized = false;
   bool get isInitialized => _initialized;
@@ -88,6 +161,8 @@ class AppPreferencesViewModel extends ChangeNotifier {
     if (savedScreenProt == 'true' || savedScreenProt == 'false') {
       _screenCaptureProtectionEnabled = savedScreenProt == 'true';
     }
+    final savedRefresh = await vaultService.getPreference(_prefRefreshPreset);
+    _refreshPreset = DashboardRefreshPreset.fromStorage(savedRefresh);
     await AndroidPlatformSecurityBridge.setFlagSecure(
       _screenCaptureProtectionEnabled,
     );
@@ -145,6 +220,13 @@ class AppPreferencesViewModel extends ChangeNotifier {
       value ? 'true' : 'false',
     );
     await AndroidPlatformSecurityBridge.setFlagSecure(value);
+    notifyListeners();
+  }
+
+  void setRefreshPreset(DashboardRefreshPreset preset) {
+    if (_refreshPreset == preset) return;
+    _refreshPreset = preset;
+    unawaited(vaultService.setPreference(_prefRefreshPreset, preset.name));
     notifyListeners();
   }
 }

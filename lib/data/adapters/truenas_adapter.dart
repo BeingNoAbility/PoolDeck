@@ -65,6 +65,10 @@ abstract interface class TrueNasAdapter {
   /// Fetches all disks enriched with unused flags and optional temperatures.
   Future<List<DiskDto>> fetchDisks();
 
+  /// Lazily fetches 24h temperature aggregates (`disk.temperature_agg`) and
+  /// thermal alerts (`disk.temperature_alerts`) for a single physical drive.
+  Future<DiskThermalStatsDto?> fetchDiskThermalStats(String diskName);
+
   Future<List<DatasetDto>> fetchDatasets();
 
   Future<List<SmbShareDto>> fetchSmbShares();
@@ -261,6 +265,11 @@ abstract interface class TrueNasAdapter {
 
   Future<SecurityPostureDto> fetchSecurityPosture();
 
+  /// Lazily fetches extended read-only system audit telemetry (`certificate.query`,
+  /// `system.general.config`, `alertservice.query`, `interface.query`, `cronjob.query`,
+  /// `initshutdownscript.query`, `sharing.nfs.query`) for Config Vault deep checks.
+  Future<DeepAuditContextDto> fetchDeepAuditContext();
+
   // --- v0.5 Real-Time System Pulse ---
 
   /// Fetches recent CPU, Memory/ZFS ARC, and Network interface telemetry via
@@ -318,6 +327,15 @@ abstract interface class TrueNasAdapter {
   });
 
   Stream<TrueNasJobProgress> convertAppToCustom(String appName);
+
+  /// Fetches the live configuration map for an installed app (`app.config`).
+  Future<Map<String, dynamic>> fetchAppConfig(String appName);
+
+  /// Updates an installed app's configuration or Custom Compose YAML (`app.update`).
+  Stream<TrueNasJobProgress> updateAppConfig({
+    required String appName,
+    required Map<String, dynamic> payload,
+  });
 
   Future<List<OutdatedAppImageDto>> fetchOutdatedAppImages(String appName);
 

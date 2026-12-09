@@ -213,12 +213,14 @@ class HealthStatusBanner extends StatelessWidget {
     required this.alertCount,
     this.hasNoPools = false,
     this.trailing,
+    this.onTapAlerts,
   });
 
   final OverallHealthLevel level;
   final int alertCount;
   final bool hasNoPools;
   final Widget? trailing;
+  final VoidCallback? onTapAlerts;
 
   @override
   Widget build(BuildContext context) {
@@ -260,23 +262,10 @@ class HealthStatusBanner extends StatelessWidget {
         ),
     };
 
-    return Container(
+    final canTapAlerts = onTapAlerts != null && alertCount > 0;
+
+    final innerContent = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [gradStart, gradEnd],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: [
-          BoxShadow(
-            color: gradStart.withValues(alpha: 0.24),
-            blurRadius: 22,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
       child: Row(
         children: [
           Container(
@@ -296,13 +285,49 @@ class HealthStatusBanner extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  title,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.1,
-                  ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      title,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.1,
+                      ),
+                    ),
+                    if (canTapAlerts)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.22),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              isZh ? '点击查看提醒' : 'View alerts',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(width: 2),
+                            const Icon(
+                              Icons.chevron_right_rounded,
+                              size: 14,
+                              color: Colors.white,
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
                 ),
                 const SizedBox(height: 4),
                 Text(
@@ -339,6 +364,35 @@ class HealthStatusBanner extends StatelessWidget {
           ],
         ],
       ),
+    );
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [gradStart, gradEnd],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [
+          BoxShadow(
+            color: gradStart.withValues(alpha: 0.24),
+            blurRadius: 22,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: canTapAlerts
+          ? Material(
+              color: Colors.transparent,
+              child: InkWell(
+                key: const Key('health_status_banner_alerts_tap'),
+                borderRadius: BorderRadius.circular(22),
+                onTap: onTapAlerts,
+                child: innerContent,
+              ),
+            )
+          : innerContent,
     );
   }
 }
@@ -495,6 +549,27 @@ class TofuTrustDialog extends StatelessWidget {
 
   bool get isMismatch => previousFingerprint != null;
 
+  /// Formats a colon-delimited SHA-256 hex fingerprint onto clean 8-byte lines
+  /// (`AA:BB:CC:DD:EE:FF:00:11`) so a single hex byte is never split mid-pair
+  /// across wrapped lines.
+  static String formatFingerprintLines(
+    String fingerprint, {
+    int pairsPerLine = 8,
+  }) {
+    final trimmed = fingerprint.trim();
+    if (!trimmed.contains(':')) return trimmed;
+    final parts = trimmed.split(':').where((p) => p.isNotEmpty).toList();
+    if (parts.length <= pairsPerLine) return parts.join(':');
+    final lines = <String>[];
+    for (var i = 0; i < parts.length; i += pairsPerLine) {
+      final end = (i + pairsPerLine < parts.length)
+          ? i + pairsPerLine
+          : parts.length;
+      lines.add(parts.sublist(i, end).join(':'));
+    }
+    return lines.join('\n');
+  }
+
   String _fmtDate(DateTime dt) {
     final l = dt.toLocal();
     String two(int n) => n.toString().padLeft(2, '0');
@@ -625,11 +700,12 @@ class TofuTrustDialog extends StatelessWidget {
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: SelectableText(
-                    previousFingerprint!,
+                    formatFingerprintLines(previousFingerprint!),
                     style: const TextStyle(
                       fontFamily: 'monospace',
                       fontFamilyFallback: ['Roboto', 'DejaVu Sans Mono', 'sans-serif'],
                       fontSize: 11.5,
+                      height: 1.45,
                     ),
                   ),
                 ),
@@ -659,11 +735,12 @@ class TofuTrustDialog extends StatelessWidget {
                       : null,
                 ),
                 child: SelectableText(
-                  certificate.sha256Fingerprint,
+                  formatFingerprintLines(certificate.sha256Fingerprint),
                   style: const TextStyle(
                     fontFamily: 'monospace',
                     fontFamilyFallback: ['Roboto', 'DejaVu Sans Mono', 'sans-serif'],
                     fontSize: 11.5,
+                    height: 1.45,
                   ),
                 ),
               ),

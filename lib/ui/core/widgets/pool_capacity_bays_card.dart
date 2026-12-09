@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -10,8 +11,11 @@ import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/m3_wizards.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/zh_plan_localizer.dart';
+import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:provider/provider.dart';
 
 /// Smooth animated circular capacity gauge for a ZFS storage pool.
 class PoolCapacityRing extends StatelessWidget {
@@ -510,65 +514,86 @@ class PoolCapacityAndBaysCard extends StatelessWidget {
             ),
           ],
           if (bays.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            const Divider(height: 1),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Icon(
-                  Icons.dns_outlined,
-                  size: 15,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  l10n.poolBaysSectionLabel(bays.length),
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            if (compact)
-              SizedBox(
-                height: showTechnicalDetails ? 124 : 108,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: bays.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 8),
-                  itemBuilder: (context, index) => SizedBox(
-                    width: 172,
-                    child: _DriveBaySlot(
-                      bay: bays[index],
-                      showTechnicalDetails: showTechnicalDetails,
-                    ),
-                  ),
-                ),
-              )
-            else
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final slotWidth = constraints.maxWidth < 410
-                      ? (constraints.maxWidth - 10) / 2
-                      : 196.0;
-                  return Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: [
-                      for (final bay in bays)
-                        SizedBox(
-                          width: math.min(slotWidth, constraints.maxWidth),
-                          child: _DriveBaySlot(
-                            bay: bay,
-                            showTechnicalDetails: showTechnicalDetails,
+            const SizedBox(height: 14),
+            Builder(
+              builder: (context) {
+                var maxTemp = 0;
+                var totalIoErrors = 0;
+                var hasIssue = isFaulted || isDegraded || faultyCandidates.isNotEmpty;
+                for (final b in bays) {
+                  final t = b.disk?.temperatureCelsius ?? 0;
+                  if (t > maxTemp) maxTemp = t;
+                  final errs = b.readErrors + b.writeErrors + b.checksumErrors;
+                  totalIoErrors += errs;
+                  if (b.needsReplacement ||
+                      b.status != 'ONLINE' ||
+                      errs > 0 ||
+                      t >= 52) {
+                    hasIssue = true;
+                  }
+                }
+                final summaryParts = <String>[
+                  if (maxTemp > 0)
+                    (isZh ? '最高 $maxTemp°C' : 'Peak $maxTemp°C'),
+                  if (totalIoErrors > 0)
+                    (isZh ? '$totalIoErrors 项 I/O 错误' : '$totalIoErrors I/O errors')
+                  else
+                    (isZh ? '0 错误' : '0 errors'),
+                ];
+                return PoolDeckCollapsibleCard(
+                  headerKey: Key('pool_bays_collapsible_${pool.dto.name}'),
+                  embedded: true,
+                  title: l10n.poolBaysSectionLabel(bays.length),
+                  summaryText: summaryParts.join(' • '),
+                  leadingIcon: Icons.dns_outlined,
+                  accentColor: hasIssue
+                      ? (isFaulted ? colors.critical : colors.attention)
+                      : colors.healthy,
+                  // L2 folding rule: auto-expand on any issue or small <=4 bay pools;
+                  // collapse healthy high-bay arrays (e.g. 8-14 drives) into a clean summary bar.
+                  initiallyExpanded: hasIssue || bays.length <= 4,
+                  child: compact
+                      ? SizedBox(
+                          height: showTechnicalDetails ? 124 : 108,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: bays.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(width: 8),
+                            itemBuilder: (context, index) => SizedBox(
+                              width: 172,
+                              child: _DriveBaySlot(
+                                bay: bays[index],
+                                showTechnicalDetails: showTechnicalDetails,
+                              ),
+                            ),
                           ),
+                        )
+                      : LayoutBuilder(
+                          builder: (context, constraints) {
+                            final slotWidth = constraints.maxWidth < 410
+                                ? (constraints.maxWidth - 10) / 2
+                                : 196.0;
+                            return Wrap(
+                              spacing: 10,
+                              runSpacing: 10,
+                              children: [
+                                for (final bay in bays)
+                                  SizedBox(
+                                    width:
+                                        math.min(slotWidth, constraints.maxWidth),
+                                    child: _DriveBaySlot(
+                                      bay: bay,
+                                      showTechnicalDetails: showTechnicalDetails,
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
                         ),
-                    ],
-                  );
-                },
-              ),
+                );
+              },
+            ),
           ],
           for (final faulty in faultyCandidates) ...[
             const SizedBox(height: 14),
@@ -931,61 +956,290 @@ void _showDriveBayDetailModal(
   required _PoolBayEntry bay,
   required String roleLabel,
 }) {
-  final isZh = Localizations.localeOf(context).languageCode == 'zh';
-  final disk = bay.disk;
-  final theme = Theme.of(context);
-  final colors = context.semanticColors;
-
-  Widget row(String label, String value, {bool mono = false, bool copyable = false}) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 110,
-            child: Text(
-              label,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-          Expanded(
-            child: SelectableText(
-              value,
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontWeight: FontWeight.w700,
-                fontFamily: mono ? 'monospace' : null,
-                fontFamilyFallback: mono ? kPoolDeckMonoFontFallback : null,
-              ),
-            ),
-          ),
-          if (copyable && value.isNotEmpty && value != '—')
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-              tooltip: isZh ? '复制' : 'Copy',
-              icon: const Icon(Icons.copy_rounded, size: 15),
-              onPressed: () => Clipboard.setData(ClipboardData(text: value)),
-            ),
-        ],
-      ),
-    );
-  }
-
   showDialog<void>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      key: Key('drive_bay_detail_dialog_${bay.deviceName}'),
+    builder: (_) => _DriveHardwareDetailDialog(
+      deviceName: bay.deviceName,
+      disk: bay.disk,
+      roleLabel: roleLabel,
+      status: bay.status,
+      needsReplacement: bay.needsReplacement,
+      readErrors: bay.readErrors,
+      writeErrors: bay.writeErrors,
+      checksumErrors: bay.checksumErrors,
+      showIoErrors: true,
+    ),
+  );
+}
+
+void _showUnusedDriveDetailModal(
+  BuildContext context, {
+  required DiskDto disk,
+  void Function(DiskDto disk)? onWipeDisk,
+}) {
+  final isZh = Localizations.localeOf(context).languageCode == 'zh';
+  showDialog<void>(
+    context: context,
+    builder: (_) => _DriveHardwareDetailDialog(
+      deviceName: disk.name,
+      disk: disk,
+      roleLabel: disk.hasExportedZpool
+          ? (isZh ? '旧池待擦除盘' : 'Exported ZFS Pool Drive')
+          : (isZh ? '空闲待用盘' : 'Unused Standby Drive'),
+      status: disk.hasExportedZpool
+          ? (isZh ? '含旧池签名 (${disk.exportedZpool})' : 'Exported pool (${disk.exportedZpool})')
+          : (isZh ? '待分配' : 'UNASSIGNED'),
+      needsReplacement: false,
+      readErrors: 0,
+      writeErrors: 0,
+      checksumErrors: 0,
+      showIoErrors: false,
+      onWipeDisk: onWipeDisk,
+    ),
+  );
+}
+
+class _DriveHardwareDetailDialog extends StatefulWidget {
+  const _DriveHardwareDetailDialog({
+    required this.deviceName,
+    required this.disk,
+    required this.roleLabel,
+    required this.status,
+    required this.needsReplacement,
+    required this.readErrors,
+    required this.writeErrors,
+    required this.checksumErrors,
+    required this.showIoErrors,
+    this.onWipeDisk,
+  });
+
+  final String deviceName;
+  final DiskDto? disk;
+  final String roleLabel;
+  final String status;
+  final bool needsReplacement;
+  final int readErrors;
+  final int writeErrors;
+  final int checksumErrors;
+  final bool showIoErrors;
+  final void Function(DiskDto disk)? onWipeDisk;
+
+  @override
+  State<_DriveHardwareDetailDialog> createState() =>
+      _DriveHardwareDetailDialogState();
+}
+
+class _DriveHardwareDetailDialogState
+    extends State<_DriveHardwareDetailDialog> {
+  DiskThermalStatsDto? _thermalStats;
+  bool _loadingThermal = false;
+  List<String> _correlatedSystemAlerts = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDiagnostics();
+  }
+
+  void _loadDiagnostics() {
+    DashboardViewModel? vm;
+    try {
+      vm = Provider.of<DashboardViewModel>(context, listen: false);
+    } catch (_) {
+      vm = null;
+    }
+    if (vm == null) return;
+
+    // Correlate active system alerts mentioning this drive name or serial.
+    final alerts = vm.snapshot?.activeAlerts ?? const <AlertDto>[];
+    final devPattern = RegExp(
+      '(^|[^a-zA-Z0-9_])${RegExp.escape(widget.deviceName)}([^a-zA-Z0-9_]|\$)',
+      caseSensitive: false,
+    );
+    final serial = widget.disk?.serial.trim() ?? '';
+    final matched = <String>[];
+    for (final alert in alerts) {
+      final hay = '${alert.formatted} ${alert.klass}';
+      final matchesDev = devPattern.hasMatch(hay);
+      final matchesSerial =
+          serial.length >= 6 && hay.toLowerCase().contains(serial.toLowerCase());
+      if (matchesDev || matchesSerial) {
+        final msg = alert.formatted.trim().isNotEmpty
+            ? alert.formatted.trim()
+            : alert.klass;
+        if (!matched.contains(msg)) matched.add(msg);
+      }
+    }
+    _correlatedSystemAlerts = matched;
+
+    if (!vm.repository.isConnected) return;
+    _loadingThermal = true;
+    unawaited(_fetchThermalStats(vm));
+  }
+
+  Future<void> _fetchThermalStats(DashboardViewModel vm) async {
+    try {
+      final stats = await vm.fetchDiskThermalStats(widget.deviceName);
+      if (!mounted) return;
+      setState(() {
+        _thermalStats = stats;
+        _loadingThermal = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loadingThermal = false;
+      });
+    }
+  }
+
+  String _formatStandby(String raw, bool isZh) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '—';
+    final upper = trimmed.toUpperCase();
+    if (upper == 'ALWAYS ON') {
+      return isZh ? '常开（不自动休眠）' : 'Always On (No spindown)';
+    }
+    final mins = int.tryParse(trimmed);
+    if (mins != null && mins > 0) {
+      return isZh ? '空闲 $mins 分钟后休眠' : 'Standby after $mins min';
+    }
+    return trimmed;
+  }
+
+  String _formatApm(String raw, bool isZh) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '—';
+    final upper = trimmed.toUpperCase();
+    if (upper == 'DISABLED') {
+      return isZh ? '关闭（最高性能）' : 'Disabled (Max performance)';
+    }
+    return trimmed;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final disk = widget.disk;
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+
+    Widget row(
+      String label,
+      String value, {
+      bool mono = false,
+      bool copyable = false,
+    }) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 108,
+              child: Text(
+                label,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            Expanded(
+              child: SelectableText(
+                value,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  fontFamily: mono ? 'monospace' : null,
+                  fontFamilyFallback: mono ? kPoolDeckMonoFontFallback : null,
+                ),
+              ),
+            ),
+            if (copyable && value.isNotEmpty && value != '—')
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                tooltip: isZh ? '复制' : 'Copy',
+                icon: const Icon(Icons.copy_rounded, size: 15),
+                onPressed: () => Clipboard.setData(ClipboardData(text: value)),
+              ),
+          ],
+        ),
+      );
+    }
+
+    Widget tempStatChip(String label, double? value, {Color? accent}) {
+      final fg = accent ?? theme.colorScheme.onSurface;
+      return Expanded(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surfaceContainerHighest
+                .withValues(alpha: 0.45),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: colors.cardBorder),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                value != null ? '${value.toStringAsFixed(1)}°C' : '—',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: fg,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final mediaBusParts = <String>[
+      if (disk != null && disk.type != 'UNKNOWN') disk.type,
+      if (disk != null && disk.bus.isNotEmpty) disk.bus,
+      if (disk != null &&
+          disk.subsystem.isNotEmpty &&
+          disk.subsystem.toLowerCase() != disk.bus.toLowerCase())
+        disk.subsystem.toUpperCase(),
+    ];
+
+    final rpmDisplay = disk == null
+        ? '—'
+        : disk.rotationRate != null
+            ? '${disk.rotationRate} RPM'
+            : (disk.type == 'SSD'
+                ? (isZh ? '固态闪存（无机械马达）' : 'Solid-State (No spindle)')
+                : '—');
+
+    final combinedAlerts = <String>[
+      ...?_thermalStats?.alertMessages,
+      for (final msg in _correlatedSystemAlerts)
+        if (!(_thermalStats?.alertMessages.contains(msg) ?? false)) msg,
+    ];
+
+    final hasPowerMeta = disk != null &&
+        (disk.transferMode.isNotEmpty ||
+            disk.hddStandby.isNotEmpty ||
+            disk.advPowerMgmt.isNotEmpty);
+
+    return AlertDialog(
+      key: Key('drive_bay_detail_dialog_${widget.deviceName}'),
       title: Row(
         children: [
           Icon(
-            bay.needsReplacement
+            widget.needsReplacement
                 ? Icons.disc_full_rounded
                 : Icons.storage_rounded,
-            color: bay.needsReplacement
+            color: widget.needsReplacement
                 ? colors.critical
                 : theme.colorScheme.primary,
           ),
@@ -993,64 +1247,312 @@ void _showDriveBayDetailModal(
           Expanded(
             child: Text(
               isZh
-                  ? '硬盘硬件详情：${bay.deviceName}'
-                  : 'Drive Hardware Details: ${bay.deviceName}',
+                  ? '硬盘硬件详情：${widget.deviceName}'
+                  : 'Drive Hardware Details: ${widget.deviceName}',
             ),
           ),
         ],
       ),
       content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 440),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            row(isZh ? '盘位角色' : 'Vdev Role', roleLabel),
-            row(isZh ? '运行状态' : 'ZFS Status', bay.status),
-            row(
-              isZh ? '硬盘型号' : 'Model',
-              (disk != null && disk.model.isNotEmpty) ? disk.model : '—',
-            ),
-            row(
-              isZh ? '完整序列号' : 'Full Serial',
-              (disk != null && disk.serial.isNotEmpty) ? disk.serial : '—',
-              mono: true,
-              copyable: true,
-            ),
-            row(
-              isZh ? '介质与总线' : 'Media / Bus',
-              disk != null
-                  ? '${disk.type}${disk.bus.isNotEmpty ? ' • ${disk.bus}' : ''}'
-                  : '—',
-            ),
-            row(
-              isZh ? '物理容量' : 'Capacity',
-              (disk != null && disk.sizeBytes > 0)
-                  ? PoolDeckFormatters.formatBytes(disk.sizeBytes)
-                  : '—',
-            ),
-            row(
-              isZh ? '当前温度' : 'Temperature',
-              disk?.temperatureCelsius != null
-                  ? '${disk!.temperatureCelsius}°C'
-                  : (isZh ? '暂无传感器读数' : 'N/A'),
-            ),
-            row(
-              isZh ? 'I/O 校验错误' : 'ZFS I/O Errors',
-              'Read: ${bay.readErrors}  •  Write: ${bay.writeErrors}  •  Checksum: ${bay.checksumErrors}',
-              mono: true,
-            ),
-          ],
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              row(isZh ? '盘位角色' : 'Vdev Role', widget.roleLabel),
+              row(
+                isZh ? '运行状态' : 'ZFS Status',
+                PoolDeckZhLocalizer.localizeDiskStatus(
+                  widget.status,
+                  isZh: isZh,
+                ),
+              ),
+              row(
+                isZh ? '硬盘型号' : 'Model',
+                (disk != null && disk.model.isNotEmpty) ? disk.model : '—',
+              ),
+              row(
+                isZh ? '完整序列号' : 'Full Serial',
+                (disk != null && disk.serial.isNotEmpty) ? disk.serial : '—',
+                mono: true,
+                copyable: true,
+              ),
+              row(
+                isZh ? '介质与总线' : 'Media / Bus',
+                mediaBusParts.isNotEmpty ? mediaBusParts.join(' • ') : '—',
+              ),
+              row(isZh ? '标称转速' : 'Spindle RPM', rpmDisplay),
+              row(
+                isZh ? '物理容量' : 'Capacity',
+                (disk != null && disk.sizeBytes > 0)
+                    ? PoolDeckFormatters.formatBytes(disk.sizeBytes)
+                    : '—',
+              ),
+              row(
+                isZh ? '当前温度' : 'Temperature',
+                disk?.temperatureCelsius != null
+                    ? '${disk!.temperatureCelsius}°C'
+                    : (isZh ? '暂无传感器读数' : 'N/A'),
+              ),
+              if (widget.showIoErrors)
+                row(
+                  isZh ? 'I/O 校验错误' : 'ZFS I/O Errors',
+                  'Read: ${widget.readErrors}  •  Write: ${widget.writeErrors}  •  Checksum: ${widget.checksumErrors}',
+                  mono: true,
+                ),
+              if (hasPowerMeta) ...[
+                const SizedBox(height: 8),
+                Divider(height: 1, color: colors.cardBorder),
+                const SizedBox(height: 8),
+                Text(
+                  isZh ? '电源与总线策略' : 'Power & Bus Policy',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: theme.colorScheme.primary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                if (disk.transferMode.isNotEmpty)
+                  row(isZh ? '传输模式' : 'Transfer Mode', disk.transferMode),
+                if (disk.hddStandby.isNotEmpty)
+                  row(
+                    isZh ? '待机休眠' : 'HDD Standby',
+                    _formatStandby(disk.hddStandby, isZh),
+                  ),
+                if (disk.advPowerMgmt.isNotEmpty)
+                  row(
+                    isZh ? '高级电源管理' : 'Adv. Power Mgmt',
+                    _formatApm(disk.advPowerMgmt, isZh),
+                  ),
+              ],
+              const SizedBox(height: 10),
+              Divider(height: 1, color: colors.cardBorder),
+              const SizedBox(height: 10),
+              SizedBox(
+                key: const Key('drive_thermal_stats_section'),
+                width: double.infinity,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isZh
+                          ? '24 小时温控统计（disk.temperature_agg）'
+                          : '24-Hour Thermal Telemetry',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: theme.colorScheme.primary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (_thermalStats != null && _thermalStats!.hasRange)
+                      Row(
+                        children: [
+                          tempStatChip(
+                            isZh ? '24h 最低' : '24h Min',
+                            _thermalStats!.minC,
+                            accent: colors.healthy,
+                          ),
+                          const SizedBox(width: 8),
+                          tempStatChip(
+                            isZh ? '24h 均值' : '24h Avg',
+                            _thermalStats!.avgC,
+                          ),
+                          const SizedBox(width: 8),
+                          tempStatChip(
+                            isZh ? '24h 峰值' : '24h Peak',
+                            _thermalStats!.maxC,
+                            accent: (_thermalStats!.maxC ?? 0) >= 50
+                                ? colors.critical
+                                : (_thermalStats!.maxC ?? 0) >= 45
+                                    ? colors.attention
+                                    : null,
+                          ),
+                        ],
+                      )
+                    else if (_loadingThermal)
+                      Text(
+                        isZh
+                            ? '正在读取 24 小时温度趋势…'
+                            : 'Fetching 24h temperature history…',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      )
+                    else
+                      Text(
+                        isZh
+                            ? '暂无 24 小时温度区间记录（虚拟盘、USB 盘或刚开机设备可能未产出温控采样）。'
+                            : 'No 24h temperature aggregate recorded yet (virtual/USB drives or recently booted hosts may lack samples).',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (combinedAlerts.isNotEmpty)
+                Container(
+                  key: const Key('drive_detail_alerts_banner'),
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: colors.attentionContainer.withValues(alpha: 0.72),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: colors.attention.withValues(alpha: 0.55),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.thermostat_rounded,
+                            size: 16,
+                            color: colors.attention,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            isZh
+                                ? '关联硬件与温控告警 (${combinedAlerts.length})'
+                                : 'Correlated Drive Alerts (${combinedAlerts.length})',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: colors.attention,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      for (final msg in combinedAlerts)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 3),
+                          child: Text(
+                            '• $msg',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ),
+                    ],
+                  ),
+                )
+              else
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: colors.healthyContainer.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: colors.healthy.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.verified_outlined,
+                            size: 16,
+                            color: colors.healthy,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              isZh
+                                  ? '当前无该硬盘的温控或硬件异常告警'
+                                  : 'No active thermal or hardware alerts for this drive',
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: colors.healthy,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        isZh
+                            ? '说明：TrueNAS 25.10 已由系统告警引擎与 Netdata 自动托管硬盘健康监测（不再提供旧版手动 SMART 任务列表），一旦出现坏道或过温会立即推送至提醒中心。'
+                            : 'Note: TrueNAS 25.10 delegates continuous drive health monitoring to its built-in alert engine & Netdata (legacy manual SMART task lists were retired).',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (widget.onWipeDisk != null && disk != null) ...[
+                const SizedBox(height: 12),
+                PoolDeckCollapsibleCard(
+                  key: Key('drive_detail_advanced_${widget.deviceName}'),
+                  headerKey:
+                      Key('drive_detail_advanced_header_${widget.deviceName}'),
+                  leadingIcon: Icons.build_circle_outlined,
+                  accentColor: colors.attention,
+                  accentBackgroundColor: colors.attentionContainer,
+                  title: isZh ? '高级维护' : 'Advanced Maintenance',
+                  subtitle: isZh
+                      ? '仅在准备重用旧盘或清理残留分区表时使用'
+                      : 'Only needed when repurposing drives with leftover partitions',
+                  initiallyExpanded: false,
+                  embedded: true,
+                  headerPadding: const EdgeInsets.all(12),
+                  contentPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isZh
+                            ? '快速擦除会清空该空闲盘的分区表与旧 ZFS 池签名，随后即可纳入新建存储池。执行前仍需经过操作确认清单。'
+                            : 'Quick Wipe clears partition tables and leftover ZFS labels on this unused drive so it can join a new pool. Requires Dry-Run confirmation.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        key: Key('wipe_unused_disk_detail_${widget.deviceName}'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: colors.attention,
+                          side: BorderSide(
+                            color: colors.attention.withValues(alpha: 0.65),
+                          ),
+                        ),
+                        onPressed: () {
+                          Navigator.of(context).pop();
+                          widget.onWipeDisk!(disk);
+                        },
+                        icon: const Icon(
+                          Icons.cleaning_services_outlined,
+                          size: 16,
+                        ),
+                        label: Text(
+                          isZh
+                              ? '快速擦除此空闲盘（清除分区/旧签名）'
+                              : 'Quick Wipe Unused Drive',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
       actions: [
         FilledButton(
-          onPressed: () => Navigator.of(ctx).pop(),
+          onPressed: () => Navigator.of(context).pop(),
           child: Text(isZh ? '关闭' : 'Close'),
         ),
       ],
-    ),
-  );
+    );
+  }
 }
 
 /// Dedicated bay tray for unassigned / standby physical drives ready for pool
@@ -1127,111 +1629,133 @@ class UnusedDriveBaysTray extends StatelessWidget {
             runSpacing: 10,
             children: [
               for (final disk in unusedDisks)
-                Container(
-                  width: compact ? 150 : 168,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.baySurface,
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    key: Key('unused_disk_slot_${disk.name}'),
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: colors.cardBorder,
+                    onTap: () => _showUnusedDriveDetailModal(
+                      context,
+                      disk: disk,
+                      onWipeDisk: onWipeDisk,
                     ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                    child: Container(
+                      width: compact ? 150 : 168,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.baySurface,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: disk.hasExportedZpool
+                              ? colors.attention.withValues(alpha: 0.55)
+                              : colors.cardBorder,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              color: colors.healthy,
-                              shape: BoxShape.circle,
+                          Row(
+                            children: [
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: disk.hasExportedZpool
+                                      ? colors.attention
+                                      : colors.healthy,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  disk.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.labelLarge?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              if (disk.temperatureCelsius != null)
+                                Text(
+                                  '${disk.temperatureCelsius}°C',
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            '${PoolDeckFormatters.formatBytes(disk.sizeBytes)}${disk.type != 'UNKNOWN' ? ' • ${disk.type}' : ''}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              disk.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelLarge?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
+                          const SizedBox(height: 2),
+                          Text(
+                            disk.hasExportedZpool
+                                ? (Localizations.localeOf(context).languageCode ==
+                                        'zh'
+                                    ? '旧 ZFS 池（${disk.exportedZpool}）· 需先擦除'
+                                    : 'Old ZFS pool (${disk.exportedZpool}) • Wipe first')
+                                : '${l10n.driveStatusUnused} • ${PoolDeckFormatters.shortSerial(disk.serial)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontSize: 10.5,
+                              color: disk.hasExportedZpool
+                                  ? colors.attention
+                                  : theme.colorScheme.onSurfaceVariant,
+                              fontWeight: disk.hasExportedZpool
+                                  ? FontWeight.w700
+                                  : FontWeight.normal,
                             ),
                           ),
-                          if (disk.temperatureCelsius != null)
-                            Text(
-                              '${disk.temperatureCelsius}°C',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
+                          // Only surface the inline yellow wipe button when the
+                          // drive actually carries a stale exported ZFS pool
+                          // signature. Clean blank drives stay calm and offer
+                          // Quick Wipe inside the collapsed "Advanced
+                          // Maintenance" section of Drive Hardware Details.
+                          if (onWipeDisk != null && disk.hasExportedZpool) ...[
+                            const SizedBox(height: 6),
+                            SizedBox(
+                              width: double.infinity,
+                              child: TextButton.icon(
+                                key: Key('wipe_unused_disk_${disk.name}'),
+                                style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 6),
+                                  foregroundColor: colors.attention,
+                                ),
+                                onPressed: () => onWipeDisk!(disk),
+                                icon: const Icon(
+                                  Icons.cleaning_services_outlined,
+                                  size: 13,
+                                ),
+                                label: Text(
+                                  Localizations.localeOf(context).languageCode ==
+                                          'zh'
+                                      ? '擦除旧池签名'
+                                      : 'Wipe Old Pool',
+                                  style: const TextStyle(fontSize: 11),
+                                ),
                               ),
                             ),
+                          ],
                         ],
                       ),
-                      const SizedBox(height: 5),
-                      Text(
-                        '${PoolDeckFormatters.formatBytes(disk.sizeBytes)}${disk.type != 'UNKNOWN' ? ' • ${disk.type}' : ''}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        disk.hasExportedZpool
-                            ? (Localizations.localeOf(context).languageCode ==
-                                    'zh'
-                                ? '旧 ZFS 池（${disk.exportedZpool}）· 需先擦除'
-                                : 'Old ZFS pool (${disk.exportedZpool}) • Wipe first')
-                            : '${l10n.driveStatusUnused} • ${PoolDeckFormatters.shortSerial(disk.serial)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontSize: 10.5,
-                          color: disk.hasExportedZpool
-                              ? colors.attention
-                              : theme.colorScheme.onSurfaceVariant,
-                          fontWeight: disk.hasExportedZpool
-                              ? FontWeight.w700
-                              : FontWeight.normal,
-                        ),
-                      ),
-                      if (onWipeDisk != null) ...[
-                        const SizedBox(height: 6),
-                        SizedBox(
-                          width: double.infinity,
-                          child: TextButton.icon(
-                            key: Key('wipe_unused_disk_${disk.name}'),
-                            style: TextButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(horizontal: 6),
-                              foregroundColor: colors.attention,
-                            ),
-                            onPressed: () => onWipeDisk!(disk),
-                            icon: const Icon(
-                              Icons.cleaning_services_outlined,
-                              size: 13,
-                            ),
-                            label: Text(
-                              Localizations.localeOf(context).languageCode ==
-                                      'zh'
-                                  ? '快速擦除'
-                                  : 'Quick Wipe',
-                              style: const TextStyle(fontSize: 11),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
+                    ),
                   ),
                 ),
             ],

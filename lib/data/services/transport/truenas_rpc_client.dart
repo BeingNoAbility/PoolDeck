@@ -125,6 +125,8 @@ class TrueNasRpcClient {
     'disk.details',
     'disk.get_unused',
     'disk.temperatures',
+    'disk.temperature_agg',
+    'disk.temperature_alerts',
     'pool.dataset.query',
     'sharing.smb.query',
     'filesystem.getacl',
@@ -135,6 +137,7 @@ class TrueNasRpcClient {
     'docker.config',
     'docker.status',
     'app.query',
+    'app.config',
     'app.used_ports',
     'app.container_ids',
     'app.available',
@@ -154,6 +157,14 @@ class TrueNasRpcClient {
     'ssh.config',
     'reporting.graphs',
     'reporting.get_data',
+    // v0.7 Deep Security & Custom Configuration Audit (strictly read-only)
+    'certificate.query',
+    'system.general.config',
+    'alertservice.query',
+    'interface.query',
+    'cronjob.query',
+    'initshutdownscript.query',
+    'sharing.nfs.query',
   };
 
   /// Verifies [method] (and optional [params]) is allowed under the current

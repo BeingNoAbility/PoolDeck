@@ -203,13 +203,13 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingRemoteHostLabel.
   ///
   /// In en, this message translates to:
-  /// **'Remote Address (Optional — Tailscale / Domain)'**
+  /// **'Remote Address (Optional — VPN IP / Domain / DDNS)'**
   String get onboardingRemoteHostLabel;
 
   /// No description provided for @onboardingRemoteHostHint.
   ///
   /// In en, this message translates to:
-  /// **'e.g. nas.tailxxxx.ts.net'**
+  /// **'e.g. 100.x.x.x or nas.example.com:8443'**
   String get onboardingRemoteHostHint;
 
   /// No description provided for @onboardingUseHttps.
@@ -1235,13 +1235,13 @@ abstract class AppLocalizations {
   /// No description provided for @appsRemoteHeroTitle.
   ///
   /// In en, this message translates to:
-  /// **'Remote Access Anywhere (Tailscale)'**
+  /// **'Encrypted Remote Access Anywhere'**
   String get appsRemoteHeroTitle;
 
   /// No description provided for @appsRemoteHeroSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'End-to-end encrypted P2P Mesh VPN with zero cloud relay cost. PoolDeck automatically switches from LAN to Tailscale when you leave home.'**
+  /// **'Reach your NAS securely outside home via Tailscale, ZeroTier, WireGuard, or your own domain with automatic LAN/Remote failover.'**
   String get appsRemoteHeroSubtitle;
 
   /// No description provided for @appsRemoteConfiguredBadge.
@@ -1253,7 +1253,7 @@ abstract class AppLocalizations {
   /// No description provided for @appsRemoteSetupAction.
   ///
   /// In en, this message translates to:
-  /// **'Configure Tailscale Remote'**
+  /// **'Configure Remote Access'**
   String get appsRemoteSetupAction;
 
   /// No description provided for @appsRemoteManageAction.
@@ -1487,7 +1487,7 @@ abstract class AppLocalizations {
   /// No description provided for @loginModeFullAdminDesc.
   ///
   /// In en, this message translates to:
-  /// **'Enable pool, space, snapshot, disk swap, and app wizards (every write still shows Dry-Run Preview).'**
+  /// **'Enable pool, space, snapshot, disk swap, and app wizards (every write still shows an action preview confirmation).'**
   String get loginModeFullAdminDesc;
 
   /// No description provided for @readOnlyBadgeClient.
@@ -1523,7 +1523,7 @@ abstract class AppLocalizations {
   /// No description provided for @readOnlyUnlockDialogBody.
   ///
   /// In en, this message translates to:
-  /// **'You are currently in Read-Only Inspection Mode. Unlocking enables guided write operations (every write still requires Dry-Run confirmation).'**
+  /// **'You are currently in Read-Only Inspection Mode. Unlocking enables guided write operations (every write still requires action preview confirmation).'**
   String get readOnlyUnlockDialogBody;
 
   /// No description provided for @readOnlyBlockedTooltip.
@@ -1643,7 +1643,7 @@ abstract class AppLocalizations {
   /// No description provided for @navCloudServices.
   ///
   /// In en, this message translates to:
-  /// **'Cloud Services'**
+  /// **'App Center'**
   String get navCloudServices;
 
   /// No description provided for @catAllInstalled.

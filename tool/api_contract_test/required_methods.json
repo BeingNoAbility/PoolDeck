@@ -89,6 +89,17 @@
     { "name": "filesystem.put", "milestone": "v0.6" },
     { "name": "filesystem.mkdir", "milestone": "v0.6" },
     { "name": "filesystem.stat", "milestone": "v0.6" },
-    { "name": "pool.snapshot.delete", "milestone": "v0.6.1" }
+    { "name": "pool.snapshot.delete", "milestone": "v0.6.1" },
+    { "name": "certificate.query", "milestone": "v0.7" },
+    { "name": "system.general.config", "milestone": "v0.7" },
+    { "name": "alertservice.query", "milestone": "v0.7" },
+    { "name": "interface.query", "milestone": "v0.7" },
+    { "name": "cronjob.query", "milestone": "v0.7" },
+    { "name": "initshutdownscript.query", "milestone": "v0.7" },
+    { "name": "sharing.nfs.query", "milestone": "v0.7" },
+    { "name": "app.config", "milestone": "v0.7" },
+    { "name": "app.update", "milestone": "v0.7" },
+    { "name": "disk.temperature_agg", "milestone": "v0.7" },
+    { "name": "disk.temperature_alerts", "milestone": "v0.7" }
   ]
 }

@@ -1,6 +1,7 @@
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/guardrails/guardrail_evaluator.dart';
+import 'package:pooldeck/domain/models/domain_messages.dart';
 import 'package:pooldeck/domain/use_cases/share_space_use_case.dart';
 
 enum OverallHealthLevel {
@@ -292,6 +293,30 @@ class SharedSpaceViewItem {
   }
 }
 
+/// Hierarchical ZFS dataset node for true parent-child collapsible tree views,
+/// pairing each dataset with its child datasets and subdirectory SMB shares.
+class DatasetTreeNode {
+  const DatasetTreeNode({
+    required this.space,
+    this.children = const [],
+    this.subdirectoryShares = const [],
+  });
+
+  final DatasetSpaceSummary space;
+  final List<DatasetTreeNode> children;
+  final List<SmbShareDto> subdirectoryShares;
+
+  bool get hasExpandableChildren =>
+      children.isNotEmpty || subdirectoryShares.isNotEmpty;
+
+  int get totalDescendantCount => children.fold<int>(
+        children.length,
+        (sum, child) => sum + child.totalDescendantCount,
+      );
+
+  bool get isSystemInternal => isSystemInternalDatasetName(space.dataset.name);
+}
+
 class DashboardSnapshot {
   const DashboardSnapshot({
     required this.serverProfile,
@@ -408,6 +433,57 @@ class DashboardSnapshot {
       }
     }
     return items;
+  }
+
+  /// True parent-child ZFS dataset hierarchy split into user datasets and
+  /// system-internal datasets (`ix-apps`, `.system`, etc.) so All-Datasets views
+  /// render clean nested collapsible cards instead of flat indented walls.
+  ({List<DatasetTreeNode> userRoots, List<DatasetTreeNode> systemRoots})
+      get datasetTree {
+    final byName = <String, DatasetSpaceSummary>{
+      for (final ds in datasets) ds.dataset.name: ds,
+    };
+    final childMap = <String, List<String>>{};
+    final rootNames = <String>[];
+
+    for (final ds in datasets) {
+      final name = ds.dataset.name;
+      final lastSlash = name.lastIndexOf('/');
+      final parentName = lastSlash > 0 ? name.substring(0, lastSlash) : null;
+      if (parentName != null && byName.containsKey(parentName)) {
+        childMap.putIfAbsent(parentName, () => []).add(name);
+      } else {
+        rootNames.add(name);
+      }
+    }
+
+    DatasetTreeNode buildNode(String name) {
+      final ds = byName[name]!;
+      final childNames = [...(childMap[name] ?? const <String>[])]..sort();
+      final dsMount = SharedSpaceViewItem.normalizePath(ds.dataset.mountpoint);
+      final subShares = ds.effectiveSmbShares.where((s) {
+        final p = SharedSpaceViewItem.normalizePath(s.path);
+        return dsMount.isNotEmpty && p != dsMount && p.startsWith('$dsMount/');
+      }).toList(growable: false);
+      return DatasetTreeNode(
+        space: ds,
+        children: childNames.map(buildNode).toList(growable: false),
+        subdirectoryShares: subShares,
+      );
+    }
+
+    rootNames.sort();
+    final userRoots = <DatasetTreeNode>[];
+    final systemRoots = <DatasetTreeNode>[];
+    for (final r in rootNames) {
+      final node = buildNode(r);
+      if (node.isSystemInternal) {
+        systemRoots.add(node);
+      } else {
+        userRoots.add(node);
+      }
+    }
+    return (userRoots: userRoots, systemRoots: systemRoots);
   }
 
   /// Non-admin, non-privileged local SMB family members ready for permission assignment.

@@ -150,7 +150,32 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
               isDense: true,
               labelText: isZh ? '可选：国内镜像加速前缀（对下方订阅生效）' : 'Optional Mirror Prefix (applied to ZIP URL)',
               hintText: 'https://gh-proxy.com/',
+              helperText: isZh
+                  ? '示例格式：https://gh-proxy.com/ 或自建加速前缀（必须以 https:// 开头并以 / 结尾，会自动拼接在 GitHub ZIP 地址前）。'
+                  : 'Example: https://gh-proxy.com/ (must start with https:// and end with /; prepended to GitHub ZIP URLs).',
+              helperMaxLines: 2,
               border: const OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: Theme.of(context)
+                  .colorScheme
+                  .surfaceContainerHighest
+                  .withValues(alpha: 0.45),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              isZh
+                  ? '提示：上述前缀仅加速拉取商店 ZIP 清单；若安装应用时 Docker 镜像拉取缓慢或超时，请在 TrueNAS 主机或路由器网络环境配置 Docker 镜像加速/代理。'
+                  : 'Tip: The mirror prefix speeds up store ZIP downloads only. If Docker image pulls time out during install, configure a proxy or registry mirror on your TrueNAS host/router.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontSize: 11.5,
+                  ),
             ),
           ),
           if (_error != null) ...[

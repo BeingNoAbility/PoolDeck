@@ -11,8 +11,8 @@ It brings a clean, warm, plain-language personal cloud experience to TrueNAS —
 ## Why PoolDeck?
 
 - **100% Vanilla TrueNAS, Zero OS Modification**: Communicates exclusively through TrueNAS's official JSON-RPC 2.0 WebSocket API (`/api/current`). You can apply official TrueNAS updates at any time and switch back to the native TrueNAS WebUI in one click.
-- **100% Local-First & Private**: Connects directly over your LAN (with mDNS discovery and TOFU SHA-256 self-signed TLS certificate pinning) and switches seamlessly to your own remote endpoint (such as Tailscale or a custom-port domain). Zero telemetry, zero cloud lock-in, and zero silent external network requests.
-- **Safe by Default**: Starts in **Read-Only Inspection Mode** (transport-layer RPC write lock with zero API keys minted), supports TrueNAS `READONLY_ADMIN` accounts, and shows a transparent **Action Preview (Dry-Run)** before every write.
+- **100% Local-First & Private**: Connects directly over your LAN (with mDNS discovery and TOFU SHA-256 self-signed TLS certificate pinning) and switches seamlessly to your own remote endpoint (Tailscale, ZeroTier, WireGuard, DDNS, or custom-port domain). Zero telemetry, zero cloud lock-in, and zero silent external network requests.
+- **Safe by Default & Decoupled Credentials**: Starts in **Read-Only Inspection Mode** (transport-layer RPC write lock with zero API keys minted), supports TrueNAS `READONLY_ADMIN` accounts, lets you freely choose how credentials are stored (revocable Device API Key, OS Keychain password with zero NAS writes, or volatile session-only), and shows a transparent **Action Preview (Dry-Run)** before every write.
 - **Built for Both Newcomers and Veterans**: Plain-language everyday workflows by default, paired with automatic **Read-Only Guardrails** over complex native ACLs or advanced ZFS topologies, plus a 1-click **Technical Details** toggle for power users.
 - **Native Cross-Platform UX**: Dedicated high-density Desktop layouts (**Linux / Windows / macOS**) and thumb-friendly Mobile layouts (**Android**), built with Flutter.
 
@@ -31,12 +31,13 @@ It brings a clean, warm, plain-language personal cloud experience to TrueNAS —
 ## Key Features
 
 ### Storage, Health & System Pulse
-- **Visual Pool Capacity & Drive Bays**: Animated circular capacity gauges paired with color-coded drive bay racks (`Data`, `Special`, `L2ARC`, `SLOG`, `Spare`), drive temperatures, hardware detail sheets, and 1-click online **ZFS Scrub**.
+- **Visual Pool Capacity & Drive Bays**: Animated circular capacity gauges paired with collapsible color-coded drive bay racks (`Data`, `Special`, `L2ARC`, `SLOG`, `Spare`), drive temperatures, deep hardware detail sheets (24h min/avg/max thermal stats via `disk.temperature_agg`/`disk.temperature_alerts`, spindle RPM, standby/APM policy, correlated drive alerts), and 1-click online **ZFS Scrub**.
 - **Guided ZFS Pool Wizard**: Smart drive grouping (never mixing HDD and NVMe automatically), clear redundancy explanations, mixed-drive bottleneck calculations with zero-waste recommendations, and old-signature drive wipe (`disk.wipe`).
 - **4-Step Guided Disk Replacement**: Identifies failing drives by **last-6 serial number** (immune to drive-letter drift across reboots), filters replacement candidates by capacity, and guides offline → swap → live ZFS Resilver.
-- **Live System Pulse**: Real-time CPU sparkline, load averages, Memory vs. ZFS ARC breakdown, and active NIC RX/TX throughput (`reporting.get_data`).
+- **Live System Pulse & Configurable Two-Tier Auto-Refresh**: Real-time CPU sparkline, load averages, Memory vs. ZFS ARC breakdown, and active NIC RX/TX throughput (`reporting.get_data`), with 5 persisted refresh presets (Real-Time 5s / Balanced 15s / Eco 30s / Low Power 60s / Manual Only) that pause automatically in the background to save battery and resume on foreground return.
 
 ### Family Shared Spaces, Snapshots & File Browser
+- **Shared-First & Collapsible Dataset Tree**: Displays all SMB shares (including subdirectory shares) flat for 1-click access, or switches to a nested collapsible parent-child **All-Datasets Tree** with automatic isolation of `ix-apps`/`.system` into a collapsed read-only group.
 - **4-in-1 Shared Space Wizard**: Creates an isolated ZFS dataset, applies family Read/Write/Hidden NFSv4 ACLs (preserving system/app ACLs), publishes the SMB share, enables SMB service, and schedules daily snapshots in one step.
 - **Family Connection Cards & 1-Click SMB Mount**: Generates copy-ready Windows/macOS/mobile connection instructions and mounts SMB shares directly on desktop.
 - **Time Machine Snapshots**: Automated snapshot presets, instant manual snapshots, non-destructive **Safe Clone Recovery** (with optional temporary SMB share), strong-confirmation Rollback, and single-snapshot deletion (`pool.snapshot.delete`).
@@ -46,12 +47,12 @@ It brings a clean, warm, plain-language personal cloud experience to TrueNAS —
 - **Curated Home Scenarios**: Guided setup for **Tailscale / ZeroTier** (zero-relay remote access), **Immich / PhotoPrism** (family photos), **Jellyfin** (home theater), **qBittorrent** (downloads), **Syncthing** (including Encrypted Friend Off-site Backup Vaults), **FileBrowser**, and **OpenList**.
 - **TrueNAS Official App Catalog**: Browse and search all official TrueNAS catalog apps with relevance-ranked search, pure-local bilingual category icons, dynamic multi-mount **Additional Storage** (with read-only option), GPU passthrough toggles, upgrade previews, version rollback, and convert-to-custom.
 - **Universal Docker Compose Importer & Community Stores**: Paste any `docker-compose.yml` or subscribe opt-in to `x-casaos` ZIP community stores (zero external sources enabled by default). Automatically adapts paths, checks TrueNAS reserved ports (`22/53/80/139/443/445/5353`), flags privileged/risky containers, and protects complex-ACL datasets from automatic `setacl` via a 3-layer **Dataset Write Policy**.
-- **Real-Time Container Logs**: Stream live container logs (`app.container_log_follow`) with multi-container switching, keyword filtering, pause, and copy.
+- **Online App Config & Real-Time Container Logs**: Inspect live installed app configs (`app.config`, even in Read-Only mode), edit Custom Compose YAML online with security linting and Dry-Run preview (`app.update`), and stream live container logs (`app.container_log_follow`) with multi-container switching, keyword filtering, pause, and copy.
 
 ### Security, Config Vault & Safety Baseline
 - **TOFU TLS Pinning & 2FA**: Pins self-signed TrueNAS certificates by SHA-256 fingerprint (including built-in expired self-signed certs with a friendly notice), detects certificate rotation with side-by-side fingerprint diff, and supports full **2FA (TOTP)** login.
 - **Encrypted Config Vault**: Downloads official TrueNAS configuration backups (`config.save`), encrypts sensitive archives locally with Keychain-backed **AES-256-GCM (`PDV2` with AAD)**, and supports decrypt-on-export to USB / offline storage (including native Android SAF) for cross-device disaster recovery.
-- **Home Safety Baseline & Audit Diff**: 7-item home NAS safety checklist (redundancy, snapshots, Scrub, 2FA, SSH, UPS, updates) plus declarative configuration change history and plain-language local notes.
+- **4-Domain 18-Check Pro Security Audit & Custom Config Diff**: Lazily audits Storage & Hardware, Data Protection & Backup, Identity & Network Security (TLS cert expiry, HTTPS redirect, alert channels, SMB guest exposure, 2FA, SSH hardening), and Apps/VMs/NIC Runtime — presented in compact single-line collapsible rows with per-check persisted "Ignore", plus deep configuration Diff across VMs, NICs, Cron jobs, Init/Shutdown scripts, NFS shares, and Compose images/ports.
 
 ---
 
@@ -75,7 +76,7 @@ Pre-built binaries and `SHA256SUMS.txt` are available on the [GitHub Releases](h
 
 1. **Try Instantly Without a NAS**: Launch PoolDeck and click **Try Built-in Demo NAS** to explore the complete interface, guardrails, App Center, and Time Machine against an embedded local TrueNAS 25.10 simulator.
 2. **Connect to Your TrueNAS**:
-   - Pick your server from LAN auto-discovery or enter its LAN IP/hostname (custom ports like `192.168.1.50:8443` and optional remote Tailscale/domain endpoints like `nas.tailnet.ts.net:28443` are fully preserved).
+   - Pick your server from LAN auto-discovery or enter its LAN IP/hostname (custom ports like `192.168.1.50:8443` and optional remote VPN/domain endpoints like `nas.example.com:28443` are fully preserved).
    - Verify the SHA-256 certificate fingerprint on first connect (TOFU).
    - Start safely in **Read-Only Inspection Mode**, or unlock **Full Management Mode** whenever you are ready to create pools, spaces, or apps.
 
@@ -96,7 +97,7 @@ dart run tool/api_contract_test/check_contracts.dart --fixture test/fixtures/tru
 flutter run -d linux   # or windows / macos / android
 
 # Build reproducible local Linux + split-ABI Android release packages
-bash tool/release/build_release.sh v0.6.1
+bash tool/release/build_release.sh v0.7.0
 ```
 
 ---

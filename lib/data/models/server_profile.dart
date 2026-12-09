@@ -26,6 +26,32 @@ extension SessionAccessModeX on SessionAccessMode {
   bool get canUnlockToAdmin => this == SessionAccessMode.clientReadOnly;
 }
 
+/// Explicit credential persistence strategy decoupled from both authentication
+/// method (password vs. pasted API key) and session access mode (Read-Only vs.
+/// Full Admin).
+enum CredentialPersistenceMode {
+  /// Use password once to mint a revocable device-scoped TrueNAS API key
+  /// (Full Admin accounts only), store the key in OS keychain, never store password.
+  issueDeviceApiKey,
+
+  /// Encrypt and store the user's password in the OS hardware keychain
+  /// (zero writes to TrueNAS — no API key created on the NAS).
+  savePasswordInKeychain,
+
+  /// Store a user-supplied TrueNAS API key in the OS hardware keychain.
+  saveApiKeyInKeychain,
+
+  /// Hold credentials strictly in volatile process RAM for the current run only.
+  sessionOnly,
+}
+
+CredentialPersistenceMode credentialPersistenceModeFromName(String? raw) {
+  for (final m in CredentialPersistenceMode.values) {
+    if (m.name == raw) return m;
+  }
+  return CredentialPersistenceMode.sessionOnly;
+}
+
 /// Persisted metadata for a saved TrueNAS server (no secrets stored here).
 ///
 /// API keys and TOFU SHA-256 certificate fingerprints are stored separately
@@ -43,6 +69,7 @@ class NasServerProfile {
     this.defaultReadOnly = false,
     this.username,
     this.apiKeyId,
+    this.credentialMode = CredentialPersistenceMode.sessionOnly,
     this.lastConnectedAt,
   });
 
@@ -60,6 +87,7 @@ class NasServerProfile {
   /// TrueNAS `api_key.create` numeric ID so PoolDeck can cleanly revoke the
   /// minted key via `api_key.delete` when the profile is deleted or unlinked.
   final int? apiKeyId;
+  final CredentialPersistenceMode credentialMode;
   final DateTime? lastConnectedAt;
 
   Uri get lanWsUri => buildWebSocketUri(useRemote: false);
@@ -126,6 +154,7 @@ class NasServerProfile {
     bool? defaultReadOnly,
     String? username,
     int? apiKeyId,
+    CredentialPersistenceMode? credentialMode,
     DateTime? lastConnectedAt,
   }) {
     return NasServerProfile(
@@ -140,6 +169,7 @@ class NasServerProfile {
       defaultReadOnly: defaultReadOnly ?? this.defaultReadOnly,
       username: username ?? this.username,
       apiKeyId: apiKeyId ?? this.apiKeyId,
+      credentialMode: credentialMode ?? this.credentialMode,
       lastConnectedAt: lastConnectedAt ?? this.lastConnectedAt,
     );
   }
@@ -157,6 +187,8 @@ class NasServerProfile {
       defaultReadOnly: json['defaultReadOnly'] as bool? ?? false,
       username: json['username'] as String?,
       apiKeyId: (json['apiKeyId'] as num?)?.toInt(),
+      credentialMode:
+          credentialPersistenceModeFromName(json['credentialMode'] as String?),
       lastConnectedAt: json['lastConnectedAt'] != null
           ? DateTime.tryParse(json['lastConnectedAt'] as String)
           : null,
@@ -176,6 +208,7 @@ class NasServerProfile {
       'defaultReadOnly': defaultReadOnly,
       'username': username,
       'apiKeyId': apiKeyId,
+      'credentialMode': credentialMode.name,
       'lastConnectedAt': lastConnectedAt?.toIso8601String(),
     };
   }

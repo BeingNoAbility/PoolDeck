@@ -1,11 +1,10 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:go_router/go_router.dart';
-import 'package:pooldeck/data/models/endpoint_address.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/core/zh_plan_localizer.dart';
 import 'package:pooldeck/ui/core/widgets/config_vault_page.dart';
+import 'package:pooldeck/ui/core/widgets/connection_form_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
@@ -21,20 +20,11 @@ class DesktopOnboardingPage extends StatefulWidget {
 }
 
 class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
+  final _formCtrl = ConnectionFormController();
   final _manualFormKey = GlobalKey();
-  final _passwordFocusNode = FocusNode();
-  final _hostCtrl = TextEditingController();
-  final _remoteCtrl = TextEditingController();
-  final _userCtrl = TextEditingController(text: 'truenas_admin');
-  final _passwordCtrl = TextEditingController();
-  final _apiKeyCtrl = TextEditingController();
-
-  bool _useTls = true;
-  bool _useApiKey = false;
   bool _readOnlyMode = true;
   bool _userToggledAccessMode = false;
   bool _showingTofuDialog = false;
-  String? _reconnectNotice;
 
   @override
   void initState() {
@@ -43,17 +33,6 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
       if (!mounted) return;
       context.read<ConnectionViewModel>().initialize();
     });
-  }
-
-  @override
-  void dispose() {
-    _passwordFocusNode.dispose();
-    _hostCtrl.dispose();
-    _remoteCtrl.dispose();
-    _userCtrl.dispose();
-    _passwordCtrl.dispose();
-    _apiKeyCtrl.dispose();
-    super.dispose();
   }
 
   Future<void> _handlePendingTwoFactor(ConnectionViewModel vm) async {
@@ -105,89 +84,32 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
     }
   }
 
-  Future<void> _connectManual(ConnectionViewModel vm) async {
-    final rawHost = _hostCtrl.text.trim();
-    if (rawHost.isEmpty) return;
-    if (_reconnectNotice != null) {
-      setState(() => _reconnectNotice = null);
-    }
-
-    final defaultPort = _useTls ? 443 : 80;
-    final lanAddr = EndpointAddress.parse(rawHost, defaultPort: defaultPort);
-    final rawRemote = _remoteCtrl.text.trim();
-    final remoteAddr = rawRemote.isNotEmpty
-        ? EndpointAddress.tryParse(rawRemote, defaultPort: defaultPort)
-        : null;
-
-    final enteredUser = _userCtrl.text.trim();
-    final profile = NasServerProfile(
-      id: 'nas-${lanAddr.host.toLowerCase()}-${lanAddr.port}',
-      name: lanAddr.host,
-      lanHost: lanAddr.host,
-      lanPort: lanAddr.port,
-      remoteHost: remoteAddr?.host,
-      remotePort: remoteAddr?.port ?? defaultPort,
-      useTls: _useTls,
-      defaultReadOnly: _readOnlyMode,
-      username: _useApiKey ? '' : enteredUser,
-    );
-
-    final ok = await vm.connectServer(
-      profile: profile,
-      // Never pass hidden default `truenas_admin` in API Key mode so
-      // least-privilege accounts (e.g. `audit_ro`) authenticate seamlessly.
-      username: _useApiKey ? null : enteredUser,
-      password: _useApiKey ? null : _passwordCtrl.text,
-      apiKey: _useApiKey ? _apiKeyCtrl.text.trim() : null,
-      readOnlyMode: _readOnlyMode,
-    );
-
-    if (!mounted) return;
-    if (ok) {
-      await context.read<DashboardViewModel>().refresh();
-      if (mounted) context.go('/overview');
-    } else if (vm.pendingCertChallenge != null) {
-      await _handlePendingChallenge(vm);
-    } else if (vm.pendingTwoFactorChallenge) {
-      await _handlePendingTwoFactor(vm);
-    }
-  }
-
   Future<void> _connectSaved(
     ConnectionViewModel vm,
     NasServerProfile profile,
   ) async {
-    final savedKey = await vm.vaultService.getApiKey(profile.id);
-    if (savedKey == null || savedKey.isEmpty) {
+    final hasStored = vm.hasStoredCredential(profile.id);
+    if (!hasStored) {
       if (!mounted) return;
       final isZh = Localizations.localeOf(context).languageCode == 'zh';
-      setState(() {
-        _hostCtrl.text = profile.lanDisplayAddress;
-        _remoteCtrl.text = profile.remoteDisplayAddress ?? '';
-        _userCtrl.text = (profile.username != null &&
-                profile.username!.trim().isNotEmpty)
-            ? profile.username!
-            : 'truenas_admin';
-        _passwordCtrl.clear();
-        _useTls = profile.useTls;
-        _readOnlyMode = profile.defaultReadOnly;
-        _useApiKey = false;
-        _reconnectNotice = isZh
-            ? '该服务器上次以只读密码模式登录（零写入未创建 API Key），已自动回填地址与账号，请输入密码后点击连接。'
-            : 'This profile used Read-Only password mode (zero writes, no stored API key). Address & username are prefilled — enter your password to reconnect.';
-      });
+      setState(() => _readOnlyMode = profile.defaultReadOnly);
+      _formCtrl.prefillProfile(
+        profile,
+        notice: isZh
+            ? '该服务器未保存登录凭据（仅本次会话），已自动回填地址与账号，请输入密码后点击连接；也可选择「钥匙串记住密码」。'
+            : 'No credential was saved for this profile. Address & username are prefilled — enter your password to reconnect (or enable Keychain Save).',
+      );
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        final formCtx = _manualFormKey.currentContext;
-        if (formCtx != null) {
+        final ctx = _manualFormKey.currentContext;
+        if (ctx != null) {
           Scrollable.ensureVisible(
-            formCtx,
+            ctx,
             duration: const Duration(milliseconds: 240),
             curve: Curves.easeOutCubic,
             alignment: 0.15,
           );
         }
-        _passwordFocusNode.requestFocus();
       });
       return;
     }
@@ -207,19 +129,7 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
     }
   }
 
-  void _onHostChanged(String value) {
-    final lower = value.trim().toLowerCase();
-    if ((lower.startsWith('http://') || lower.startsWith('ws://')) && _useTls) {
-      setState(() => _useTls = false);
-    } else if ((lower.startsWith('https://') || lower.startsWith('wss://')) &&
-        !_useTls) {
-      setState(() => _useTls = true);
-    }
-  }
-
   Future<void> _connectDemo(ConnectionViewModel vm) async {
-    // Built-in Demo NAS is a 100% isolated sandbox: open in interactive mode
-    // unless the user explicitly toggled the access-mode selector first.
     final ok = await vm.connectDemoSandbox(
       readOnlyMode: _userToggledAccessMode ? _readOnlyMode : false,
     );
@@ -399,10 +309,13 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                   const SizedBox(height: 16),
                   AccessModeSelectorCard(
                     readOnlyMode: _readOnlyMode,
-                    onChanged: (v) => setState(() {
-                      _readOnlyMode = v;
-                      _userToggledAccessMode = true;
-                    }),
+                    onChanged: (v) {
+                      setState(() {
+                        _readOnlyMode = v;
+                        _userToggledAccessMode = true;
+                      });
+                      _formCtrl.setReadOnly(v);
+                    },
                   ),
                   if (vm.savedProfiles.isNotEmpty) ...[
                     const SizedBox(height: 24),
@@ -427,8 +340,12 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                               final addr = profile.remoteDisplayAddress != null
                                   ? '${profile.lanDisplayAddress} • ${profile.remoteDisplayAddress}'
                                   : profile.lanDisplayAddress;
-                              if (vm.hasSavedApiKey(profile.id)) return addr;
-                              return '$addr • ${isZh ? '密码登录' : 'Password login'}';
+                              final badge = credentialBadgeLabel(
+                                vm,
+                                profile,
+                                isZh: isZh,
+                              );
+                              return '$addr • $badge';
                             }(),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
@@ -468,16 +385,17 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
           // Right Connection Studio Column
           Expanded(
             flex: 6,
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: ListView(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 36,
-                    vertical: 20,
-                  ),
-                  shrinkWrap: true,
-                  children: [
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 36,
+                vertical: 20,
+              ),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 580),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
                     Align(
                       alignment: Alignment.centerRight,
                       child: Padding(
@@ -569,9 +487,11 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                                           final hasCustomPort = d.port > 0 &&
                                               d.port != 443 &&
                                               d.port != 80;
-                                          _hostCtrl.text = hasCustomPort
-                                              ? '${d.host}:${d.port}'
-                                              : d.host;
+                                          _formCtrl.prefillHost(
+                                            hasCustomPort
+                                                ? '${d.host}:${d.port}'
+                                                : d.host,
+                                          );
                                         },
                                       ),
                                     )
@@ -595,159 +515,16 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
-                            const SizedBox(height: 16),
-                            TextField(
-                              controller: _hostCtrl,
-                              onChanged: _onHostChanged,
-                              decoration: InputDecoration(
-                                labelText: l10n.onboardingHostLabel,
-                                hintText: l10n.onboardingHostHint,
-                                prefixIcon: const Icon(Icons.lan_rounded),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            TextField(
-                              controller: _remoteCtrl,
-                              decoration: InputDecoration(
-                                labelText: l10n.onboardingRemoteHostLabel,
-                                hintText: l10n.onboardingRemoteHostHint,
-                                prefixIcon:
-                                    const Icon(Icons.vpn_lock_rounded),
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            SwitchListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: Text(l10n.onboardingUseHttps),
-                              value: _useTls,
-                              onChanged: (v) => setState(() => _useTls = v),
-                            ),
-                            const SizedBox(height: 8),
-                            SegmentedButton<bool>(
-                              segments: [
-                                ButtonSegment<bool>(
-                                  value: false,
-                                  label: Text(l10n.onboardingAuthModePassword),
-                                ),
-                                ButtonSegment<bool>(
-                                  value: true,
-                                  label: Text(l10n.onboardingAuthModeApiKey),
-                                ),
-                              ],
-                              selected: {_useApiKey},
-                              onSelectionChanged: (s) =>
-                                  setState(() => _useApiKey = s.first),
-                            ),
-                            const SizedBox(height: 16),
-                            if (!_useApiKey) ...[
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: TextField(
-                                      controller: _userCtrl,
-                                      decoration: InputDecoration(
-                                        labelText: l10n.onboardingUsernameLabel,
-                                        prefixIcon: const Icon(
-                                          Icons.person_outline_rounded,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: TextField(
-                                      key: const Key('desktop_password_field'),
-                                      controller: _passwordCtrl,
-                                      focusNode: _passwordFocusNode,
-                                      obscureText: true,
-                                      onSubmitted: (_) => _connectManual(vm),
-                                      decoration: InputDecoration(
-                                        labelText: l10n.onboardingPasswordLabel,
-                                        prefixIcon:
-                                            const Icon(Icons.lock_outline_rounded),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                _readOnlyMode
-                                    ? (isZh
-                                        ? '只读巡检模式：密码仅用于本次会话身份校验，不生成 API Key、不落地保存密码、不修改任何 NAS 配置。'
-                                        : 'Read-Only Inspection Mode: password verifies this session only — no API key is minted, no password is saved, and zero NAS config changes occur.')
-                                    : l10n.onboardingPasswordNote,
-                                key: const Key('onboarding_password_mode_note'),
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ] else
-                              TextField(
-                                controller: _apiKeyCtrl,
-                                onSubmitted: (_) => _connectManual(vm),
-                                decoration: InputDecoration(
-                                  labelText: l10n.onboardingApiKeyLabel,
-                                  hintText: l10n.onboardingApiKeyHint,
-                                  prefixIcon: const Icon(Icons.key_rounded),
-                                ),
-                              ),
-                            if (_reconnectNotice != null) ...[
-                              const SizedBox(height: 12),
-                              Container(
-                                key: const Key('onboarding_reconnect_notice'),
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: colors.protected.withValues(alpha: 0.12),
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color:
-                                        colors.protected.withValues(alpha: 0.35),
-                                  ),
-                                ),
-                                child: Text(
-                                  _reconnectNotice!,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: colors.protected,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ],
-                            if (vm.errorMessage != null) ...[
-                              const SizedBox(height: 12),
-                              Text(
-                                PoolDeckZhLocalizer.localizeConnectionError(
-                                  vm.errorMessage!,
-                                  isZh: Localizations.localeOf(context)
-                                          .languageCode ==
-                                      'zh',
-                                ),
-                                style: TextStyle(
-                                  color: theme.colorScheme.error,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ],
-                            const SizedBox(height: 18),
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: FilledButton.icon(
-                                onPressed: vm.isConnecting
-                                    ? null
-                                    : () => _connectManual(vm),
-                                icon: vm.isConnecting
-                                    ? const SizedBox(
-                                        width: 16,
-                                        height: 16,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(Icons.arrow_forward_rounded),
-                                label: Text(l10n.onboardingConnectButton),
-                              ),
+                            const SizedBox(height: 14),
+                            ConnectionFormBody(
+                              controller: _formCtrl,
+                              initialReadOnlyMode: _readOnlyMode,
+                              isCompactMobile: false,
+                              showInlineLanScan: false,
+                              showAccessModeToggle: false,
+                              onReadOnlyChanged: (v) =>
+                                  setState(() => _readOnlyMode = v),
+                              onConnected: () => context.go('/overview'),
                             ),
                           ],
                         ),
@@ -756,6 +533,7 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                   ],
                 ),
               ),
+            ),
             ),
           ),
         ],

@@ -6,6 +6,7 @@ import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
+import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 
 /// Live System Pulse telemetry card rendering real TrueNAS `reporting.get_data`
 /// metrics (CPU Sparkline + Load Average, Memory + ZFS ARC breakdown bar,
@@ -16,11 +17,25 @@ class SystemPulseCard extends StatelessWidget {
     required this.snapshot,
     this.showTechnicalDetails = false,
     this.compact = false,
+    this.refreshPreset,
+    this.lastUpdatedAt,
+    this.onRefreshPresetChanged,
+    this.onManualRefresh,
   });
 
   final DashboardSnapshot snapshot;
   final bool showTechnicalDetails;
   final bool compact;
+  final DashboardRefreshPreset? refreshPreset;
+  final DateTime? lastUpdatedAt;
+  final ValueChanged<DashboardRefreshPreset>? onRefreshPresetChanged;
+  final VoidCallback? onManualRefresh;
+
+  String _fmtClock(DateTime dt) {
+    final l = dt.toLocal();
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(l.hour)}:${two(l.minute)}:${two(l.second)}';
+  }
 
   String _fmtRate(double bytesPerSec) {
     if (bytesPerSec <= 0) return '0 B/s';
@@ -97,6 +112,101 @@ class SystemPulseCard extends StatelessWidget {
                   ],
                 ),
               ),
+              if (refreshPreset != null && onRefreshPresetChanged != null) ...[
+                PopupMenuButton<String>(
+                  key: const Key('pulse_refresh_preset_btn'),
+                  tooltip: isZh ? '调整自动刷新频率' : 'Configure auto-refresh rate',
+                  padding: EdgeInsets.zero,
+                  onSelected: (value) {
+                    if (value == '__refresh_now__') {
+                      onManualRefresh?.call();
+                      return;
+                    }
+                    final picked = DashboardRefreshPreset.fromStorage(value);
+                    onRefreshPresetChanged?.call(picked);
+                  },
+                  itemBuilder: (_) => [
+                    for (final p in DashboardRefreshPreset.values)
+                      PopupMenuItem<String>(
+                        key: Key('pulse_preset_${p.name}'),
+                        value: p.name,
+                        child: Row(
+                          children: [
+                            Icon(
+                              p == refreshPreset
+                                  ? Icons.radio_button_checked_rounded
+                                  : Icons.radio_button_unchecked_rounded,
+                              size: 16,
+                              color: p == refreshPreset
+                                  ? theme.colorScheme.primary
+                                  : theme.colorScheme.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                p.localizedTitle(isZh: isZh),
+                                style: const TextStyle(fontSize: 13),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (onManualRefresh != null) ...[
+                      const PopupMenuDivider(),
+                      PopupMenuItem<String>(
+                        key: const Key('pulse_preset_refresh_now'),
+                        value: '__refresh_now__',
+                        child: Row(
+                          children: [
+                            const Icon(Icons.refresh_rounded, size: 16),
+                            const SizedBox(width: 8),
+                            Text(
+                              isZh ? '立即刷新全部状态' : 'Refresh All Now',
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: refreshPreset!.isAutomatic
+                          ? colors.healthyContainer.withValues(alpha: 0.75)
+                          : theme.colorScheme.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          refreshPreset!.isAutomatic
+                              ? Icons.autorenew_rounded
+                              : Icons.pause_circle_outline_rounded,
+                          size: 12,
+                          color: refreshPreset!.isAutomatic
+                              ? colors.healthy
+                              : theme.colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          refreshPreset!.shortBadge(isZh: isZh),
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: refreshPreset!.isAutomatic
+                                ? colors.healthy
+                                : theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
               if (currentCpu != null)
                 Container(
                   key: const Key('system_pulse_cpu_badge'),
@@ -353,6 +463,11 @@ class SystemPulseCard extends StatelessWidget {
             ),
           if (showTechnicalDetails)
             _PulseStatLine(l10n.dashboardAdapterLabel, snapshot.adapterName),
+          if (lastUpdatedAt != null)
+            _PulseStatLine(
+              isZh ? '最近更新' : 'Last updated',
+              _fmtClock(lastUpdatedAt!),
+            ),
         ],
       ),
     );

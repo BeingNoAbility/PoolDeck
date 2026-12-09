@@ -85,8 +85,10 @@ class NasRepository {
   /// Connects to [profile] with TOFU certificate verification, negotiates the
   /// TrueNAS 25.04+/26.x adapter, and authenticates using either:
   /// - a newly provided [apiKey]
-  /// - a one-time [username]/[password] (auto-minting a device API key)
-  /// - or the API key saved in [SecureVaultService].
+  /// - [username]/[password] with explicit [credentialMode] (decoupled from
+  ///   [readOnlyMode] so users choose freely between device API key issuance,
+  ///   hardware-keychain password saving, or volatile session-only auth)
+  /// - or the API key / hardware-keychain password saved in [SecureVaultService].
   Future<void> connect({
     required NasServerProfile profile,
     String? username,
@@ -95,6 +97,7 @@ class NasRepository {
     String? apiKey,
     String deviceLabel = 'PoolDeck',
     bool readOnlyMode = false,
+    CredentialPersistenceMode? credentialMode,
   }) async {
     final resolved = await endpointResolver.resolve(profile);
     final serverKey = TofuCertVerifier.serverKeyFor(resolved.wsUri);
@@ -120,11 +123,27 @@ class NasRepository {
 
     AuthUserDto user;
     String? effectiveKey;
+    String? passwordToPersist;
     int? provisionedApiKeyId;
+    CredentialPersistenceMode effectiveCredentialMode;
+    bool clearOldApiKey = false;
+    bool clearOldPassword = false;
 
     try {
       if (apiKey != null && apiKey.trim().isNotEmpty) {
         effectiveKey = apiKey.trim();
+        final requestedMode =
+            credentialMode ?? CredentialPersistenceMode.saveApiKeyInKeychain;
+        effectiveCredentialMode =
+            requestedMode == CredentialPersistenceMode.sessionOnly
+                ? CredentialPersistenceMode.sessionOnly
+                : CredentialPersistenceMode.saveApiKeyInKeychain;
+        if (effectiveCredentialMode == CredentialPersistenceMode.sessionOnly) {
+          clearOldApiKey = credentialMode != null;
+          clearOldPassword = credentialMode != null;
+        } else {
+          clearOldPassword = true;
+        }
         user = await bootstrapAdapter.authenticateWithApiKey(
           effectiveKey,
           username: username ?? profile.username,
@@ -133,13 +152,13 @@ class NasRepository {
           username.isNotEmpty &&
           password != null &&
           password.isNotEmpty) {
-        if (readOnlyMode) {
-          user = await bootstrapAdapter.authenticateWithPasswordSessionOnly(
-            username: username,
-            password: password,
-            otpToken: otpToken,
-          );
-        } else {
+        final requestedMode = credentialMode ??
+            (readOnlyMode
+                ? CredentialPersistenceMode.sessionOnly
+                : CredentialPersistenceMode.issueDeviceApiKey);
+
+        if (requestedMode == CredentialPersistenceMode.issueDeviceApiKey &&
+            !readOnlyMode) {
           final provisioned =
               await bootstrapAdapter.authenticateWithPasswordAndIssueKey(
             username: username,
@@ -151,6 +170,10 @@ class NasRepository {
               provisioned.apiKey.isNotEmpty ? provisioned.apiKey : null;
           provisionedApiKeyId = provisioned.apiKeyId;
           user = provisioned.user;
+          effectiveCredentialMode = effectiveKey != null
+              ? CredentialPersistenceMode.issueDeviceApiKey
+              : CredentialPersistenceMode.sessionOnly;
+          clearOldPassword = true;
           // Revoke any previously provisioned PoolDeck API key for this profile
           // so repeated password logins never leak orphaned admin keys on TrueNAS.
           if (!profile.isDemo && provisionedApiKeyId != null) {
@@ -172,20 +195,63 @@ class NasRepository {
               }
             }
           }
+        } else {
+          // Zero writes to TrueNAS (`auth.login_ex` only — never calls `api_key.create`).
+          user = await bootstrapAdapter.authenticateWithPasswordSessionOnly(
+            username: username,
+            password: password,
+            otpToken: otpToken,
+          );
+          if (requestedMode ==
+                  CredentialPersistenceMode.savePasswordInKeychain &&
+              !vaultService.isUsingVolatileFallback) {
+            effectiveCredentialMode =
+                CredentialPersistenceMode.savePasswordInKeychain;
+            passwordToPersist = password;
+            clearOldApiKey = true;
+          } else {
+            effectiveCredentialMode = CredentialPersistenceMode.sessionOnly;
+            if (credentialMode == CredentialPersistenceMode.sessionOnly) {
+              clearOldApiKey = true;
+              clearOldPassword = true;
+            }
+          }
         }
       } else {
         final savedKey = await vaultService.getApiKey(profile.id);
-        if (savedKey == null || savedKey.isEmpty) {
-          await rpcClient.disconnect();
-          throw const TrueNasAuthException(
-            'No saved API key found for this NAS profile.',
+        if (savedKey != null && savedKey.isNotEmpty) {
+          effectiveKey = savedKey;
+          effectiveCredentialMode =
+              profile.credentialMode == CredentialPersistenceMode.issueDeviceApiKey
+                  ? CredentialPersistenceMode.issueDeviceApiKey
+                  : CredentialPersistenceMode.saveApiKeyInKeychain;
+          user = await bootstrapAdapter.authenticateWithApiKey(
+            effectiveKey,
+            username: profile.username,
           );
+        } else {
+          final savedPwd = await vaultService.getSavedPassword(profile.id);
+          final savedUser = (username != null && username.isNotEmpty)
+              ? username
+              : profile.username;
+          if (savedPwd != null &&
+              savedPwd.isNotEmpty &&
+              savedUser != null &&
+              savedUser.isNotEmpty) {
+            effectiveCredentialMode =
+                CredentialPersistenceMode.savePasswordInKeychain;
+            user = await bootstrapAdapter.authenticateWithPasswordSessionOnly(
+              username: savedUser,
+              password: savedPwd,
+              otpToken: otpToken,
+            );
+          } else {
+            await rpcClient.disconnect();
+            throw const TrueNasAuthException(
+              'No saved credential found for this NAS profile.',
+            );
+          }
         }
-        effectiveKey = savedKey;
-        user = await bootstrapAdapter.authenticateWithApiKey(
-          effectiveKey,
-          username: profile.username,
-        );
       }
     } catch (_) {
       rpcClient.readOnlyEnforced = false;
@@ -215,16 +281,35 @@ class NasRepository {
       rpcClient.readOnlyEnforced = false;
     }
 
+    if (!profile.isDemo && passwordToPersist != null) {
+      try {
+        await vaultService.savePassword(profile.id, passwordToPersist);
+      } catch (_) {
+        // OS Keychain write failed: safely downgrade to session-only without
+        // aborting an already authenticated session.
+        effectiveCredentialMode = CredentialPersistenceMode.sessionOnly;
+      }
+    }
+
     final updatedProfile = profile.copyWith(
       username: user.username,
       apiKeyId: provisionedApiKeyId ?? profile.apiKeyId,
       defaultReadOnly: resolvedMode.isReadOnly,
+      credentialMode: effectiveCredentialMode,
       lastConnectedAt: DateTime.now(),
     );
 
     if (!profile.isDemo) {
       await vaultService.saveProfile(updatedProfile);
-      if (effectiveKey != null && effectiveKey.isNotEmpty) {
+      if (clearOldApiKey) {
+        await vaultService.deleteApiKey(updatedProfile.id);
+      }
+      if (clearOldPassword) {
+        await vaultService.deletePassword(updatedProfile.id);
+      }
+      if (effectiveKey != null &&
+          effectiveKey.isNotEmpty &&
+          effectiveCredentialMode != CredentialPersistenceMode.sessionOnly) {
         await vaultService.saveApiKey(updatedProfile.id, effectiveKey);
       }
     }
@@ -393,14 +478,15 @@ class NasRepository {
         )
         .toList();
 
-    // Separate ZVOL block devices from shared filesystem datasets
+    // Separate ZVOL block devices from filesystem datasets.
+    // Keep internal `ix-apps`/`.system` datasets in read-only protected state
+    // so All-Datasets Tree can isolate them cleanly into its collapsed System
+    // Internal Datasets group (never exposed in Shared-First or mount pickers).
     final zvols = <DatasetDto>[];
     final filesystemDatasets = <DatasetDto>[];
     for (final ds in rawDatasets) {
       final isRootPool = !ds.name.contains('/');
-      final isInternalSystem =
-          ds.name.contains('/ix-') || ds.name.startsWith('ix-');
-      if (isRootPool || isInternalSystem) continue;
+      if (isRootPool) continue;
       if (ds.isZvol) {
         zvols.add(ds);
       } else {
@@ -545,6 +631,21 @@ class NasRepository {
       systemPulse: systemPulse,
       fetchedAt: DateTime.now(),
     );
+  }
+
+  /// Lightweight read-only telemetry poll (1 single `reporting.get_data` RPC)
+  /// powering fast System Pulse updates without re-fetching pools, disks,
+  /// datasets, ACLs, shares, apps, or VMs.
+  Future<SystemMetricsPulseDto?> fetchLiveSystemPulse({
+    SystemInfoDto? fallbackSystemInfo,
+  }) async {
+    final adapter = _adapter;
+    if (adapter == null || !rpcClient.isConnected) return null;
+    final rawPulse = await adapter.fetchSystemPulse();
+    if (rawPulse == null) return null;
+    return fallbackSystemInfo != null
+        ? rawPulse.withSystemInfo(fallbackSystemInfo)
+        : rawPulse;
   }
 
   /// Lazily loads `filesystem.getacl` for a dataset (e.g. a non-SMB dataset
@@ -1327,6 +1428,27 @@ class NasRepository {
     return adapter.convertAppToCustom(appName);
   }
 
+  Future<Map<String, dynamic>> fetchAppConfig(String appName) async {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    return adapter.fetchAppConfig(appName);
+  }
+
+  Stream<TrueNasJobProgress> updateAppConfig({
+    required String appName,
+    required Map<String, dynamic> payload,
+  }) {
+    final adapter = _adapter;
+    if (adapter == null) {
+      return Stream.error(
+        const TrueNasConnectionException('Not connected to TrueNAS.'),
+      );
+    }
+    return adapter.updateAppConfig(appName: appName, payload: payload);
+  }
+
   Future<List<OutdatedAppImageDto>> fetchOutdatedAppImages(
     String appName,
   ) async {
@@ -1931,13 +2053,32 @@ class NasRepository {
     await adapter.shutdownSystem();
   }
 
+  /// Lazily loads extended read-only system audit telemetry for Config Vault
+  /// without adding latency to the primary Overview dashboard refresh.
+  Future<DeepAuditContextDto> fetchDeepAuditContext() async {
+    final adapter = _adapter;
+    if (adapter == null) return const DeepAuditContextDto();
+    return adapter.fetchDeepAuditContext();
+  }
+
+  /// Lazily loads 24h temperature aggregates & thermal alerts for a single
+  /// physical drive when the user opens Drive Hardware Details.
+  Future<DiskThermalStatsDto?> fetchDiskThermalStats(String diskName) async {
+    final adapter = _adapter;
+    if (adapter == null) return null;
+    return adapter.fetchDiskThermalStats(diskName);
+  }
+
   Future<ConfigAuditSnapshot> captureAndSaveAuditSnapshot(
-    DashboardSnapshot snapshot,
-  ) async {
+    DashboardSnapshot snapshot, {
+    DeepAuditContextDto? deepAudit,
+  }) async {
+    final effectiveDeep = deepAudit ?? await fetchDeepAuditContext();
     final audit = configAuditUseCase.captureSnapshot(
       snapshot,
       snapshotTasks: snapshot.snapshotTasks,
       services: snapshot.services,
+      deepAudit: effectiveDeep,
     );
     await configVaultService.saveAuditSnapshot(audit);
     return audit;

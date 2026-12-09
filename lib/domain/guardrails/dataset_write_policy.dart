@@ -1,5 +1,6 @@
 import 'package:pooldeck/domain/guardrails/guardrail_evaluator.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
+import 'package:pooldeck/domain/models/domain_messages.dart';
 
 /// Raised whenever a UI wizard, use case, or repository attempts to schedule or
 /// execute `filesystem.setacl` on a Read-Only Protected dataset (or any path
@@ -144,12 +145,15 @@ class DatasetWritePolicy {
         .where(
           (d) =>
               !d.guardrail.isReadOnly &&
+              !isSystemInternalDatasetName(d.dataset.name) &&
               isSafeMntPath(d.dataset.mountpoint),
         )
         .toList(growable: false);
   }
 
-  /// Returns Read-Only Protected Shared Spaces (for disabled lock badges in UI).
+  /// Returns Read-Only Protected Shared Spaces (for disabled lock badges in UI),
+  /// excluding TrueNAS internal `ix-apps`/`.system` subtrees so mount pickers
+  /// stay clean and focused on user data.
   static List<DatasetSpaceSummary> protectedSpaces(
     List<DatasetSpaceSummary> datasets,
   ) {
@@ -157,6 +161,7 @@ class DatasetWritePolicy {
         .where(
           (d) =>
               d.guardrail.isReadOnly &&
+              !isSystemInternalDatasetName(d.dataset.name) &&
               isSafeMntPath(d.dataset.mountpoint),
         )
         .toList(growable: false);

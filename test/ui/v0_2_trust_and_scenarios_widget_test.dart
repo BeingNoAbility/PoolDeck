@@ -156,12 +156,12 @@ void main() {
     await pumpAcrossLoopback(
       tester,
       () =>
-          find.text('Cloud Services').evaluate().isNotEmpty &&
+          find.text('App Center').evaluate().isNotEmpty &&
           find.text('tank').evaluate().isNotEmpty,
     );
 
-    // 1. Navigate to Mobile Cloud Services tab -> switch to Curated Scenarios -> verify existing Jellyfin detected via fingerprint
-    await tester.tap(find.text('Cloud Services'));
+    // 1. Navigate to Mobile App Center tab -> switch to Curated Scenarios -> verify existing Jellyfin detected via fingerprint
+    await tester.tap(find.text('App Center'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('app_center_tab_scenarios')));
     await tester.pumpAndSettle();

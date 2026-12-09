@@ -60,12 +60,17 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   Future<void> _initBiometricGate() async {
     await _prefsVm.initialize();
     if (!mounted) return;
+    _dashboardVm.setRefreshPreset(_prefsVm.refreshPreset);
     setState(() {
       _prefsReady = true;
       if (_prefsVm.biometricLockEnabled) {
         _biometricLocked = true;
       }
     });
+  }
+
+  void _onPrefsChanged() {
+    _dashboardVm.setRefreshPreset(_prefsVm.refreshPreset);
   }
 
   @override
@@ -75,10 +80,12 @@ class _PoolDeckAppState extends State<PoolDeckApp>
         state == AppLifecycleState.hidden) {
       _backgroundPausedAt ??= DateTime.now();
       _connectionVm.onAppPaused();
+      _dashboardVm.onAppPaused();
     } else if (state == AppLifecycleState.resumed) {
       final pausedAt = _backgroundPausedAt;
       _backgroundPausedAt = null;
       _connectionVm.onAppResumed();
+      _dashboardVm.onAppResumed();
       if (pausedAt != null &&
           _prefsVm.biometricLockEnabled &&
           DateTime.now().difference(pausedAt) >= widget.biometricGracePeriod &&
@@ -150,6 +157,10 @@ class _PoolDeckAppState extends State<PoolDeckApp>
       vaultService: _vaultService,
       initialLocale: widget.initialLocale,
       initialThemeMode: widget.initialThemeMode,
+    )..addListener(_onPrefsChanged);
+    _dashboardVm = DashboardViewModel(
+      repository: _repository,
+      initialRefreshPreset: _prefsVm.refreshPreset,
     );
     _initBiometricGate();
     _connectionVm = ConnectionViewModel(
@@ -158,7 +169,6 @@ class _PoolDeckAppState extends State<PoolDeckApp>
       discoveryService:
           widget.discoveryServiceOverride ?? MdnsDiscoveryService(),
     )..addListener(_onConnectionChanged);
-    _dashboardVm = DashboardViewModel(repository: _repository);
     _activeFormFactor =
         widget.formFactorOverride ?? detectDefaultFormFactor();
     _router = createPoolDeckRouter(
@@ -206,6 +216,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _prefsVm.removeListener(_onPrefsChanged);
     _connectionVm.removeListener(_onConnectionChanged);
     _router.dispose();
     _dashboardVm.dispose();

@@ -64,10 +64,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingRemoteHostLabel =>
-      'Remote Address (Optional — Tailscale / Domain)';
+      'Remote Address (Optional — VPN IP / Domain / DDNS)';
 
   @override
-  String get onboardingRemoteHostHint => 'e.g. nas.tailxxxx.ts.net';
+  String get onboardingRemoteHostHint =>
+      'e.g. 100.x.x.x or nas.example.com:8443';
 
   @override
   String get onboardingUseHttps => 'Use encrypted HTTPS / WSS (recommended)';
@@ -662,11 +663,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get appsRemoteHeroTitle => 'Remote Access Anywhere (Tailscale)';
+  String get appsRemoteHeroTitle => 'Encrypted Remote Access Anywhere';
 
   @override
   String get appsRemoteHeroSubtitle =>
-      'End-to-end encrypted P2P Mesh VPN with zero cloud relay cost. PoolDeck automatically switches from LAN to Tailscale when you leave home.';
+      'Reach your NAS securely outside home via Tailscale, ZeroTier, WireGuard, or your own domain with automatic LAN/Remote failover.';
 
   @override
   String appsRemoteConfiguredBadge(String host) {
@@ -674,7 +675,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get appsRemoteSetupAction => 'Configure Tailscale Remote';
+  String get appsRemoteSetupAction => 'Configure Remote Access';
 
   @override
   String get appsRemoteManageAction => 'Edit Remote Endpoint';
@@ -811,7 +812,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get loginModeFullAdminDesc =>
-      'Enable pool, space, snapshot, disk swap, and app wizards (every write still shows Dry-Run Preview).';
+      'Enable pool, space, snapshot, disk swap, and app wizards (every write still shows an action preview confirmation).';
 
   @override
   String get readOnlyBadgeClient => 'Read-Only Inspection';
@@ -830,7 +831,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get readOnlyUnlockDialogBody =>
-      'You are currently in Read-Only Inspection Mode. Unlocking enables guided write operations (every write still requires Dry-Run confirmation).';
+      'You are currently in Read-Only Inspection Mode. Unlocking enables guided write operations (every write still requires action preview confirmation).';
 
   @override
   String get readOnlyBlockedTooltip => 'Disabled in Read-Only Mode';
@@ -900,7 +901,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get configVaultFixSafelyAction => 'Open Guided View';
 
   @override
-  String get navCloudServices => 'Cloud Services';
+  String get navCloudServices => 'App Center';
 
   @override
   String get catAllInstalled => 'Installed';

@@ -15,6 +15,7 @@ import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/m2_wizards.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/router/app_router.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
@@ -235,17 +236,19 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 1. Saved NAS card MUST be visible above the 844dp fold & ABOVE Demo Sandbox!
+        // 1. Saved NAS card + Add Server CTA MUST be visible above the 844dp fold (compact 1-screen onboarding!)
         final savedCard = find.byKey(const Key('mobile_saved_servers_card'));
         final demoBtn = find.byKey(const Key('mobile_demo_connect_btn'));
+        final addServerBtn = find.byKey(const Key('mobile_new_connection_btn'));
         expect(savedCard, findsOneWidget);
+        expect(addServerBtn, findsOneWidget);
         final savedTop = tester.getTopLeft(savedCard).dy;
-        final demoTop = tester.getTopLeft(demoBtn).dy;
-        expect(savedTop, lessThan(844.0));
+        final addBottom = tester.getBottomLeft(addServerBtn).dy;
+        expect(savedTop, lessThan(220.0));
         expect(
-          savedTop,
-          lessThan(demoTop),
-          reason: 'Saved servers card must appear above Demo Sandbox',
+          addBottom,
+          lessThan(844.0),
+          reason: 'Saved servers card and Add Server CTA must fit in 1 viewport',
         );
 
         // 2. Connect to Demo NAS
@@ -379,6 +382,18 @@ void main() {
           'StrongPass123!',
         );
         await tester.tap(find.byKey(const Key('add_family_submit_btn')));
+        await tester.pumpAndSettle();
+        // v0.7.1: AddFamilyMemberDialog routes through DryRunPreviewDialog with
+        // strictly redacted password (never exposes raw password in preview).
+        expect(find.byKey(const Key('dry_run_confirm_btn')), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(DryRunPreviewDialog),
+            matching: find.textContaining('StrongPass123!'),
+          ),
+          findsNothing,
+        );
+        await tester.tap(find.byKey(const Key('dry_run_confirm_btn')));
         for (var i = 0; i < 40; i++) {
           await tester.pump();
           if (find

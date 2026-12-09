@@ -12,6 +12,7 @@ import 'package:pooldeck/ui/core/widgets/m2_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/m3_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pool_capacity_bays_card.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/space_file_browser_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -174,7 +175,18 @@ class DesktopSpacesPage extends StatefulWidget {
 class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
   String? _selectedId;
   bool _showAllTree = false;
+  final Set<String> _expandedTreeIds = {};
+  bool _expandSystemGroup = false;
   final Map<String, Map<int, FamilyAccessLevel>> _draftAccessBySpace = {};
+
+  void _collectExpandableIds(List<DatasetTreeNode> nodes, Set<String> out) {
+    for (final n in nodes) {
+      if (n.hasExpandableChildren) {
+        out.add(n.space.dataset.name);
+        _collectExpandableIds(n.children, out);
+      }
+    }
+  }
 
   Map<int, FamilyAccessLevel> _currentAccessFor(DatasetSpaceSummary space) {
     return _draftAccessBySpace.putIfAbsent(
@@ -307,11 +319,21 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
     final showViewToggle = sharedItems.isNotEmpty &&
         (allDatasets.length > sharedDatasetsCount ||
             sharedItems.any((i) => i.isSubdirectoryShare));
+    final isTreeMode = _showAllTree || sharedItems.isEmpty;
+    final datasetTree = snap?.datasetTree ??
+        (
+          userRoots: const <DatasetTreeNode>[],
+          systemRoots: const <DatasetTreeNode>[],
+        );
     final familyMembers = snap?.familyMembers ?? const [];
+    final allSelectableItems = <SharedSpaceViewItem>[
+      ...sharedItems,
+      ...treeItems,
+    ];
 
     final selectedItem = items.isEmpty
         ? null
-        : items.firstWhere(
+        : allSelectableItems.firstWhere(
             (it) =>
                 it.itemKey == _selectedId ||
                 it.backingDataset.dataset.id == _selectedId,
@@ -319,6 +341,181 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
           );
     final selected = selectedItem?.backingDataset;
     final selectedShare = selectedItem?.focusedShare ?? selected?.smbShare;
+
+    final allExpandableIds = <String>{};
+    _collectExpandableIds(datasetTree.userRoots, allExpandableIds);
+    _collectExpandableIds(datasetTree.systemRoots, allExpandableIds);
+    final anyExpanded = _expandedTreeIds.isNotEmpty || _expandSystemGroup;
+
+    Widget buildDesktopTreeNode(DatasetTreeNode node, {int depth = 0}) {
+      final space = node.space;
+      final dsItem = SharedSpaceViewItem(
+        backingDataset: space,
+        focusedShare: space.smbShare,
+      );
+      final isSelected = selectedItem?.itemKey == dsItem.itemKey;
+      final label = depth == 0
+          ? space.dataset.name
+          : space.dataset.name.split('/').last;
+      final metaParts = <String>[
+        PoolDeckFormatters.formatBytes(space.dataset.usedBytes),
+        if (node.totalDescendantCount > 0)
+          (isZh
+              ? '${node.totalDescendantCount} 个子数据集'
+              : '${node.totalDescendantCount} child'),
+        if (node.subdirectoryShares.isNotEmpty)
+          (isZh
+              ? '${node.subdirectoryShares.length} 个子目录共享'
+              : '${node.subdirectoryShares.length} subfolder shares'),
+      ];
+
+      if (!node.hasExpandableChildren) {
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Card(
+            key: Key('dataset_tree_leaf_${space.dataset.name}'),
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: ListTile(
+              dense: depth > 0,
+              selected: isSelected,
+              leading: Icon(
+                space.hasAnySmbShare
+                    ? Icons.folder_shared_outlined
+                    : Icons.folder_outlined,
+                size: 18,
+              ),
+              title: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text(
+                metaParts.join(' • '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              onTap: () {
+                setState(() => _selectedId = dsItem.itemKey);
+                if (space.acl == null) {
+                  vm.hydrateDatasetAcl(space.dataset.id);
+                }
+              },
+            ),
+          ),
+        );
+      }
+
+      final expanded = _expandedTreeIds.contains(space.dataset.name);
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: PoolDeckCollapsibleCard(
+          headerKey: Key('dataset_tree_node_${space.dataset.name}'),
+          embedded: depth > 0,
+          title: label,
+          summaryText: metaParts.join(' • '),
+          leadingIcon: space.hasAnySmbShare
+              ? Icons.folder_shared_rounded
+              : Icons.account_tree_outlined,
+          accentColor: isSelected
+              ? Theme.of(context).colorScheme.primary
+              : Theme.of(context).colorScheme.secondary,
+          expanded: expanded,
+          onExpansionChanged: (v) {
+            setState(() {
+              if (v) {
+                _expandedTreeIds.add(space.dataset.name);
+              } else {
+                _expandedTreeIds.remove(space.dataset.name);
+              }
+              _selectedId = dsItem.itemKey;
+            });
+            if (space.acl == null) {
+              vm.hydrateDatasetAcl(space.dataset.id);
+            }
+          },
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ListTile(
+                dense: true,
+                selected: isSelected,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                leading: const Icon(Icons.info_outline_rounded, size: 17),
+                title: Text(
+                  isZh ? '查看父数据集详情' : 'Inspect Parent Dataset',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  space.dataset.mountpoint,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                onTap: () {
+                  setState(() => _selectedId = dsItem.itemKey);
+                  if (space.acl == null) {
+                    vm.hydrateDatasetAcl(space.dataset.id);
+                  }
+                },
+              ),
+              if (node.subdirectoryShares.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                for (final sub in node.subdirectoryShares) ...[
+                  Builder(
+                    builder: (context) {
+                      final subItem = SharedSpaceViewItem(
+                        backingDataset: space,
+                        focusedShare: sub,
+                      );
+                      final subSelected =
+                          selectedItem?.itemKey == subItem.itemKey;
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 6),
+                        clipBehavior: Clip.antiAlias,
+                        child: ListTile(
+                          dense: true,
+                          selected: subSelected,
+                          leading: const Icon(
+                            Icons.subdirectory_arrow_right_rounded,
+                            size: 16,
+                          ),
+                          title: Text(
+                            sub.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          subtitle: Text(
+                            subItem.relativeSubpath,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onTap: () {
+                            setState(() => _selectedId = subItem.itemKey);
+                            if (space.acl == null) {
+                              vm.hydrateDatasetAcl(space.dataset.id);
+                            }
+                          },
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ],
+              if (node.children.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                for (final child in node.children)
+                  buildDesktopTreeNode(child, depth: depth + 1),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -411,6 +608,39 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                         ),
                       ),
                     ],
+                    if (isTreeMode &&
+                        (allExpandableIds.isNotEmpty ||
+                            datasetTree.systemRoots.isNotEmpty)) ...[
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          key: const Key('spaces_tree_expand_all_btn'),
+                          onPressed: () {
+                            setState(() {
+                              if (anyExpanded) {
+                                _expandedTreeIds.clear();
+                                _expandSystemGroup = false;
+                              } else {
+                                _expandedTreeIds.addAll(allExpandableIds);
+                                _expandSystemGroup = true;
+                              }
+                            });
+                          },
+                          icon: Icon(
+                            anyExpanded
+                                ? Icons.unfold_less_rounded
+                                : Icons.unfold_more_rounded,
+                            size: 16,
+                          ),
+                          label: Text(
+                            anyExpanded
+                                ? (isZh ? '全部折叠' : 'Collapse All')
+                                : (isZh ? '展开全部' : 'Expand All'),
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -418,7 +648,35 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
                   children: [
-                    for (final item in items) ...[
+                    if (isTreeMode) ...[
+                      for (final root in datasetTree.userRoots)
+                        buildDesktopTreeNode(root),
+                      if (datasetTree.systemRoots.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        PoolDeckCollapsibleCard(
+                          headerKey: const Key('dataset_tree_system_group'),
+                          title: isZh
+                              ? '系统内部数据集 (${datasetTree.systemRoots.fold<int>(datasetTree.systemRoots.length, (s, n) => s + n.totalDescendantCount)})'
+                              : 'System Internal Datasets (${datasetTree.systemRoots.fold<int>(datasetTree.systemRoots.length, (s, n) => s + n.totalDescendantCount)})',
+                          summaryText: isZh
+                              ? 'ix-apps / .system（只读保护，防误操作）'
+                              : 'ix-apps / .system (read-only protected)',
+                          leadingIcon: Icons.shield_outlined,
+                          accentColor: colors.protected,
+                          expanded: _expandSystemGroup,
+                          onExpansionChanged: (v) =>
+                              setState(() => _expandSystemGroup = v),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (final sys in datasetTree.systemRoots)
+                                buildDesktopTreeNode(sys, depth: 1),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ] else
+                      for (final item in items) ...[
                       Builder(
                         builder: (context) {
                           final space = item.backingDataset;
@@ -1091,6 +1349,39 @@ class DesktopSettingsPage extends StatelessWidget {
                 ),
                 const Divider(height: 1),
                 ListTile(
+                  key: const Key('settings_refresh_preset_tile'),
+                  leading: const Icon(Icons.autorenew_rounded),
+                  title: Text(
+                    isZh ? '面板自动刷新频率' : 'Auto-Refresh Frequency',
+                  ),
+                  subtitle: Text(
+                    isZh
+                        ? '轻脉搏仅更新 CPU/内存/网速（1 个轻量请求）；切后台时自动暂停省电'
+                        : 'Light pulse refreshes CPU/RAM/NIC (1 cheap RPC); pauses automatically in background',
+                  ),
+                  trailing: DropdownButton<DashboardRefreshPreset>(
+                    key: const Key('settings_refresh_preset_dropdown'),
+                    value: prefs.refreshPreset,
+                    underline: const SizedBox.shrink(),
+                    items: [
+                      for (final p in DashboardRefreshPreset.values)
+                        DropdownMenuItem(
+                          value: p,
+                          child: Text(
+                            p.shortBadge(isZh: isZh),
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                    ],
+                    onChanged: (p) {
+                      if (p == null) return;
+                      prefs.setRefreshPreset(p);
+                      dash.setRefreshPreset(p);
+                    },
+                  ),
+                ),
+                const Divider(height: 1),
+                ListTile(
                   title: Text(l10n.settingsLanguage),
                   trailing: SegmentedButton<String>(
                     segments: [
@@ -1159,9 +1450,13 @@ class DesktopSettingsPage extends StatelessWidget {
                   key: const Key('open_servers_tofu_manager_btn'),
                   leading: const Icon(Icons.verified_user_outlined),
                   title: Text(
-                    isZh
-                        ? '已保存的服务器与 TOFU 证书管理'
-                        : 'Saved Servers & TOFU TLS Certificates',
+                    prefs.showTechnicalDetails
+                        ? (isZh
+                            ? '已保存的服务器与受信任证书 (TOFU)'
+                            : 'Saved Servers & Trusted TLS Certificates (TOFU)')
+                        : (isZh
+                            ? '已保存的服务器与受信任证书'
+                            : 'Saved Servers & Trusted Certificates'),
                   ),
                   subtitle: Text(
                     isZh

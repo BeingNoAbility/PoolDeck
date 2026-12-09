@@ -15,8 +15,29 @@ import 'package:provider/provider.dart';
 /// Desktop Bento Health Overview uniting the warm Gradient Health Hero,
 /// combined Pool Capacity Ring + Drive Bay Rack cards, Unused Bays Tray,
 /// System Pulse, and Active Alerts.
-class DesktopDashboardPage extends StatelessWidget {
+class DesktopDashboardPage extends StatefulWidget {
   const DesktopDashboardPage({super.key});
+
+  @override
+  State<DesktopDashboardPage> createState() => _DesktopDashboardPageState();
+}
+
+class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
+  final GlobalKey _alertsSectionKey = GlobalKey();
+
+  void _scrollToAlerts() {
+    final target = _alertsSectionKey.currentContext;
+    if (target == null) return;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    Scrollable.ensureVisible(
+      target,
+      duration: disableAnimations
+          ? Duration.zero
+          : const Duration(milliseconds: 320),
+      curve: Curves.easeOutCubic,
+      alignment: 0.08,
+    );
+  }
 
   Future<void> _previewAndRunUpdate(
     BuildContext context,
@@ -97,6 +118,8 @@ class DesktopDashboardPage extends StatelessWidget {
             level: snapshot.overallHealth,
             alertCount: snapshot.activeAlerts.length,
             hasNoPools: snapshot.pools.isEmpty,
+            onTapAlerts:
+                snapshot.activeAlerts.isNotEmpty ? _scrollToAlerts : null,
             trailing: snapshot.officialUpdate?.isAvailable == true
                 ? (snapshot.pools.isEmpty
                     // On a brand-new pool-less NAS, demote the system update CTA
@@ -353,10 +376,18 @@ class DesktopDashboardPage extends StatelessWidget {
                     SystemPulseCard(
                       snapshot: snapshot,
                       showTechnicalDetails: prefs.showTechnicalDetails,
+                      refreshPreset: prefs.refreshPreset,
+                      lastUpdatedAt: vm.lastPulseUpdatedAt,
+                      onRefreshPresetChanged: (p) {
+                        prefs.setRefreshPreset(p);
+                        vm.setRefreshPreset(p);
+                      },
+                      onManualRefresh: () => vm.refresh(forceRefresh: true),
                     ),
                     const SizedBox(height: 22),
                     Text(
                       l10n.dashboardAlertsTitle,
+                      key: _alertsSectionKey,
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),

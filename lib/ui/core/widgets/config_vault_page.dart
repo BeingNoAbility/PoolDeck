@@ -10,6 +10,7 @@ import 'package:pooldeck/domain/models/config_backup_models.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
@@ -235,8 +236,22 @@ class _ConfigVaultPageState extends State<ConfigVaultPage> {
   bool _downloading = false;
   bool _capturing = false;
   int _diffTabIndex = 1; // 1 = Safety Baseline (default), 0 = Timeline Diff
+  bool _onlyWarnings = false;
+  bool _showIgnored = false;
+  final Map<String, bool> _domainExpandedOverrides = {};
   String? _statusBanner;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final vm = context.read<DashboardViewModel>();
+      vm.loadDeepAuditContext();
+      vm.reloadConfigVault();
+    });
+  }
 
   @override
   void dispose() {
@@ -718,6 +733,7 @@ class _ConfigVaultPageState extends State<ConfigVaultPage> {
             snap,
             snapshotTasks: snap.snapshotTasks,
             services: snap.services,
+            deepAudit: vm.deepAuditContext,
           )
         : null;
 
@@ -1036,13 +1052,51 @@ class _ConfigVaultPageState extends State<ConfigVaultPage> {
                 ),
                 const SizedBox(height: 12),
                 if (_diffTabIndex == 0) ...[
+                  if (liveAudit != null) ...[
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        _MiniAuditScopeChip(
+                          label: isZh
+                              ? '应用 ${liveAudit.appSummaries.length}'
+                              : 'Apps ${liveAudit.appSummaries.length}',
+                        ),
+                        _MiniAuditScopeChip(
+                          label: isZh
+                              ? '虚拟机 ${liveAudit.vmSummaries.length}'
+                              : 'VMs ${liveAudit.vmSummaries.length}',
+                        ),
+                        _MiniAuditScopeChip(
+                          label: isZh
+                              ? '网卡 ${liveAudit.interfaceSummaries.length}'
+                              : 'NICs ${liveAudit.interfaceSummaries.length}',
+                        ),
+                        _MiniAuditScopeChip(
+                          label: isZh
+                              ? '定时任务 ${liveAudit.cronJobSummaries.length}'
+                              : 'Cron ${liveAudit.cronJobSummaries.length}',
+                        ),
+                        _MiniAuditScopeChip(
+                          label: isZh
+                              ? '启停脚本 ${liveAudit.initScriptSummaries.length}'
+                              : 'Scripts ${liveAudit.initScriptSummaries.length}',
+                        ),
+                        if (liveAudit.nfsShareSummaries.isNotEmpty)
+                          _MiniAuditScopeChip(
+                            label: 'NFS ${liveAudit.nfsShareSummaries.length}',
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                  ],
                   if (audits.isEmpty)
                     Text(
                       showTech
                           ? l10n.configVaultNeedSnapshotHint
                           : (isZh
-                              ? '先点击右上角「记录当前配置快照」，之后每次修改存储池、共享或应用都能一目了然对比变化。'
-                              : 'Save a config checkpoint first to easily compare changes to pools, spaces, and apps over time.'),
+                              ? '先点击右上角「记录当前配置快照」，之后每次修改存储池、共享、虚拟机、网卡、定时任务或自定义应用都能一目了然对比变化。'
+                              : 'Save a config checkpoint first to compare changes across pools, spaces, VMs, NICs, cron jobs, scripts, and custom apps over time.'),
                       style: Theme.of(context).textTheme.bodySmall,
                     )
                   else if (timelineDiffs.isEmpty)
@@ -1064,22 +1118,320 @@ class _ConfigVaultPageState extends State<ConfigVaultPage> {
                         onNavigate: item.recommendedRoute != null
                             ? () => context.go(item.recommendedRoute!)
                             : null,
+                        onOpenNative: (item.nativeWebUiPath != null &&
+                                snap != null)
+                            ? () => vm.openNativeWebUi(
+                                  snap.endpoint.nativeWebUiUri
+                                      .replace(path: item.nativeWebUiPath),
+                                )
+                            : null,
                       ),
                 ] else ...[
-                  for (final item in baselineItems)
-                    _DiffRowCard(
-                      item: item,
-                      existingNote: notes[item.targetKey]?.note,
-                      onEditNote: () => _editNoteDialog(
-                        vm: vm,
-                        targetKey: item.targetKey,
-                        label: item.title,
-                        initialNote: notes[item.targetKey]?.note ?? '',
-                      ),
-                      onNavigate: item.recommendedRoute != null
-                          ? () => context.go(item.recommendedRoute!)
-                          : null,
-                    ),
+                  Builder(
+                    builder: (context) {
+                      final ignoredKeys = vm.ignoredAuditKeys;
+                      final activeChecks = baselineItems
+                          .where((c) => !ignoredKeys.contains(c.targetKey))
+                          .toList(growable: false);
+                      final ignoredCount =
+                          baselineItems.length - activeChecks.length;
+                      final okCount = activeChecks
+                          .where((c) => c.changeType == ConfigDiffType.baselineOk)
+                          .length;
+                      final warnCount = activeChecks.length - okCount;
+
+                      final filteredItems = baselineItems.where((c) {
+                        final isIgnored = ignoredKeys.contains(c.targetKey);
+                        if (isIgnored && !_showIgnored) return false;
+                        if (_onlyWarnings &&
+                            c.changeType == ConfigDiffType.baselineOk) {
+                          return false;
+                        }
+                        return true;
+                      }).toList(growable: false);
+
+                      const domainSpecs = [
+                        (
+                          id: 'storage',
+                          zh: '存储与硬件健康',
+                          en: 'Storage & Hardware',
+                          icon: Icons.storage_rounded,
+                        ),
+                        (
+                          id: 'protection',
+                          zh: '数据保护与灾备',
+                          en: 'Data Protection & Backup',
+                          icon: Icons.history_rounded,
+                        ),
+                        (
+                          id: 'security',
+                          zh: '账号与网络安全',
+                          en: 'Identity & Network Security',
+                          icon: Icons.verified_user_outlined,
+                        ),
+                        (
+                          id: 'runtime',
+                          zh: '应用与虚拟化运行时',
+                          en: 'Apps, VMs & Runtime',
+                          icon: Icons.memory_rounded,
+                        ),
+                      ];
+
+                      final anyDomainOpen = domainSpecs.any((spec) {
+                        final items = filteredItems
+                            .where((i) => i.domain == spec.id)
+                            .toList();
+                        if (items.isEmpty) return false;
+                        final hasWarn = items.any(
+                          (i) =>
+                              !ignoredKeys.contains(i.targetKey) &&
+                              i.changeType != ConfigDiffType.baselineOk,
+                        );
+                        return _domainExpandedOverrides[spec.id] ?? hasWarn;
+                      });
+
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            alignment: WrapAlignment.spaceBetween,
+                            children: [
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Chip(
+                                    key: const Key('audit_score_summary_chip'),
+                                    visualDensity: VisualDensity.compact,
+                                    avatar: Icon(
+                                      warnCount == 0
+                                          ? Icons.verified_rounded
+                                          : Icons.shield_outlined,
+                                      size: 16,
+                                      color: warnCount == 0
+                                          ? context.semanticColors.healthy
+                                          : context.semanticColors.attention,
+                                    ),
+                                    label: Text(
+                                      isZh
+                                          ? '$okCount/${activeChecks.length} 项达标${warnCount > 0 ? ' • $warnCount 项待处理' : ''}'
+                                          : '$okCount/${activeChecks.length} passed${warnCount > 0 ? ' • $warnCount review' : ''}',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                  FilterChip(
+                                    key: const Key('audit_only_warnings_chip'),
+                                    visualDensity: VisualDensity.compact,
+                                    label: Text(
+                                      isZh ? '仅看待处理' : 'Review Only',
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                    selected: _onlyWarnings,
+                                    onSelected: (v) =>
+                                        setState(() => _onlyWarnings = v),
+                                  ),
+                                  if (ignoredCount > 0)
+                                    FilterChip(
+                                      key: const Key('audit_show_ignored_chip'),
+                                      visualDensity: VisualDensity.compact,
+                                      label: Text(
+                                        isZh
+                                            ? '已忽略 ($ignoredCount)'
+                                            : 'Ignored ($ignoredCount)',
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
+                                      selected: _showIgnored,
+                                      onSelected: (v) =>
+                                          setState(() => _showIgnored = v),
+                                    ),
+                                  if (vm.isLoadingDeepAudit)
+                                    Chip(
+                                      visualDensity: VisualDensity.compact,
+                                      avatar: const Icon(
+                                        Icons.sync_rounded,
+                                        size: 14,
+                                      ),
+                                      label: Text(
+                                        isZh ? '深度扫描中…' : 'Deep scan…',
+                                        style: const TextStyle(fontSize: 11),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              Wrap(
+                                spacing: 4,
+                                children: [
+                                  TextButton.icon(
+                                    key: const Key('audit_expand_all_btn'),
+                                    onPressed: () {
+                                      setState(() {
+                                        for (final spec in domainSpecs) {
+                                          _domainExpandedOverrides[spec.id] =
+                                              !anyDomainOpen;
+                                        }
+                                      });
+                                    },
+                                    icon: Icon(
+                                      anyDomainOpen
+                                          ? Icons.unfold_less_rounded
+                                          : Icons.unfold_more_rounded,
+                                      size: 16,
+                                    ),
+                                    label: Text(
+                                      anyDomainOpen
+                                          ? (isZh ? '全部折叠' : 'Collapse All')
+                                          : (isZh ? '展开全部' : 'Expand All'),
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: isZh
+                                        ? '重新扫描深度体检项'
+                                        : 'Rescan deep audit checks',
+                                    icon: const Icon(
+                                      Icons.refresh_rounded,
+                                      size: 18,
+                                    ),
+                                    onPressed: vm.isLoadingDeepAudit
+                                        ? null
+                                        : () => vm.loadDeepAuditContext(
+                                              forceRefresh: true,
+                                            ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          if (filteredItems.isEmpty)
+                            Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: context.semanticColors.healthyContainer
+                                    .withValues(alpha: 0.4),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                isZh
+                                    ? '当前筛选条件下没有待处理项，系统基线健康！'
+                                    : 'No items requiring attention under the current filter!',
+                                style: TextStyle(
+                                  color: context.semanticColors.healthy,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            )
+                          else
+                            for (final spec in domainSpecs) ...[
+                              Builder(
+                                builder: (context) {
+                                  final domainItems = filteredItems
+                                      .where((i) => i.domain == spec.id)
+                                      .toList(growable: false);
+                                  if (domainItems.isEmpty) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  final activeInDomain = domainItems
+                                      .where(
+                                        (i) => !ignoredKeys.contains(i.targetKey),
+                                      )
+                                      .toList(growable: false);
+                                  final domainWarns = activeInDomain
+                                      .where(
+                                        (i) =>
+                                            i.changeType !=
+                                            ConfigDiffType.baselineOk,
+                                      )
+                                      .length;
+                                  final domainOks =
+                                      activeInDomain.length - domainWarns;
+                                  // L2 rule: auto-expand domain ONLY when warnings exist;
+                                  // all-healthy domains stay neatly collapsed with summary badge.
+                                  final expanded =
+                                      _domainExpandedOverrides[spec.id] ??
+                                          (domainWarns > 0);
+                                  final accent = domainWarns > 0
+                                      ? context.semanticColors.attention
+                                      : context.semanticColors.healthy;
+
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: PoolDeckCollapsibleCard(
+                                      headerKey: Key('audit_domain_${spec.id}'),
+                                      embedded: true,
+                                      title: isZh ? spec.zh : spec.en,
+                                      summaryText: domainWarns > 0
+                                          ? (isZh
+                                              ? '$domainOks/${activeInDomain.length} 达标 • $domainWarns 项建议关注'
+                                              : '$domainOks/${activeInDomain.length} passed • $domainWarns to review')
+                                          : (isZh
+                                              ? '${activeInDomain.length}/${activeInDomain.length} 项全部达标'
+                                              : 'All ${activeInDomain.length} checks passed'),
+                                      leadingIcon: spec.icon,
+                                      accentColor: accent,
+                                      expanded: expanded,
+                                      onExpansionChanged: (v) => setState(
+                                        () => _domainExpandedOverrides[spec.id] =
+                                            v,
+                                      ),
+                                      child: Column(
+                                        children: [
+                                          for (final item in domainItems)
+                                            _DiffRowCard(
+                                              item: item,
+                                              isIgnored: ignoredKeys
+                                                  .contains(item.targetKey),
+                                              existingNote:
+                                                  notes[item.targetKey]?.note,
+                                              onToggleIgnore: () =>
+                                                  vm.toggleIgnoreAuditKey(
+                                                item.targetKey,
+                                              ),
+                                              onEditNote: () => _editNoteDialog(
+                                                vm: vm,
+                                                targetKey: item.targetKey,
+                                                label: item.title,
+                                                initialNote:
+                                                    notes[item.targetKey]?.note ??
+                                                        '',
+                                              ),
+                                              onNavigate:
+                                                  item.recommendedRoute != null
+                                                      ? () => context.go(
+                                                            item.recommendedRoute!,
+                                                          )
+                                                      : null,
+                                              onOpenNative:
+                                                  (item.nativeWebUiPath !=
+                                                              null &&
+                                                          snap != null)
+                                                      ? () => vm.openNativeWebUi(
+                                                            snap.endpoint
+                                                                .nativeWebUiUri
+                                                                .replace(
+                                                              path: item
+                                                                  .nativeWebUiPath,
+                                                            ),
+                                                          )
+                                                      : null,
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
+                        ],
+                      );
+                    },
+                  ),
                 ],
               ],
             ),
@@ -1153,18 +1505,49 @@ class _ConfigVaultPageState extends State<ConfigVaultPage> {
   }
 }
 
+class _MiniAuditScopeChip extends StatelessWidget {
+  const _MiniAuditScopeChip({required this.label});
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: Theme.of(context)
+            .colorScheme
+            .surfaceContainerHighest
+            .withValues(alpha: 0.7),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              fontWeight: FontWeight.w600,
+            ),
+      ),
+    );
+  }
+}
+
 class _DiffRowCard extends StatelessWidget {
   const _DiffRowCard({
     required this.item,
     this.existingNote,
+    this.isIgnored = false,
+    this.onToggleIgnore,
     required this.onEditNote,
     this.onNavigate,
+    this.onOpenNative,
   });
 
   final ConfigDiffItem item;
   final String? existingNote;
+  final bool isIgnored;
+  final VoidCallback? onToggleIgnore;
   final VoidCallback onEditNote;
   final VoidCallback? onNavigate;
+  final VoidCallback? onOpenNative;
 
   @override
   Widget build(BuildContext context) {
@@ -1179,6 +1562,11 @@ class _DiffRowCard extends StatelessWidget {
             'apps' => '云应用',
             'services' => '系统服务',
             'security' => '安全防护',
+            'vms' => '虚拟机',
+            'network' => '网络接口',
+            'cron' => '定时任务',
+            'scripts' => '启停脚本',
+            'nfs' => 'NFS 共享',
             'system' => '系统',
             _ => item.section.toUpperCase(),
           }
@@ -1202,96 +1590,146 @@ class _DiffRowCard extends StatelessWidget {
       ConfigDiffType.baselineWarning => (
           Icons.warning_amber_rounded,
           context.semanticColors.attention,
-          isZh ? '建议检查' : 'REVIEW',
+          isIgnored ? (isZh ? '已忽略' : 'IGNORED') : (isZh ? '待处理' : 'REVIEW'),
         ),
       ConfigDiffType.baselineOk => (
           Icons.check_circle_outline_rounded,
           context.semanticColors.healthy,
-          isZh ? '已达标' : 'OK',
+          isIgnored ? (isZh ? '已忽略' : 'IGNORED') : (isZh ? '已达标' : 'OK'),
         ),
     };
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 8),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(icon, size: 18, color: color),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '$sectionLabel • ${item.title}',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                ),
-                Chip(
-                  visualDensity: VisualDensity.compact,
-                  label: Text(
-                    badge,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: color,
-                    ),
-                  ),
-                ),
-              ],
+    final isDiffItem = item.changeType == ConfigDiffType.added ||
+        item.changeType == ConfigDiffType.removed ||
+        item.changeType == ConfigDiffType.changed;
+
+    return PoolDeckCollapsibleRow(
+      rowKey: Key('audit_row_${item.targetKey}'),
+      title: isDiffItem ? '$sectionLabel • ${item.title}' : item.title,
+      icon: isIgnored ? Icons.visibility_off_outlined : icon,
+      accentColor: color,
+      summaryHint: item.summaryValue,
+      statusLabel: badge,
+      dimmed: isIgnored,
+      initiallyExpanded: false,
+      expandedBody: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (item.afterValue != null)
+            Text(
+              isZh
+                  ? '当前状态：${item.afterValue}'
+                  : 'Current: ${item.afterValue}',
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(fontWeight: FontWeight.w600),
             ),
-            if (item.beforeValue != null) ...[
-              const SizedBox(height: 4),
-              Text(
-                isZh
-                    ? '基线建议 / 原值：${item.beforeValue}'
-                    : 'Before / Target: ${item.beforeValue}',
-                style: Theme.of(context).textTheme.bodySmall,
+          if (item.details.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: Theme.of(context)
+                    .colorScheme
+                    .surfaceContainerHighest
+                    .withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(8),
               ),
-            ],
-            if (item.afterValue != null) ...[
-              const SizedBox(height: 2),
-              Text(
-                isZh
-                    ? '当前状态：${item.afterValue}'
-                    : 'Current: ${item.afterValue}',
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
-                    ?.copyWith(fontWeight: FontWeight.w600),
-              ),
-            ],
-            if (existingNote != null && existingNote!.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Text(
-                isZh ? '本地备注：$existingNote' : 'Note: $existingNote',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.primary,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final d in item.details.take(8))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 2),
+                      child: Text(
+                        '• $d',
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              fontFamily: 'monospace',
+                              fontFamilyFallback: const [
+                                'Roboto',
+                                'DejaVu Sans Mono',
+                                'sans-serif',
+                              ],
+                            ),
+                      ),
                     ),
+                  if (item.details.length > 8)
+                    Text(
+                      isZh
+                          ? '…等共 ${item.details.length} 项'
+                          : '…and ${item.details.length - 8} more',
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
+                ],
               ),
-            ],
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                TextButton.icon(
-                  onPressed: onEditNote,
-                  icon: const Icon(Icons.edit_note_rounded, size: 16),
-                  label: Text(l10n.configVaultAddNoteAction),
-                ),
-                if (onNavigate != null &&
-                    item.changeType != ConfigDiffType.baselineOk)
-                  OutlinedButton.icon(
-                    onPressed: onNavigate,
-                    icon: const Icon(Icons.arrow_forward_rounded, size: 16),
-                    label: Text(l10n.configVaultFixSafelyAction),
-                  ),
-              ],
             ),
           ],
-        ),
+          if (item.beforeValue != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              isZh
+                  ? '基线建议 / 原值：${item.beforeValue}'
+                  : 'Before / Target: ${item.beforeValue}',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+            ),
+          ],
+          if (existingNote != null && existingNote!.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              isZh ? '本地备注：$existingNote' : 'Note: $existingNote',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              TextButton.icon(
+                onPressed: onEditNote,
+                icon: const Icon(Icons.edit_note_rounded, size: 16),
+                label: Text(l10n.configVaultAddNoteAction),
+              ),
+              if (onToggleIgnore != null)
+                TextButton.icon(
+                  key: Key('audit_ignore_btn_${item.targetKey}'),
+                  onPressed: onToggleIgnore,
+                  icon: Icon(
+                    isIgnored
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    size: 16,
+                  ),
+                  label: Text(
+                    isIgnored
+                        ? (isZh ? '恢复检查' : 'Unignore')
+                        : (isZh ? '已知悉/忽略' : 'Ignore'),
+                  ),
+                ),
+              if (onNavigate != null &&
+                  item.changeType != ConfigDiffType.baselineOk)
+                OutlinedButton.icon(
+                  onPressed: onNavigate,
+                  icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+                  label: Text(l10n.configVaultFixSafelyAction),
+                ),
+              if (onOpenNative != null)
+                OutlinedButton.icon(
+                  onPressed: onOpenNative,
+                  icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                  label: Text(
+                    isZh ? '打开 TrueNAS 对应页' : 'Open TrueNAS Page',
+                  ),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }

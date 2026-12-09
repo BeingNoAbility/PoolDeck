@@ -415,6 +415,100 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
   }
 
   @override
+  Future<DiskThermalStatsDto?> fetchDiskThermalStats(String diskName) async {
+    if (diskName.trim().isEmpty) return null;
+
+    Future<dynamic> safeCall(String method, List<dynamic> params) async {
+      try {
+        return await rpcClient.call(method, params);
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final results = await Future.wait<dynamic>([
+      safeCall('disk.temperature_agg', [
+        [diskName],
+        1,
+      ]),
+      safeCall('disk.temperature_alerts', [
+        [diskName],
+      ]),
+    ]);
+
+    double? parseValidTemp(dynamic raw) {
+      if (raw is! num) return null;
+      final v = raw.toDouble();
+      if (v <= 0 || v >= 120) return null;
+      return v;
+    }
+
+    double? minC;
+    double? avgC;
+    double? maxC;
+    final rawAgg = results[0];
+    if (rawAgg is Map) {
+      dynamic entry = rawAgg[diskName];
+      if (entry == null && rawAgg['temperatures'] is Map) {
+        entry = (rawAgg['temperatures'] as Map)[diskName];
+      }
+      if (entry is Map) {
+        minC = parseValidTemp(entry['min']);
+        avgC = parseValidTemp(entry['avg']);
+        maxC = parseValidTemp(entry['max']);
+      }
+    }
+
+    final alertMessages = <String>[];
+    void extractAlertEntry(dynamic item) {
+      if (item == null) return;
+      if (item is String) {
+        final trimmed = item.trim();
+        if (trimmed.isNotEmpty) alertMessages.add(trimmed);
+      } else if (item is Map) {
+        final targetDisk = item['disk']?.toString() ?? item['name']?.toString();
+        if (targetDisk != null &&
+            targetDisk.isNotEmpty &&
+            targetDisk != diskName) {
+          return;
+        }
+        final text = (item['message'] ??
+                item['formatted'] ??
+                item['text'] ??
+                item['alert'] ??
+                '')
+            .toString()
+            .trim();
+        if (text.isNotEmpty) alertMessages.add(text);
+      }
+    }
+
+    final rawAlerts = results[1];
+    if (rawAlerts is List) {
+      for (final item in rawAlerts) {
+        extractAlertEntry(item);
+      }
+    } else if (rawAlerts is Map) {
+      final forDisk = rawAlerts[diskName];
+      if (forDisk is List) {
+        for (final item in forDisk) {
+          extractAlertEntry(item);
+        }
+      } else if (forDisk != null) {
+        extractAlertEntry(forDisk);
+      }
+    }
+
+    return DiskThermalStatsDto(
+      diskName: diskName,
+      minC: minC,
+      avgC: avgC,
+      maxC: maxC,
+      alertMessages: alertMessages,
+    );
+  }
+
+  @override
   Future<List<DatasetDto>> fetchDatasets() async {
     final raw = await rpcClient.call('pool.dataset.query');
     if (raw is! List) return const [];
@@ -1067,23 +1161,279 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
       return false;
     }
 
-    Future<bool?> fetchSshPass() async {
+    Future<({bool? passwordAuth, bool? rootLogin})> fetchSshConfig() async {
       try {
         final rawSsh = await rpcClient.call('ssh.config');
-        if (rawSsh is Map && rawSsh['passwordauth'] is bool) {
-          return rawSsh['passwordauth'] as bool;
+        if (rawSsh is Map) {
+          final pass =
+              rawSsh['passwordauth'] is bool ? rawSsh['passwordauth'] as bool : null;
+          final root =
+              rawSsh['rootlogin'] is bool ? rawSsh['rootlogin'] as bool : null;
+          return (passwordAuth: pass, rootLogin: root);
+        }
+      } catch (_) {}
+      return (passwordAuth: null, rootLogin: null);
+    }
+
+    final results = await Future.wait<dynamic>([
+      fetchTwoFa(),
+      fetchSshConfig(),
+    ]);
+    final ssh = results[1] as ({bool? passwordAuth, bool? rootLogin});
+    return SecurityPostureDto(
+      twoFactorGlobalEnabled: results[0] as bool,
+      sshPasswordAuthEnabled: ssh.passwordAuth,
+      sshRootLoginEnabled: ssh.rootLogin,
+    );
+  }
+
+  static DateTime? _parseTrueNasTimestamp(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is Map && raw[r'$date'] is num) {
+      return DateTime.fromMillisecondsSinceEpoch(
+        (raw[r'$date'] as num).toInt(),
+        isUtc: true,
+      );
+    }
+    final text = raw.toString().trim();
+    if (text.isEmpty) return null;
+    final iso = DateTime.tryParse(text);
+    if (iso != null) return iso;
+    // Handle ctime strings returned by OpenSSL/TrueNAS e.g. "Thu Jan  1 00:00:00 2026"
+    final ctime = RegExp(
+      r'^[A-Za-z]{3}\s+([A-Za-z]{3})\s+(\d{1,2})\s+(\d{2}):(\d{2}):(\d{2})\s+(\d{4})',
+    ).firstMatch(text);
+    if (ctime != null) {
+      const months = {
+        'jan': 1,
+        'feb': 2,
+        'mar': 3,
+        'apr': 4,
+        'may': 5,
+        'jun': 6,
+        'jul': 7,
+        'aug': 8,
+        'sep': 9,
+        'oct': 10,
+        'nov': 11,
+        'dec': 12,
+      };
+      final month = months[ctime.group(1)!.toLowerCase()];
+      if (month != null) {
+        return DateTime.utc(
+          int.parse(ctime.group(6)!),
+          month,
+          int.parse(ctime.group(2)!),
+          int.parse(ctime.group(3)!),
+          int.parse(ctime.group(4)!),
+          int.parse(ctime.group(5)!),
+        );
+      }
+    }
+    return null;
+  }
+
+  @override
+  Future<DeepAuditContextDto> fetchDeepAuditContext() async {
+    Future<Map<String, dynamic>?> safeMap(String method) async {
+      try {
+        final res = await rpcClient.call(method);
+        if (res is Map) return Map<String, dynamic>.from(res);
+      } catch (_) {}
+      return null;
+    }
+
+    Future<List<Map<String, dynamic>>?> safeList(String method) async {
+      try {
+        final res = await rpcClient.call(method);
+        if (res is List) {
+          return res
+              .whereType<Map<dynamic, dynamic>>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList(growable: false);
         }
       } catch (_) {}
       return null;
     }
 
     final results = await Future.wait<dynamic>([
-      fetchTwoFa(),
-      fetchSshPass(),
+      safeMap('system.general.config'),
+      safeList('certificate.query'),
+      safeList('alertservice.query'),
+      safeList('interface.query'),
+      safeList('cronjob.query'),
+      safeList('initshutdownscript.query'),
+      safeList('sharing.nfs.query'),
     ]);
-    return SecurityPostureDto(
-      twoFactorGlobalEnabled: results[0] as bool,
-      sshPasswordAuthEnabled: results[1] as bool?,
+
+    final sysGen = results[0] as Map<String, dynamic>?;
+    final certs = results[1] as List<Map<String, dynamic>>?;
+    final alertSvcs = results[2] as List<Map<String, dynamic>>?;
+    final rawIfaces = results[3] as List<Map<String, dynamic>>?;
+    final rawCrons = results[4] as List<Map<String, dynamic>>?;
+    final rawInit = results[5] as List<Map<String, dynamic>>?;
+    final rawNfs = results[6] as List<Map<String, dynamic>>?;
+
+    final uiHttpsRedirect = sysGen?['ui_httpsredirect'] is bool
+        ? sysGen!['ui_httpsredirect'] as bool
+        : null;
+    final uiCertObj = sysGen?['ui_certificate'];
+    final uiCertId = uiCertObj is Map
+        ? (uiCertObj['id'] as num?)?.toInt()
+        : (uiCertObj as num?)?.toInt();
+
+    String? activeCertName;
+    DateTime? activeCertValidUntil;
+    if (certs != null && certs.isNotEmpty) {
+      Map<String, dynamic>? matched;
+      if (uiCertId != null) {
+        for (final c in certs) {
+          if ((c['id'] as num?)?.toInt() == uiCertId) {
+            matched = c;
+            break;
+          }
+        }
+      }
+      matched ??= certs.first;
+      activeCertName = matched['name']?.toString();
+      activeCertValidUntil = _parseTrueNasTimestamp(matched['until']) ??
+          _parseTrueNasTimestamp(
+            matched['parsed'] is Map
+                ? (matched['parsed'] as Map)['not_valid_after']
+                : null,
+          );
+    }
+
+    final enabledAlerts = <String>[];
+    if (alertSvcs != null) {
+      for (final svc in alertSvcs) {
+        if (svc['enabled'] == true) {
+          final label = svc['name']?.toString().trim();
+          final type = svc['type']?.toString().trim();
+          enabledAlerts.add(
+            (label != null && label.isNotEmpty)
+                ? label
+                : (type ?? 'Alert #${svc['id'] ?? ''}'),
+          );
+        }
+      }
+    }
+
+    final interfaces = <NetworkInterfaceAuditDto>[];
+    if (rawIfaces != null) {
+      for (final row in rawIfaces) {
+        final name = row['name']?.toString() ?? row['id']?.toString() ?? '';
+        if (name.isEmpty) continue;
+        final state = row['state'] is Map
+            ? Map<String, dynamic>.from(row['state'] as Map)
+            : const <String, dynamic>{};
+        final linkStr = state['link_state']?.toString().toUpperCase() ?? '';
+        final linkUp = linkStr.contains('UP');
+        final media = state['active_media_subtype']?.toString() ??
+            state['active_media_type']?.toString() ??
+            '';
+        final rawAliases = state['aliases'] is List
+            ? state['aliases'] as List
+            : (row['aliases'] is List ? row['aliases'] as List : const []);
+        final addrs = <String>[];
+        for (final a in rawAliases.whereType<Map<dynamic, dynamic>>()) {
+          final t = a['type']?.toString().toUpperCase() ?? '';
+          final ip = a['address']?.toString() ?? '';
+          if (ip.isNotEmpty && (t == 'INET' || t == 'INET6')) {
+            final mask = a['netmask'];
+            addrs.add(mask != null ? '$ip/$mask' : ip);
+          }
+        }
+        interfaces.add(
+          NetworkInterfaceAuditDto(
+            name: name,
+            type: row['type']?.toString() ?? 'PHYSICAL',
+            linkUp: linkUp,
+            mediaSubtype: media,
+            mtu: (row['mtu'] as num?)?.toInt() ?? 1500,
+            addresses: addrs,
+          ),
+        );
+      }
+    }
+
+    final cronJobs = <CronJobAuditDto>[];
+    if (rawCrons != null) {
+      for (final c in rawCrons) {
+        final sched = c['schedule'] is Map ? c['schedule'] as Map : const {};
+        final schedLabel = [
+          sched['minute'] ?? '*',
+          sched['hour'] ?? '*',
+          sched['dom'] ?? '*',
+          sched['month'] ?? '*',
+          sched['dow'] ?? '*',
+        ].join(' ');
+        cronJobs.add(
+          CronJobAuditDto(
+            id: (c['id'] as num?)?.toInt() ?? 0,
+            description: c['description']?.toString().trim() ?? '',
+            command: c['command']?.toString().trim() ?? '',
+            user: c['user']?.toString() ?? 'root',
+            enabled: c['enabled'] as bool? ?? true,
+            scheduleLabel: schedLabel,
+          ),
+        );
+      }
+    }
+
+    final initScripts = <InitScriptAuditDto>[];
+    if (rawInit != null) {
+      for (final s in rawInit) {
+        final type = s['type']?.toString() ?? 'COMMAND';
+        final target = type.toUpperCase() == 'SCRIPT'
+            ? (s['script']?.toString() ?? '')
+            : (s['command']?.toString() ?? '');
+        initScripts.add(
+          InitScriptAuditDto(
+            id: (s['id'] as num?)?.toInt() ?? 0,
+            when: s['when']?.toString() ?? 'POSTINIT',
+            type: type,
+            target: target.trim(),
+            enabled: s['enabled'] as bool? ?? true,
+            comment: s['comment']?.toString().trim() ?? '',
+          ),
+        );
+      }
+    }
+
+    final nfsShares = <NfsShareAuditDto>[];
+    if (rawNfs != null) {
+      for (final n in rawNfs) {
+        final path = n['path']?.toString() ?? '';
+        if (path.isEmpty) continue;
+        nfsShares.add(
+          NfsShareAuditDto(
+            id: (n['id'] as num?)?.toInt() ?? 0,
+            path: path,
+            enabled: n['enabled'] as bool? ?? true,
+            networks: n['networks'] is List
+                ? (n['networks'] as List).map((e) => e.toString()).toList()
+                : const [],
+            hosts: n['hosts'] is List
+                ? (n['hosts'] as List).map((e) => e.toString()).toList()
+                : const [],
+            comment: n['comment']?.toString().trim() ?? '',
+          ),
+        );
+      }
+    }
+
+    return DeepAuditContextDto(
+      uiHttpsRedirect: uiHttpsRedirect,
+      activeCertName: activeCertName,
+      activeCertValidUntil: activeCertValidUntil,
+      enabledAlertServiceNames: enabledAlerts,
+      alertServicesQueried: alertSvcs != null,
+      interfaces: interfaces,
+      cronJobs: cronJobs,
+      initScripts: initScripts,
+      nfsShares: nfsShares,
+      fetchedAt: DateTime.now(),
     );
   }
 
@@ -1348,6 +1698,23 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
   @override
   Stream<TrueNasJobProgress> convertAppToCustom(String appName) {
     return rpcClient.callJob('app.convert_to_custom', [appName]);
+  }
+
+  @override
+  Future<Map<String, dynamic>> fetchAppConfig(String appName) async {
+    final raw = await rpcClient.call('app.config', [appName]);
+    if (raw is Map) {
+      return Map<String, dynamic>.from(raw);
+    }
+    return const <String, dynamic>{};
+  }
+
+  @override
+  Stream<TrueNasJobProgress> updateAppConfig({
+    required String appName,
+    required Map<String, dynamic> payload,
+  }) {
+    return rpcClient.callJob('app.update', [appName, payload]);
   }
 
   @override

@@ -1061,6 +1061,42 @@ class ComposeAdapterAndLinter {
     return cand;
   }
 
+  /// Renders any Dart Map structure into clean, deterministic Compose YAML.
+  static String renderYamlMap(Map<String, dynamic> root) {
+    final buf = StringBuffer();
+    _writeMap(buf, root, 0);
+    return buf.toString();
+  }
+
+  /// Builds a transparent Dry-Run preview for updating an existing Custom
+  /// Compose app via official TrueNAS `app.update`.
+  ExecutionPlan buildUpdateCustomComposePlan({
+    required String appName,
+    required String composeYaml,
+    List<ComposeRiskFinding> risks = const [],
+  }) {
+    final warnings = <String>[
+      for (final r in risks) '${r.localizedTitle(isZh: false)}: ${r.detail}',
+      'Updating "$appName" will recreate its containers using the new Compose YAML (persistent volumes stay intact).',
+    ];
+    return ExecutionPlan(
+      title: 'Update Custom Compose: $appName',
+      summary: 'Apply edited Compose YAML to "$appName" via official TrueNAS app.update',
+      steps: [
+        ExecutionStep(
+          plainTitle: 'Update Docker Compose configuration and redeploy "$appName"',
+          rpcMethod: 'app.update',
+          rpcParamsPreview: [
+            appName,
+            {'custom_compose_config_string': composeYaml},
+          ],
+          isDestructive: risks.any((r) => r.isHigh),
+        ),
+      ],
+      warnings: warnings,
+    );
+  }
+
   static String _emitYamlDocument(Map<String, dynamic> root) {
     final buf = StringBuffer('# adapted-by: pooldeck (TrueNAS Compose Adapter)\n');
     _writeMap(buf, root, 0);

@@ -56,6 +56,7 @@ class EmbeddedDemoTrueNasServer {
   final Set<String> _demoDirs = {};
   final Map<int, List<int>> _downloadPayloadsByJobId = {};
   final Map<String, List<String>> _appRollbackVersions = {};
+  final Map<String, Map<String, dynamic>> _appConfigs = {};
   final Set<String> _upToDateImageApps = {};
   final Set<WebSocket> _clients = {};
   final Map<WebSocket, Set<String>> _subscriptions = {};
@@ -233,6 +234,11 @@ class EmbeddedDemoTrueNasServer {
           'pool': 'tank',
           'type': 'HDD',
           'bus': 'SATA',
+          'subsystem': 'scsi',
+          'rotationrate': 5640,
+          'transfermode': 'Auto',
+          'hddstandby': 'ALWAYS ON',
+          'advpowermgmt': 'DISABLED',
         },
         {
           'name': 'sdc',
@@ -242,6 +248,11 @@ class EmbeddedDemoTrueNasServer {
           'pool': 'tank',
           'type': 'HDD',
           'bus': 'SATA',
+          'subsystem': 'scsi',
+          'rotationrate': 5640,
+          'transfermode': 'Auto',
+          'hddstandby': 'ALWAYS ON',
+          'advpowermgmt': 'DISABLED',
         },
         {
           'name': 'sdd',
@@ -251,6 +262,11 @@ class EmbeddedDemoTrueNasServer {
           'pool': 'tank',
           'type': 'HDD',
           'bus': 'SATA',
+          'subsystem': 'scsi',
+          'rotationrate': 5640,
+          'transfermode': 'Auto',
+          'hddstandby': 'ALWAYS ON',
+          'advpowermgmt': 'DISABLED',
         },
         if (!simulateDegradedTank)
           {
@@ -261,6 +277,11 @@ class EmbeddedDemoTrueNasServer {
             'pool': 'tank',
             'type': 'HDD',
             'bus': 'SATA',
+            'subsystem': 'scsi',
+            'rotationrate': 5640,
+            'transfermode': 'Auto',
+            'hddstandby': 'ALWAYS ON',
+            'advpowermgmt': 'DISABLED',
           },
         {
           'name': 'sdf',
@@ -271,6 +292,11 @@ class EmbeddedDemoTrueNasServer {
           'pool': null,
           'type': 'HDD',
           'bus': 'SATA',
+          'subsystem': 'scsi',
+          'rotationrate': 7200,
+          'transfermode': 'Auto',
+          'hddstandby': '30',
+          'advpowermgmt': 'LEVEL_127',
         },
         {
           'name': 'sdg',
@@ -281,6 +307,11 @@ class EmbeddedDemoTrueNasServer {
           'pool': null,
           'type': 'HDD',
           'bus': 'SATA',
+          'subsystem': 'scsi',
+          'rotationrate': 7200,
+          'transfermode': 'Auto',
+          'hddstandby': '30',
+          'advpowermgmt': 'LEVEL_127',
         },
         {
           'name': 'sdh',
@@ -291,6 +322,11 @@ class EmbeddedDemoTrueNasServer {
           'pool': null,
           'type': 'HDD',
           'bus': 'SATA',
+          'subsystem': 'scsi',
+          'rotationrate': 5900,
+          'transfermode': 'Auto',
+          'hddstandby': 'ALWAYS ON',
+          'advpowermgmt': 'DISABLED',
         },
         {
           'name': 'nvme0n1',
@@ -300,6 +336,11 @@ class EmbeddedDemoTrueNasServer {
           'pool': 'pro-vault',
           'type': 'SSD',
           'bus': 'NVMe',
+          'subsystem': 'nvme',
+          'rotationrate': null,
+          'transfermode': 'Auto',
+          'hddstandby': 'ALWAYS ON',
+          'advpowermgmt': 'DISABLED',
         },
       ]);
 
@@ -353,6 +394,46 @@ class EmbeddedDemoTrueNasServer {
           'aclmode': {'value': 'RESTRICTED'},
           'encrypted': false,
         },
+        {
+          'id': 'tank/photos/2026-trips',
+          'name': 'tank/photos/2026-trips',
+          'pool': 'tank',
+          'mountpoint': '/mnt/tank/photos/2026-trips',
+          'comments': {'value': 'Family trip albums'},
+          'used': {'parsed': 185000000000},
+          'available': {'parsed': 15360000000000},
+          'acltype': {'value': 'NFSV4'},
+          'aclmode': {'value': 'RESTRICTED'},
+          'encrypted': false,
+        },
+        if (appsPoolConfigured) ...[
+          {
+            'id': 'tank/ix-apps',
+            'name': 'tank/ix-apps',
+            'pool': 'tank',
+            'mountpoint': '/mnt/.ix-apps',
+            'comments': {'value': 'TrueNAS Apps System Dataset'},
+            'used': {'parsed': 16000000000},
+            'available': {'parsed': 15360000000000},
+            'acltype': {'value': 'POSIX'},
+            'aclmode': {'value': 'DISCARD'},
+            'type': 'FILESYSTEM',
+            'encrypted': false,
+          },
+          {
+            'id': 'tank/ix-apps/app_configs',
+            'name': 'tank/ix-apps/app_configs',
+            'pool': 'tank',
+            'mountpoint': '/mnt/.ix-apps/app_configs',
+            'comments': {'value': ''},
+            'used': {'parsed': 1200000000},
+            'available': {'parsed': 15360000000000},
+            'acltype': {'value': 'POSIX'},
+            'aclmode': {'value': 'DISCARD'},
+            'type': 'FILESYSTEM',
+            'encrypted': false,
+          },
+        ],
         {
           'id': 'pro-vault/corp-ad',
           'name': 'pro-vault/corp-ad',
@@ -1202,6 +1283,44 @@ class EmbeddedDemoTrueNasServer {
           'sdh': 33,
           'nvme0n1': 42,
         });
+      case 'disk.temperature_agg':
+        final baseTemps = <String, int>{
+          'sdb': 36,
+          'sdc': 37,
+          'sdd': 38,
+          'sde': 46,
+          'sdf': 31,
+          'sdg': 32,
+          'sdh': 33,
+          'nvme0n1': 42,
+        };
+        final requested = params.isNotEmpty && params.first is List
+            ? (params.first as List).map((e) => e.toString()).toList()
+            : baseTemps.keys.toList();
+        final agg = <String, Map<String, num>>{};
+        for (final name in requested) {
+          final base = baseTemps[name];
+          if (base != null) {
+            agg[name] = {
+              'min': base - 3,
+              'avg': base - 0.5,
+              'max': base + 3,
+            };
+          }
+        }
+        replyOk(agg);
+      case 'disk.temperature_alerts':
+        final requested = params.isNotEmpty && params.first is List
+            ? (params.first as List).map((e) => e.toString()).toSet()
+            : <String>{};
+        final alerts = <Map<String, dynamic>>[];
+        if (requested.contains('sde')) {
+          alerts.add({
+            'disk': 'sde',
+            'message': 'Drive sde reached 46°C (warm range — check bay airflow).',
+          });
+        }
+        replyOk(alerts);
       case 'user.query':
         replyOk(List<Map<String, dynamic>>.from(_users));
       case 'user.create':
@@ -1465,7 +1584,72 @@ class EmbeddedDemoTrueNasServer {
       case 'auth.twofactor.config':
         replyOk({'enabled': requireTwoFactor});
       case 'ssh.config':
-        replyOk({'passwordauth': false, 'tcpport': 22});
+        replyOk({'passwordauth': false, 'rootlogin': false, 'tcpport': 22});
+      case 'system.general.config':
+        replyOk({
+          'ui_httpsredirect': true,
+          'ui_httpsport': 443,
+          'ui_certificate': {'id': 1, 'name': 'truenas_default'},
+        });
+      case 'certificate.query':
+        final futureExpiry = DateTime.now().add(const Duration(days: 180));
+        replyOk([
+          {
+            'id': 1,
+            'name': 'truenas_default',
+            'until': futureExpiry.toUtc().toIso8601String(),
+          },
+        ]);
+      case 'alertservice.query':
+        replyOk([
+          {
+            'id': 1,
+            'name': 'Home Email Alert',
+            'type': 'Mail',
+            'enabled': true,
+            'level': 'WARNING',
+          },
+        ]);
+      case 'interface.query':
+        replyOk([
+          {
+            'id': 'enp1s0',
+            'name': 'enp1s0',
+            'type': 'PHYSICAL',
+            'mtu': 1500,
+            'state': {
+              'link_state': 'LINK_STATE_UP',
+              'active_media_subtype': '2500Base-T',
+              'aliases': [
+                {'type': 'INET', 'address': '192.168.1.50', 'netmask': 24},
+              ],
+            },
+          },
+        ]);
+      case 'cronjob.query':
+        replyOk([
+          {
+            'id': 1,
+            'description': 'Nightly ZFS health report',
+            'command': '/usr/local/bin/check_zfs.sh',
+            'user': 'root',
+            'enabled': true,
+            'schedule': {'minute': '0', 'hour': '3', 'dom': '*', 'month': '*', 'dow': '*'},
+          },
+        ]);
+      case 'initshutdownscript.query':
+        replyOk([
+          {
+            'id': 1,
+            'type': 'COMMAND',
+            'command': 'ethtool -s enp1s0 wol g',
+            'when': 'POSTINIT',
+            'enabled': true,
+            'comment': 'Enable Wake-on-LAN',
+          },
+        ]);
+      case 'sharing.nfs.query':
+        replyOk(const <Map<String, dynamic>>[]);
       case 'pool.snapshot.create':
         final payload = Map<String, dynamic>.from(params.first as Map);
         final ds = payload['dataset'].toString();
@@ -1741,6 +1925,16 @@ class EmbeddedDemoTrueNasServer {
           },
         };
         _apps.add(appRecord);
+        _appConfigs[appName] = isCustom
+            ? <String, dynamic>{
+                'custom_compose_config_string':
+                    payload['custom_compose_config_string']?.toString() ?? '',
+              }
+            : Map<String, dynamic>.from(
+                payload['values'] is Map
+                    ? payload['values'] as Map
+                    : const <String, dynamic>{},
+              );
         final jobId = _nextJobId++;
         _jobs[jobId] = {
           'id': jobId,
@@ -1817,6 +2011,10 @@ class EmbeddedDemoTrueNasServer {
             app['custom_app'] = true;
             app['upgrade_available'] = false;
             app['human_version'] = 'custom-compose';
+            _appConfigs[appName] = <String, dynamic>{
+              'custom_compose_config_string':
+                  'services:\n  $appName:\n    image: $appName/$appName:1.0\n    restart: unless-stopped\n',
+            };
           }
         }
         _appRollbackVersions.remove(appName);
@@ -1906,6 +2104,86 @@ class EmbeddedDemoTrueNasServer {
           'method': 'app.stop',
           'state': 'SUCCESS',
           'progress': {'percent': 100, 'description': 'Stopped "$appName".'},
+          'result': null,
+          'error': null,
+        };
+        replyOk(jobId);
+      case 'app.config':
+        final appName = params.isNotEmpty ? params.first.toString() : '';
+        final existing = _appConfigs[appName];
+        if (existing != null) {
+          replyOk(Map<String, dynamic>.from(existing));
+        } else {
+          final found = _apps.where((a) => a['name'] == appName).firstOrNull;
+          final isCustom = found?['custom_app'] as bool? ?? false;
+          if (isCustom) {
+            replyOk(<String, dynamic>{
+              'custom_compose_config_string':
+                  'services:\n  $appName:\n    image: nginx:1.27-alpine\n    restart: unless-stopped\n    ports:\n      - "18080:80"\n',
+            });
+          } else {
+            replyOk(<String, dynamic>{
+              'TZ': 'Asia/Shanghai',
+              'network': {'web_port': 8096},
+              'storage': {
+                'config': {'type': 'ix_volume'},
+                'additional_storage': [
+                  {'type': 'host_path', 'mount_path': '/media', 'host_path': '/mnt/tank/photos'},
+                ],
+              },
+              'resources': {'limits': {'cpus': 2, 'memory': 2048}},
+            });
+          }
+        }
+      case 'app.update':
+        final appName = params.isNotEmpty ? params.first.toString() : '';
+        final updatePayload = params.length >= 2 && params[1] is Map
+            ? Map<String, dynamic>.from(params[1] as Map)
+            : const <String, dynamic>{};
+        final nextYaml =
+            updatePayload['custom_compose_config_string']?.toString();
+        if (nextYaml != null && nextYaml.trim().isNotEmpty) {
+          _appConfigs[appName] = <String, dynamic>{
+            'custom_compose_config_string': nextYaml,
+          };
+          final portMatches =
+              RegExp(r'["\x27]?(\d{2,5}):\d{2,5}["\x27]?').allMatches(nextYaml);
+          final hostPorts = portMatches
+              .map((m) => int.tryParse(m.group(1) ?? ''))
+              .whereType<int>()
+              .toList();
+          final imageMatches = RegExp(r'image:\s*([^\s#]+)').allMatches(nextYaml);
+          final images = imageMatches
+              .map((m) => m.group(1)?.trim() ?? '')
+              .where((s) => s.isNotEmpty)
+              .toList();
+          for (final app in _apps) {
+            if (app['name'] == appName) {
+              app['state'] = 'RUNNING';
+              app['active_workloads'] = {
+                'container_details': images.map((img) => {'image': img}).toList(),
+                'used_ports': [
+                  {
+                    'host_ports':
+                        hostPorts.map((p) => {'host_port': p}).toList(),
+                  },
+                ],
+              };
+            }
+          }
+        } else if (updatePayload['values'] is Map) {
+          _appConfigs[appName] =
+              Map<String, dynamic>.from(updatePayload['values'] as Map);
+        }
+        final jobId = _nextJobId++;
+        _jobs[jobId] = {
+          'id': jobId,
+          'method': 'app.update',
+          'state': 'SUCCESS',
+          'progress': {
+            'percent': 100,
+            'description': 'Updated configuration for "$appName".',
+          },
           'result': null,
           'error': null,
         };

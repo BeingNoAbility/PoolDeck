@@ -16,6 +16,13 @@ abstract interface class SecureVaultService implements CertPinStore {
   Future<void> saveApiKey(String profileId, String apiKey);
   Future<void> deleteApiKey(String profileId);
 
+  /// Optional OS hardware-keychain password persistence (zero writes to TrueNAS).
+  /// Implementations MUST refuse to persist passwords when hardware keychain is
+  /// unavailable ([isUsingVolatileFallback] == true).
+  Future<String?> getSavedPassword(String profileId);
+  Future<void> savePassword(String profileId, String password);
+  Future<void> deletePassword(String profileId);
+
   Future<bool> isBiometricLockEnabled();
   Future<void> setBiometricLockEnabled(bool enabled);
   Future<bool> canCheckBiometrics();
@@ -49,6 +56,7 @@ class KeychainSecureVaultService implements SecureVaultService {
   static const _vaultMasterKey = 'pooldeck_config_vault_master_key_v1';
   static const _prefPrefix = 'pooldeck_pref_';
   static const _apiKeyPrefix = 'pooldeck_api_key_';
+  static const _passwordPrefix = 'pooldeck_pwd_';
   static const _certPinPrefix = 'pooldeck_cert_pin_';
 
   final FlutterSecureStorage _storage;
@@ -132,6 +140,7 @@ class KeychainSecureVaultService implements SecureVaultService {
       jsonEncode(remaining.map((p) => p.toJson()).toList()),
     );
     await deleteApiKey(profileId);
+    await deletePassword(profileId);
     // Clean up associated Syncthing API key and TOFU certificate pins.
     await deleteApiKey('syncthing_$profileId');
     for (final profile in removed) {
@@ -158,6 +167,41 @@ class KeychainSecureVaultService implements SecureVaultService {
   @override
   Future<void> deleteApiKey(String profileId) =>
       _delete('$_apiKeyPrefix$profileId');
+
+  @override
+  Future<String?> getSavedPassword(String profileId) async {
+    if (_usingVolatileFallback) return null;
+    try {
+      return await _storage.read(key: '$_passwordPrefix$profileId');
+    } catch (_) {
+      _usingVolatileFallback = true;
+      return null;
+    }
+  }
+
+  @override
+  Future<void> savePassword(String profileId, String password) async {
+    if (_usingVolatileFallback) {
+      throw StateError(
+        'OS Keychain is unavailable; refusing to persist password without hardware keychain.',
+      );
+    }
+    try {
+      await _storage.write(
+        key: '$_passwordPrefix$profileId',
+        value: password,
+      );
+    } catch (_) {
+      _usingVolatileFallback = true;
+      throw StateError(
+        'OS Keychain write failed; refusing to persist password in fallback storage.',
+      );
+    }
+  }
+
+  @override
+  Future<void> deletePassword(String profileId) =>
+      _delete('$_passwordPrefix$profileId');
 
   @override
   Future<String?> getPinnedFingerprint(String serverKey) =>
@@ -255,15 +299,17 @@ class KeychainSecureVaultService implements SecureVaultService {
 class InMemorySecureVaultService implements SecureVaultService {
   final List<NasServerProfile> _profiles = [];
   final Map<String, String> _apiKeys = {};
+  final Map<String, String> _passwords = {};
   final Map<String, String> _pins = {};
   final Map<String, String> _prefs = {};
   bool _biometricEnabled = false;
   bool biometricAuthResult = true;
   int biometricAuthCalls = 0;
   List<int>? _vaultMasterKey;
+  bool simulateVolatileFallback = false;
 
   @override
-  bool get isUsingVolatileFallback => false;
+  bool get isUsingVolatileFallback => simulateVolatileFallback;
 
   @override
   Future<List<NasServerProfile>> loadProfiles() async => List.unmodifiable(_profiles);
@@ -283,6 +329,7 @@ class InMemorySecureVaultService implements SecureVaultService {
     final removed = _profiles.where((p) => p.id == profileId).toList();
     _profiles.removeWhere((p) => p.id == profileId);
     _apiKeys.remove(profileId);
+    _passwords.remove(profileId);
     _apiKeys.remove('syncthing_$profileId');
     for (final profile in removed) {
       _pins.remove(TofuCertVerifier.serverKeyFor(profile.lanWsUri));
@@ -304,6 +351,25 @@ class InMemorySecureVaultService implements SecureVaultService {
   @override
   Future<void> deleteApiKey(String profileId) async {
     _apiKeys.remove(profileId);
+  }
+
+  @override
+  Future<String?> getSavedPassword(String profileId) async =>
+      simulateVolatileFallback ? null : _passwords[profileId];
+
+  @override
+  Future<void> savePassword(String profileId, String password) async {
+    if (simulateVolatileFallback) {
+      throw StateError(
+        'OS Keychain is unavailable; refusing to persist password without hardware keychain.',
+      );
+    }
+    _passwords[profileId] = password;
+  }
+
+  @override
+  Future<void> deletePassword(String profileId) async {
+    _passwords.remove(profileId);
   }
 
   @override

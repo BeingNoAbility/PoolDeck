@@ -15,6 +15,7 @@ void main() {
       Map<String, String> tasks = const {'tank/photos#1': 'keep 14 DAY • enabled:true'},
       String? remoteHost = 'truenas.tail1234.ts.net',
       bool hasStripePool = false,
+      bool upsConfigured = true,
       String? updateAvail,
     }) {
       return ConfigAuditSnapshot(
@@ -34,6 +35,7 @@ void main() {
         updateAvailableVersion: updateAvail,
         hasStripePool: hasStripePool,
         hasSmbShares: true,
+        upsConfigured: upsConfigured,
       );
     }
 
@@ -81,6 +83,7 @@ void main() {
         tasks: const {},
         remoteHost: null,
         hasStripePool: true,
+        upsConfigured: false,
         updateAvail: '25.10.8',
       );
       final checks = useCase.evaluateBaselineChecklist(risky);
@@ -89,7 +92,7 @@ void main() {
         checks
             .where((c) => c.changeType == ConfigDiffType.baselineWarning)
             .length,
-        equals(4),
+        equals(5),
       );
 
       final healthy = makeAudit();

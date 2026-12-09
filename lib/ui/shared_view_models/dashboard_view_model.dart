@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -23,6 +24,7 @@ import 'package:pooldeck/domain/use_cases/pool_wizard_use_case.dart';
 import 'package:pooldeck/domain/use_cases/share_space_use_case.dart';
 import 'package:pooldeck/domain/use_cases/snapshot_time_machine_use_case.dart';
 import 'package:pooldeck/domain/use_cases/syncthing_peer_backup_use_case.dart';
+import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 
 /// Summary shown right after installing an audited Custom Compose app so users
 /// immediately get a clickable URL and 1-click copy for generated credentials.
@@ -53,7 +55,13 @@ class DashboardViewModel extends ChangeNotifier {
     this.catalogSchemaExtractor = const CatalogSchemaExtractor(),
     this.composeAdapter = const ComposeAdapterAndLinter(),
     ExternalAppStoreService? externalStoreService,
-  }) : externalStoreService = externalStoreService ?? ExternalAppStoreService();
+    DashboardRefreshPreset initialRefreshPreset =
+        DashboardRefreshPreset.balanced,
+    bool? enableDemoPeriodicTimers,
+  })  : externalStoreService = externalStoreService ?? ExternalAppStoreService(),
+        _refreshPreset = initialRefreshPreset,
+        _enableDemoPeriodicTimers = enableDemoPeriodicTimers ??
+            !Platform.environment.containsKey('FLUTTER_TEST');
 
   final NasRepository repository;
   final OsBridgeService osBridge;
@@ -62,6 +70,7 @@ class DashboardViewModel extends ChangeNotifier {
   final CatalogSchemaExtractor catalogSchemaExtractor;
   final ComposeAdapterAndLinter composeAdapter;
   final ExternalAppStoreService externalStoreService;
+  final bool _enableDemoPeriodicTimers;
   final InMemoryDemoSyncthingClient _demoSyncthingClient =
       InMemoryDemoSyncthingClient();
 
@@ -75,9 +84,27 @@ class DashboardViewModel extends ChangeNotifier {
   bool get isCheckingUpdate => _isCheckingUpdate;
 
   Future<void>? _refreshInFlight;
+  Future<void>? _pulseInFlight;
   StreamSubscription<Map<String, dynamic>>? _alertSub;
   Timer? _alertDebounceTimer;
-  Timer? _periodicRefreshTimer;
+  Timer? _pulseRefreshTimer;
+  Timer? _fullRefreshTimer;
+
+  DashboardRefreshPreset _refreshPreset;
+  DashboardRefreshPreset get refreshPreset => _refreshPreset;
+
+  bool _isAppBackgrounded = false;
+  bool get isAppBackgrounded => _isAppBackgrounded;
+
+  DateTime? _lastPulseUpdatedAt;
+  DateTime? get lastPulseUpdatedAt => _lastPulseUpdatedAt ?? _snapshot?.fetchedAt;
+
+  DateTime? _lastFullRefreshedAt;
+  DateTime? get lastFullRefreshedAt =>
+      _lastFullRefreshedAt ?? _snapshot?.fetchedAt;
+
+  bool get hasActiveAutoRefreshTimers =>
+      _pulseRefreshTimer != null || _fullRefreshTimer != null;
 
   String? _error;
   String? get error => _error;
@@ -118,6 +145,15 @@ class DashboardViewModel extends ChangeNotifier {
   List<OfficialConfigBackupRecord> get configBackups => _configBackups;
 
   List<ConfigAuditSnapshot> _auditSnapshots = const [];
+  DeepAuditContextDto? _deepAuditContext;
+  DeepAuditContextDto? get deepAuditContext => _deepAuditContext;
+  bool _isLoadingDeepAudit = false;
+  bool get isLoadingDeepAudit => _isLoadingDeepAudit;
+  String? _deepAuditServerId;
+  Set<String> _ignoredAuditKeys = const {};
+  Set<String> get ignoredAuditKeys => _ignoredAuditKeys;
+  bool isAuditKeyIgnored(String targetKey) =>
+      _ignoredAuditKeys.contains(targetKey);
   List<ConfigAuditSnapshot> get auditSnapshots => _auditSnapshots;
 
   Map<String, ConfigNoteEntry> _configNotes = const {};
@@ -228,6 +264,9 @@ class DashboardViewModel extends ChangeNotifier {
       _snapshot = await repository.fetchDashboardSnapshot(
         includeOfficialUpdate: false,
       );
+      final now = DateTime.now();
+      _lastFullRefreshedAt = now;
+      _lastPulseUpdatedAt = now;
       try {
         await reloadConfigVault();
       } catch (_) {
@@ -611,12 +650,64 @@ class DashboardViewModel extends ChangeNotifier {
       repository.configVaultService.loadAuditSnapshots(serverId),
       repository.configVaultService.loadNotes(serverId),
       repository.configVaultService.loadCustomAppUrls(serverId),
+      repository.vaultService.getPreference('ignored_audit_$serverId'),
     ]);
     _configBackups = results[0] as List<OfficialConfigBackupRecord>;
     _auditSnapshots = results[1] as List<ConfigAuditSnapshot>;
     _configNotes = results[2] as Map<String, ConfigNoteEntry>;
     _customAppUrls = results[3] as Map<String, String>;
+    final rawIgnored = results[4] as String?;
+    if (rawIgnored != null && rawIgnored.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawIgnored) as List<dynamic>;
+        _ignoredAuditKeys = decoded.map((e) => e.toString()).toSet();
+      } catch (_) {
+        _ignoredAuditKeys = const {};
+      }
+    } else {
+      _ignoredAuditKeys = const {};
+    }
     notifyListeners();
+  }
+
+  /// Lazily loads extended read-only deep security & custom-config telemetry
+  /// when opening Config Vault (cached per server until [forceRefresh]).
+  Future<void> loadDeepAuditContext({bool forceRefresh = false}) async {
+    final serverId = _snapshot?.serverProfile.id ?? repository.activeProfile?.id;
+    if (serverId == null || !repository.isConnected) return;
+    if (!forceRefresh &&
+        _deepAuditContext != null &&
+        _deepAuditServerId == serverId) {
+      return;
+    }
+    if (_isLoadingDeepAudit) return;
+    _isLoadingDeepAudit = true;
+    notifyListeners();
+    try {
+      final ctx = await repository.fetchDeepAuditContext();
+      _deepAuditContext = ctx;
+      _deepAuditServerId = serverId;
+    } catch (_) {
+      // Keep graceful degradation if deep endpoints are restricted.
+    } finally {
+      _isLoadingDeepAudit = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> toggleIgnoreAuditKey(String targetKey) async {
+    final serverId = _snapshot?.serverProfile.id ?? repository.activeProfile?.id;
+    if (serverId == null) return;
+    final next = Set<String>.from(_ignoredAuditKeys);
+    if (!next.remove(targetKey)) {
+      next.add(targetKey);
+    }
+    _ignoredAuditKeys = next;
+    notifyListeners();
+    await repository.vaultService.setPreference(
+      'ignored_audit_$serverId',
+      jsonEncode(next.toList()..sort()),
+    );
   }
 
   Future<OfficialConfigBackupRecord> downloadOfficialConfigBackup({
@@ -643,7 +734,13 @@ class DashboardViewModel extends ChangeNotifier {
     if (snap == null) {
       throw const TrueNasConnectionException('No live snapshot available.');
     }
-    final audit = await repository.captureAndSaveAuditSnapshot(snap);
+    if (_deepAuditContext == null) {
+      await loadDeepAuditContext();
+    }
+    final audit = await repository.captureAndSaveAuditSnapshot(
+      snap,
+      deepAudit: _deepAuditContext,
+    );
     await reloadConfigVault();
     return audit;
   }
@@ -994,6 +1091,18 @@ class DashboardViewModel extends ChangeNotifier {
   Stream<TrueNasJobProgress> convertAppToCustom(String appName) =>
       repository.convertAppToCustom(appName);
 
+  Future<Map<String, dynamic>> fetchAppConfig(String appName) =>
+      repository.fetchAppConfig(appName);
+
+  Future<DiskThermalStatsDto?> fetchDiskThermalStats(String diskName) =>
+      repository.fetchDiskThermalStats(diskName);
+
+  Stream<TrueNasJobProgress> updateAppConfig({
+    required String appName,
+    required Map<String, dynamic> payload,
+  }) =>
+      repository.updateAppConfig(appName: appName, payload: payload);
+
   Future<List<OutdatedAppImageDto>> checkOutdatedAppImages(
     String appName,
   ) async {
@@ -1101,6 +1210,81 @@ class DashboardViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Lightweight fast-tier telemetry refresh (1 single `reporting.get_data`
+  /// RPC) updating ONLY System Pulse (CPU sparkline, RAM/ARC, NIC throughput)
+  /// without disturbing pools, disks, shares, apps, or VMs.
+  Future<void> refreshPulseOnly() async {
+    final snap = _snapshot;
+    if (snap == null ||
+        !repository.isConnected ||
+        _isAppBackgrounded ||
+        _refreshInFlight != null ||
+        _pulseInFlight != null) {
+      return;
+    }
+    Future<void> run() async {
+      try {
+        final nextPulse = await repository.fetchLiveSystemPulse(
+          fallbackSystemInfo: snap.systemInfo,
+        );
+        if (nextPulse != null && _snapshot != null) {
+          _snapshot = _snapshot!.copyWith(systemPulse: nextPulse);
+          _lastPulseUpdatedAt = DateTime.now();
+          notifyListeners();
+        }
+      } catch (_) {
+        // Transient pulse telemetry failure should never break the dashboard.
+      }
+    }
+
+    final future = run();
+    _pulseInFlight = future;
+    try {
+      await future;
+    } finally {
+      if (identical(_pulseInFlight, future)) {
+        _pulseInFlight = null;
+      }
+    }
+  }
+
+  /// Updates the user's two-tier auto-refresh cadence and immediately reschedules
+  /// active foreground timers (or stops them cleanly when switching to `manual`).
+  void setRefreshPreset(DashboardRefreshPreset preset) {
+    if (_refreshPreset == preset) return;
+    _refreshPreset = preset;
+    _reschedulePeriodicTimers();
+    notifyListeners();
+  }
+
+  /// Called when the app moves to background (`paused` / `hidden`): immediately
+  /// pauses periodic polling timers so Android/desktop never waste battery or
+  /// fire RPCs into a suspended OS socket.
+  void onAppPaused() {
+    if (_isAppBackgrounded) return;
+    _isAppBackgrounded = true;
+    _cancelPeriodicTimers();
+  }
+
+  /// Called when the app returns to foreground (`resumed`): restarts foreground
+  /// timers and triggers an immediate catch-up sync if telemetry went stale.
+  void onAppResumed() {
+    if (!_isAppBackgrounded) return;
+    _isAppBackgrounded = false;
+    _reschedulePeriodicTimers();
+    if (!repository.isConnected || _snapshot == null) return;
+    final fullAge = _lastFullRefreshedAt == null
+        ? const Duration(hours: 1)
+        : DateTime.now().difference(_lastFullRefreshedAt!);
+    final fullThreshold =
+        _refreshPreset.fullInterval ?? const Duration(seconds: 60);
+    if (_refreshPreset.isAutomatic && fullAge >= fullThreshold) {
+      unawaited(refresh());
+    } else if (_refreshPreset.isAutomatic) {
+      unawaited(refreshPulseOnly());
+    }
+  }
+
   /// Called when an interrupted session automatically reconnects: resets stale
   /// `core.subscribe` listeners bound to the previous socket and silently
   /// refreshes telemetry & alerts without wiping the visible screen.
@@ -1115,11 +1299,12 @@ class DashboardViewModel extends ChangeNotifier {
     if (adapter == null || snap == null || !repository.isConnected) return;
 
     // Subscribe to real-time TrueNAS alert push events (`core.subscribe('alert.list')`).
+    // Stays active even in `manual` polling mode so critical alerts arrive promptly.
     _alertSub ??= adapter.subscribeAlerts().listen(
       (_) {
         _alertDebounceTimer?.cancel();
         _alertDebounceTimer = Timer(const Duration(milliseconds: 800), () {
-          if (repository.isConnected) {
+          if (repository.isConnected && !_isAppBackgrounded) {
             unawaited(refresh());
           }
         });
@@ -1127,17 +1312,44 @@ class DashboardViewModel extends ChangeNotifier {
       onError: (_) {},
     );
 
-    // Lightweight periodic refresh for live non-demo sessions (every 60s).
-    if (!snap.serverProfile.isDemo && _periodicRefreshTimer == null) {
-      _periodicRefreshTimer = Timer.periodic(
-        const Duration(seconds: 60),
-        (_) {
-          if (repository.isConnected && _refreshInFlight == null) {
-            unawaited(refresh());
-          }
-        },
-      );
+    _reschedulePeriodicTimers();
+  }
+
+  void _reschedulePeriodicTimers() {
+    _cancelPeriodicTimers();
+    final snap = _snapshot;
+    if (snap == null || !repository.isConnected || _isAppBackgrounded) return;
+    if (snap.serverProfile.isDemo && !_enableDemoPeriodicTimers) return;
+
+    final pulseEvery = _refreshPreset.pulseInterval;
+    if (pulseEvery != null) {
+      _pulseRefreshTimer = Timer.periodic(pulseEvery, (_) {
+        if (repository.isConnected &&
+            !_isAppBackgrounded &&
+            _refreshInFlight == null &&
+            _pulseInFlight == null) {
+          unawaited(refreshPulseOnly());
+        }
+      });
     }
+
+    final fullEvery = _refreshPreset.fullInterval;
+    if (fullEvery != null) {
+      _fullRefreshTimer = Timer.periodic(fullEvery, (_) {
+        if (repository.isConnected &&
+            !_isAppBackgrounded &&
+            _refreshInFlight == null) {
+          unawaited(refresh());
+        }
+      });
+    }
+  }
+
+  void _cancelPeriodicTimers() {
+    _pulseRefreshTimer?.cancel();
+    _pulseRefreshTimer = null;
+    _fullRefreshTimer?.cancel();
+    _fullRefreshTimer = null;
   }
 
   void _stopRealtimeListeners() {
@@ -1145,8 +1357,7 @@ class DashboardViewModel extends ChangeNotifier {
     _alertSub = null;
     _alertDebounceTimer?.cancel();
     _alertDebounceTimer = null;
-    _periodicRefreshTimer?.cancel();
-    _periodicRefreshTimer = null;
+    _cancelPeriodicTimers();
   }
 
   void clear() {
@@ -1154,6 +1365,8 @@ class DashboardViewModel extends ChangeNotifier {
     _snapshot = null;
     _error = null;
     _isLoading = false;
+    _lastPulseUpdatedAt = null;
+    _lastFullRefreshedAt = null;
     _configBackups = const [];
     _auditSnapshots = const [];
     _configNotes = const {};

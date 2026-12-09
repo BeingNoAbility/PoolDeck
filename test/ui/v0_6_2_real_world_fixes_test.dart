@@ -345,14 +345,14 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Cold launch must NOT auto-trigger reconnect notice for a password-only saved profile
+        // Cold launch must NOT auto-trigger reconnect notice for a session-only saved profile
         expect(
           find.byKey(const Key('mobile_onboarding_reconnect_notice')),
           findsNothing,
         );
-        expect(find.text('10.0.0.77 • 密码登录'), findsOneWidget);
+        expect(find.text('10.0.0.77 • 每次输密'), findsOneWidget);
 
-        // Tapping Connect prefills address/username, scrolls to form, and focuses password field
+        // Tapping Connect opens ConnectionFormSheet with prefilled notice and focused password field
         await tester.tap(
           find.byKey(const Key('mobile_connect_saved_srv-ro-nopass')),
         );

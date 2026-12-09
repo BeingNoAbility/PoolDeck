@@ -13,6 +13,7 @@ import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
 import 'package:pooldeck/ui/core/widgets/m2_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/m3_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/space_file_browser_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -31,7 +32,16 @@ class MobileSpacesPage extends StatefulWidget {
 
 class _MobileSpacesPageState extends State<MobileSpacesPage> {
   bool _showAllTree = false;
+  final Set<String> _expandedTreeIds = {};
+  bool _expandSystemGroup = false;
   final Set<String> _requestedAclIds = {};
+
+  void _collectExpandableIds(List<DatasetTreeNode> nodes, Set<String> out) {
+    for (final n in nodes) {
+      out.add(n.space.dataset.name);
+      _collectExpandableIds(n.children, out);
+    }
+  }
 
   void _scheduleLazyAclHydration(
     DashboardViewModel vm,
@@ -40,6 +50,7 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
     final pending = <String>[];
     for (final space in visibleDatasets) {
       if (space.acl == null &&
+          !space.guardrail.isReadOnly &&
           !space.dataset.locked &&
           space.dataset.mountpoint.startsWith('/mnt/') &&
           !_requestedAclIds.contains(space.dataset.id)) {
@@ -229,10 +240,191 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
     final showViewToggle = sharedItems.isNotEmpty &&
         (allDatasets.length > sharedDatasetsCount ||
             sharedItems.any((i) => i.isSubdirectoryShare));
+    final isTreeMode = _showAllTree || sharedItems.isEmpty;
+    final datasetTree = snap?.datasetTree ??
+        (
+          userRoots: const <DatasetTreeNode>[],
+          systemRoots: const <DatasetTreeNode>[],
+        );
+    final allExpandableIds = <String>{};
+    _collectExpandableIds(datasetTree.userRoots, allExpandableIds);
+    _collectExpandableIds(datasetTree.systemRoots, allExpandableIds);
+    final anyExpanded = _expandedTreeIds.isNotEmpty || _expandSystemGroup;
     _scheduleLazyAclHydration(
       vm,
       items.map((it) => it.backingDataset).toList(growable: false),
     );
+
+    Widget buildMobileTreeNode(DatasetTreeNode node, {int depth = 0}) {
+      final space = node.space;
+      final share = space.smbShare;
+      final label = depth == 0
+          ? space.dataset.name
+          : space.dataset.name.split('/').last;
+      final summaryParts = <String>[
+        PoolDeckFormatters.formatBytes(space.dataset.usedBytes),
+        if (node.totalDescendantCount > 0)
+          (isZh
+              ? '${node.totalDescendantCount} 个子数据集'
+              : '${node.totalDescendantCount} child'),
+        if (node.subdirectoryShares.isNotEmpty)
+          (isZh
+              ? '${node.subdirectoryShares.length} 个子目录共享'
+              : '${node.subdirectoryShares.length} subfolder shares'),
+      ];
+      final expanded = _expandedTreeIds.contains(space.dataset.name);
+
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: PoolDeckCollapsibleCard(
+          headerKey: Key(
+            node.hasExpandableChildren
+                ? 'dataset_tree_node_${space.dataset.name}'
+                : 'dataset_tree_leaf_${space.dataset.name}',
+          ),
+          embedded: depth > 0,
+          title: label,
+          summaryText: summaryParts.join(' • '),
+          leadingIcon: node.hasExpandableChildren
+              ? Icons.account_tree_outlined
+              : (space.hasAnySmbShare
+                  ? Icons.folder_shared_outlined
+                  : Icons.folder_outlined),
+          accentColor: space.guardrail.isReadOnly
+              ? context.semanticColors.protected
+              : Theme.of(context).colorScheme.primary,
+          trailingBadge: GuardrailBadge(assessment: space.guardrail),
+          expanded: expanded,
+          onExpansionChanged: (v) => setState(() {
+            if (v) {
+              _expandedTreeIds.add(space.dataset.name);
+            } else {
+              _expandedTreeIds.remove(space.dataset.name);
+            }
+          }),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                space.dataset.mountpoint,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      fontFamily: 'monospace',
+                      fontFamilyFallback: kPoolDeckMonoFontFallback,
+                    ),
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (!space.dataset.locked &&
+                      space.dataset.mountpoint.startsWith('/mnt/'))
+                    OutlinedButton.icon(
+                      onPressed: () => showPoolDeckActionSheet<void>(
+                        context: context,
+                        builder: (_) => SpaceFileBrowserSheet(
+                          space: space,
+                          initialRootPath: space.dataset.mountpoint,
+                          titleOverride: share?.name ?? label,
+                          smbShareNameOverride: share?.name,
+                        ),
+                      ),
+                      icon: const Icon(Icons.folder_open_rounded, size: 16),
+                      label: Text(isZh ? '浏览文件' : 'Browse Files'),
+                    ),
+                  OutlinedButton.icon(
+                    onPressed: () => showPoolDeckActionSheet<void>(
+                      context: context,
+                      builder: (_) => TimeMachineDialog(space: space),
+                    ),
+                    icon: const Icon(Icons.history_rounded, size: 16),
+                    label: Text(l10n.timeMachineAction),
+                  ),
+                  if (share != null)
+                    OutlinedButton.icon(
+                      onPressed: () => _openFamilyCard(
+                        context,
+                        vm,
+                        share.name,
+                        space: space,
+                      ),
+                      icon: const Icon(Icons.share_rounded, size: 16),
+                      label: Text(l10n.familyCardAction),
+                    ),
+                  if (!space.guardrail.isReadOnly)
+                    FilledButton.tonalIcon(
+                      onPressed: vm.isReadOnlySession
+                          ? null
+                          : () => _openMobilePermissionsSheet(
+                                context,
+                                vm,
+                                space,
+                                prefs.showTechnicalDetails,
+                              ),
+                      icon: const Icon(Icons.tune_rounded, size: 16),
+                      label: Text(l10n.editPermissionsAction),
+                    ),
+                ],
+              ),
+              if (node.subdirectoryShares.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Text(
+                  isZh
+                      ? '子目录 SMB 共享 (${node.subdirectoryShares.length})'
+                      : 'Subfolder SMB Shares (${node.subdirectoryShares.length})',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+                const SizedBox(height: 6),
+                for (final sub in node.subdirectoryShares)
+                  Card(
+                    margin: const EdgeInsets.only(bottom: 6),
+                    child: ListTile(
+                      dense: true,
+                      leading: const Icon(
+                        Icons.subdirectory_arrow_right_rounded,
+                        size: 16,
+                      ),
+                      title: Text(
+                        sub.name,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        sub.path,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: IconButton(
+                        tooltip: isZh ? '浏览文件' : 'Browse Files',
+                        icon: const Icon(Icons.folder_open_rounded, size: 18),
+                        onPressed: !space.dataset.locked &&
+                                sub.path.startsWith('/mnt/')
+                            ? () => showPoolDeckActionSheet<void>(
+                                  context: context,
+                                  builder: (_) => SpaceFileBrowserSheet(
+                                    space: space,
+                                    initialRootPath: sub.path,
+                                    titleOverride: sub.name,
+                                    smbShareNameOverride: sub.name,
+                                  ),
+                                )
+                            : null,
+                      ),
+                    ),
+                  ),
+              ],
+              if (node.children.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                for (final child in node.children)
+                  buildMobileTreeNode(child, depth: depth + 1),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
@@ -292,8 +484,68 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
             onSelectionChanged: (s) => setState(() => _showAllTree = s.first),
           ),
         ],
-        const SizedBox(height: 14),
-        for (final item in items) ...[
+        if (isTreeMode &&
+            (allExpandableIds.isNotEmpty ||
+                datasetTree.systemRoots.isNotEmpty)) ...[
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              key: const Key('spaces_tree_expand_all_btn'),
+              onPressed: () {
+                setState(() {
+                  if (anyExpanded) {
+                    _expandedTreeIds.clear();
+                    _expandSystemGroup = false;
+                  } else {
+                    _expandedTreeIds.addAll(allExpandableIds);
+                    _expandSystemGroup = true;
+                  }
+                });
+              },
+              icon: Icon(
+                anyExpanded
+                    ? Icons.unfold_less_rounded
+                    : Icons.unfold_more_rounded,
+                size: 16,
+              ),
+              label: Text(
+                anyExpanded
+                    ? (isZh ? '全部折叠' : 'Collapse All')
+                    : (isZh ? '展开全部' : 'Expand All'),
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 10),
+        if (isTreeMode) ...[
+          for (final root in datasetTree.userRoots) buildMobileTreeNode(root),
+          if (datasetTree.systemRoots.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            PoolDeckCollapsibleCard(
+              headerKey: const Key('dataset_tree_system_group'),
+              title: isZh
+                  ? '系统内部数据集 (${datasetTree.systemRoots.fold<int>(datasetTree.systemRoots.length, (s, n) => s + n.totalDescendantCount)})'
+                  : 'System Internal Datasets (${datasetTree.systemRoots.fold<int>(datasetTree.systemRoots.length, (s, n) => s + n.totalDescendantCount)})',
+              summaryText: isZh
+                  ? 'ix-apps / .system（只读保护，防误操作）'
+                  : 'ix-apps / .system (read-only protected)',
+              leadingIcon: Icons.shield_outlined,
+              accentColor: context.semanticColors.protected,
+              expanded: _expandSystemGroup,
+              onExpansionChanged: (v) =>
+                  setState(() => _expandSystemGroup = v),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final sys in datasetTree.systemRoots)
+                    buildMobileTreeNode(sys, depth: 1),
+                ],
+              ),
+            ),
+          ],
+        ] else
+          for (final item in items) ...[
           Builder(
             builder: (context) {
               final space = item.backingDataset;
@@ -808,6 +1060,43 @@ class MobileDevicePage extends StatelessWidget {
               ),
               const Divider(height: 1),
               ListTile(
+                key: const Key('settings_refresh_preset_tile'),
+                title: Text(
+                  Localizations.localeOf(context).languageCode == 'zh'
+                      ? '面板自动刷新频率'
+                      : 'Auto-Refresh Frequency',
+                ),
+                subtitle: Text(
+                  Localizations.localeOf(context).languageCode == 'zh'
+                      ? '切后台自动暂停省电，实时告警推送始终开启'
+                      : 'Pauses in background to save battery; alert push stays active',
+                ),
+                trailing: DropdownButton<DashboardRefreshPreset>(
+                  key: const Key('settings_refresh_preset_dropdown'),
+                  value: prefs.refreshPreset,
+                  underline: const SizedBox.shrink(),
+                  items: [
+                    for (final p in DashboardRefreshPreset.values)
+                      DropdownMenuItem(
+                        value: p,
+                        child: Text(
+                          p.shortBadge(
+                            isZh:
+                                Localizations.localeOf(context).languageCode ==
+                                    'zh',
+                          ),
+                        ),
+                      ),
+                  ],
+                  onChanged: (p) {
+                    if (p == null) return;
+                    prefs.setRefreshPreset(p);
+                    dash.setRefreshPreset(p);
+                  },
+                ),
+              ),
+              const Divider(height: 1),
+              ListTile(
                 title: Text(l10n.settingsLanguage),
                 trailing: DropdownButton<String>(
                   value: prefs.locale?.languageCode ?? 'system',
@@ -885,9 +1174,13 @@ class MobileDevicePage extends StatelessWidget {
                 key: const Key('open_servers_tofu_manager_btn'),
                 leading: const Icon(Icons.verified_user_outlined),
                 title: Text(
-                  Localizations.localeOf(context).languageCode == 'zh'
-                      ? '已保存的服务器与 TOFU 证书'
-                      : 'Saved Servers & TOFU Certificates',
+                  prefs.showTechnicalDetails
+                      ? (Localizations.localeOf(context).languageCode == 'zh'
+                          ? '已保存的服务器与受信任证书 (TOFU)'
+                          : 'Saved Servers & Trusted Certificates (TOFU)')
+                      : (Localizations.localeOf(context).languageCode == 'zh'
+                          ? '已保存的服务器与受信任证书'
+                          : 'Saved Servers & Trusted Certificates'),
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => openSavedServersAndTofuSheet(context),

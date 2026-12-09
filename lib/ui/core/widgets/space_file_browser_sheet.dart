@@ -639,11 +639,11 @@ class _SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
                       child: Text(
                         canWrite
                             ? (isZh
-                                ? '轻量文件速览与上传（看图/看文本/下载/新建目录/≤50MB 上传，不改原生 ACL）；如需重命名、删除或传大视频，请使用 FileBrowser 或电脑 SMB 挂载。'
-                                : 'Quick file viewer & uploader (preview, download, new folder, <=50 MB upload without altering ACLs). For rename, delete, or large videos, use FileBrowser or SMB mount.')
+                                ? '轻量文件速览与上传（看图/看文本/下载/新建目录/≤50MB 上传，不改原生 ACL）。说明：TrueNAS 官方接口刻意未提供远程改名与删除，批量删改或传大视频请使用下方一键 FileBrowser 或电脑 SMB 挂载。'
+                                : 'Quick viewer & uploader (preview, download, new folder, <=50 MB upload without altering ACLs). Note: TrueNAS official API intentionally omits remote rename/delete — use FileBrowser or SMB mount below for bulk file management.')
                             : (isZh
-                                ? '只读安全模式：支持浏览、在线看图/文本预览与下载保存，不修改任何文件或原生 ACL。'
-                                : 'Read-only safe mode: browse, preview images/text, and download without altering files or ACLs.'),
+                                ? '只读安全模式：支持浏览、在线看图/文本预览与下载保存，不修改任何文件或原生 ACL（TrueNAS 官方接口同样不暴露远程删除）。'
+                                : 'Read-only safe mode: browse, preview images/text, and download without altering files or ACLs (TrueNAS official API also omits remote delete).'),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.protected,
                           fontWeight: FontWeight.w600,

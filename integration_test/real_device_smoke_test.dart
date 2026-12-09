@@ -78,6 +78,9 @@ void main() {
     await vault.saveApiKey(testId, 'selftest-secret-value-01');
     final readBack = await vault.getApiKey(testId);
     expect(readBack, 'selftest-secret-value-01');
+    await vault.savePassword(testId, 'selftest-keychain-pwd-01');
+    final readPwd = await vault.getSavedPassword(testId);
+    expect(readPwd, 'selftest-keychain-pwd-01');
     expect(
       vault.isUsingVolatileFallback,
       isFalse,
@@ -91,8 +94,10 @@ void main() {
     );
     await vault.removePinnedFingerprint('selftest.local:443');
     await vault.deleteApiKey(testId);
+    await vault.deletePassword(testId);
     final afterDelete = await vault.getApiKey(testId);
     expect(afterDelete, isNull);
+    expect(await vault.getSavedPassword(testId), isNull);
 
     final masterKey = await vault.getOrCreateVaultMasterKey();
     expect(masterKey.length, 32);

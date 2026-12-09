@@ -114,6 +114,9 @@ class GuardrailEvaluator {
     if (dataset.isZvol) {
       codes.add(const BlockZvolReason());
     }
+    if (isSystemInternalDatasetName(dataset.name)) {
+      codes.add(const SystemInternalDatasetReason());
+    }
     if (dataset.locked) {
       codes.add(const EncryptedLockedReason());
     }

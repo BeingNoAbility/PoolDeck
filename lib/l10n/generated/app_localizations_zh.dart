@@ -62,10 +62,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get onboardingHostHint => '例如 192.168.1.50 或 truenas.local';
 
   @override
-  String get onboardingRemoteHostLabel => '远程地址（可选 — Tailscale / 域名）';
+  String get onboardingRemoteHostLabel => '远程地址（可选 — VPN IP / 域名 / DDNS）';
 
   @override
-  String get onboardingRemoteHostHint => '例如 nas.tailxxxx.ts.net';
+  String get onboardingRemoteHostHint => '例如 100.x.x.x 或 nas.example.com:8443';
 
   @override
   String get onboardingUseHttps => '使用加密连接 HTTPS / WSS（推荐）';
@@ -633,11 +633,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get appsRemoteHeroTitle => '零中转费安全远程回家（Tailscale）';
+  String get appsRemoteHeroTitle => '零中转安全远程回家';
 
   @override
   String get appsRemoteHeroSubtitle =>
-      '端到端加密点对点组网，零公网 IP、零云端中转费。离家后 PoolDeck 会自动从局域网无缝切换至 Tailscale 远程连接。';
+      '通过 Tailscale / ZeroTier / WireGuard 或自有域名实现端到端加密访问。离家后 PoolDeck 将自动切换至远程连接。';
 
   @override
   String appsRemoteConfiguredBadge(String host) {
@@ -645,7 +645,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get appsRemoteSetupAction => '一键配置 Tailscale 远程';
+  String get appsRemoteSetupAction => '配置远程访问';
 
   @override
   String get appsRemoteManageAction => '修改远程地址';
@@ -773,8 +773,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get loginModeFullAdminTitle => '完整管理模式';
 
   @override
-  String get loginModeFullAdminDesc =>
-      '开启建池、共享、快照、换盘与应用部署（每次写入前仍强制展示 Dry-Run 预览）。';
+  String get loginModeFullAdminDesc => '开启建池、共享、快照、换盘与应用部署（每次写入前仍强制展示操作前确认清单）。';
 
   @override
   String get readOnlyBadgeClient => '只读巡检中';
@@ -860,7 +859,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get configVaultFixSafelyAction => '去安全向导修改';
 
   @override
-  String get navCloudServices => '个人云服务';
+  String get navCloudServices => '应用中心';
 
   @override
   String get catAllInstalled => '已装总览';

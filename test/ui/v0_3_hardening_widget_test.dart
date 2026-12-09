@@ -117,8 +117,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('tank/app-configs'), findsOneWidget);
 
-    // 6. Cloud Services binds a local custom reverse-proxy URL on installed Jellyfin
-    await tester.tap(find.text('Cloud Services'));
+    // 6. App Center binds a local custom reverse-proxy URL on installed Jellyfin
+    await tester.tap(find.text('App Center'));
     await tester.pumpAndSettle();
     final bindBtn = find.byKey(const Key('app_bind_url_jellyfin'));
     await tester.ensureVisible(bindBtn);

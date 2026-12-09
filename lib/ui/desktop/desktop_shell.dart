@@ -7,6 +7,7 @@ import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/config_vault_page.dart';
 import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
+import 'package:pooldeck/ui/core/widgets/server_switcher_menu.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
@@ -209,39 +210,63 @@ class _DesktopShellState extends State<DesktopShell> {
                                         ],
                                       ),
                                       const SizedBox(height: 14),
-                                      Container(
-                                        width: double.infinity,
-                                        padding: const EdgeInsets.all(12),
-                                        decoration: BoxDecoration(
-                                          color: colors.baySurface,
-                                          borderRadius:
-                                              BorderRadius.circular(14),
-                                          border: Border.all(
-                                            color: colors.cardBorder,
-                                          ),
+                                      InkWell(
+                                        key: const Key(
+                                          'desktop_server_switcher_btn',
                                         ),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              conn.activeProfile?.name ??
-                                                  'TrueNAS',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: theme.textTheme.labelLarge
-                                                  ?.copyWith(
-                                                fontWeight: FontWeight.w700,
-                                              ),
+                                        borderRadius: BorderRadius.circular(14),
+                                        onTap: () =>
+                                            ServerSwitcherSheet.show(context),
+                                        child: Container(
+                                          width: double.infinity,
+                                          padding: const EdgeInsets.all(12),
+                                          decoration: BoxDecoration(
+                                            color: colors.baySurface,
+                                            borderRadius:
+                                                BorderRadius.circular(14),
+                                            border: Border.all(
+                                              color: colors.cardBorder,
                                             ),
-                                            const SizedBox(height: 6),
-                                            if (conn.activeEndpoint != null)
-                                              ConnectionBadgePill(
-                                                endpointType:
-                                                    conn.activeEndpoint!.type,
-                                                compact: true,
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Row(
+                                                children: [
+                                                  Expanded(
+                                                    child: Text(
+                                                      conn.activeProfile?.name ??
+                                                          'TrueNAS',
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: theme
+                                                          .textTheme.labelLarge
+                                                          ?.copyWith(
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  Icon(
+                                                    Icons
+                                                        .unfold_more_rounded,
+                                                    size: 16,
+                                                    color: theme.colorScheme
+                                                        .onSurfaceVariant,
+                                                  ),
+                                                ],
                                               ),
-                                          ],
+                                              const SizedBox(height: 6),
+                                              if (conn.activeEndpoint != null)
+                                                ConnectionBadgePill(
+                                                  endpointType:
+                                                      conn.activeEndpoint!.type,
+                                                  compact: true,
+                                                ),
+                                            ],
+                                          ),
                                         ),
                                       ),
                                     ],

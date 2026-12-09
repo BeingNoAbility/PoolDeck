@@ -111,6 +111,11 @@ class ConfigAuditSnapshot {
     required this.snapshotTaskSummaries,
     required this.appSummaries,
     required this.serviceSummaries,
+    this.vmSummaries = const {},
+    this.interfaceSummaries = const {},
+    this.cronJobSummaries = const {},
+    this.initScriptSummaries = const {},
+    this.nfsShareSummaries = const {},
     this.dockerPool,
     this.remoteHost,
     this.updateAvailableVersion,
@@ -121,7 +126,25 @@ class ConfigAuditSnapshot {
     this.scrubEnabledPoolCount,
     this.twoFactorEnabled,
     this.sshPasswordAuthEnabled,
+    this.sshRootLoginEnabled,
     this.upsConfigured = false,
+    this.highUsagePools = const [],
+    this.ioErrorPools = const [],
+    this.hotDisks = const [],
+    this.encryptedDatasetCount = 0,
+    this.unprotectedSharedDatasets = const [],
+    this.failedReplications = const [],
+    this.failedCloudSyncs = const [],
+    this.guestOkShares = const [],
+    this.unrestrictedNfsShares = const [],
+    this.activeCertName,
+    this.activeCertDaysRemaining,
+    this.uiHttpsRedirect,
+    this.enabledAlertServiceCount,
+    this.crashedAppNames = const [],
+    this.latestTagApps = const [],
+    this.errorVmNames = const [],
+    this.downgradedInterfaces = const [],
   });
 
   final String id;
@@ -135,6 +158,11 @@ class ConfigAuditSnapshot {
   final Map<String, String> snapshotTaskSummaries;
   final Map<String, String> appSummaries;
   final Map<String, String> serviceSummaries;
+  final Map<String, String> vmSummaries;
+  final Map<String, String> interfaceSummaries;
+  final Map<String, String> cronJobSummaries;
+  final Map<String, String> initScriptSummaries;
+  final Map<String, String> nfsShareSummaries;
   final String? dockerPool;
   final String? remoteHost;
   final String? updateAvailableVersion;
@@ -145,7 +173,25 @@ class ConfigAuditSnapshot {
   final int? scrubEnabledPoolCount;
   final bool? twoFactorEnabled;
   final bool? sshPasswordAuthEnabled;
+  final bool? sshRootLoginEnabled;
   final bool upsConfigured;
+  final List<String> highUsagePools;
+  final List<String> ioErrorPools;
+  final List<String> hotDisks;
+  final int encryptedDatasetCount;
+  final List<String> unprotectedSharedDatasets;
+  final List<String> failedReplications;
+  final List<String> failedCloudSyncs;
+  final List<String> guestOkShares;
+  final List<String> unrestrictedNfsShares;
+  final String? activeCertName;
+  final int? activeCertDaysRemaining;
+  final bool? uiHttpsRedirect;
+  final int? enabledAlertServiceCount;
+  final List<String> crashedAppNames;
+  final List<String> latestTagApps;
+  final List<String> errorVmNames;
+  final List<String> downgradedInterfaces;
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -159,6 +205,11 @@ class ConfigAuditSnapshot {
         'snapshotTaskSummaries': snapshotTaskSummaries,
         'appSummaries': appSummaries,
         'serviceSummaries': serviceSummaries,
+        'vmSummaries': vmSummaries,
+        'interfaceSummaries': interfaceSummaries,
+        'cronJobSummaries': cronJobSummaries,
+        'initScriptSummaries': initScriptSummaries,
+        'nfsShareSummaries': nfsShareSummaries,
         'dockerPool': dockerPool,
         'remoteHost': remoteHost,
         'updateAvailableVersion': updateAvailableVersion,
@@ -169,7 +220,25 @@ class ConfigAuditSnapshot {
         'scrubEnabledPoolCount': scrubEnabledPoolCount,
         'twoFactorEnabled': twoFactorEnabled,
         'sshPasswordAuthEnabled': sshPasswordAuthEnabled,
+        'sshRootLoginEnabled': sshRootLoginEnabled,
         'upsConfigured': upsConfigured,
+        'highUsagePools': highUsagePools,
+        'ioErrorPools': ioErrorPools,
+        'hotDisks': hotDisks,
+        'encryptedDatasetCount': encryptedDatasetCount,
+        'unprotectedSharedDatasets': unprotectedSharedDatasets,
+        'failedReplications': failedReplications,
+        'failedCloudSyncs': failedCloudSyncs,
+        'guestOkShares': guestOkShares,
+        'unrestrictedNfsShares': unrestrictedNfsShares,
+        'activeCertName': activeCertName,
+        'activeCertDaysRemaining': activeCertDaysRemaining,
+        'uiHttpsRedirect': uiHttpsRedirect,
+        'enabledAlertServiceCount': enabledAlertServiceCount,
+        'crashedAppNames': crashedAppNames,
+        'latestTagApps': latestTagApps,
+        'errorVmNames': errorVmNames,
+        'downgradedInterfaces': downgradedInterfaces,
       };
 
   static Map<String, String> _strMap(dynamic raw) {
@@ -177,8 +246,12 @@ class ConfigAuditSnapshot {
     return raw.map((k, v) => MapEntry(k.toString(), v.toString()));
   }
 
+  static List<String> _strList(dynamic raw) {
+    if (raw is! List) return const [];
+    return raw.map((e) => e.toString()).toList(growable: false);
+  }
+
   factory ConfigAuditSnapshot.fromJson(Map<String, dynamic> json) {
-    final rawRemoteApps = json['detectedRemoteApps'];
     return ConfigAuditSnapshot(
       id: json['id']?.toString() ?? '',
       serverId: json['serverId']?.toString() ?? '',
@@ -192,19 +265,43 @@ class ConfigAuditSnapshot {
       snapshotTaskSummaries: _strMap(json['snapshotTaskSummaries']),
       appSummaries: _strMap(json['appSummaries']),
       serviceSummaries: _strMap(json['serviceSummaries']),
+      vmSummaries: _strMap(json['vmSummaries']),
+      interfaceSummaries: _strMap(json['interfaceSummaries']),
+      cronJobSummaries: _strMap(json['cronJobSummaries']),
+      initScriptSummaries: _strMap(json['initScriptSummaries']),
+      nfsShareSummaries: _strMap(json['nfsShareSummaries']),
       dockerPool: json['dockerPool']?.toString(),
       remoteHost: json['remoteHost']?.toString(),
       updateAvailableVersion: json['updateAvailableVersion']?.toString(),
       activeAlertCount: (json['activeAlertCount'] as num?)?.toInt() ?? 0,
       hasStripePool: json['hasStripePool'] as bool? ?? false,
       hasSmbShares: json['hasSmbShares'] as bool? ?? false,
-      detectedRemoteApps: rawRemoteApps is List
-          ? rawRemoteApps.map((e) => e.toString()).toList()
-          : const [],
+      detectedRemoteApps: _strList(json['detectedRemoteApps']),
       scrubEnabledPoolCount: (json['scrubEnabledPoolCount'] as num?)?.toInt(),
       twoFactorEnabled: json['twoFactorEnabled'] as bool?,
       sshPasswordAuthEnabled: json['sshPasswordAuthEnabled'] as bool?,
+      sshRootLoginEnabled: json['sshRootLoginEnabled'] as bool?,
       upsConfigured: json['upsConfigured'] as bool? ?? false,
+      highUsagePools: _strList(json['highUsagePools']),
+      ioErrorPools: _strList(json['ioErrorPools']),
+      hotDisks: _strList(json['hotDisks']),
+      encryptedDatasetCount:
+          (json['encryptedDatasetCount'] as num?)?.toInt() ?? 0,
+      unprotectedSharedDatasets: _strList(json['unprotectedSharedDatasets']),
+      failedReplications: _strList(json['failedReplications']),
+      failedCloudSyncs: _strList(json['failedCloudSyncs']),
+      guestOkShares: _strList(json['guestOkShares']),
+      unrestrictedNfsShares: _strList(json['unrestrictedNfsShares']),
+      activeCertName: json['activeCertName']?.toString(),
+      activeCertDaysRemaining:
+          (json['activeCertDaysRemaining'] as num?)?.toInt(),
+      uiHttpsRedirect: json['uiHttpsRedirect'] as bool?,
+      enabledAlertServiceCount:
+          (json['enabledAlertServiceCount'] as num?)?.toInt(),
+      crashedAppNames: _strList(json['crashedAppNames']),
+      latestTagApps: _strList(json['latestTagApps']),
+      errorVmNames: _strList(json['errorVmNames']),
+      downgradedInterfaces: _strList(json['downgradedInterfaces']),
     );
   }
 }
@@ -216,21 +313,32 @@ class ConfigDiffItem {
     required this.targetKey,
     required this.title,
     required this.changeType,
+    this.domain = 'system',
+    this.summaryValue,
+    this.details = const [],
     this.beforeValue,
     this.afterValue,
     this.recommendedRoute,
+    this.nativeWebUiPath,
   });
 
-  final String section; // system, pools, spaces, users, snapshots, apps, services
-  final String targetKey; // e.g. "pool:tank", "space:tank/photos", "app:jellyfin"
+  final String section; // system, pools, spaces, users, snapshots, apps, services, vms, network, cron, scripts, nfs
+  final String domain; // storage, protection, security, runtime
+  final String targetKey; // e.g. "pool:tank", "baseline:cert_expiry"
   final String title;
   final ConfigDiffType changeType;
+  final String? summaryValue;
+  final List<String> details;
   final String? beforeValue;
   final String? afterValue;
 
   /// Optional PoolDeck route (e.g. `/spaces`, `/storage`, `/apps`) so users can
   /// safely modify this item through guided RPC + Dry-Run instead of raw SQLite.
   final String? recommendedRoute;
+
+  /// Optional TrueNAS native WebUI path (e.g. `/credentials/certificates`,
+  /// `/system/alert-settings`, `/vm`) for power-user deep fixes.
+  final String? nativeWebUiPath;
 }
 
 /// User-authored plain-language local memo attached to any TrueNAS item

@@ -169,6 +169,12 @@ class DiskDto {
     this.temperatureCelsius,
     this.isUnused = false,
     this.exportedZpool,
+    this.rotationRate,
+    this.transferMode = '',
+    this.hddStandby = '',
+    this.advPowerMgmt = '',
+    this.subsystem = '',
+    this.description = '',
   });
 
   final String name;
@@ -189,6 +195,14 @@ class DiskDto {
   /// pool label (`exported_zpool`) with no active `imported_zpool`, allowing
   /// PoolDeck to surface second-hand ZFS drives for quick-wipe & reuse.
   final String? exportedZpool;
+
+  /// Extended hardware & power metadata returned natively by `disk.query`.
+  final int? rotationRate;
+  final String transferMode;
+  final String hddStandby;
+  final String advPowerMgmt;
+  final String subsystem;
+  final String description;
 
   bool get hasExportedZpool =>
       exportedZpool != null && exportedZpool!.isNotEmpty;
@@ -218,12 +232,20 @@ class DiskDto {
       temperatureCelsius: temperatureCelsius ?? this.temperatureCelsius,
       isUnused: isUnused ?? this.isUnused,
       exportedZpool: exportedZpool ?? this.exportedZpool,
+      rotationRate: rotationRate,
+      transferMode: transferMode,
+      hddStandby: hddStandby,
+      advPowerMgmt: advPowerMgmt,
+      subsystem: subsystem,
+      description: description,
     );
   }
 
   factory DiskDto.fromJson(Map<String, dynamic> json, {bool isUnused = false}) {
     final poolValue = json['pool']?.toString();
     final exported = json['exported_zpool']?.toString();
+    final rawRpm = json['rotationrate'];
+    final rpm = rawRpm is num && rawRpm > 0 ? rawRpm.toInt() : null;
     return DiskDto(
       name: json['name']?.toString() ?? json['devname']?.toString() ?? 'disk',
       serial: json['serial']?.toString() ?? '',
@@ -235,8 +257,34 @@ class DiskDto {
       bus: json['bus']?.toString() ?? '',
       isUnused: isUnused,
       exportedZpool: (exported == null || exported.isEmpty) ? null : exported,
+      rotationRate: rpm,
+      transferMode: json['transfermode']?.toString() ?? '',
+      hddStandby: json['hddstandby']?.toString() ?? '',
+      advPowerMgmt: json['advpowermgmt']?.toString() ?? '',
+      subsystem: json['subsystem']?.toString() ?? '',
+      description: json['description']?.toString() ?? '',
     );
   }
+}
+
+/// On-demand 24-hour thermal aggregates & temperature alerts for a single disk,
+/// sourced from TrueNAS 25.10 `disk.temperature_agg` & `disk.temperature_alerts`.
+class DiskThermalStatsDto {
+  const DiskThermalStatsDto({
+    required this.diskName,
+    this.minC,
+    this.avgC,
+    this.maxC,
+    this.alertMessages = const [],
+  });
+
+  final String diskName;
+  final double? minC;
+  final double? avgC;
+  final double? maxC;
+  final List<String> alertMessages;
+
+  bool get hasRange => minC != null || avgC != null || maxC != null;
 }
 
 /// Individual member disk inside a ZFS Vdev (retains `guid` & `unavail_disk`
@@ -666,6 +714,7 @@ class SmbShareDto {
     required this.purpose,
     this.browsable = true,
     this.accessBasedShareEnumeration = false,
+    this.guestOk = false,
     this.options = const {},
   });
 
@@ -677,10 +726,12 @@ class SmbShareDto {
   final String purpose;
   final bool browsable;
   final bool accessBasedShareEnumeration;
+  final bool guestOk;
   final Map<String, dynamic> options;
 
   factory SmbShareDto.fromJson(Map<String, dynamic> json) {
     final rawOpts = json['options'];
+    final optsMap = rawOpts is Map ? rawOpts : const <dynamic, dynamic>{};
     return SmbShareDto(
       id: (json['id'] as num?)?.toInt() ?? 0,
       name: json['name']?.toString() ?? '',
@@ -692,7 +743,11 @@ class SmbShareDto {
       accessBasedShareEnumeration:
           (json['abe'] as bool?) ??
               (json['access_based_share_enumeration'] as bool?) ??
+              (optsMap['abe'] as bool?) ??
               false,
+      guestOk: (json['guestok'] as bool?) ??
+          (optsMap['guestok'] as bool?) ??
+          false,
       options: rawOpts is Map
           ? Map<String, dynamic>.from(rawOpts)
           : const <String, dynamic>{},
@@ -1283,10 +1338,135 @@ class SecurityPostureDto {
   const SecurityPostureDto({
     this.twoFactorGlobalEnabled = false,
     this.sshPasswordAuthEnabled,
+    this.sshRootLoginEnabled,
   });
 
   final bool twoFactorGlobalEnabled;
   final bool? sshPasswordAuthEnabled;
+  final bool? sshRootLoginEnabled;
+}
+
+/// Read-only network interface summary (`interface.query`).
+class NetworkInterfaceAuditDto {
+  const NetworkInterfaceAuditDto({
+    required this.name,
+    required this.type,
+    required this.linkUp,
+    this.mediaSubtype = '',
+    this.mtu = 1500,
+    this.addresses = const [],
+  });
+
+  final String name;
+  final String type;
+  final bool linkUp;
+  final String mediaSubtype;
+  final int mtu;
+  final List<String> addresses;
+
+  /// True when an active physical link negotiated at 100Mbps or 10Mbps
+  /// (common faulty cable / switch-port downgrade symptom).
+  bool get isSpeedDowngraded {
+    if (!linkUp || type.toUpperCase() != 'PHYSICAL') return false;
+    final lower = mediaSubtype.toLowerCase();
+    return lower.contains('100base') ||
+        lower.contains('10base') ||
+        lower == '100mb/s' ||
+        lower == '10mb/s';
+  }
+}
+
+/// Read-only custom Cron job summary (`cronjob.query`).
+class CronJobAuditDto {
+  const CronJobAuditDto({
+    required this.id,
+    required this.description,
+    required this.command,
+    required this.user,
+    required this.enabled,
+    required this.scheduleLabel,
+  });
+
+  final int id;
+  final String description;
+  final String command;
+  final String user;
+  final bool enabled;
+  final String scheduleLabel;
+}
+
+/// Read-only custom Init/Shutdown script summary (`initshutdownscript.query`).
+class InitScriptAuditDto {
+  const InitScriptAuditDto({
+    required this.id,
+    required this.when,
+    required this.type,
+    required this.target,
+    required this.enabled,
+    this.comment = '',
+  });
+
+  final int id;
+  final String when;
+  final String type;
+  final String target;
+  final bool enabled;
+  final String comment;
+}
+
+/// Read-only NFS share summary (`sharing.nfs.query`).
+class NfsShareAuditDto {
+  const NfsShareAuditDto({
+    required this.id,
+    required this.path,
+    required this.enabled,
+    this.networks = const [],
+    this.hosts = const [],
+    this.comment = '',
+  });
+
+  final int id;
+  final String path;
+  final bool enabled;
+  final List<String> networks;
+  final List<String> hosts;
+  final String comment;
+
+  bool get isUnrestricted => enabled && networks.isEmpty && hosts.isEmpty;
+}
+
+/// Lazily fetched deep read-only audit context for Config Vault Security Audit
+/// & Pro Configuration Diff (never slows down initial Dashboard load).
+class DeepAuditContextDto {
+  const DeepAuditContextDto({
+    this.uiHttpsRedirect,
+    this.activeCertName,
+    this.activeCertValidUntil,
+    this.enabledAlertServiceNames = const [],
+    this.alertServicesQueried = false,
+    this.interfaces = const [],
+    this.cronJobs = const [],
+    this.initScripts = const [],
+    this.nfsShares = const [],
+    this.fetchedAt,
+  });
+
+  final bool? uiHttpsRedirect;
+  final String? activeCertName;
+  final DateTime? activeCertValidUntil;
+  final List<String> enabledAlertServiceNames;
+  final bool alertServicesQueried;
+  final List<NetworkInterfaceAuditDto> interfaces;
+  final List<CronJobAuditDto> cronJobs;
+  final List<InitScriptAuditDto> initScripts;
+  final List<NfsShareAuditDto> nfsShares;
+  final DateTime? fetchedAt;
+
+  int? get activeCertDaysRemaining {
+    final until = activeCertValidUntil;
+    if (until == null) return null;
+    return until.difference(DateTime.now()).inDays;
+  }
 }
 
 /// Real-time system telemetry parsed from TrueNAS `reporting.get_data`

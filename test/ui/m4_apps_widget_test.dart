@@ -236,8 +236,10 @@ void main() {
     await tester.tap(find.byKey(const Key('app_center_tab_scenarios')));
     await tester.pumpAndSettle();
 
-    // Open Tailscale Remote Wizard
-    await tester.tap(find.byKey(const Key('open_tailscale_wizard_btn')));
+    // Filter to Remote Access category and open Tailscale as an equal peer alongside ZeroTier
+    await tester.tap(find.byKey(const Key('cat_chip_remoteAccess')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('mobile_install_app_tailscale')));
     await tester.pumpAndSettle();
     expect(find.text('Zero-Relay Remote Access Wizard'), findsOneWidget);
 
@@ -279,10 +281,13 @@ void main() {
       () => find.textContaining('Remote endpoint saved').evaluate().isNotEmpty,
     );
 
-    // Close dialog & verify remote endpoint chip appears on Mobile Apps page
+    // Close dialog & verify remote endpoint strip reflects bound address on Mobile Apps page
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('tailscale_configured_chip')), findsOneWidget);
+    expect(
+      find.byKey(const Key('remote_endpoint_configured_chip')),
+      findsOneWidget,
+    );
     expect(find.textContaining('home-nas.tail9999.ts.net'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());

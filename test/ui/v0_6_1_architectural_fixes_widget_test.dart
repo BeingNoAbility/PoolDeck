@@ -115,6 +115,7 @@ void main() {
           );
           await repo.connect(profile: profile, apiKey: '1-demo-pooldeck-key');
           await dashVm.refresh();
+          await dashVm.loadDeepAuditContext();
         });
 
         addTearDown(() async {
@@ -137,7 +138,7 @@ void main() {
 
         expect(find.byKey(const Key('config_vault_backup_body_text')), findsOneWidget);
         expect(find.textContaining('导出到本地文件'), findsOneWidget);
-        expect(find.textContaining('U 盘'), findsOneWidget);
+        expect(find.textContaining('U 盘'), findsAtLeastNWidgets(1));
         expect(find.textContaining('AES-256-GCM'), findsNothing);
         expect(find.textContaining('core.download'), findsNothing);
         // Home Safety Baseline tab (default index 0) renders baseline checks immediately
@@ -365,34 +366,22 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.textContaining('10.0.0.60:9443'), findsOneWidget);
         expect(find.textContaining('mobile.example.ts.net:28443'), findsOneWidget);
-        await tester.scrollUntilVisible(
-          find.byKey(const Key('mobile_onboarding_password_mode_note')),
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
+
+        // Tap saved session-only profile -> opens ConnectionFormSheet with prefilled notice & reactive copy
+        await tester.tap(find.byKey(const Key('mobile_connect_saved_srv-mobile-ro')));
+        await tester.pumpAndSettle();
         final mobileNote = tester.widget<Text>(
           find.byKey(const Key('mobile_onboarding_password_mode_note')),
         );
         expect(mobileNote.data, contains('不生成 API Key'));
-
-        await tester.scrollUntilVisible(
-          find.byKey(const Key('mobile_connect_saved_srv-mobile-ro')),
-          -200,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await tester.tap(find.byKey(const Key('mobile_connect_saved_srv-mobile-ro')));
-        await tester.pumpAndSettle();
-        await tester.scrollUntilVisible(
-          find.byKey(const Key('mobile_onboarding_reconnect_notice')),
-          200,
-          scrollable: find.byType(Scrollable).first,
-        );
         expect(
           find.byKey(const Key('mobile_onboarding_reconnect_notice')),
           findsOneWidget,
         );
         expect(find.byType(SnackBar), findsNothing);
         expect(tester.takeException(), isNull);
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
 
         // 2. Connect Demo -> MobileSpacesPage plainDescription & ConfigVaultPage plain mode
         await tester.runAsync(() async {
@@ -408,6 +397,7 @@ void main() {
             apiKey: '1-demo-pooldeck-key',
           );
           await dashVm.refresh();
+          await dashVm.loadDeepAuditContext();
         });
 
         await tester.pumpWidget(

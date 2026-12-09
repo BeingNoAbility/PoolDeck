@@ -23,6 +23,20 @@ bool isPoolDeckRestoreCloneDatasetName(String datasetName) =>
     datasetName.contains(kPoolDeckRestoreCloneMarker) ||
     datasetName.contains(kLegacyPoolDeckRecoverMarker);
 
+/// Single authoritative check deciding whether [datasetName] belongs to
+/// TrueNAS internal system/apps datasets (`ix-apps`, `.system`, `boot-pool`,
+/// `ix-applications`). These are always read-only protected and isolated into
+/// the bottom collapsible System Internal Datasets group in All-Datasets views.
+bool isSystemInternalDatasetName(String datasetName) {
+  final lower = datasetName.toLowerCase();
+  return lower.contains('/ix-apps') ||
+      lower.endsWith('ix-apps') ||
+      lower.contains('/ix-applications') ||
+      lower.contains('/.system') ||
+      lower.startsWith('ix-') ||
+      lower.startsWith('boot-pool');
+}
+
 /// Typed authentication and connection failure reasons rendered via exhaustive
 /// `switch` rather than ad-hoc English substring guessing.
 enum AuthFailureCode {
@@ -81,6 +95,9 @@ sealed class GuardrailReasonCode {
       BlockZvolReason() => isZh
           ? '块存储卷（ZVOL），请在存储或虚拟机设置中管理'
           : 'Block storage volume (ZVOL) — manage in Storage or VM settings',
+      SystemInternalDatasetReason() => isZh
+          ? 'TrueNAS 系统内部数据集（如 ix-apps / .system），只读保护以防误操作破坏应用引擎'
+          : 'TrueNAS internal system dataset (e.g. ix-apps / .system) — read-only protected',
       EncryptedLockedReason() => isZh
           ? '加密数据集当前处于锁定状态，请先在原生 TrueNAS 解锁'
           : 'Encrypted dataset is currently locked',
@@ -155,6 +172,14 @@ final class BlockZvolReason extends GuardrailReasonCode {
   const BlockZvolReason();
   @override
   bool operator ==(Object other) => other is BlockZvolReason;
+  @override
+  int get hashCode => runtimeType.hashCode;
+}
+
+final class SystemInternalDatasetReason extends GuardrailReasonCode {
+  const SystemInternalDatasetReason();
+  @override
+  bool operator ==(Object other) => other is SystemInternalDatasetReason;
   @override
   int get hashCode => runtimeType.hashCode;
 }

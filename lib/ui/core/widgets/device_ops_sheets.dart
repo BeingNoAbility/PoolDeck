@@ -6,6 +6,7 @@ import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
+import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
@@ -251,8 +252,8 @@ Future<void> openSavedServersAndTofuSheet(
   if (await conn.vaultService.isBiometricLockEnabled()) {
     final ok = await conn.vaultService.authenticateBiometric(
       isZh
-          ? '请验证身份以管理已保存的服务器与 TOFU 证书'
-          : 'Authenticate to manage saved servers and TOFU certificates',
+          ? '请验证身份以管理已保存的服务器与受信任证书'
+          : 'Authenticate to manage saved servers and trusted certificates',
     );
     if (!ok) return;
   }
@@ -300,15 +301,25 @@ class _SavedServersAndTofuSheetState extends State<SavedServersAndTofuSheet> {
   Widget build(BuildContext context) {
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final conn = context.watch<ConnectionViewModel>();
+    bool showTech = false;
+    try {
+      showTech = context.watch<AppPreferencesViewModel>().showTechnicalDetails;
+    } catch (_) {}
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final profiles = conn.savedProfiles;
 
     return PoolDeckSheetScaffold(
-      title: isZh ? '已保存的服务器与受信任证书 (TOFU)' : 'Saved Servers & Trusted TLS Certificates',
+      title: showTech
+          ? (isZh
+              ? '已保存的服务器与受信任证书 (TOFU)'
+              : 'Saved Servers & Trusted TLS Certificates (TOFU)')
+          : (isZh
+              ? '已保存的服务器与受信任证书'
+              : 'Saved Servers & Trusted Certificates'),
       subtitle: isZh
           ? '管理本机钥匙串中保存的 NAS 档案与自签名证书指纹锁定记录'
-          : 'Manage locally saved NAS profiles and TOFU SHA-256 certificate pins',
+          : 'Manage locally saved NAS profiles and pinned SHA-256 certificate fingerprints',
       icon: Icons.verified_user_outlined,
       actions: [
         FilledButton(
@@ -378,9 +389,13 @@ class _SavedServersAndTofuSheetState extends State<SavedServersAndTofuSheet> {
               ),
           const SizedBox(height: 16),
           Text(
-            isZh
-                ? '已锁定的自签名 TLS 证书指纹（TOFU：${_pins.length}）'
-                : 'Pinned TLS Certificate Fingerprints (TOFU: ${_pins.length})',
+            showTech
+                ? (isZh
+                    ? '已锁定的自签名 TLS 证书指纹（TOFU：${_pins.length}）'
+                    : 'Pinned TLS Certificate Fingerprints (TOFU: ${_pins.length})')
+                : (isZh
+                    ? '已信任的服务器证书指纹（${_pins.length}）'
+                    : 'Trusted Server Certificate Fingerprints (${_pins.length})'),
             style: theme.textTheme.titleSmall?.copyWith(
               fontWeight: FontWeight.w800,
             ),
@@ -391,8 +406,8 @@ class _SavedServersAndTofuSheetState extends State<SavedServersAndTofuSheet> {
           else if (_pins.isEmpty)
             Text(
               isZh
-                  ? '当前未锁定任何自签名 TLS 证书指纹。'
-                  : 'No TOFU certificate pins stored.',
+                  ? '当前未保存任何受信任的服务器证书指纹。'
+                  : 'No trusted server certificate fingerprints stored.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),

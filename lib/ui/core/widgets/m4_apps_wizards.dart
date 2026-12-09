@@ -17,6 +17,7 @@ import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/zh_plan_localizer.dart';
 import 'package:pooldeck/ui/core/widgets/container_live_logs_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/installed_app_edit_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/storage_mount_picker.dart';
@@ -199,98 +200,247 @@ class _AppsPoolSetupBannerState extends State<AppsPoolSetupBanner> {
   }
 }
 
-/// Prominent hero card for Zero-Relay Tailscale Remote Access setup & binding.
-class TailscaleRemoteHeroCard extends StatelessWidget {
-  const TailscaleRemoteHeroCard({super.key});
+/// Brand-neutral compact status strip for configuring remote NAS access.
+///
+/// Replaces the former Tailscale-branded hero banner so Tailscale, ZeroTier,
+/// WireGuard, EasyTier, DDNS, and custom domains are treated as equals.
+class RemoteAccessStatusStrip extends StatelessWidget {
+  const RemoteAccessStatusStrip({
+    super.key,
+    required this.onExploreRemoteOptions,
+  });
+
+  final VoidCallback onExploreRemoteOptions;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
     final vm = context.watch<DashboardViewModel>();
     final profile = vm.snapshot?.serverProfile;
     final remoteHost = profile?.remoteDisplayAddress ?? '';
     final hasRemote = remoteHost.isNotEmpty;
-    final tailscaleApp = vm.snapshot?.installedApps
-        .where((a) => a.name.toLowerCase().contains('tailscale'))
-        .firstOrNull;
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.vpn_lock_rounded,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    l10n.appsRemoteHeroTitle,
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w700),
+    return Container(
+      key: const Key('remote_access_status_strip'),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      decoration: BoxDecoration(
+        color: hasRemote
+            ? colors.healthyContainer.withValues(alpha: 0.45)
+            : theme.colorScheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: hasRemote
+              ? colors.healthy.withValues(alpha: 0.35)
+              : colors.cardBorder,
+        ),
+      ),
+      child: Wrap(
+        spacing: 10,
+        runSpacing: 8,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                hasRemote
+                    ? Icons.check_circle_rounded
+                    : Icons.vpn_lock_rounded,
+                size: 18,
+                color: hasRemote ? colors.healthy : theme.colorScheme.primary,
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  hasRemote
+                      ? l10n.appsRemoteConfiguredBadge(remoteHost)
+                      : (isZh
+                          ? '配置加密远程回家，离家自动无缝切换（支持 Tailscale / ZeroTier / WireGuard / 自有域名）'
+                          : 'Configure encrypted remote access for automatic LAN/Remote failover (Tailscale, ZeroTier, WireGuard, or custom domain).'),
+                  key: hasRemote
+                      ? const Key('remote_endpoint_configured_chip')
+                      : null,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: hasRemote ? colors.healthy : null,
                   ),
                 ),
-                if (tailscaleApp != null)
-                  Chip(
-                    visualDensity: VisualDensity.compact,
-                    label: Text(
-                      tailscaleApp.state,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: tailscaleApp.isRunning
-                            ? context.semanticColors.healthy
-                            : context.semanticColors.attention,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              l10n.appsRemoteHeroSubtitle,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                if (hasRemote)
-                  Chip(
-                    key: const Key('tailscale_configured_chip'),
-                    avatar: Icon(
-                      Icons.check_circle_rounded,
-                      size: 16,
-                      color: context.semanticColors.healthy,
-                    ),
-                    label: Text(l10n.appsRemoteConfiguredBadge(remoteHost)),
-                  ),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              if (!hasRemote)
                 FilledButton.tonalIcon(
-                  key: const Key('open_tailscale_wizard_btn'),
-                  onPressed: () => showPoolDeckActionSheet<void>(
-                    context: context,
-                    desktopWidth: 560,
-                    builder: (_) => const TailscaleRemoteWizardDialog(),
-                  ),
-                  icon: const Icon(Icons.settings_ethernet_rounded, size: 18),
-                  label: Text(
-                    hasRemote
-                        ? l10n.appsRemoteManageAction
-                        : l10n.appsRemoteSetupAction,
-                  ),
+                  key: const Key('remote_strip_pick_vpn_btn'),
+                  onPressed: onExploreRemoteOptions,
+                  icon: const Icon(Icons.hub_outlined, size: 16),
+                  label: Text(isZh ? '选择组网方案' : 'Browse Mesh VPNs'),
                 ),
-              ],
+              OutlinedButton.icon(
+                key: const Key('remote_strip_bind_endpoint_btn'),
+                onPressed: () => RemoteEndpointBindingSheet.show(context),
+                icon: const Icon(Icons.link_rounded, size: 16),
+                label: Text(
+                  hasRemote
+                      ? l10n.appsRemoteManageAction
+                      : (isZh ? '直接填远程地址' : 'Bind Remote Address'),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Brand-neutral sheet for binding any remote IP / VPN hostname / DDNS domain
+/// (with optional custom port) to the active PoolDeck server profile without
+/// forcing installation of any specific VPN container.
+class RemoteEndpointBindingSheet extends StatefulWidget {
+  const RemoteEndpointBindingSheet({super.key});
+
+  static Future<void> show(BuildContext context) {
+    return showPoolDeckActionSheet<void>(
+      context: context,
+      desktopWidth: 500,
+      builder: (_) => const RemoteEndpointBindingSheet(),
+    );
+  }
+
+  @override
+  State<RemoteEndpointBindingSheet> createState() =>
+      _RemoteEndpointBindingSheetState();
+}
+
+class _RemoteEndpointBindingSheetState
+    extends State<RemoteEndpointBindingSheet> {
+  late final TextEditingController _remoteCtrl;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final profile =
+        context.read<DashboardViewModel>().snapshot?.serverProfile;
+    _remoteCtrl =
+        TextEditingController(text: profile?.remoteDisplayAddress ?? '');
+  }
+
+  @override
+  void dispose() {
+    _remoteCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final vm = context.read<DashboardViewModel>();
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final raw = _remoteCtrl.text.trim();
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    try {
+      await vm.saveRemoteEndpoint(remoteHost: raw);
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            raw.isEmpty
+                ? (isZh ? '已清除远程地址' : 'Remote endpoint cleared')
+                : (isZh
+                    ? '远程地址已保存，离家后将自动加密切换连接'
+                    : 'Remote endpoint saved for automatic encrypted failover.'),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _error = e.toString();
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    return PoolDeckSheetScaffold(
+      title: isZh ? '绑定远程访问地址' : 'Bind Remote Access Endpoint',
+      subtitle: isZh
+          ? '适用于 Tailscale / ZeroTier / WireGuard / EasyTier / DDNS / 反向代理，不绑定特定厂商'
+          : 'Works with Tailscale, ZeroTier, WireGuard, DDNS, or reverse proxies — vendor-neutral',
+      icon: Icons.vpn_lock_rounded,
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(),
+          child: Text(isZh ? '取消' : 'Cancel'),
+        ),
+        FilledButton.icon(
+          key: const Key('remote_binding_save_btn'),
+          onPressed: _saving ? null : _save,
+          icon: _saving
+              ? const SizedBox(
+                  width: 15,
+                  height: 15,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.save_outlined, size: 16),
+          label: Text(isZh ? '保存远程地址' : 'Save Endpoint'),
+        ),
+      ],
+      body: Column(
+        key: const Key('remote_endpoint_binding_sheet'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            key: const Key('remote_binding_host_input'),
+            controller: _remoteCtrl,
+            autofocus: true,
+            onSubmitted: (_) => _saving ? null : _save(),
+            decoration: InputDecoration(
+              labelText: isZh
+                  ? '远程主机名或 VPN IP（留空可清除）'
+                  : 'Remote Hostname or VPN IP (empty to clear)',
+              hintText: isZh
+                  ? '例如 100.88.42.10 或 nas.example.com:8443'
+                  : 'e.g. 100.88.42.10 or nas.example.com:8443',
+              prefixIcon: const Icon(Icons.public_rounded),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            isZh
+                ? '留空保存即可清除已绑定的远程地址；如需在 NAS 上部署组网容器，可在「精选场景 → 远程回家」选择 Tailscale 或 ZeroTier。'
+                : 'Leave blank to remove the remote endpoint. To deploy a mesh VPN on TrueNAS, pick Tailscale or ZeroTier under Curated → Remote Access.',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _error!,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.error,
+                fontSize: 12.5,
+              ),
             ),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -986,6 +1136,22 @@ class InstalledAppCard extends StatelessWidget {
                     Localizations.localeOf(context).languageCode == 'zh'
                         ? '实时日志'
                         : 'Live Logs',
+                  ),
+                ),
+                TextButton.icon(
+                  key: Key('app_edit_${app.name}'),
+                  onPressed: () =>
+                      InstalledAppEditSheet.show(context, app: app),
+                  icon: Icon(
+                    app.customApp ? Icons.edit_note_rounded : Icons.tune_rounded,
+                    size: 16,
+                  ),
+                  label: Text(
+                    Localizations.localeOf(context).languageCode == 'zh'
+                        ? (readOnly || !app.customApp ? '查看配置' : '编辑 YAML')
+                        : (readOnly || !app.customApp
+                            ? 'Config'
+                            : 'Edit YAML'),
                   ),
                 ),
                 if (!app.customApp) ...[
