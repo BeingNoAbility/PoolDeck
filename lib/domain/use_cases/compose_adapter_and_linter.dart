@@ -1,0 +1,1159 @@
+import 'package:pooldeck/domain/models/execution_plan.dart';
+import 'package:yaml/yaml.dart';
+
+/// Severity tier for Docker Compose security inspection findings.
+enum ComposeRiskSeverity {
+  /// High-risk privilege/host-escape setting — requires explicit checkbox
+  /// acknowledgement in Dry-Run Preview before deployment.
+  high,
+
+  /// Moderate-risk best-practice advisory — shown clearly without blocking.
+  medium,
+}
+
+/// Typed risk codes so EN/ZH UI copy is 100% structured and leak-tested.
+enum ComposeRiskCode {
+  privilegedContainer,
+  dockerSocketMount,
+  rootOrEtcHostMount,
+  hostNetworkMode,
+  floatingLatestTag,
+  explicitRootUser,
+  weakDefaultPassword,
+  reservedTrueNasPort,
+}
+
+/// Strategy for adapting a non-`/mnt/` host bind mount onto TrueNAS.
+enum ComposeVolumeStrategy {
+  /// Convert host path (e.g. `/DATA/AppData/$AppID/config`) into a managed
+  /// Docker named volume under TrueNAS's `ix-apps` pool.
+  namedVolume,
+
+  /// Bind directly to a PoolDeck-managed ZFS Shared Space (`/mnt/<pool>/<ds>`).
+  managedSpace,
+
+  /// Keep the original host path unchanged (power-user override; must start with `/mnt/`).
+  keepOriginal,
+}
+
+/// A single finding emitted by the Compose Security Linter (Rule 4).
+class ComposeRiskFinding {
+  const ComposeRiskFinding({
+    required this.code,
+    required this.severity,
+    required this.serviceName,
+    this.detail = '',
+  });
+
+  final ComposeRiskCode code;
+  final ComposeRiskSeverity severity;
+  final String serviceName;
+  final String detail;
+
+  bool get isHigh => severity == ComposeRiskSeverity.high;
+
+  String localizedTitle({required bool isZh}) {
+    if (isZh) {
+      return switch (code) {
+        ComposeRiskCode.privilegedContainer => '高危：容器开启特权模式 (privileged)',
+        ComposeRiskCode.dockerSocketMount => '高危：挂载宿主机 Docker 套接字',
+        ComposeRiskCode.rootOrEtcHostMount => '高危：挂载宿主机敏感系统目录',
+        ComposeRiskCode.hostNetworkMode => '提示：使用宿主机网络 (network_mode: host)',
+        ComposeRiskCode.floatingLatestTag => '提示：镜像使用浮动标签 (:latest)',
+        ComposeRiskCode.explicitRootUser => '提示：容器以 root (UID 0) 运行',
+        ComposeRiskCode.weakDefaultPassword => '提示：环境变量包含常见弱默认密码',
+        ComposeRiskCode.reservedTrueNasPort => '提示：端口属于 TrueNAS 系统保留端口',
+      };
+    }
+    return switch (code) {
+      ComposeRiskCode.privilegedContainer => 'High Risk: Privileged container mode',
+      ComposeRiskCode.dockerSocketMount => 'High Risk: Host docker.sock mounted',
+      ComposeRiskCode.rootOrEtcHostMount => 'High Risk: Sensitive host OS directory mounted',
+      ComposeRiskCode.hostNetworkMode => 'Notice: Uses host networking (network_mode: host)',
+      ComposeRiskCode.floatingLatestTag => 'Notice: Image uses floating :latest tag',
+      ComposeRiskCode.explicitRootUser => 'Notice: Container runs explicitly as root (UID 0)',
+      ComposeRiskCode.weakDefaultPassword => 'Notice: Weak default password detected in environment',
+      ComposeRiskCode.reservedTrueNasPort => 'Notice: Host port is reserved by TrueNAS system services',
+    };
+  }
+
+  String localizedDescription({required bool isZh}) {
+    final target = detail.isNotEmpty ? ' ($detail)' : '';
+    if (isZh) {
+      return switch (code) {
+        ComposeRiskCode.privilegedContainer =>
+          '服务「$serviceName」请求特权容器权限，等同于近乎完整的宿主机内核权限，仅对完全信任的工具勾选确认。',
+        ComposeRiskCode.dockerSocketMount =>
+          '服务「$serviceName」挂载了 /var/run/docker.sock，容器内进程可接管全部 Docker 容器与宿主机，请确认来源可信。',
+        ComposeRiskCode.rootOrEtcHostMount =>
+          '服务「$serviceName」挂载了宿主机系统路径$target，可能意外读取或篡改 TrueNAS 系统文件。',
+        ComposeRiskCode.hostNetworkMode =>
+          '服务「$serviceName」共享 NAS 宿主机网络栈，直接监听宿主机端口。',
+        ComposeRiskCode.floatingLatestTag =>
+          '服务「$serviceName」使用未锁定版本的镜像$target，重新拉取时可能发生跨版本行为变化。',
+        ComposeRiskCode.explicitRootUser =>
+          '服务「$serviceName」显式声明以 root 身份运行$target，若挂载共享空间建议改用 TrueNAS apps (568:568)。',
+        ComposeRiskCode.weakDefaultPassword =>
+          '服务「$serviceName」的环境变量$target 使用了常见弱默认密码，部署后请立即修改。',
+        ComposeRiskCode.reservedTrueNasPort =>
+          '服务「$serviceName」试图占用 TrueNAS 系统保留端口$target（可能与 WebUI / SSH / SMB 冲突），已为你自动建议避让端口。',
+      };
+    }
+    return switch (code) {
+      ComposeRiskCode.privilegedContainer =>
+        'Service "$serviceName" enables privileged mode (near-root host access). Only deploy if you fully trust this image.',
+      ComposeRiskCode.dockerSocketMount =>
+        'Service "$serviceName" mounts /var/run/docker.sock, giving the container full control over Docker on TrueNAS.',
+      ComposeRiskCode.rootOrEtcHostMount =>
+        'Service "$serviceName" mounts sensitive host OS path$target, which could expose or alter TrueNAS host files.',
+      ComposeRiskCode.hostNetworkMode =>
+        'Service "$serviceName" uses host networking and binds directly to NAS host ports.',
+      ComposeRiskCode.floatingLatestTag =>
+        'Service "$serviceName" uses an unpinned image tag$target; future pulls may introduce breaking changes.',
+      ComposeRiskCode.explicitRootUser =>
+        'Service "$serviceName" explicitly runs as root$target; consider switching to TrueNAS apps (568:568) when mounting Shared Spaces.',
+      ComposeRiskCode.weakDefaultPassword =>
+        'Service "$serviceName" defines a weak default password$target. Change it right after launch.',
+      ComposeRiskCode.reservedTrueNasPort =>
+        'Service "$serviceName" maps a TrueNAS host-reserved port$target (WebUI/SSH/SMB). An alternative free port has been suggested.',
+    };
+  }
+}
+
+/// Detected non-`/mnt/` volume binding candidate (Rule 1).
+class ComposeVolumeCandidate {
+  const ComposeVolumeCandidate({
+    required this.id,
+    required this.serviceName,
+    required this.volumeIndex,
+    required this.originalSource,
+    required this.resolvedSource,
+    required this.containerTarget,
+    required this.readOnly,
+    required this.suggestedNamedVolume,
+    required this.recommendedStrategy,
+    required this.isAlreadyMntPath,
+  });
+
+  final String id;
+  final String serviceName;
+  final int volumeIndex;
+  final String originalSource;
+  final String resolvedSource;
+  final String containerTarget;
+  final bool readOnly;
+  final String suggestedNamedVolume;
+  final ComposeVolumeStrategy recommendedStrategy;
+  final bool isAlreadyMntPath;
+}
+
+/// User decision for a single volume candidate.
+class ComposeVolumeChoice {
+  const ComposeVolumeChoice({
+    required this.strategy,
+    this.managedSpacePath,
+  });
+
+  final ComposeVolumeStrategy strategy;
+  final String? managedSpacePath;
+}
+
+/// Detected published host port entry (Rule 2).
+class ComposePortCandidate {
+  const ComposePortCandidate({
+    required this.id,
+    required this.serviceName,
+    required this.portIndex,
+    required this.hostPort,
+    required this.containerPort,
+    this.protocol,
+    required this.hasConflict,
+    required this.suggestedPort,
+  });
+
+  final String id;
+  final String serviceName;
+  final int portIndex;
+  final int hostPort;
+  final String containerPort;
+  final String? protocol;
+  final bool hasConflict;
+  final int suggestedPort;
+}
+
+/// Optional `x-casaos` application metadata extracted from a Compose file.
+class CasaOsAppMetadata {
+  const CasaOsAppMetadata({
+    this.titleEn = '',
+    this.titleZh = '',
+    this.taglineEn = '',
+    this.taglineZh = '',
+    this.descriptionEn = '',
+    this.descriptionZh = '',
+    this.category = '',
+    this.iconUrl = '',
+    this.author = '',
+    this.portMap = '',
+    this.mainService = '',
+  });
+
+  final String titleEn;
+  final String titleZh;
+  final String taglineEn;
+  final String taglineZh;
+  final String descriptionEn;
+  final String descriptionZh;
+  final String category;
+  final String iconUrl;
+  final String author;
+  final String portMap;
+  final String mainService;
+
+  String displayTitle({required bool isZh, String fallback = ''}) {
+    if (isZh && titleZh.isNotEmpty) return titleZh;
+    if (titleEn.isNotEmpty) return titleEn;
+    if (titleZh.isNotEmpty) return titleZh;
+    return fallback;
+  }
+
+  String displayTagline({required bool isZh}) {
+    if (isZh && taglineZh.isNotEmpty) return taglineZh;
+    if (taglineEn.isNotEmpty) return taglineEn;
+    if (taglineZh.isNotEmpty) return taglineZh;
+    if (isZh && descriptionZh.isNotEmpty) return descriptionZh;
+    return descriptionEn;
+  }
+}
+
+/// Full analysis result from running the 4-rule TrueNAS Compose Adapter + Linter.
+class ComposeAnalysisResult {
+  const ComposeAnalysisResult({
+    required this.isValidYaml,
+    this.parseError,
+    this.suggestedAppName = '',
+    this.serviceNames = const [],
+    this.volumeCandidates = const [],
+    this.portCandidates = const [],
+    this.hasNon568PermissionHint = false,
+    this.detectedNon568Details = const [],
+    this.risks = const [],
+    this.casaOsMeta,
+  });
+
+  final bool isValidYaml;
+  final String? parseError;
+  final String suggestedAppName;
+  final List<String> serviceNames;
+  final List<ComposeVolumeCandidate> volumeCandidates;
+  final List<ComposePortCandidate> portCandidates;
+  final bool hasNon568PermissionHint;
+  final List<String> detectedNon568Details;
+  final List<ComposeRiskFinding> risks;
+  final CasaOsAppMetadata? casaOsMeta;
+
+  bool get hasHighRisk => risks.any((r) => r.isHigh);
+  bool get hasMediumRisk =>
+      risks.any((r) => r.severity == ComposeRiskSeverity.medium);
+  bool get hasPortConflicts => portCandidates.any((p) => p.hasConflict);
+  bool get hasNonMntVolumes =>
+      volumeCandidates.any((v) => !v.isAlreadyMntPath);
+}
+
+/// Adapted TrueNAS-ready Docker Compose output + ACL mount list + Dry-Run plan.
+class AdaptedComposeResult {
+  const AdaptedComposeResult({
+    required this.isValid,
+    this.errorReason,
+    this.sanitizedAppName = '',
+    this.adaptedYaml = '',
+    this.grantAclMountPaths = const [],
+    this.risks = const [],
+    this.primaryWebPort,
+  });
+
+  final bool isValid;
+  final String? errorReason;
+  final String sanitizedAppName;
+  final String adaptedYaml;
+  final List<String> grantAclMountPaths;
+  final List<ComposeRiskFinding> risks;
+  final int? primaryWebPort;
+
+  bool get hasHighRisk => risks.any((r) => r.isHigh);
+}
+
+/// Universal 4-rule TrueNAS Docker Compose Adapter & Red/Yellow Security Linter.
+///
+/// Handles arbitrary standard `docker-compose.yml` AND `x-casaos` community
+/// Compose manifests with zero per-app hardcoding:
+///   1. Non-`/mnt/` host bind paths (incl. `$AppID`) -> Docker named volumes or PoolDeck `/mnt/` spaces
+///   2. Host port collision check against `app.used_ports` with auto-suggested free ports
+///   3. Optional `PUID`/`PGID` / `user` -> TrueNAS `apps (568:568)` + non-destructive NFSv4 ACL grant
+///   4. Red/Yellow Security Linter (privileged, docker.sock, `/` or `/etc`, host network, `:latest`, root, weak passwords)
+class ComposeAdapterAndLinter {
+  const ComposeAdapterAndLinter();
+
+  static final RegExp _validAppNameRegex =
+      RegExp(r'^[a-z][a-z0-9-]{0,38}[a-z0-9]$|^[a-z]$');
+
+  static const Set<String> _weakPasswords = {
+    'admin',
+    'password',
+    '123456',
+    '12345678',
+    'changeme',
+    'root',
+    'qwerty',
+    'casaos',
+    'pass',
+  };
+
+  static const List<String> _userDataKeywords = [
+    '/media',
+    '/downloads',
+    '/download',
+    '/photos',
+    '/pictures',
+    '/movies',
+    '/tv',
+    '/music',
+    '/books',
+    '/library',
+    '/files',
+    '/data/media',
+    '/data/downloads',
+    '/data/gallery',
+  ];
+
+  /// Extracts optional `x-casaos` metadata from any Compose YAML map.
+  static CasaOsAppMetadata? extractCasaOsMetadata(Map<String, dynamic> root) {
+    final raw = root['x-casaos'];
+    if (raw is! Map) return null;
+    final meta = _toPlainMap(raw);
+    String pickLang(dynamic field, List<String> keys) {
+      if (field is String) return field.trim();
+      if (field is Map) {
+        for (final k in keys) {
+          for (final e in field.entries) {
+            if (e.key.toString().toLowerCase() == k.toLowerCase()) {
+              final s = e.value?.toString().trim() ?? '';
+              if (s.isNotEmpty) return s;
+            }
+          }
+        }
+        for (final v in field.values) {
+          final s = v?.toString().trim() ?? '';
+          if (s.isNotEmpty) return s;
+        }
+      }
+      return '';
+    }
+
+    return CasaOsAppMetadata(
+      titleEn: pickLang(meta['title'], ['en_us', 'en']),
+      titleZh: pickLang(meta['title'], ['zh_cn', 'zh_hans', 'zh']),
+      taglineEn: pickLang(meta['tagline'], ['en_us', 'en']),
+      taglineZh: pickLang(meta['tagline'], ['zh_cn', 'zh_hans', 'zh']),
+      descriptionEn: pickLang(meta['description'], ['en_us', 'en']),
+      descriptionZh: pickLang(meta['description'], ['zh_cn', 'zh_hans', 'zh']),
+      category: meta['category']?.toString().trim() ?? '',
+      iconUrl: meta['icon']?.toString().trim() ?? '',
+      author: meta['author']?.toString().trim() ?? '',
+      portMap: meta['port_map']?.toString().trim() ?? '',
+      mainService: meta['main']?.toString().trim() ?? '',
+    );
+  }
+
+  /// Sanitizes an arbitrary store/folder name into a valid TrueNAS app name.
+  static String sanitizeAppName(String raw) {
+    var s = raw.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9-]+'), '-');
+    s = s.replaceAll(RegExp(r'-+'), '-').replaceAll(RegExp(r'^-+|-+$'), '');
+    if (s.isEmpty) return 'custom-app';
+    if (!RegExp(r'^[a-z]').hasMatch(s)) {
+      s = 'app-$s';
+    }
+    if (s.length > 38) {
+      s = s.substring(0, 38).replaceAll(RegExp(r'-+$'), '');
+    }
+    return s;
+  }
+
+  /// Analyzes arbitrary standard or `x-casaos` Docker Compose YAML against all 4 rules.
+  ComposeAnalysisResult analyze(
+    String rawYaml, {
+    Set<int> usedPorts = const {},
+    String? appNameHint,
+  }) {
+    final trimmed = rawYaml.trim();
+    if (trimmed.isEmpty) {
+      return const ComposeAnalysisResult(
+        isValidYaml: false,
+        parseError: 'Compose YAML cannot be empty.',
+      );
+    }
+
+    dynamic decoded;
+    try {
+      decoded = loadYaml(trimmed);
+    } catch (e) {
+      return ComposeAnalysisResult(
+        isValidYaml: false,
+        parseError: 'Invalid YAML syntax: $e',
+      );
+    }
+    if (decoded is! Map) {
+      return const ComposeAnalysisResult(
+        isValidYaml: false,
+        parseError: 'Top-level Compose YAML must be a mapping containing "services:".',
+      );
+    }
+
+    final root = _toPlainMap(decoded);
+    final rawServices = root['services'];
+    if (rawServices is! Map || rawServices.isEmpty) {
+      return const ComposeAnalysisResult(
+        isValidYaml: false,
+        parseError: 'Compose YAML must declare at least one service under "services:".',
+      );
+    }
+    final services = _toPlainMap(rawServices);
+    final serviceNames = services.keys.toList();
+    final casaOsMeta = extractCasaOsMetadata(root);
+    final rawSuggested = appNameHint ??
+        root['name']?.toString() ??
+        (casaOsMeta?.mainService.isNotEmpty == true
+            ? casaOsMeta!.mainService
+            : serviceNames.first);
+    final suggestedName = sanitizeAppName(rawSuggested);
+
+    final volumes = <ComposeVolumeCandidate>[];
+    final ports = <ComposePortCandidate>[];
+    final risks = <ComposeRiskFinding>[];
+    final non568Details = <String>[];
+    final reservedPorts = <int>{...usedPorts};
+    final usedNamedVols = <String>{};
+
+    for (final entry in services.entries) {
+      final svcName = entry.key;
+      final svc = entry.value is Map ? _toPlainMap(entry.value as Map) : const <String, dynamic>{};
+
+      // --- Rule 4 (Security: privileged, network_mode, image, user, env) ---
+      if (svc['privileged'] == true) {
+        risks.add(
+          ComposeRiskFinding(
+            code: ComposeRiskCode.privilegedContainer,
+            severity: ComposeRiskSeverity.high,
+            serviceName: svcName,
+          ),
+        );
+      }
+
+      final netMode = svc['network_mode']?.toString().trim().toLowerCase() ?? '';
+      if (netMode == 'host') {
+        risks.add(
+          ComposeRiskFinding(
+            code: ComposeRiskCode.hostNetworkMode,
+            severity: ComposeRiskSeverity.medium,
+            serviceName: svcName,
+          ),
+        );
+      }
+
+      final image = svc['image']?.toString().trim() ?? '';
+      if (image.isNotEmpty) {
+        final lastPart = image.split('/').last;
+        if (!lastPart.contains(':') || lastPart.endsWith(':latest')) {
+          risks.add(
+            ComposeRiskFinding(
+              code: ComposeRiskCode.floatingLatestTag,
+              severity: ComposeRiskSeverity.medium,
+              serviceName: svcName,
+              detail: image,
+            ),
+          );
+        }
+      }
+
+      // Check `user:`
+      final userRaw = svc['user']?.toString().trim() ?? '';
+      if (userRaw.isNotEmpty) {
+        if (userRaw == '0' ||
+            userRaw.startsWith('0:') ||
+            userRaw.toLowerCase() == 'root' ||
+            userRaw.toLowerCase().startsWith('root:')) {
+          risks.add(
+            ComposeRiskFinding(
+              code: ComposeRiskCode.explicitRootUser,
+              severity: ComposeRiskSeverity.medium,
+              serviceName: svcName,
+              detail: 'user: $userRaw',
+            ),
+          );
+        }
+        if (userRaw != '568' && userRaw != '568:568') {
+          non568Details.add('$svcName: user=$userRaw');
+        }
+      }
+
+      // Check `environment:` for PUID/PGID and weak passwords
+      final envMap = _parseEnvMap(svc['environment']);
+      final puid = envMap['PUID']?.trim();
+      final pgid = envMap['PGID']?.trim();
+      if ((puid != null && puid.isNotEmpty && puid != '568') ||
+          (pgid != null && pgid.isNotEmpty && pgid != '568')) {
+        non568Details.add('$svcName: PUID=${puid ?? '-'}, PGID=${pgid ?? '-'}');
+      }
+      for (final envEntry in envMap.entries) {
+        final kUpper = envEntry.key.toUpperCase();
+        final vLower = envEntry.value.trim().toLowerCase();
+        if (vLower.isNotEmpty &&
+            (kUpper.contains('PASS') ||
+                kUpper.contains('SECRET') ||
+                kUpper.contains('TOKEN')) &&
+            _weakPasswords.contains(vLower)) {
+          risks.add(
+            ComposeRiskFinding(
+              code: ComposeRiskCode.weakDefaultPassword,
+              severity: ComposeRiskSeverity.medium,
+              serviceName: svcName,
+              detail: envEntry.key,
+            ),
+          );
+        }
+      }
+
+      // --- Rule 1 (Volumes) + Rule 4 (docker.sock / sensitive host paths) ---
+      final rawVols = svc['volumes'];
+      if (rawVols is List) {
+        for (var i = 0; i < rawVols.length; i++) {
+          final parsed = _parseVolumeItem(rawVols[i]);
+          if (parsed == null) continue;
+          final resolvedSrc = _substituteAppId(parsed.source, suggestedName);
+
+          if (_isDockerSock(resolvedSrc)) {
+            risks.add(
+              ComposeRiskFinding(
+                code: ComposeRiskCode.dockerSocketMount,
+                severity: ComposeRiskSeverity.high,
+                serviceName: svcName,
+                detail: resolvedSrc,
+              ),
+            );
+            continue;
+          }
+
+          if (_isSensitiveHostRootPath(resolvedSrc)) {
+            risks.add(
+              ComposeRiskFinding(
+                code: ComposeRiskCode.rootOrEtcHostMount,
+                severity: ComposeRiskSeverity.high,
+                serviceName: svcName,
+                detail: resolvedSrc,
+              ),
+            );
+            continue;
+          }
+
+          if (_isSystemSafeWhitelist(resolvedSrc) || !_isHostBindPath(resolvedSrc)) {
+            continue;
+          }
+
+          final isMnt = resolvedSrc.startsWith('/mnt/');
+          final baseVolName = _buildNamedVolumeName(
+            suggestedName,
+            parsed.target,
+            usedNamedVols,
+          );
+          final lowerBoth =
+              '${resolvedSrc.toLowerCase()} ${parsed.target.toLowerCase()}';
+          final looksLikeUserData =
+              _userDataKeywords.any((kw) => lowerBoth.contains(kw));
+          final recStrategy = isMnt
+              ? ComposeVolumeStrategy.keepOriginal
+              : (looksLikeUserData
+                  ? ComposeVolumeStrategy.managedSpace
+                  : ComposeVolumeStrategy.namedVolume);
+
+          volumes.add(
+            ComposeVolumeCandidate(
+              id: '$svcName:$i',
+              serviceName: svcName,
+              volumeIndex: i,
+              originalSource: parsed.source,
+              resolvedSource: resolvedSrc,
+              containerTarget: parsed.target,
+              readOnly: parsed.readOnly,
+              suggestedNamedVolume: baseVolName,
+              recommendedStrategy: recStrategy,
+              isAlreadyMntPath: isMnt,
+            ),
+          );
+        }
+      }
+
+      // --- Rule 2 (Ports) ---
+      const trueNasReservedPorts = {22, 53, 80, 139, 443, 445, 5353};
+      final rawPorts = svc['ports'];
+      if (rawPorts is List) {
+        for (var i = 0; i < rawPorts.length; i++) {
+          final parsed = _parsePortItem(rawPorts[i]);
+          if (parsed == null || parsed.hostPort == null) continue;
+          final hp = parsed.hostPort!;
+          final isSystemReserved = trueNasReservedPorts.contains(hp);
+          final conflict = reservedPorts.contains(hp) || isSystemReserved;
+          final baseSuggestion = isSystemReserved
+              ? (hp == 80 ? 8080 : (hp == 443 ? 8443 : hp + 8000))
+              : hp;
+          final suggested =
+              conflict ? _nextFreePort(baseSuggestion, reservedPorts) : hp;
+          if (isSystemReserved) {
+            risks.add(
+              ComposeRiskFinding(
+                code: ComposeRiskCode.reservedTrueNasPort,
+                severity: ComposeRiskSeverity.medium,
+                serviceName: svcName,
+                detail: ':$hp → :$suggested',
+              ),
+            );
+          }
+          reservedPorts.add(suggested);
+          ports.add(
+            ComposePortCandidate(
+              id: '$svcName:$i',
+              serviceName: svcName,
+              portIndex: i,
+              hostPort: hp,
+              containerPort: parsed.containerPort,
+              protocol: parsed.protocol,
+              hasConflict: conflict,
+              suggestedPort: suggested,
+            ),
+          );
+        }
+      }
+    }
+
+    return ComposeAnalysisResult(
+      isValidYaml: true,
+      suggestedAppName: suggestedName,
+      serviceNames: serviceNames,
+      volumeCandidates: volumes,
+      portCandidates: ports,
+      hasNon568PermissionHint: non568Details.isNotEmpty,
+      detectedNon568Details: non568Details,
+      risks: risks,
+      casaOsMeta: casaOsMeta,
+    );
+  }
+
+  /// Applies user choices for all 4 rules and emits clean TrueNAS Custom Compose YAML.
+  AdaptedComposeResult adapt({
+    required String rawYaml,
+    required String appName,
+    Set<int> usedPorts = const {},
+    Map<String, ComposeVolumeChoice> volumeChoices = const {},
+    Map<String, int> portOverrides = const {},
+    bool convertPermissionsToApps568 = false,
+    String timezone = 'Asia/Shanghai',
+  }) {
+    final cleanName = appName.trim().toLowerCase();
+    if (cleanName.isEmpty || !_validAppNameRegex.hasMatch(cleanName)) {
+      return const AdaptedComposeResult(
+        isValid: false,
+        errorReason:
+            'App name must be lowercase letters, numbers, and hyphens starting with a letter.',
+      );
+    }
+
+    final analysis = analyze(
+      rawYaml,
+      usedPorts: usedPorts,
+      appNameHint: cleanName,
+    );
+    if (!analysis.isValidYaml) {
+      return AdaptedComposeResult(
+        isValid: false,
+        errorReason: analysis.parseError ?? 'Invalid Compose YAML.',
+      );
+    }
+
+    final root = _toPlainMap(loadYaml(rawYaml) as Map);
+    // Drop CasaOS-only root metadata so TrueNAS middleware gets clean Compose v2.
+    root.remove('x-casaos');
+    root.remove('name');
+
+    final services = _toPlainMap(root['services'] as Map);
+    final topVolumes = root['volumes'] is Map
+        ? _toPlainMap(root['volumes'] as Map)
+        : <String, dynamic>{};
+    final aclPaths = <String>[];
+    final volById = {for (final v in analysis.volumeCandidates) v.id: v};
+    final portById = {for (final p in analysis.portCandidates) p.id: p};
+    int? primaryWebPort;
+
+    // Validate & apply volume choices (Rule 1)
+    for (final svcEntry in services.entries) {
+      final svcName = svcEntry.key;
+      final svc = _toPlainMap(svcEntry.value as Map);
+      svc.remove('x-casaos');
+
+      final rawVols = svc['volumes'];
+      if (rawVols is List) {
+        final newVols = <dynamic>[];
+        for (var i = 0; i < rawVols.length; i++) {
+          final id = '$svcName:$i';
+          final cand = volById[id];
+          if (cand == null) {
+            newVols.add(_substituteInVolumeRaw(rawVols[i], cleanName));
+            continue;
+          }
+          final choice = volumeChoices[id] ??
+              ComposeVolumeChoice(
+                strategy: cand.isAlreadyMntPath
+                    ? ComposeVolumeStrategy.keepOriginal
+                    : ComposeVolumeStrategy.namedVolume,
+              );
+
+          String finalSource;
+          switch (choice.strategy) {
+            case ComposeVolumeStrategy.namedVolume:
+              final volName = cand.suggestedNamedVolume;
+              finalSource = volName;
+              topVolumes.putIfAbsent(volName, () => null);
+            case ComposeVolumeStrategy.managedSpace:
+              final mp = (choice.managedSpacePath ?? '').trim();
+              if (!mp.startsWith('/mnt/') || mp.contains('..')) {
+                return AdaptedComposeResult(
+                  isValid: false,
+                  errorReason:
+                      'Mount path for "${cand.containerTarget}" must start with /mnt/ and cannot contain "..".',
+                );
+              }
+              finalSource = mp;
+              if (!aclPaths.contains(mp)) aclPaths.add(mp);
+            case ComposeVolumeStrategy.keepOriginal:
+              final orig = _substituteAppId(cand.originalSource, cleanName);
+              if (orig.startsWith('/mnt/') && !aclPaths.contains(orig)) {
+                aclPaths.add(orig);
+              }
+              finalSource = orig;
+          }
+
+          final suffix = cand.readOnly ? ':ro' : '';
+          newVols.add('$finalSource:${cand.containerTarget}$suffix');
+        }
+        svc['volumes'] = newVols;
+      }
+
+      // Validate & apply port overrides (Rule 2)
+      final rawPorts = svc['ports'];
+      if (rawPorts is List) {
+        final newPorts = <dynamic>[];
+        for (var i = 0; i < rawPorts.length; i++) {
+          final id = '$svcName:$i';
+          final cand = portById[id];
+          if (cand == null) {
+            newPorts.add(rawPorts[i]);
+            continue;
+          }
+          final targetHostPort = portOverrides[id] ?? cand.suggestedPort;
+          if (targetHostPort < 1024 || targetHostPort > 65535) {
+            return const AdaptedComposeResult(
+              isValid: false,
+              errorReason: 'Host port must be between 1024 and 65535.',
+            );
+          }
+          if (usedPorts.contains(targetHostPort)) {
+            return AdaptedComposeResult(
+              isValid: false,
+              errorReason:
+                  'Port $targetHostPort is already used by another TrueNAS app.',
+            );
+          }
+          primaryWebPort ??= targetHostPort;
+          final protoSuffix =
+              (cand.protocol != null && cand.protocol!.isNotEmpty)
+                  ? '/${cand.protocol}'
+                  : '';
+          newPorts.add('$targetHostPort:${cand.containerPort}$protoSuffix');
+        }
+        svc['ports'] = newPorts;
+      }
+
+      // Substitute `$AppID`/`$TZ` in environment and optionally switch to 568:568 (Rule 3)
+      final rawEnv = svc['environment'];
+      if (rawEnv is List) {
+        final updatedEnv = <String>[];
+        for (final item in rawEnv) {
+          var line = _substituteAppId(item.toString(), cleanName)
+              .replaceAll(r'$TZ', timezone)
+              .replaceAll(r'${TZ}', timezone);
+          if (convertPermissionsToApps568) {
+            if (line.startsWith('PUID=')) line = 'PUID=568';
+            if (line.startsWith('PGID=')) line = 'PGID=568';
+          }
+          updatedEnv.add(line);
+        }
+        svc['environment'] = updatedEnv;
+      } else if (rawEnv is Map) {
+        final envMap = _toPlainMap(rawEnv);
+        for (final k in envMap.keys.toList()) {
+          if (envMap[k] is String) {
+            envMap[k] = _substituteAppId(envMap[k] as String, cleanName)
+                .replaceAll(r'$TZ', timezone)
+                .replaceAll(r'${TZ}', timezone);
+          }
+        }
+        if (convertPermissionsToApps568) {
+          if (envMap.containsKey('PUID')) envMap['PUID'] = '568';
+          if (envMap.containsKey('PGID')) envMap['PGID'] = '568';
+        }
+        svc['environment'] = envMap;
+      }
+
+      if (convertPermissionsToApps568 && svc.containsKey('user')) {
+        svc['user'] = '568:568';
+      }
+
+      services[svcName] = svc;
+    }
+
+    root['services'] = services;
+    if (topVolumes.isNotEmpty) {
+      root['volumes'] = topVolumes;
+    }
+
+    final rendered = _emitYamlDocument(root);
+    // Re-run security linter on final adapted YAML so warnings stay accurate!
+    final finalAnalysis = analyze(rendered, usedPorts: usedPorts, appNameHint: cleanName);
+
+    return AdaptedComposeResult(
+      isValid: true,
+      sanitizedAppName: cleanName,
+      adaptedYaml: rendered,
+      grantAclMountPaths: convertPermissionsToApps568 ? aclPaths : const [],
+      risks: finalAnalysis.risks,
+      primaryWebPort: primaryWebPort,
+    );
+  }
+
+  /// Builds a transparent Dry-Run ExecutionPlan for deploying the adapted Compose.
+  ExecutionPlan buildDeployPlan({
+    required AdaptedComposeResult adapted,
+    String? displayTitle,
+  }) {
+    final label = (displayTitle != null && displayTitle.trim().isNotEmpty)
+        ? displayTitle.trim()
+        : adapted.sanitizedAppName;
+    final steps = <ExecutionStep>[
+      for (final p in adapted.grantAclMountPaths)
+        ExecutionStep(
+          plainTitle: 'Grant app service account (UID 568) access to $p',
+          rpcMethod: 'filesystem.setacl',
+          rpcParamsPreview: [
+            {'path': p, 'uid': 568, 'perms': 'MODIFY'},
+          ],
+        ),
+      ExecutionStep(
+        plainTitle: 'Deploy adapted Custom Compose app "${adapted.sanitizedAppName}"',
+        rpcMethod: 'app.create',
+        rpcParamsPreview: [
+          {
+            'app_name': adapted.sanitizedAppName,
+            'custom_app': true,
+            'custom_compose_config_string': adapted.adaptedYaml,
+          },
+        ],
+        isDestructive: adapted.hasHighRisk,
+      ),
+    ];
+
+    final warnings = <String>[
+      for (final r in adapted.risks)
+        '${r.localizedTitle(isZh: false)}: ${r.localizedDescription(isZh: false)}',
+    ];
+
+    return ExecutionPlan(
+      title: 'Deploy Custom Compose "$label"',
+      summary:
+          'Deploys your TrueNAS-adapted Docker Compose stack "${adapted.sanitizedAppName}" via official TrueNAS middleware.',
+      steps: steps,
+      warnings: warnings,
+    );
+  }
+
+  // --- Internal Parsing & Clean YAML Emitter Helpers ---
+
+  static Map<String, dynamic> _toPlainMap(Map raw) {
+    final out = <String, dynamic>{};
+    for (final entry in raw.entries) {
+      out[entry.key.toString()] = _toPlainValue(entry.value);
+    }
+    return out;
+  }
+
+  static dynamic _toPlainValue(dynamic value) {
+    if (value is Map) return _toPlainMap(value);
+    if (value is List) return value.map(_toPlainValue).toList();
+    return value;
+  }
+
+  static Map<String, String> _parseEnvMap(dynamic rawEnv) {
+    final out = <String, String>{};
+    if (rawEnv is List) {
+      for (final item in rawEnv) {
+        final s = item.toString();
+        final idx = s.indexOf('=');
+        if (idx > 0) {
+          out[s.substring(0, idx).trim()] = s.substring(idx + 1).trim();
+        }
+      }
+    } else if (rawEnv is Map) {
+      for (final e in rawEnv.entries) {
+        out[e.key.toString().trim()] = e.value?.toString().trim() ?? '';
+      }
+    }
+    return out;
+  }
+
+  static ({String source, String target, bool readOnly})? _parseVolumeItem(
+    dynamic item,
+  ) {
+    if (item is String) {
+      final parts = item.split(':');
+      if (parts.length < 2) return null;
+      final source = parts[0].trim();
+      final target = parts[1].trim();
+      final mode = parts.length >= 3 ? parts[2].trim().toLowerCase() : '';
+      return (
+        source: source,
+        target: target,
+        readOnly: mode.split(',').contains('ro'),
+      );
+    }
+    if (item is Map) {
+      final type = item['type']?.toString().toLowerCase() ?? 'bind';
+      final src = item['source']?.toString().trim() ?? '';
+      final dst = item['target']?.toString().trim() ?? '';
+      if (src.isEmpty || dst.isEmpty) return null;
+      if (type != 'bind' && !_isHostBindPath(src)) return null;
+      return (
+        source: src,
+        target: dst,
+        readOnly: item['read_only'] == true,
+      );
+    }
+    return null;
+  }
+
+  static dynamic _substituteInVolumeRaw(dynamic item, String appId) {
+    if (item is String) return _substituteAppId(item, appId);
+    if (item is Map) {
+      final m = _toPlainMap(item);
+      if (m['source'] is String) {
+        m['source'] = _substituteAppId(m['source'] as String, appId);
+      }
+      return m;
+    }
+    return item;
+  }
+
+  static ({int? hostPort, String containerPort, String? protocol})?
+      _parsePortItem(dynamic item) {
+    if (item is String || item is num) {
+      var raw = item.toString().trim();
+      String? proto;
+      final slashIdx = raw.lastIndexOf('/');
+      if (slashIdx > 0) {
+        proto = raw.substring(slashIdx + 1).trim();
+        raw = raw.substring(0, slashIdx);
+      }
+      final parts = raw.split(':');
+      if (parts.length == 2) {
+        final hp = int.tryParse(parts[0].trim());
+        return (hostPort: hp, containerPort: parts[1].trim(), protocol: proto);
+      }
+      if (parts.length == 3) {
+        final hp = int.tryParse(parts[1].trim());
+        return (hostPort: hp, containerPort: parts[2].trim(), protocol: proto);
+      }
+      return null;
+    }
+    if (item is Map) {
+      final pub = item['published'];
+      final target = item['target']?.toString().trim() ?? '';
+      if (target.isEmpty) return null;
+      final hp = pub is num ? pub.toInt() : int.tryParse(pub?.toString() ?? '');
+      return (
+        hostPort: hp,
+        containerPort: target,
+        protocol: item['protocol']?.toString().trim(),
+      );
+    }
+    return null;
+  }
+
+  static String _substituteAppId(String input, String appId) {
+    return input
+        .replaceAll(r'${AppID}', appId)
+        .replaceAll(r'$AppID', appId)
+        .replaceAll(r'${APP_ID}', appId)
+        .replaceAll(r'$APP_ID', appId);
+  }
+
+  static bool _isHostBindPath(String source) =>
+      source.startsWith('/') || source.startsWith('./') || source.startsWith('~/');
+
+  static bool _isDockerSock(String path) =>
+      path == '/var/run/docker.sock' || path.endsWith('/docker.sock');
+
+  static bool _isSensitiveHostRootPath(String path) {
+    final norm = path.endsWith('/') && path.length > 1
+        ? path.substring(0, path.length - 1)
+        : path;
+    if (norm == '/' || norm == '/etc' || norm == '/boot' || norm == '/root') {
+      return true;
+    }
+    if (norm.startsWith('/etc/') &&
+        norm != '/etc/localtime' &&
+        norm != '/etc/timezone') {
+      return true;
+    }
+    return false;
+  }
+
+  static bool _isSystemSafeWhitelist(String path) {
+    return path == '/etc/localtime' ||
+        path == '/etc/timezone' ||
+        path.startsWith('/dev/') ||
+        path == '/dev' ||
+        path.startsWith('/sys/') ||
+        path.startsWith('/proc/') ||
+        path.startsWith('/run/');
+  }
+
+  static String _buildNamedVolumeName(
+    String appName,
+    String containerTarget,
+    Set<String> usedNames,
+  ) {
+    final segs = containerTarget
+        .split('/')
+        .map((s) => s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), ''))
+        .where((s) => s.isNotEmpty)
+        .toList();
+    final suffix = segs.isNotEmpty ? segs.last : 'data';
+    var base = '${appName}_$suffix';
+    var cand = base;
+    var n = 2;
+    while (!usedNames.add(cand)) {
+      cand = '${base}_$n';
+      n++;
+    }
+    return cand;
+  }
+
+  static int _nextFreePort(int preferred, Set<int> reserved) {
+    var cand = preferred;
+    while (reserved.contains(cand) && cand < 65000) {
+      cand++;
+    }
+    return cand;
+  }
+
+  static String _emitYamlDocument(Map<String, dynamic> root) {
+    final buf = StringBuffer('# adapted-by: pooldeck (TrueNAS Compose Adapter)\n');
+    _writeMap(buf, root, 0);
+    return buf.toString();
+  }
+
+  static void _writeMap(StringBuffer buf, Map<String, dynamic> map, int indent) {
+    final pad = '  ' * indent;
+    for (final entry in map.entries) {
+      final k = entry.key;
+      final v = entry.value;
+      if (v == null) {
+        buf.writeln('$pad$k:');
+      } else if (v is Map) {
+        final plain = _toPlainMap(v);
+        if (plain.isEmpty) {
+          buf.writeln('$pad$k: {}');
+        } else {
+          buf.writeln('$pad$k:');
+          _writeMap(buf, plain, indent + 1);
+        }
+      } else if (v is List) {
+        if (v.isEmpty) {
+          buf.writeln('$pad$k: []');
+        } else {
+          buf.writeln('$pad$k:');
+          _writeList(buf, v, indent + 1);
+        }
+      } else {
+        buf.writeln('$pad$k: ${_formatScalar(v)}');
+      }
+    }
+  }
+
+  static void _writeList(StringBuffer buf, List<dynamic> list, int indent) {
+    final pad = '  ' * indent;
+    for (final item in list) {
+      if (item is Map) {
+        final plain = _toPlainMap(item);
+        if (plain.isEmpty) {
+          buf.writeln('$pad- {}');
+        } else {
+          final entries = plain.entries.toList();
+          final first = entries.first;
+          if (first.value is Map || first.value is List) {
+            buf.writeln('$pad- ${first.key}:');
+            if (first.value is Map) {
+              _writeMap(buf, _toPlainMap(first.value as Map), indent + 2);
+            } else {
+              _writeList(buf, first.value as List, indent + 2);
+            }
+          } else {
+            buf.writeln('$pad- ${first.key}: ${_formatScalar(first.value)}');
+          }
+          if (entries.length > 1) {
+            final rest = Map<String, dynamic>.fromEntries(entries.skip(1));
+            _writeMap(buf, rest, indent + 1);
+          }
+        }
+      } else if (item is List) {
+        buf.writeln('$pad- [${item.map(_formatScalar).join(', ')}]');
+      } else {
+        buf.writeln('$pad- ${_formatScalar(item)}');
+      }
+    }
+  }
+
+  static String _formatScalar(dynamic value) {
+    if (value == null) return 'null';
+    if (value is bool || value is num) return value.toString();
+    final s = value.toString();
+    if (s.isEmpty) return '""';
+    final needsQuote = s.contains(':') ||
+        s.contains('#') ||
+        s.contains('"') ||
+        s.contains("'") ||
+        s.contains('\n') ||
+        s.startsWith(' ') ||
+        s.endsWith(' ') ||
+        s.startsWith('{') ||
+        s.startsWith('[') ||
+        s.startsWith('*') ||
+        s.startsWith('&') ||
+        s.startsWith('!') ||
+        s == 'true' ||
+        s == 'false' ||
+        s == 'null' ||
+        num.tryParse(s) != null;
+    if (!needsQuote) return s;
+    final escaped = s
+        .replaceAll(r'\', r'\\')
+        .replaceAll('"', r'\"')
+        .replaceAll('\n', r'\n');
+    return '"$escaped"';
+  }
+}

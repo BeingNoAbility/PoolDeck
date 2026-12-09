@@ -1,0 +1,1115 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/data/services/apps/external_app_store_service.dart';
+import 'package:pooldeck/domain/use_cases/app_fingerprint_detector.dart';
+import 'package:pooldeck/domain/use_cases/catalog_search_ranker.dart';
+import 'package:pooldeck/domain/use_cases/curated_apps_use_case.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/catalog_category_presenter.dart';
+import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/compose_import_and_adapt_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/external_store_manager_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/m4_apps_wizards.dart';
+import 'package:pooldeck/ui/core/widgets/official_catalog_install_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
+import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:provider/provider.dart';
+
+/// Top-level 3-segment tabs for the v0.6 Light-Asset App Center.
+enum AppCenterTab {
+  installed,
+  scenarios,
+  marketplace,
+}
+
+/// Unified responsive 3-segment App Center shared by Desktop & Mobile shells.
+///
+/// Smart landing rule:
+/// - 0 installed apps -> defaults to [AppCenterTab.scenarios] (精选场景)
+/// - >=1 installed apps -> defaults to [AppCenterTab.installed] (我的应用)
+class AppCenterHub extends StatefulWidget {
+  const AppCenterHub({
+    super.key,
+    required this.isCompactMobile,
+  });
+
+  final bool isCompactMobile;
+
+  @override
+  State<AppCenterHub> createState() => _AppCenterHubState();
+}
+
+class _AppCenterHubState extends State<AppCenterHub> {
+  final _scrollCtrl = ScrollController();
+  late AppCenterTab _activeTab;
+  bool _userChoseTab = false;
+  CloudServiceCategory? _selectedScenarioCategory;
+
+  // Marketplace tab filters
+  final _searchCtrl = TextEditingController();
+  String _selectedSourceFilter = 'all'; // 'all', 'official', or external sourceId
+  String _selectedMarketCategory = 'all';
+  int _marketDisplayLimit = 60;
+
+  @override
+  void initState() {
+    super.initState();
+    final installed =
+        context.read<DashboardViewModel>().snapshot?.installedApps ?? const [];
+    _activeTab =
+        installed.isEmpty ? AppCenterTab.scenarios : AppCenterTab.installed;
+    CuratedAppsUseCase.ensureExternalScenariosLoaded();
+  }
+
+  @override
+  void dispose() {
+    _scrollCtrl.dispose();
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _selectTab(AppCenterTab tab) {
+    setState(() {
+      _activeTab = tab;
+      _userChoseTab = true;
+    });
+    if (_scrollCtrl.hasClients && _scrollCtrl.offset > 0) {
+      _scrollCtrl.jumpTo(0);
+    }
+    if (tab == AppCenterTab.marketplace) {
+      final vm = context.read<DashboardViewModel>();
+      if (!vm.isCatalogLoaded && !vm.isCatalogLoading) {
+        vm.loadOfficialCatalog();
+      }
+      vm.loadExternalStoresCache();
+    }
+  }
+
+  Future<void> _syncOfficialCatalog(DashboardViewModel vm) async {
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => JobProgressDialog(
+        title: isZh ? '同步 TrueNAS 官方应用目录' : 'Sync Official TrueNAS Catalog',
+        progressStream: vm.syncOfficialCatalog(),
+      ),
+    );
+    if (mounted) {
+      await vm.loadOfficialCatalog(forceRefresh: true);
+    }
+  }
+
+  void _openScenarioInstall(
+    BuildContext context,
+    CuratedAppTemplate template,
+  ) {
+    if (template.id == CuratedAppId.tailscale) {
+      showPoolDeckActionSheet<void>(
+        context: context,
+        desktopWidth: 560,
+        builder: (_) => const TailscaleRemoteWizardDialog(),
+      );
+      return;
+    }
+    if (template.prefersOfficialCatalog) {
+      OfficialCatalogInstallSheet.show(
+        context,
+        catalogAppName: template.officialCatalogName!,
+        train: template.officialCatalogTrain,
+        initialDisplayTitle: template.displayName,
+        preferredStorageSlot: template.officialStorageSlot,
+        preferredAdditionalMountPath: template.officialAdditionalMountPath,
+        offlineFallbackTemplate: template,
+      );
+      return;
+    }
+    showPoolDeckActionSheet<void>(
+      context: context,
+      desktopWidth: 560,
+      builder: (_) => InstallCuratedAppDialog(template: template),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final vm = context.watch<DashboardViewModel>();
+    final snap = vm.snapshot;
+    final docker = snap?.dockerStatus;
+    final dockerReady = docker?.isConfigured ?? false;
+    final installedApps = snap?.installedApps ?? const <InstalledAppDto>[];
+
+    // If user hasn't manually switched tabs yet and snapshot arrived lazily,
+    // honor the smart default rule (0 installed -> scenarios; >=1 -> installed).
+    if (!_userChoseTab && installedApps.isEmpty && _activeTab == AppCenterTab.installed) {
+      _activeTab = AppCenterTab.scenarios;
+    }
+
+    final headerPad = widget.isCompactMobile
+        ? const EdgeInsets.fromLTRB(16, 10, 16, 8)
+        : const EdgeInsets.fromLTRB(24, 18, 24, 10);
+    final bodyPad = widget.isCompactMobile
+        ? const EdgeInsets.fromLTRB(16, 4, 16, 28)
+        : const EdgeInsets.fromLTRB(24, 8, 24, 24);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Sticky 3-segment App Center Navigation + Quick Tools Bar
+        Padding(
+          padding: headerPad,
+          child: Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SegmentedButton<AppCenterTab>(
+                key: const Key('app_center_segmented_tabs'),
+                showSelectedIcon: false,
+                segments: [
+                  ButtonSegment<AppCenterTab>(
+                    value: AppCenterTab.installed,
+                    label: Text(
+                      isZh
+                          ? '我的应用 (${installedApps.length})'
+                          : 'My Apps (${installedApps.length})',
+                      key: const Key('app_center_tab_installed'),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  ButtonSegment<AppCenterTab>(
+                    value: AppCenterTab.scenarios,
+                    label: Text(
+                      isZh ? '精选场景' : 'Curated',
+                      key: const Key('app_center_tab_scenarios'),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  ButtonSegment<AppCenterTab>(
+                    value: AppCenterTab.marketplace,
+                    label: Text(
+                      isZh ? '应用市场' : 'Marketplace',
+                      key: const Key('app_center_tab_marketplace'),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+                selected: {_activeTab},
+                onSelectionChanged: (sel) => _selectTab(sel.first),
+              ),
+              if (dockerReady)
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      key: const Key('app_center_import_compose_btn'),
+                      onPressed: vm.isReadOnlySession
+                          ? null
+                          : () => ComposeImportAndAdaptSheet.show(context),
+                      icon: const Icon(
+                        Icons.integration_instructions_outlined,
+                        size: 16,
+                      ),
+                      label: Text(isZh ? '导入 Compose' : 'Import Compose'),
+                    ),
+                    OutlinedButton.icon(
+                      key: const Key('app_center_manage_stores_btn'),
+                      onPressed: () => ExternalStoreManagerSheet.show(context),
+                      icon: const Icon(Icons.storefront_outlined, size: 16),
+                      label: Text(
+                        vm.externalStoreSources.isEmpty
+                            ? (isZh ? '商店源管理' : 'App Stores')
+                            : (isZh
+                                ? '商店源 (${vm.externalStoreSources.length})'
+                                : 'Stores (${vm.externalStoreSources.length})'),
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: CustomScrollView(
+            controller: _scrollCtrl,
+            slivers: [
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  bodyPad.left,
+                  bodyPad.top,
+                  bodyPad.right,
+                  0,
+                ),
+                sliver: SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      // 0. Post-Install Connection & Credentials Card (scoped off Marketplace)
+                      if (_activeTab != AppCenterTab.marketplace)
+                        const AppInstallSuccessBanner(),
+
+                      // 1. Docker Engine Status or 1-Click Setup Banner
+                      if (!dockerReady) ...[
+                        const AppsPoolSetupBanner(),
+                        const SizedBox(height: 14),
+                      ] else ...[
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Chip(
+                            avatar: Icon(
+                              Icons.check_circle_rounded,
+                              size: 16,
+                              color: context.semanticColors.healthy,
+                            ),
+                            label: Text(
+                              l10n.appsEngineRunningBadge(docker?.pool ?? ''),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+
+              // 2. Active Tab Content (Marketplace uses lazy SliverGrid/SliverList)
+              if (_activeTab == AppCenterTab.marketplace)
+                ..._buildMarketplaceSlivers(
+                  context,
+                  isZh: isZh,
+                  vm: vm,
+                  dockerReady: dockerReady,
+                  bodyPad: bodyPad,
+                )
+              else
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    bodyPad.left,
+                    0,
+                    bodyPad.right,
+                    bodyPad.bottom,
+                  ),
+                  sliver: SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (_activeTab == AppCenterTab.installed)
+                          _buildInstalledTab(
+                            context,
+                            l10n: l10n,
+                            isZh: isZh,
+                            vm: vm,
+                            installedApps: installedApps,
+                          )
+                        else
+                          _buildScenariosTab(
+                            context,
+                            l10n: l10n,
+                            isZh: isZh,
+                            vm: vm,
+                            dockerReady: dockerReady,
+                          ),
+                        if (widget.isCompactMobile) ...[
+                          const SizedBox(height: 16),
+                          OutlinedButton.icon(
+                            onPressed: vm.openNativeWebUi,
+                            icon: const Icon(Icons.open_in_new_rounded),
+                            label: Text(l10n.dashboardOpenNativeUi),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildInstalledTab(
+    BuildContext context, {
+    required AppLocalizations l10n,
+    required bool isZh,
+    required DashboardViewModel vm,
+    required List<InstalledAppDto> installedApps,
+  }) {
+    if (installedApps.isEmpty) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                l10n.appsInstalledEmpty,
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  FilledButton.icon(
+                    onPressed: () => _selectTab(AppCenterTab.scenarios),
+                    icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+                    label: Text(isZh ? '浏览精选场景' : 'Explore Curated Scenarios'),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _selectTab(AppCenterTab.marketplace),
+                    icon: const Icon(Icons.explore_outlined, size: 16),
+                    label: Text(isZh ? '浏览应用市场' : 'Browse Marketplace'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (widget.isCompactMobile) {
+      return Column(
+        children: [
+          for (final app in installedApps) ...[
+            InstalledAppCard(app: app),
+            const SizedBox(height: 10),
+          ],
+        ],
+      );
+    }
+
+    return Wrap(
+      spacing: 14,
+      runSpacing: 14,
+      children: installedApps
+          .map(
+            (app) => SizedBox(
+              width: 360,
+              child: InstalledAppCard(app: app),
+            ),
+          )
+          .toList(),
+    );
+  }
+
+  Widget _buildScenariosTab(
+    BuildContext context, {
+    required AppLocalizations l10n,
+    required bool isZh,
+    required DashboardViewModel vm,
+    required bool dockerReady,
+  }) {
+    final snap = vm.snapshot;
+    final detectedMatches = vm.detectedScenarioApps;
+    final detectedByFingerprint = {
+      for (final m in detectedMatches) m.fingerprintId: m,
+    };
+
+    const filterCategories = [
+      CloudServiceCategory.remoteAccess,
+      CloudServiceCategory.photoLibrary,
+      CloudServiceCategory.mediaCenter,
+      CloudServiceCategory.encryptedPeerBackup,
+      CloudServiceCategory.webFiles,
+    ];
+
+    final visibleScenarios = (_selectedScenarioCategory == null
+            ? vm.curatedAppsUseCase.coreScenarios
+            : vm.curatedAppsUseCase.templatesForCategory(_selectedScenarioCategory!))
+        .where((t) => t.id != CuratedAppId.tailscale)
+        .toList();
+
+    Widget buildScenarioCard(CuratedAppTemplate template) {
+      final existing = detectedByFingerprint[template.defaultAppName];
+      final bestFor = isZh ? template.bestForZh : template.bestForEn;
+      final installBtnKey = Key(
+        '${widget.isCompactMobile ? 'mobile' : 'desktop'}_install_app_${template.defaultAppName}',
+      );
+      final syncthingPairKey = Key(
+        widget.isCompactMobile
+            ? 'mobile_open_syncthing_pair_btn'
+            : 'open_syncthing_pair_btn',
+      );
+
+      final card = PoolDeckHoverCard(
+        padding: EdgeInsets.all(widget.isCompactMobile ? 16 : 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                SquircleIconBadge(
+                  icon: iconForCuratedApp(template.id),
+                  color: Theme.of(context).colorScheme.primary,
+                  size: widget.isCompactMobile ? 38 : 40,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        template.displayName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context)
+                            .textTheme
+                            .titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        template.prefersOfficialCatalog
+                            ? (isZh ? 'TrueNAS 官方目录底座' : 'Official TrueNAS Catalog')
+                            : (isZh ? '精选声明式 Compose' : 'Curated Compose'),
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              color: template.prefersOfficialCatalog
+                                  ? context.semanticColors.healthy
+                                  : Theme.of(context).colorScheme.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (existing != null) ...[
+              const SizedBox(height: 6),
+              Chip(
+                key: Key('detected_badge_${template.defaultAppName}'),
+                visualDensity: VisualDensity.compact,
+                label: Text(
+                  l10n.appsDetectedExistingBadge(
+                    existing.isCatalogInstall ? 'Catalog' : 'Compose',
+                  ),
+                  style: const TextStyle(fontSize: 11),
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            Text(
+              descriptionForCuratedApp(l10n, template.id),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            if (bestFor.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Theme.of(context)
+                      .colorScheme
+                      .primaryContainer
+                      .withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  bestFor,
+                  style: Theme.of(context)
+                      .textTheme
+                      .labelSmall
+                      ?.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.tonalIcon(
+                  key: installBtnKey,
+                  onPressed: (!dockerReady || vm.isReadOnlySession)
+                      ? null
+                      : () => _openScenarioInstall(context, template),
+                  icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
+                  label: Text(l10n.appsInstallAction),
+                ),
+                if (template.supportsSyncthingPairing)
+                  FilledButton.icon(
+                    key: syncthingPairKey,
+                    onPressed: (existing == null &&
+                            !(snap?.serverProfile.isDemo ?? false))
+                        ? null
+                        : () => showPoolDeckActionSheet<void>(
+                              context: context,
+                              desktopWidth: 580,
+                              builder: (_) => SyncthingPeerBackupDialog(
+                                initialPort:
+                                    existing?.app.preferredWebPort ?? 8384,
+                              ),
+                            ),
+                    icon: const Icon(
+                      Icons.enhanced_encryption_rounded,
+                      size: 16,
+                    ),
+                    label: Text(l10n.syncthingPairAction),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      );
+
+      return widget.isCompactMobile
+          ? Padding(padding: const EdgeInsets.only(bottom: 10), child: card)
+          : SizedBox(width: 344, child: card);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Scenario Category Pills (Wrap on Desktop, horizontal pills on Mobile)
+        if (widget.isCompactMobile)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                ChoiceChip(
+                  key: const Key('cat_chip_all'),
+                  label: Text(isZh ? '全部场景' : 'All Scenarios'),
+                  selected: _selectedScenarioCategory == null,
+                  onSelected: (_) =>
+                      setState(() => _selectedScenarioCategory = null),
+                ),
+                const SizedBox(width: 8),
+                for (final cat in filterCategories) ...[
+                  ChoiceChip(
+                    key: Key('cat_chip_${cat.name}'),
+                    avatar: Icon(iconForCategory(cat), size: 15),
+                    label: Text(labelForCategory(l10n, cat)),
+                    selected: _selectedScenarioCategory == cat,
+                    onSelected: (_) =>
+                        setState(() => _selectedScenarioCategory = cat),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+              ],
+            ),
+          )
+        else
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ChoiceChip(
+                key: const Key('cat_chip_all'),
+                label: Text(isZh ? '全部场景' : 'All Scenarios'),
+                selected: _selectedScenarioCategory == null,
+                onSelected: (_) =>
+                    setState(() => _selectedScenarioCategory = null),
+              ),
+              for (final cat in filterCategories)
+                ChoiceChip(
+                  key: Key('cat_chip_${cat.name}'),
+                  avatar: Icon(iconForCategory(cat), size: 15),
+                  label: Text(labelForCategory(l10n, cat)),
+                  selected: _selectedScenarioCategory == cat,
+                  onSelected: (_) =>
+                      setState(() => _selectedScenarioCategory = cat),
+                ),
+            ],
+          ),
+        const SizedBox(height: 16),
+
+        if (_selectedScenarioCategory == null ||
+            _selectedScenarioCategory == CloudServiceCategory.remoteAccess) ...[
+          const TailscaleRemoteHeroCard(),
+          const SizedBox(height: 18),
+        ],
+
+        if (widget.isCompactMobile)
+          ...visibleScenarios.map(buildScenarioCard)
+        else
+          Wrap(
+            spacing: 16,
+            runSpacing: 16,
+            children: visibleScenarios.map(buildScenarioCard).toList(),
+          ),
+      ],
+    );
+  }
+
+  List<Widget> _buildMarketplaceSlivers(
+    BuildContext context, {
+    required bool isZh,
+    required DashboardViewModel vm,
+    required bool dockerReady,
+    required EdgeInsets bodyPad,
+  }) {
+    final officialApps = vm.catalogApps;
+    final externalSources = vm.externalStoreSources;
+    final externalApps = vm.externalStoreApps;
+    final query = _searchCtrl.text.trim();
+
+    final List<({
+      bool isOfficial,
+      CatalogAppSummaryDto? official,
+      ExternalStoreAppEntry? external,
+      String identifier,
+      String title,
+      String subtitle,
+      String category,
+      String sourceLabel,
+    })> items = [];
+
+    if (_selectedSourceFilter == 'all' || _selectedSourceFilter == 'official') {
+      for (final app in officialApps) {
+        final cat = app.categories.isNotEmpty ? app.categories.first : 'utilities';
+        items.add((
+          isOfficial: true,
+          official: app,
+          external: null,
+          identifier: app.name,
+          title: app.title,
+          subtitle: app.description,
+          category: cat.toLowerCase(),
+          sourceLabel: isZh ? 'TrueNAS 官方' : 'TrueNAS Official',
+        ));
+      }
+    }
+    for (final ext in externalApps) {
+      if (_selectedSourceFilter != 'all' &&
+          _selectedSourceFilter != ext.sourceId) {
+        continue;
+      }
+      items.add((
+        isOfficial: false,
+        official: null,
+        external: ext,
+        identifier: ext.appKey,
+        title: ext.displayTitle(isZh: isZh),
+        subtitle: ext.displayTagline(isZh: isZh),
+        category: ext.category.toLowerCase(),
+        sourceLabel: ext.sourceName,
+      ));
+    }
+
+    final categories = <String>{
+      for (final i in items)
+        if (i.category.isNotEmpty) i.category,
+    }.toList()
+      ..sort();
+
+    final categoryFiltered = _selectedMarketCategory == 'all'
+        ? items
+        : items.where((i) => i.category == _selectedMarketCategory).toList();
+
+    final filtered = CatalogSearchRanker.rank(
+      categoryFiltered.map(
+        (item) => CatalogSearchCandidate(
+          payload: item,
+          identifier: item.identifier,
+          title: item.title,
+          subtitle: item.subtitle,
+          category: item.category,
+          localizedCategory: CatalogCategoryPresenter.localizedLabel(
+            item.category,
+            isZh: isZh,
+          ),
+          isOfficial: item.isOfficial,
+        ),
+      ),
+      query,
+    );
+
+    final shown = filtered.take(_marketDisplayLimit).toList(growable: false);
+
+    Widget buildMarketCard(
+      ({
+        bool isOfficial,
+        CatalogAppSummaryDto? official,
+        ExternalStoreAppEntry? external,
+        String identifier,
+        String title,
+        String subtitle,
+        String category,
+        String sourceLabel,
+      }) item,
+    ) {
+      final visual = CatalogCategoryPresenter.resolve(item.category);
+      final localizedCat = CatalogCategoryPresenter.localizedLabel(
+        item.category,
+        isZh: isZh,
+      );
+      return Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  SquircleIconBadge(
+                    icon: visual.icon,
+                    color: visual.color,
+                    backgroundColor: visual.color.withValues(alpha: 0.14),
+                    size: 34,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleSmall
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${item.sourceLabel} · $localizedCat',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context)
+                              .textTheme
+                              .labelSmall
+                              ?.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                              ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (item.isOfficial)
+                    Tooltip(
+                      message: isZh ? 'TrueNAS 官方目录认证' : 'Official TrueNAS Catalog',
+                      child: Icon(
+                        Icons.verified_rounded,
+                        size: 16,
+                        color: context.semanticColors.healthy,
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: Text(
+                  item.subtitle.isNotEmpty
+                      ? item.subtitle
+                      : (isZh ? '通过标准模板一键适配安装' : 'One-click adapted install'),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton.tonalIcon(
+                  key: Key(
+                    item.isOfficial
+                        ? 'market_install_official_${item.official!.name}'
+                        : 'market_install_ext_${item.external!.appKey}',
+                  ),
+                  onPressed: (!dockerReady || vm.isReadOnlySession)
+                      ? null
+                      : () {
+                          if (item.isOfficial) {
+                            OfficialCatalogInstallSheet.show(
+                              context,
+                              catalogAppName: item.official!.name,
+                              train: item.official!.train,
+                              initialDisplayTitle: item.official!.title,
+                            );
+                          } else {
+                            final ext = item.external!;
+                            ComposeImportAndAdaptSheet.show(
+                              context,
+                              initialYaml: ext.composeYaml,
+                              initialAppName: ext.appKey,
+                              initialTitle: ext.displayTitle(isZh: isZh),
+                            );
+                          }
+                        },
+                  icon: const Icon(Icons.download_rounded, size: 16),
+                  label: Text(
+                    item.isOfficial
+                        ? (isZh ? '安装' : 'Install')
+                        : (isZh ? '适配安装' : 'Adapt & Install'),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final headerControls = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Search + Sync Row
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                key: const Key('marketplace_search_input'),
+                controller: _searchCtrl,
+                onChanged: (_) => setState(() => _marketDisplayLimit = 60),
+                decoration: InputDecoration(
+                  prefixIcon: const Icon(Icons.search_rounded),
+                  hintText: isZh
+                      ? '搜索 TrueNAS 官方与已订阅社区应用（如 jellyfin、immich）…'
+                      : 'Search Official TrueNAS & subscribed community apps…',
+                  isDense: true,
+                  border: const OutlineInputBorder(),
+                  suffixIcon: _searchCtrl.text.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear_rounded, size: 18),
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            setState(() {});
+                          },
+                        )
+                      : null,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            IconButton.outlined(
+              key: const Key('marketplace_sync_official_btn'),
+              tooltip:
+                  isZh ? '同步 TrueNAS 官方目录 (catalog.sync)' : 'Sync Official Catalog',
+              onPressed: vm.isReadOnlySession
+                  ? () => vm.loadOfficialCatalog(forceRefresh: true)
+                  : () => _syncOfficialCatalog(vm),
+              icon: const Icon(Icons.sync_rounded, size: 20),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+
+        // Source Filter Capsules
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              ChoiceChip(
+                key: const Key('market_source_all'),
+                label: Text(isZh ? '全部来源' : 'All Sources'),
+                selected: _selectedSourceFilter == 'all',
+                onSelected: (_) => setState(() {
+                  _selectedSourceFilter = 'all';
+                  _selectedMarketCategory = 'all';
+                }),
+              ),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                key: const Key('market_source_official'),
+                avatar: const Icon(Icons.verified_outlined, size: 15),
+                label: Text(
+                  isZh
+                      ? 'TrueNAS 官方 (${officialApps.length})'
+                      : 'TrueNAS Official (${officialApps.length})',
+                ),
+                selected: _selectedSourceFilter == 'official',
+                onSelected: (_) => setState(() {
+                  _selectedSourceFilter = 'official';
+                  _selectedMarketCategory = 'all';
+                }),
+              ),
+              const SizedBox(width: 8),
+              for (final src in externalSources) ...[
+                ChoiceChip(
+                  key: Key('market_source_${src.id}'),
+                  avatar: const Icon(Icons.archive_outlined, size: 15),
+                  label: Text('${src.name} (${src.appCount})'),
+                  selected: _selectedSourceFilter == src.id,
+                  onSelected: (_) => setState(() {
+                    _selectedSourceFilter = src.id;
+                    _selectedMarketCategory = 'all';
+                  }),
+                ),
+                const SizedBox(width: 8),
+              ],
+              ActionChip(
+                key: const Key('market_add_store_chip'),
+                avatar: const Icon(Icons.add_rounded, size: 15),
+                label: Text(isZh ? '添加社区源' : 'Add Store'),
+                onPressed: () => ExternalStoreManagerSheet.show(context),
+              ),
+            ],
+          ),
+        ),
+        if (categories.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                ChoiceChip(
+                  visualDensity: VisualDensity.compact,
+                  label: Text(isZh ? '全部分类' : 'All Categories'),
+                  selected: _selectedMarketCategory == 'all',
+                  onSelected: (_) =>
+                      setState(() => _selectedMarketCategory = 'all'),
+                ),
+                const SizedBox(width: 6),
+                for (final c in categories.take(16)) ...[
+                  ChoiceChip(
+                    visualDensity: VisualDensity.compact,
+                    label: Text(
+                      CatalogCategoryPresenter.localizedLabel(c, isZh: isZh),
+                    ),
+                    selected: _selectedMarketCategory == c,
+                    onSelected: (_) =>
+                        setState(() => _selectedMarketCategory = c),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 14),
+      ],
+    );
+
+    final slivers = <Widget>[
+      SliverPadding(
+        padding: EdgeInsets.symmetric(horizontal: bodyPad.left),
+        sliver: SliverToBoxAdapter(child: headerControls),
+      ),
+    ];
+
+    if (vm.isCatalogLoading) {
+      slivers.add(
+        const SliverPadding(
+          padding: EdgeInsets.symmetric(vertical: 32),
+          sliver: SliverToBoxAdapter(
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ),
+      );
+    } else if (filtered.isEmpty) {
+      slivers.add(
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(bodyPad.left, 0, bodyPad.right, bodyPad.bottom),
+          sliver: SliverToBoxAdapter(
+            child: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      vm.catalogError != null
+                          ? (isZh
+                              ? '读取官方目录失败：${vm.catalogError}'
+                              : 'Failed to load catalog: ${vm.catalogError}')
+                          : (officialApps.isEmpty && externalApps.isEmpty
+                              ? (isZh
+                                  ? '官方应用目录当前为空（可能 TrueNAS 刚部署尚未同步目录，或处于离线内网）。'
+                                  : 'Official catalog is currently empty (TrueNAS may not have synced yet or is offline).')
+                              : (isZh
+                                  ? '未找到匹配的应用，试试换个关键词。'
+                                  : 'No matching apps found. Try another keyword.')),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if (!vm.isReadOnlySession)
+                          FilledButton.tonalIcon(
+                            onPressed: () => _syncOfficialCatalog(vm),
+                            icon: const Icon(Icons.sync_rounded, size: 16),
+                            label: Text(
+                              isZh ? '立即同步官方目录' : 'Sync Official Catalog',
+                            ),
+                          ),
+                        OutlinedButton.icon(
+                          onPressed: () => ExternalStoreManagerSheet.show(context),
+                          icon: const Icon(Icons.storefront_outlined, size: 16),
+                          label: Text(
+                            isZh ? '管理第三方商店源' : 'Manage Community Stores',
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    } else {
+      // Lazy virtualized SliverGrid / SliverList keeps desktop RSS lean even
+      // across 570+ official & community catalog apps.
+      slivers.add(
+        SliverPadding(
+          padding: EdgeInsets.symmetric(horizontal: bodyPad.left),
+          sliver: widget.isCompactMobile
+              ? SliverList.separated(
+                  itemCount: shown.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  itemBuilder: (_, idx) => SizedBox(
+                    height: 172,
+                    child: buildMarketCard(shown[idx]),
+                  ),
+                )
+              : SliverGrid.builder(
+                  itemCount: shown.length,
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 340,
+                    mainAxisExtent: 176,
+                    crossAxisSpacing: 14,
+                    mainAxisSpacing: 14,
+                  ),
+                  itemBuilder: (_, idx) => buildMarketCard(shown[idx]),
+                ),
+        ),
+      );
+
+      if (filtered.length > shown.length) {
+        slivers.add(
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              bodyPad.left,
+              14,
+              bodyPad.right,
+              bodyPad.bottom,
+            ),
+            sliver: SliverToBoxAdapter(
+              child: Center(
+                child: OutlinedButton(
+                  onPressed: () => setState(() => _marketDisplayLimit += 60),
+                  child: Text(
+                    isZh
+                        ? '加载更多（剩余 ${filtered.length - shown.length} 款）'
+                        : 'Show More (${filtered.length - shown.length} remaining)',
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      } else {
+        slivers.add(
+          SliverToBoxAdapter(child: SizedBox(height: bodyPad.bottom)),
+        );
+      }
+    }
+
+    return slivers;
+  }
+}

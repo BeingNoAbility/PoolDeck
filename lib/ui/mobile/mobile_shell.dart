@@ -1,0 +1,140 @@
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/config_vault_page.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
+import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
+import 'package:provider/provider.dart';
+
+/// Dedicated Mobile Navigation Shell (Bottom 4-Tab Bar optimized for thumb reach).
+class MobileShell extends StatelessWidget {
+  const MobileShell({
+    super.key,
+    required this.navigationShell,
+  });
+
+  final StatefulNavigationShell navigationShell;
+
+  void _onSelect(int index) {
+    navigationShell.goBranch(
+      index,
+      initialLocation: index == navigationShell.currentIndex,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final conn = context.watch<ConnectionViewModel>();
+    final prefs = context.watch<AppPreferencesViewModel>();
+    final colors = context.semanticColors;
+
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 16,
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Container(height: 1, color: colors.cardBorder),
+        ),
+        title: Row(
+          children: [
+            Container(
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  colors: [colors.heroGradientStart, colors.heroGradientEnd],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                borderRadius: BorderRadius.circular(9),
+              ),
+              child: const Icon(
+                Icons.dns_rounded,
+                color: Colors.white,
+                size: 17,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                conn.activeProfile?.name ?? l10n.appTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.2,
+                ),
+              ),
+            ),
+            if (conn.activeEndpoint != null) ...[
+              const SizedBox(width: 6),
+              ConnectionBadgePill(
+                endpointType: conn.activeEndpoint!.type,
+                compact: true,
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          const Padding(
+            padding: EdgeInsets.only(right: 2),
+            child: ReadOnlyModePill(compact: true),
+          ),
+          IconButton(
+            tooltip: l10n.transparencyToggleLabel,
+            icon: Icon(
+              prefs.showTechnicalDetails
+                  ? Icons.code_rounded
+                  : Icons.code_off_rounded,
+              color: prefs.showTechnicalDetails
+                  ? Theme.of(context).colorScheme.primary
+                  : null,
+            ),
+            onPressed: prefs.toggleTechnicalDetails,
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          const SessionConnectionStatusBanner(),
+          Expanded(child: navigationShell),
+        ],
+      ),
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: colors.cardBorder)),
+        ),
+        child: NavigationBar(
+          selectedIndex: navigationShell.currentIndex,
+          onDestinationSelected: _onSelect,
+          destinations: [
+            NavigationDestination(
+              icon: const Icon(Icons.dashboard_outlined),
+              selectedIcon: const Icon(Icons.dashboard_rounded),
+              label: l10n.navOverview,
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.folder_shared_outlined),
+              selectedIcon: const Icon(Icons.folder_shared_rounded),
+              label: l10n.navSpaces,
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.cloud_outlined),
+              selectedIcon: const Icon(Icons.cloud_done_rounded),
+              label: l10n.navCloudServices,
+            ),
+            NavigationDestination(
+              icon: const Icon(Icons.memory_outlined),
+              selectedIcon: const Icon(Icons.memory_rounded),
+              label: l10n.navDevice,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

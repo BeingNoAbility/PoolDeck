@@ -1,0 +1,654 @@
+import 'dart:async';
+import 'dart:collection';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
+import 'package:pooldeck/data/services/transport/tofu_cert_verifier.dart';
+
+class _PendingCall {
+  _PendingCall({required this.method, required this.completer});
+
+  final String method;
+  final Completer<dynamic> completer;
+}
+
+/// Pure Dart JSON-RPC 2.0 over WebSocket client for TrueNAS 25.04+.
+///
+/// Handles:
+/// - Self-signed TLS certificates via Trust-On-First-Use (TOFU) SHA-256 pinning
+/// - Multiplexed JSON-RPC 2.0 request/response correlation with per-call timeout
+/// - Real-time subscriptions via `core.subscribe` / `core.unsubscribe`
+/// - Long-running background job tracking via `core.get_jobs`
+class TrueNasRpcClient {
+  TrueNasRpcClient({
+    this.certVerifier = const TofuCertVerifier(),
+    this.defaultTimeout = const Duration(seconds: 20),
+    this.pingInterval = const Duration(seconds: 10),
+    this.maxInFlight = 10,
+  }) : assert(maxInFlight > 0 && maxInFlight < 20);
+
+  final TofuCertVerifier certVerifier;
+  final Duration defaultTimeout;
+  final Duration pingInterval;
+
+  /// Hard upper bound on simultaneous in-flight JSON-RPC calls per WebSocket
+  /// connection. Kept strictly below TrueNAS middlewared's 20-call limit to
+  /// guarantee zero `-32000: Maximum number of concurrent calls (20) exceeded`.
+  final int maxInFlight;
+
+  WebSocket? _socket;
+  HttpClient? _httpClient;
+  StreamSubscription<dynamic>? _socketSub;
+  Timer? _pingTimer;
+  int _consecutivePingFailures = 0;
+  int _transportEpoch = 0;
+  bool _intentionalDisconnect = false;
+
+  int _nextId = 1;
+  int _inFlight = 0;
+  int _peakInFlight = 0;
+  final Queue<Completer<void>> _slotQueue = Queue<Completer<void>>();
+  final Map<int, _PendingCall> _pending = {};
+  final Map<String, Set<StreamController<Map<String, dynamic>>>> _subscriptions =
+      {};
+  final Map<String, String> _subscriptionServerIds = {};
+
+  int get inFlightCount => _inFlight;
+  int get peakInFlightCount => _peakInFlight;
+
+  Future<void Function()> _acquireSlot() async {
+    final epoch = _transportEpoch;
+    if (_inFlight < maxInFlight) {
+      _inFlight++;
+      if (_inFlight > _peakInFlight) _peakInFlight = _inFlight;
+    } else {
+      final waiter = Completer<void>();
+      _slotQueue.addLast(waiter);
+      await waiter.future;
+    }
+    var released = false;
+    return () {
+      if (released || epoch != _transportEpoch) return;
+      released = true;
+      if (_slotQueue.isNotEmpty) {
+        final next = _slotQueue.removeFirst();
+        if (!next.isCompleted) {
+          next.complete();
+        }
+      } else if (_inFlight > 0) {
+        _inFlight--;
+      }
+    };
+  }
+
+  final StreamController<RpcConnectionState> _stateController =
+      StreamController<RpcConnectionState>.broadcast();
+  RpcConnectionState _state = RpcConnectionState.disconnected;
+
+  RpcConnectionState get state => _state;
+  Stream<RpcConnectionState> get stateStream => _stateController.stream;
+  bool get isConnected =>
+      _state == RpcConnectionState.connected && _socket != null;
+
+  Uri? _connectedUri;
+  Uri? get connectedUri => _connectedUri;
+
+  /// When true, blocks EVERY JSON-RPC method outside [kReadOnlyAllowedMethods]
+  /// before any frame is written to the WebSocket.
+  bool readOnlyEnforced = false;
+
+  /// Explicit transport-layer whitelist permitted in Read-Only Inspection Mode.
+  static const Set<String> kReadOnlyAllowedMethods = {
+    'core.ping',
+    'core.subscribe',
+    'core.unsubscribe',
+    'core.get_jobs',
+    // v0.5 security hardening: 'core.download' is intentionally excluded from
+    // the read-only whitelist because core.download can invoke arbitrary
+    // internal methods such as config.save (secretseed + ZFS pool keys).
+    'auth.login',
+    'auth.login_ex',
+    'auth.login_ex_continue',
+    'auth.login_with_api_key',
+    'auth.me',
+    'auth.twofactor.config',
+    'system.version',
+    'system.info',
+    'alert.list',
+    'update.available_versions',
+    'update.status',
+    'pool.query',
+    'pool.scrub.query',
+    'disk.query',
+    'disk.details',
+    'disk.get_unused',
+    'disk.temperatures',
+    'pool.dataset.query',
+    'sharing.smb.query',
+    'filesystem.getacl',
+    'filesystem.listdir',
+    'user.query',
+    'pool.snapshot.query',
+    'pool.snapshottask.query',
+    'docker.config',
+    'docker.status',
+    'app.query',
+    'app.used_ports',
+    'app.container_ids',
+    'app.available',
+    'app.categories',
+    'app.gpu_choices',
+    'app.upgrade_summary',
+    'app.rollback_versions',
+    'app.outdated_docker_images',
+    'catalog.get_app_details',
+    'filesystem.stat',
+    'service.query',
+    'privilege.query',
+    'ups.config',
+    'replication.query',
+    'cloudsync.query',
+    'vm.query',
+    'ssh.config',
+    'reporting.graphs',
+    'reporting.get_data',
+  };
+
+  /// Verifies [method] (and optional [params]) is allowed under the current
+  /// [readOnlyEnforced] guard.
+  void assertMethodAllowed(
+    String method, [
+    List<dynamic> params = const [],
+  ]) {
+    if (!readOnlyEnforced) return;
+    if (method == 'core.download') {
+      final subMethod = params.isNotEmpty ? params.first?.toString() : null;
+      // Permit read-only preview/download of user files strictly under `/mnt/`
+      // via `filesystem.get`, while still blocking `config.save` & OS paths.
+      if (subMethod == 'filesystem.get' &&
+          params.length >= 2 &&
+          params[1] is List &&
+          (params[1] as List).isNotEmpty) {
+        final target = (params[1] as List).first?.toString().trim() ?? '';
+        if (target.startsWith('/mnt/') && !target.contains('..')) {
+          return;
+        }
+      }
+      throw ReadOnlySessionException(
+        subMethod != null ? 'core.download($subMethod)' : 'core.download',
+      );
+    }
+    if (!kReadOnlyAllowedMethods.contains(method)) {
+      throw ReadOnlySessionException(method);
+    }
+  }
+
+  void _setState(RpcConnectionState next) {
+    if (_state != next) {
+      _state = next;
+      if (!_stateController.isClosed) {
+        _stateController.add(next);
+      }
+    }
+  }
+
+  /// Connects to `wss://<host>/api/current` (or `ws://` when TLS is disabled).
+  ///
+  /// Throws [UntrustedCertificateException] or [CertificateMismatchException]
+  /// if TLS encounters a self-signed certificate that does not match
+  /// [pinnedCertFingerprint].
+  Future<void> connect(
+    Uri wsUri, {
+    String? pinnedCertFingerprint,
+    Duration connectTimeout = const Duration(seconds: 10),
+  }) async {
+    await disconnect();
+    _intentionalDisconnect = false;
+    _consecutivePingFailures = 0;
+    _setState(RpcConnectionState.connecting);
+
+    TofuCertificateInfo? rejectedCert;
+    final client = certVerifier.createHttpClient(
+      pinnedFingerprint: pinnedCertFingerprint,
+      connectionTimeout: connectTimeout,
+      onRejected: (info) => rejectedCert = info,
+    );
+    _httpClient = client;
+
+    try {
+      final socket = await WebSocket.connect(
+        wsUri.toString(),
+        customClient: client,
+      ).timeout(connectTimeout);
+
+      socket.pingInterval = pingInterval;
+      _socket = socket;
+      _connectedUri = wsUri;
+      _socketSub = socket.listen(
+        _handleMessage,
+        onError: _handleSocketError,
+        onDone: _handleSocketClosed,
+        cancelOnError: false,
+      );
+      _setState(RpcConnectionState.connected);
+      _startKeepalive();
+    } on HandshakeException catch (e) {
+      await _cleanupTransport();
+      if (rejectedCert != null) {
+        if (pinnedCertFingerprint == null || pinnedCertFingerprint.isEmpty) {
+          throw UntrustedCertificateException(rejectedCert!, wsUri: wsUri);
+        }
+        throw CertificateMismatchException(
+          certificate: rejectedCert!,
+          expectedFingerprint: pinnedCertFingerprint,
+          wsUri: wsUri,
+        );
+      }
+      throw TrueNasConnectionException(
+        'TLS handshake failed for ${wsUri.host}: ${e.message}',
+        cause: e,
+      );
+    } on TimeoutException catch (e) {
+      await _cleanupTransport();
+      throw TrueNasConnectionException(
+        'Timed out connecting to ${wsUri.host}:${wsUri.port}',
+        cause: e,
+      );
+    } on SocketException catch (e) {
+      await _cleanupTransport();
+      throw TrueNasConnectionException(
+        'Network error connecting to ${wsUri.host}:${wsUri.port}: ${e.message}',
+        cause: e,
+      );
+    } catch (e) {
+      await _cleanupTransport();
+      if (e is PoolDeckException) rethrow;
+      throw TrueNasConnectionException(
+        'Failed to open WebSocket to $wsUri: $e',
+        cause: e,
+      );
+    }
+  }
+
+  /// Sends a JSON-RPC 2.0 request through the bounded concurrency semaphore
+  /// ([maxInFlight]) and awaits the correlated response.
+  Future<dynamic> call(
+    String method, [
+    List<dynamic> params = const [],
+    Duration? timeout,
+  ]) async {
+    assertMethodAllowed(method, params);
+    final releaseSlot = await _acquireSlot();
+    try {
+      final socket = _socket;
+      if (socket == null || _state != RpcConnectionState.connected) {
+        throw const TrueNasConnectionException(
+          'Cannot send RPC while disconnected from TrueNAS.',
+        );
+      }
+
+      final id = _nextId++;
+      final request = JsonRpcRequest(id: id, method: method, params: params);
+      final completer = Completer<dynamic>();
+      _pending[id] = _PendingCall(method: method, completer: completer);
+
+      try {
+        socket.add(jsonEncode(request.toJson()));
+      } catch (e) {
+        _pending.remove(id);
+        throw TrueNasConnectionException(
+          'Failed to send RPC $method: $e',
+          cause: e,
+        );
+      }
+
+      return await completer.future.timeout(
+        timeout ?? defaultTimeout,
+        onTimeout: () {
+          _pending.remove(id);
+          throw TrueNasConnectionException(
+            'RPC $method timed out after ${(timeout ?? defaultTimeout).inSeconds}s',
+          );
+        },
+      );
+    } finally {
+      releaseSlot();
+    }
+  }
+
+  /// Subscribes to a TrueNAS middleware event collection via `core.subscribe`.
+  Stream<Map<String, dynamic>> subscribe(String eventName) {
+    late final StreamController<Map<String, dynamic>> controller;
+    controller = StreamController<Map<String, dynamic>>(
+      onListen: () async {
+        final set = _subscriptions.putIfAbsent(eventName, () => {});
+        final isFirst = set.isEmpty;
+        set.add(controller);
+        if (isFirst && isConnected) {
+          try {
+            final res = await call('core.subscribe', [eventName]);
+            if (res is String && res.isNotEmpty) {
+              _subscriptionServerIds[eventName] = res;
+            }
+          } catch (e) {
+            if (!controller.isClosed) {
+              controller.addError(e);
+            }
+          }
+        }
+      },
+      onCancel: () async {
+        final set = _subscriptions[eventName];
+        set?.remove(controller);
+        if (set != null && set.isEmpty) {
+          _subscriptions.remove(eventName);
+          final serverSubId = _subscriptionServerIds.remove(eventName);
+          if (isConnected) {
+            try {
+              await call('core.unsubscribe', [serverSubId ?? eventName]);
+            } catch (_) {
+              // Ignore unsubscribe failures during teardown.
+            }
+          }
+        }
+      },
+    );
+    return controller.stream;
+  }
+
+  /// Invokes a long-running TrueNAS job method (returning a numeric Job ID)
+  /// and streams live [TrueNasJobProgress] updates until completion.
+  ///
+  /// Subscribes to `core.get_jobs` *before* invoking [method] so fast jobs
+  /// never drop terminal events, and defers fallback polling (1500ms) whenever
+  /// live push updates are arriving.
+  Stream<TrueNasJobProgress> callJob(
+    String method, [
+    List<dynamic> params = const [],
+    Duration pollInterval = const Duration(milliseconds: 1500),
+  ]) async* {
+    assertMethodAllowed(method, params);
+    final controller = StreamController<TrueNasJobProgress>();
+    var finished = false;
+    int? targetJobId;
+    DateTime? lastPushAt;
+    final bufferedEvents = <Map<String, dynamic>>[];
+    Timer? pollTimer;
+
+    void emitJobMap(Map<String, dynamic> map, {bool fromPush = false}) {
+      if (finished) return;
+      final jobId = targetJobId;
+      if (jobId == null) {
+        bufferedEvents.add(map);
+        return;
+      }
+      final progress = TrueNasJobProgress.fromJson(map);
+      if (progress.jobId != jobId) return;
+      if (fromPush) lastPushAt = DateTime.now();
+      if (!controller.isClosed) {
+        controller.add(progress);
+      }
+      if (progress.isTerminal) {
+        finished = true;
+        pollTimer?.cancel();
+        controller.close();
+      }
+    }
+
+    final sub = subscribe('core.get_jobs');
+    final eventSub = sub.listen(
+      (event) {
+        final fields = event['fields'];
+        if (fields is Map<String, dynamic>) {
+          emitJobMap(fields, fromPush: true);
+        } else {
+          emitJobMap(event, fromPush: true);
+        }
+      },
+      onError: (_) {},
+    );
+
+    try {
+      final rawJobId = await call(method, params);
+      if (rawJobId is! num) {
+        throw TrueNasConnectionException(
+          'Expected numeric job ID from $method, received $rawJobId',
+        );
+      }
+      targetJobId = rawJobId.toInt();
+
+      // Replay any push events that arrived while awaiting the job ID.
+      if (bufferedEvents.isNotEmpty) {
+        final replay = List<Map<String, dynamic>>.from(bufferedEvents);
+        bufferedEvents.clear();
+        for (final m in replay) {
+          emitJobMap(m, fromPush: true);
+        }
+      }
+
+      Future<void> pollOnce({bool isPeriodic = false}) async {
+        if (finished || !isConnected) return;
+        if (isPeriodic &&
+            lastPushAt != null &&
+            DateTime.now().difference(lastPushAt!) < pollInterval) {
+          return;
+        }
+        try {
+          final jobs = await call('core.get_jobs', [
+            [
+              ['id', '=', targetJobId],
+            ],
+          ]);
+          if (jobs is List && jobs.isNotEmpty && jobs.first is Map) {
+            emitJobMap(Map<String, dynamic>.from(jobs.first as Map));
+          }
+        } catch (e) {
+          if (!finished && !controller.isClosed) {
+            controller.addError(e);
+          }
+        }
+      }
+
+      // Immediately query once in case the job already finished before subscribe.
+      if (!finished) {
+        unawaited(pollOnce());
+        pollTimer = Timer.periodic(
+          pollInterval,
+          (_) => unawaited(pollOnce(isPeriodic: true)),
+        );
+      }
+
+      await for (final progress in controller.stream) {
+        yield progress;
+      }
+    } finally {
+      finished = true;
+      pollTimer?.cancel();
+      await eventSub.cancel();
+      if (!controller.isClosed) {
+        await controller.close();
+      }
+    }
+  }
+
+  void _startKeepalive() {
+    _pingTimer?.cancel();
+    _consecutivePingFailures = 0;
+    _pingTimer = Timer.periodic(pingInterval, (_) async {
+      if (!isConnected) return;
+      try {
+        await call('core.ping', const [], const Duration(seconds: 5));
+        _consecutivePingFailures = 0;
+      } catch (_) {
+        _consecutivePingFailures++;
+        if (_consecutivePingFailures >= 2 && isConnected) {
+          // Zombie/half-open socket detected: actively tear down and signal
+          // reconnecting so ConnectionViewModel can recover via EndpointResolver.
+          await _handleZombieSocket();
+        }
+      }
+    });
+  }
+
+  Future<void> _handleZombieSocket() async {
+    _failAllPending(
+      const TrueNasConnectionException(
+        'Keepalive ping failed twice; resetting stale WebSocket connection.',
+      ),
+    );
+    await _cleanupTransport(nextState: RpcConnectionState.reconnecting);
+  }
+
+  void _handleMessage(dynamic raw) {
+    if (raw is! String) return;
+    Map<String, dynamic> payload;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return;
+      payload = decoded;
+    } catch (_) {
+      return;
+    }
+
+    // Response correlated by numeric id
+    if (payload.containsKey('id') && payload['id'] != null) {
+      final id = (payload['id'] as num).toInt();
+      final pending = _pending.remove(id);
+      if (pending == null || pending.completer.isCompleted) return;
+
+      if (payload.containsKey('error') && payload['error'] != null) {
+        final error = JsonRpcError.fromJson(
+          Map<String, dynamic>.from(payload['error'] as Map),
+        );
+        pending.completer.completeError(
+          TrueNasRpcException(method: pending.method, error: error),
+        );
+      } else {
+        pending.completer.complete(payload['result']);
+      }
+      return;
+    }
+
+    // Server-pushed JSON-RPC notification (`collection_update`)
+    final method = payload['method'] as String?;
+    final params = payload['params'];
+    if (method == 'collection_update' && params is Map<String, dynamic>) {
+      final collection = params['collection'] as String?;
+      Set<StreamController<Map<String, dynamic>>>? listeners;
+      if (collection != null) {
+        listeners = _subscriptions[collection];
+      }
+      if (listeners == null) {
+        final subId = params['id']?.toString();
+        if (subId != null && subId.isNotEmpty) {
+          for (final entry in _subscriptionServerIds.entries) {
+            if (entry.value == subId) {
+              listeners = _subscriptions[entry.key];
+              break;
+            }
+          }
+        }
+      }
+      if (listeners != null) {
+        for (final controller in List.of(listeners)) {
+          if (!controller.isClosed) {
+            controller.add(params);
+          }
+        }
+      }
+    }
+  }
+
+  void _handleSocketError(Object error) {
+    _transportEpoch++;
+    _failAllPending(
+      TrueNasConnectionException('WebSocket stream error: $error', cause: error),
+    );
+    _pingTimer?.cancel();
+    _socket = null;
+    _setState(
+      _intentionalDisconnect
+          ? RpcConnectionState.disconnected
+          : RpcConnectionState.reconnecting,
+    );
+  }
+
+  void _handleSocketClosed() {
+    _transportEpoch++;
+    _failAllPending(
+      const TrueNasConnectionException('WebSocket connection closed by TrueNAS.'),
+    );
+    _pingTimer?.cancel();
+    _socket = null;
+    _setState(
+      _intentionalDisconnect
+          ? RpcConnectionState.disconnected
+          : RpcConnectionState.reconnecting,
+    );
+  }
+
+  void _failAllPending(Object error) {
+    for (final pending in _pending.values) {
+      if (!pending.completer.isCompleted) {
+        pending.completer.completeError(error);
+      }
+    }
+    _pending.clear();
+    while (_slotQueue.isNotEmpty) {
+      final waiter = _slotQueue.removeFirst();
+      if (!waiter.isCompleted) {
+        waiter.completeError(error);
+      }
+    }
+    _inFlight = 0;
+  }
+
+  Future<void> _cleanupTransport({
+    RpcConnectionState nextState = RpcConnectionState.disconnected,
+  }) async {
+    _transportEpoch++;
+    _consecutivePingFailures = 0;
+    _pingTimer?.cancel();
+    _pingTimer = null;
+    await _socketSub?.cancel();
+    _socketSub = null;
+    try {
+      _socket?.pingInterval = null;
+      await _socket?.close().timeout(
+            const Duration(milliseconds: 500),
+            onTimeout: () => null,
+          );
+    } catch (_) {}
+    _socket = null;
+    _httpClient?.close(force: true);
+    _httpClient = null;
+    _connectedUri = null;
+    _setState(nextState);
+  }
+
+  Future<void> disconnect() async {
+    _intentionalDisconnect = true;
+    _failAllPending(
+      const TrueNasConnectionException('Client disconnected intentionally.'),
+    );
+    await _cleanupTransport();
+  }
+
+  Future<void> dispose() async {
+    await disconnect();
+    // Snapshot and clear before closing so controller onCancel callbacks
+    // cannot trigger ConcurrentModificationError on _subscriptions.
+    final controllers = [
+      for (final set in _subscriptions.values) ...set,
+    ];
+    _subscriptions.clear();
+    _subscriptionServerIds.clear();
+    for (final controller in controllers) {
+      if (!controller.isClosed) {
+        await controller.close();
+      }
+    }
+    await _stateController.close();
+  }
+}

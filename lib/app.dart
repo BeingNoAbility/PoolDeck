@@ -1,0 +1,324 @@
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
+import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
+import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
+import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
+import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/router/app_router.dart';
+import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:provider/provider.dart';
+
+class PoolDeckApp extends StatefulWidget {
+  const PoolDeckApp({
+    super.key,
+    this.formFactorOverride,
+    this.vaultServiceOverride,
+    this.configVaultServiceOverride,
+    this.discoveryServiceOverride,
+    this.initialLocale,
+    this.initialThemeMode = ThemeMode.system,
+    this.biometricGracePeriod = const Duration(seconds: 15),
+  });
+
+  final UiFormFactor? formFactorOverride;
+  final SecureVaultService? vaultServiceOverride;
+  final ConfigVaultService? configVaultServiceOverride;
+  final LanDiscoveryService? discoveryServiceOverride;
+  final Locale? initialLocale;
+  final ThemeMode initialThemeMode;
+  final Duration biometricGracePeriod;
+
+  @override
+  State<PoolDeckApp> createState() => _PoolDeckAppState();
+}
+
+class _PoolDeckAppState extends State<PoolDeckApp>
+    with WidgetsBindingObserver {
+  late final TrueNasRpcClient _rpcClient;
+  late final SecureVaultService _vaultService;
+  late final NasRepository _repository;
+  late final AppPreferencesViewModel _prefsVm;
+  late final ConnectionViewModel _connectionVm;
+  late final DashboardViewModel _dashboardVm;
+  late UiFormFactor _activeFormFactor;
+  late GoRouter _router;
+
+  bool _wasConnected = false;
+  bool _wasActiveSession = false;
+  bool _wasReadOnly = false;
+  bool _prefsReady = false;
+  bool _biometricLocked = false;
+  DateTime? _backgroundPausedAt;
+  String? _biometricError;
+
+  Future<void> _initBiometricGate() async {
+    await _prefsVm.initialize();
+    if (!mounted) return;
+    setState(() {
+      _prefsReady = true;
+      if (_prefsVm.biometricLockEnabled) {
+        _biometricLocked = true;
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (state == AppLifecycleState.paused) {
+      _backgroundPausedAt = DateTime.now();
+    } else if (state == AppLifecycleState.resumed) {
+      final pausedAt = _backgroundPausedAt;
+      _backgroundPausedAt = null;
+      if (pausedAt != null &&
+          _prefsVm.biometricLockEnabled &&
+          DateTime.now().difference(pausedAt) >= widget.biometricGracePeriod &&
+          mounted) {
+        setState(() {
+          _biometricLocked = true;
+          _biometricError = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _unlockBiometricGate(BuildContext context) async {
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final ok = await _vaultService.authenticateBiometric(
+      isZh ? '请验证身份以解锁 PoolDeck' : 'Authenticate to unlock PoolDeck',
+    );
+    if (!mounted) return;
+    if (ok) {
+      setState(() {
+        _biometricLocked = false;
+        _biometricError = null;
+      });
+    } else {
+      setState(() {
+        _biometricError = isZh
+            ? '身份验证未通过，请重试。'
+            : 'Authentication failed. Please try again.';
+      });
+    }
+  }
+
+  void _onConnectionChanged() {
+    final nowConnected = _connectionVm.isConnected;
+    final nowActiveSession = _connectionVm.hasActiveSession;
+    final nowReadOnly = _connectionVm.isReadOnlySession;
+    if (nowConnected && !_wasConnected) {
+      if (_wasActiveSession) {
+        // Reconnected after transient drop: re-register core.subscribe without wiping UI.
+        _dashboardVm.onSessionReconnected();
+      } else {
+        _dashboardVm.refresh();
+      }
+    } else if (!nowActiveSession && _wasActiveSession) {
+      // Explicit logout / return to onboarding: clear cached dashboard state.
+      _dashboardVm.clear();
+    } else if (nowConnected && nowReadOnly != _wasReadOnly) {
+      _dashboardVm.notifySessionChanged();
+    }
+    _wasConnected = nowConnected;
+    _wasActiveSession = nowActiveSession;
+    _wasReadOnly = nowReadOnly;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _rpcClient = TrueNasRpcClient();
+    _vaultService =
+        widget.vaultServiceOverride ?? KeychainSecureVaultService();
+    _repository = NasRepository(
+      rpcClient: _rpcClient,
+      vaultService: _vaultService,
+      endpointResolver: EndpointResolver(),
+      configVaultService: widget.configVaultServiceOverride,
+    );
+    _prefsVm = AppPreferencesViewModel(
+      vaultService: _vaultService,
+      initialLocale: widget.initialLocale,
+      initialThemeMode: widget.initialThemeMode,
+    );
+    _initBiometricGate();
+    _connectionVm = ConnectionViewModel(
+      repository: _repository,
+      vaultService: _vaultService,
+      discoveryService:
+          widget.discoveryServiceOverride ?? MdnsDiscoveryService(),
+    )..addListener(_onConnectionChanged);
+    _dashboardVm = DashboardViewModel(repository: _repository);
+    _activeFormFactor =
+        widget.formFactorOverride ?? detectDefaultFormFactor();
+    _router = createPoolDeckRouter(
+      connectionViewModel: _connectionVm,
+      formFactor: _activeFormFactor,
+    );
+  }
+
+  String _mapLocationAcrossFormFactors(String current, UiFormFactor target) {
+    if (target == UiFormFactor.mobile) {
+      if (current == '/storage') return '/overview';
+      if (current == '/settings') return '/device';
+      if (current == '/config-vault') return '/device/config-vault';
+    } else {
+      if (current == '/device') return '/settings';
+      if (current == '/device/config-vault') return '/config-vault';
+    }
+    return current;
+  }
+
+  @override
+  void didChangeMetrics() {
+    super.didChangeMetrics();
+    if (widget.formFactorOverride != null || !mounted) return;
+    final detected = detectDefaultFormFactor();
+    if (detected == _activeFormFactor) return;
+    final currentLocation =
+        _router.routeInformationProvider.value.uri.path;
+    final nextLocation = _mapLocationAcrossFormFactors(
+      currentLocation.isEmpty ? '/onboarding' : currentLocation,
+      detected,
+    );
+    final oldRouter = _router;
+    setState(() {
+      _activeFormFactor = detected;
+      _router = createPoolDeckRouter(
+        connectionViewModel: _connectionVm,
+        formFactor: _activeFormFactor,
+        initialLocation: nextLocation,
+      );
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => oldRouter.dispose());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _connectionVm.removeListener(_onConnectionChanged);
+    _router.dispose();
+    _dashboardVm.dispose();
+    _connectionVm.dispose();
+    _prefsVm.dispose();
+    _rpcClient.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider.value(value: _prefsVm),
+        ChangeNotifierProvider.value(value: _connectionVm),
+        ChangeNotifierProvider.value(value: _dashboardVm),
+      ],
+      child: Consumer<AppPreferencesViewModel>(
+        builder: (context, prefs, _) {
+          return MaterialApp.router(
+            title: 'PoolDeck',
+            debugShowCheckedModeBanner: false,
+            theme: PoolDeckTheme.light(),
+            darkTheme: PoolDeckTheme.dark(),
+            themeMode: prefs.themeMode,
+            locale: prefs.locale,
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              ...GlobalMaterialLocalizations.delegates,
+            ],
+            supportedLocales: AppLocalizations.supportedLocales,
+            routerConfig: _router,
+            builder: (ctx, child) {
+              if (!_prefsReady) {
+                // Prevent a brief unauthenticated flash before biometric lock
+                // preference finishes loading from the OS keychain.
+                return Material(
+                  key: const Key('app_init_splash'),
+                  color: Theme.of(ctx).colorScheme.surface,
+                  child: const SizedBox.expand(),
+                );
+              }
+              if (!_biometricLocked) {
+                return child ?? const SizedBox.shrink();
+              }
+              final isZh = Localizations.localeOf(ctx).languageCode == 'zh';
+              final theme = Theme.of(ctx);
+              return Stack(
+                children: [
+                  if (child != null) IgnorePointer(child: child),
+                  Positioned.fill(
+                    child: Material(
+                      key: const Key('app_biometric_lock_overlay'),
+                      color: theme.colorScheme.surface,
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 380),
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.fingerprint_rounded,
+                                  size: 64,
+                                  color: theme.colorScheme.primary,
+                                ),
+                                const SizedBox(height: 16),
+                                Text(
+                                  isZh ? 'PoolDeck 已锁定' : 'PoolDeck is Locked',
+                                  style: theme.textTheme.headlineSmall?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  isZh
+                                      ? '您已开启生物识别安全锁，验证身份后即可访问已保存的 TrueNAS 凭证与管理界面。'
+                                      : 'Biometric lock is enabled. Authenticate to access saved TrueNAS credentials and controls.',
+                                  textAlign: TextAlign.center,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                                if (_biometricError != null) ...[
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    _biometricError!,
+                                    style: TextStyle(
+                                      color: theme.colorScheme.error,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 20),
+                                FilledButton.icon(
+                                  key: const Key('app_biometric_unlock_btn'),
+                                  onPressed: () => _unlockBiometricGate(ctx),
+                                  icon: const Icon(Icons.lock_open_rounded),
+                                  label: Text(
+                                    isZh ? '生物识别解锁' : 'Unlock with Biometrics',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}

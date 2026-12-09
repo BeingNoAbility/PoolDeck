@@ -1,0 +1,1951 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:pooldeck/data/adapters/server_capabilities.dart';
+import 'package:pooldeck/data/adapters/truenas_adapter.dart';
+import 'package:pooldeck/data/adapters/truenas_adapter_factory.dart';
+import 'package:pooldeck/data/adapters/truenas_adapter_v25.dart';
+import 'package:pooldeck/data/models/server_profile.dart';
+import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
+import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
+import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
+import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
+import 'package:pooldeck/data/services/transport/tofu_cert_verifier.dart';
+import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
+import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
+import 'package:pooldeck/domain/guardrails/guardrail_evaluator.dart';
+import 'package:pooldeck/domain/models/config_backup_models.dart';
+import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
+import 'package:pooldeck/domain/models/execution_plan.dart';
+import 'package:pooldeck/domain/use_cases/config_audit_use_case.dart';
+import 'package:pooldeck/domain/use_cases/curated_apps_use_case.dart';
+import 'package:pooldeck/domain/use_cases/disk_replacement_use_case.dart';
+import 'package:pooldeck/domain/use_cases/pool_wizard_use_case.dart';
+import 'package:pooldeck/domain/use_cases/share_space_use_case.dart';
+import 'package:pooldeck/domain/use_cases/snapshot_time_machine_use_case.dart';
+
+/// Repository owning the active TrueNAS session, Single-Source-of-Truth reads,
+/// guardrail evaluations, and dry-run plan construction.
+class NasRepository {
+  NasRepository({
+    required this.rpcClient,
+    required this.vaultService,
+    required this.endpointResolver,
+    ConfigVaultService? configVaultService,
+    this.adapterFactory = const TrueNasAdapterFactory(),
+    this.guardrailEvaluator = const GuardrailEvaluator(),
+    this.poolWizardUseCase = const PoolWizardUseCase(),
+    this.shareSpaceUseCase = const ShareSpaceUseCase(),
+    this.timeMachineUseCase = const SnapshotTimeMachineUseCase(),
+    this.diskReplacementUseCase = const DiskReplacementUseCase(),
+    this.curatedAppsUseCase = const CuratedAppsUseCase(),
+    this.configAuditUseCase = const ConfigAuditUseCase(),
+  }) : configVaultService = configVaultService ??
+            LocalFileConfigVaultService(
+              masterKeyProvider: vaultService.getOrCreateVaultMasterKey,
+              isVolatileKeyProvider: () => vaultService.isUsingVolatileFallback,
+            );
+
+  final TrueNasRpcClient rpcClient;
+  final SecureVaultService vaultService;
+  final EndpointResolver endpointResolver;
+  final ConfigVaultService configVaultService;
+  final TrueNasAdapterFactory adapterFactory;
+  final GuardrailEvaluator guardrailEvaluator;
+  final PoolWizardUseCase poolWizardUseCase;
+  final ShareSpaceUseCase shareSpaceUseCase;
+  final SnapshotTimeMachineUseCase timeMachineUseCase;
+  final DiskReplacementUseCase diskReplacementUseCase;
+  final CuratedAppsUseCase curatedAppsUseCase;
+  final ConfigAuditUseCase configAuditUseCase;
+
+  TrueNasAdapter? _adapter;
+  NasServerProfile? _activeProfile;
+  ResolvedEndpoint? _activeEndpoint;
+  AuthUserDto? _currentUser;
+  String? _activeSessionApiKey;
+  SessionAccessMode _accessMode = SessionAccessMode.fullAdmin;
+  UpdateAvailabilityDto? _cachedOfficialUpdate;
+  DateTime? _cachedOfficialUpdateAt;
+  String? _cachedOfficialUpdateServerId;
+  List<DatasetSpaceSummary> _lastDatasetSummaries = const [];
+
+  TrueNasAdapter? get adapter => _adapter;
+  NasServerProfile? get activeProfile => _activeProfile;
+  ResolvedEndpoint? get activeEndpoint => _activeEndpoint;
+  AuthUserDto? get currentUser => _currentUser;
+  SessionAccessMode get accessMode => _accessMode;
+  bool get isReadOnlySession => _accessMode.isReadOnly;
+  bool get canUnlockFullAdmin => _accessMode.canUnlockToAdmin;
+  bool get isConnected => _adapter != null && rpcClient.isConnected;
+
+  /// Connects to [profile] with TOFU certificate verification, negotiates the
+  /// TrueNAS 25.04+/26.x adapter, and authenticates using either:
+  /// - a newly provided [apiKey]
+  /// - a one-time [username]/[password] (auto-minting a device API key)
+  /// - or the API key saved in [SecureVaultService].
+  Future<void> connect({
+    required NasServerProfile profile,
+    String? username,
+    String? password,
+    String? otpToken,
+    String? apiKey,
+    String deviceLabel = 'PoolDeck',
+    bool readOnlyMode = false,
+  }) async {
+    final resolved = await endpointResolver.resolve(profile);
+    final serverKey = TofuCertVerifier.serverKeyFor(resolved.wsUri);
+    final pinnedFingerprint =
+        profile.useTls ? await vaultService.getPinnedFingerprint(serverKey) : null;
+
+    // Enforce transport-level Read-Only whitelist BEFORE login when requested,
+    // guaranteeing zero writes (not even `api_key.create`) touch TrueNAS!
+    rpcClient.readOnlyEnforced = readOnlyMode;
+
+    await rpcClient.connect(
+      resolved.wsUri,
+      pinnedCertFingerprint: pinnedFingerprint,
+    );
+
+    // TrueNAS 25.10+ requires authentication BEFORE `system.version` can be
+    // called (`[ENOTAUTHENTICATED]`), so authenticate using a bootstrap V25
+    // client first, then negotiate the exact versioned adapter.
+    final bootstrapAdapter = TrueNasAdapterV25(
+      rpcClient: rpcClient,
+      version: TrueNasVersion.minimumSupported,
+    );
+
+    AuthUserDto user;
+    String? effectiveKey;
+    int? provisionedApiKeyId;
+
+    try {
+      if (apiKey != null && apiKey.trim().isNotEmpty) {
+        effectiveKey = apiKey.trim();
+        user = await bootstrapAdapter.authenticateWithApiKey(
+          effectiveKey,
+          username: username ?? profile.username,
+        );
+      } else if (username != null &&
+          username.isNotEmpty &&
+          password != null &&
+          password.isNotEmpty) {
+        if (readOnlyMode) {
+          user = await bootstrapAdapter.authenticateWithPasswordSessionOnly(
+            username: username,
+            password: password,
+            otpToken: otpToken,
+          );
+        } else {
+          final provisioned =
+              await bootstrapAdapter.authenticateWithPasswordAndIssueKey(
+            username: username,
+            password: password,
+            deviceLabel: deviceLabel,
+            otpToken: otpToken,
+          );
+          effectiveKey = provisioned.apiKey;
+          provisionedApiKeyId = provisioned.apiKeyId;
+          user = provisioned.user;
+          // Revoke any previously provisioned PoolDeck API key for this profile
+          // so repeated password logins never leak orphaned admin keys on TrueNAS.
+          if (!profile.isDemo && provisionedApiKeyId != null) {
+            int? previousKeyId = profile.apiKeyId;
+            if (previousKeyId == null) {
+              final saved = await vaultService.loadProfiles();
+              for (final p in saved) {
+                if (p.id == profile.id && p.apiKeyId != null) {
+                  previousKeyId = p.apiKeyId;
+                  break;
+                }
+              }
+            }
+            if (previousKeyId != null && previousKeyId != provisionedApiKeyId) {
+              try {
+                await bootstrapAdapter.revokeApiKey(previousKeyId);
+              } catch (_) {
+                // Best-effort cleanup; ignore if already revoked server-side.
+              }
+            }
+          }
+        }
+      } else {
+        final savedKey = await vaultService.getApiKey(profile.id);
+        if (savedKey == null || savedKey.isEmpty) {
+          await rpcClient.disconnect();
+          throw const TrueNasAuthException(
+            'No saved API key found for this NAS profile.',
+          );
+        }
+        effectiveKey = savedKey;
+        user = await bootstrapAdapter.authenticateWithApiKey(
+          effectiveKey,
+          username: profile.username,
+        );
+      }
+    } catch (_) {
+      rpcClient.readOnlyEnforced = false;
+      await rpcClient.disconnect();
+      rethrow;
+    }
+
+    final TrueNasAdapter adapter;
+    try {
+      adapter = await adapterFactory.negotiate(rpcClient);
+    } catch (_) {
+      rpcClient.readOnlyEnforced = false;
+      await rpcClient.disconnect();
+      rethrow;
+    }
+
+    // Automatically detect TrueNAS server-side RBAC read-only users!
+    final SessionAccessMode resolvedMode;
+    if (user.isServerReadOnly) {
+      resolvedMode = SessionAccessMode.serverReadOnly;
+      rpcClient.readOnlyEnforced = true;
+    } else if (readOnlyMode) {
+      resolvedMode = SessionAccessMode.clientReadOnly;
+      rpcClient.readOnlyEnforced = true;
+    } else {
+      resolvedMode = SessionAccessMode.fullAdmin;
+      rpcClient.readOnlyEnforced = false;
+    }
+
+    final updatedProfile = profile.copyWith(
+      username: user.username,
+      apiKeyId: provisionedApiKeyId ?? profile.apiKeyId,
+      defaultReadOnly: resolvedMode.isReadOnly,
+      lastConnectedAt: DateTime.now(),
+    );
+
+    if (!profile.isDemo) {
+      await vaultService.saveProfile(updatedProfile);
+      if (effectiveKey != null && effectiveKey.isNotEmpty) {
+        await vaultService.saveApiKey(updatedProfile.id, effectiveKey);
+      }
+    }
+
+    _adapter = adapter;
+    _activeProfile = updatedProfile;
+    _activeEndpoint = resolved;
+    _currentUser = user;
+    _activeSessionApiKey = effectiveKey;
+    _accessMode = resolvedMode;
+  }
+
+  /// Toggles client-enforced Read-Only Inspection Mode on/off for `FULL_ADMIN`
+  /// sessions. Server-enforced `READONLY_ADMIN` sessions cannot be unlocked.
+  void setClientReadOnly(bool enabled) {
+    if (_accessMode == SessionAccessMode.serverReadOnly) {
+      rpcClient.readOnlyEnforced = true;
+      return;
+    }
+    _accessMode =
+        enabled ? SessionAccessMode.clientReadOnly : SessionAccessMode.fullAdmin;
+    rpcClient.readOnlyEnforced = enabled;
+  }
+
+  Future<void> trustCertificateFingerprint({
+    required Uri wsUri,
+    required String sha256Fingerprint,
+  }) async {
+    final key = TofuCertVerifier.serverKeyFor(wsUri);
+    await vaultService.savePinnedFingerprint(key, sha256Fingerprint);
+  }
+
+  /// Fetches official TrueNAS update availability independently with a 1-hour
+  /// in-memory TTL cache so the main dashboard renders in ~200ms without
+  /// waiting 1.5–2s on external update-server queries.
+  Future<UpdateAvailabilityDto?> fetchOfficialUpdateCached({
+    bool forceRefresh = false,
+    Duration ttl = const Duration(hours: 1),
+  }) async {
+    final adapter = _adapter;
+    final profile = _activeProfile;
+    if (adapter == null || profile == null) return null;
+
+    if (!forceRefresh &&
+        _cachedOfficialUpdateServerId == profile.id &&
+        _cachedOfficialUpdateAt != null &&
+        DateTime.now().difference(_cachedOfficialUpdateAt!) < ttl) {
+      return _cachedOfficialUpdate;
+    }
+
+    final result = await adapter.checkOfficialUpdate();
+    _cachedOfficialUpdate = result;
+    _cachedOfficialUpdateAt = DateTime.now();
+    _cachedOfficialUpdateServerId = profile.id;
+    return result;
+  }
+
+  /// Fetches a complete, Single-Source-of-Truth snapshot directly from TrueNAS.
+  ///
+  /// Pass [includeOfficialUpdate] = `false` (used by UI `DashboardViewModel`)
+  /// to render core NAS health immediately and fetch updates asynchronously.
+  Future<DashboardSnapshot> fetchDashboardSnapshot({
+    bool includeOfficialUpdate = true,
+  }) async {
+    final adapter = _adapter;
+    final profile = _activeProfile;
+    final endpoint = _activeEndpoint;
+    if (adapter == null || profile == null || endpoint == null) {
+      throw const TrueNasConnectionException('Not connected to a TrueNAS server.');
+    }
+
+    final results = await Future.wait<dynamic>([
+      adapter.fetchSystemInfo(),
+      adapter.fetchPools(),
+      adapter.fetchDisks(),
+      adapter.fetchDatasets(),
+      adapter.fetchSmbShares(),
+      adapter.fetchAlerts(),
+      includeOfficialUpdate
+          ? fetchOfficialUpdateCached()
+          : Future<UpdateAvailabilityDto?>.value(
+              _cachedOfficialUpdateServerId == profile.id
+                  ? _cachedOfficialUpdate
+                  : null,
+            ),
+      adapter.fetchLocalUsers().catchError((_) => const <NasUserDto>[]),
+      adapter
+          .fetchDockerStatus()
+          .then<DockerStatusDto?>((v) => v)
+          .catchError((_) => null),
+      adapter.fetchInstalledApps().catchError((_) => const <InstalledAppDto>[]),
+      adapter.fetchUsedAppPorts().catchError((_) => const <int>{}),
+      adapter.fetchServices().catchError((_) => const <ServiceStatusDto>[]),
+      adapter.fetchSnapshotTasks().catchError((_) => const <SnapshotTaskDto>[]),
+      adapter.fetchScrubTasks().catchError((_) => const <ScrubTaskDto>[]),
+      adapter
+          .fetchUpsStatus()
+          .then<UpsStatusDto?>((v) => v)
+          .catchError((_) => null),
+      adapter
+          .fetchReplications()
+          .catchError((_) => const <ReplicationSummaryDto>[]),
+      adapter
+          .fetchCloudSyncs()
+          .catchError((_) => const <CloudSyncSummaryDto>[]),
+      adapter.fetchVms().catchError((_) => const <VmSummaryDto>[]),
+      adapter
+          .fetchSecurityPosture()
+          .then<SecurityPostureDto?>((v) => v)
+          .catchError((_) => null),
+      adapter
+          .fetchSystemPulse()
+          .then<SystemMetricsPulseDto?>((v) => v)
+          .catchError((_) => null),
+    ]);
+
+    final systemInfo = results[0] as SystemInfoDto;
+    final rawPools = results[1] as List<PoolDto>;
+    final disks = results[2] as List<DiskDto>;
+    final rawDatasets = results[3] as List<DatasetDto>;
+    final smbShares = results[4] as List<SmbShareDto>;
+    final alerts = results[5] as List<AlertDto>;
+    final officialUpdate = results[6] as UpdateAvailabilityDto?;
+    final localUsers = results[7] as List<NasUserDto>;
+    final dockerStatus = results[8] as DockerStatusDto?;
+    final installedApps = results[9] as List<InstalledAppDto>;
+    final usedAppPorts = results[10] as Set<int>;
+    final services = results[11] as List<ServiceStatusDto>;
+    final snapshotTasks = results[12] as List<SnapshotTaskDto>;
+    final scrubTasks = results[13] as List<ScrubTaskDto>;
+    final upsStatus = results[14] as UpsStatusDto?;
+    final replications = results[15] as List<ReplicationSummaryDto>;
+    final cloudSyncs = results[16] as List<CloudSyncSummaryDto>;
+    final vms = results[17] as List<VmSummaryDto>;
+    final securityPosture = results[18] as SecurityPostureDto?;
+    final rawPulse = results[19] as SystemMetricsPulseDto?;
+    final systemPulse = rawPulse != null
+        ? rawPulse.withSystemInfo(systemInfo)
+        : SystemMetricsPulseDto(
+            loadAvg: systemInfo.loadAvg,
+            memTotalBytes: systemInfo.physMemBytes,
+          );
+    final familyUsers = localUsers
+        .where((u) => !u.builtin && !u.isAdmin && !u.isPrivilegedAccount)
+        .toList();
+
+    // Index root pool datasets (e.g. `tank`) so PoolSummary reports effective
+    // post-parity usable capacity matching SMB & the Pool Wizard.
+    final rootDatasetByPool = <String, DatasetDto>{};
+    for (final ds in rawDatasets) {
+      if (!ds.name.contains('/')) {
+        rootDatasetByPool[ds.name] = ds;
+      }
+    }
+
+    final poolSummaries = rawPools
+        .map(
+          (pool) => PoolSummary(
+            dto: pool,
+            rootDataset: rootDatasetByPool[pool.name],
+            guardrail: guardrailEvaluator.evaluatePool(
+              pool: pool,
+              baseWebUiUri: endpoint.nativeWebUiUri,
+            ),
+          ),
+        )
+        .toList();
+
+    // Separate ZVOL block devices from shared filesystem datasets
+    final zvols = <DatasetDto>[];
+    final filesystemDatasets = <DatasetDto>[];
+    for (final ds in rawDatasets) {
+      final isRootPool = !ds.name.contains('/');
+      final isInternalSystem =
+          ds.name.contains('/ix-') || ds.name.startsWith('ix-');
+      if (isRootPool || isInternalSystem) continue;
+      if (ds.isZvol) {
+        zvols.add(ds);
+      } else {
+        filesystemDatasets.add(ds);
+      }
+    }
+
+    // Match every SMB share to its deepest matching filesystem mountpoint
+    // (supporting both exact mountpoint shares, multi-shares, and subpath shares!)
+    final sharesByDatasetId = <String, List<SmbShareDto>>{};
+    final sortedByMountDesc = List<DatasetDto>.from(filesystemDatasets)
+      ..sort((a, b) => b.mountpoint.length.compareTo(a.mountpoint.length));
+    for (final share in smbShares) {
+      for (final ds in sortedByMountDesc) {
+        if (ds.mountpoint.isEmpty) continue;
+        if (share.path == ds.mountpoint ||
+            share.path.startsWith('${ds.mountpoint}/')) {
+          sharesByDatasetId.putIfAbsent(ds.id, () => []).add(share);
+          break;
+        }
+      }
+    }
+
+    // v0.5 performance optimization: ONLY fetch `filesystem.getacl` eagerly for
+    // datasets that back at least one SMB share, are unlocked, and have a valid
+    // mounted path (not 'none'/'legacy'), using bounded concurrency (6) so
+    // 30+ dataset NAS systems load in ~5ms instead of N+1 sequential calls.
+    // Non-SMB datasets can load ACL lazily on demand via [hydrateDatasetAcl].
+    bool isMountablePath(String mountpoint) {
+      final p = mountpoint.trim();
+      return p.isNotEmpty && p != 'none' && p != 'legacy' && p.startsWith('/');
+    }
+
+    final eagerAclTargets = filesystemDatasets.where((ds) {
+      final attached = sharesByDatasetId[ds.id];
+      return attached != null &&
+          attached.isNotEmpty &&
+          !ds.locked &&
+          isMountablePath(ds.mountpoint);
+    }).toList(growable: false);
+
+    final aclByDatasetId = <String, FilesystemAclDto?>{};
+    const aclConcurrency = 6;
+    for (var i = 0; i < eagerAclTargets.length; i += aclConcurrency) {
+      final chunk = eagerAclTargets.skip(i).take(aclConcurrency).toList();
+      final fetched = await Future.wait<FilesystemAclDto?>(
+        chunk.map((ds) => adapter.fetchAcl(ds.mountpoint)),
+      );
+      for (var j = 0; j < chunk.length; j++) {
+        aclByDatasetId[chunk[j].id] = fetched[j];
+      }
+    }
+
+    final familyUids = familyUsers.map((u) => u.uid).toSet();
+    final datasetSummaries = <DatasetSpaceSummary>[];
+    for (final ds in filesystemDatasets) {
+      final attachedShares = sharesByDatasetId[ds.id] ?? const <SmbShareDto>[];
+      final directShare = attachedShares.cast<SmbShareDto?>().firstWhere(
+            (s) => s?.path == ds.mountpoint,
+            orElse: () => attachedShares.isNotEmpty ? attachedShares.first : null,
+          );
+      final acl = aclByDatasetId[ds.id];
+      final guardrail = guardrailEvaluator.evaluateDataset(
+        dataset: ds,
+        acl: acl,
+        smbShare: directShare,
+        baseWebUiUri: endpoint.nativeWebUiUri,
+        familyUserUids: familyUids,
+      );
+      final decodedAccess = guardrail.isReadOnly
+          ? const <int, FamilyAccessLevel>{}
+          : shareSpaceUseCase.aclCompiler.decodeFromAcl(
+              acl: acl,
+              familyUsers: familyUsers,
+            );
+      datasetSummaries.add(
+        DatasetSpaceSummary(
+          dataset: ds,
+          smbShare: directShare,
+          smbShares: attachedShares,
+          guardrail: guardrail,
+          familyAccess: decodedAccess,
+          acl: acl,
+        ),
+      );
+    }
+
+    _lastDatasetSummaries = List<DatasetSpaceSummary>.unmodifiable(
+      datasetSummaries,
+    );
+
+    return DashboardSnapshot(
+      serverProfile: _activeProfile ?? profile,
+      endpoint: _activeEndpoint ?? endpoint,
+      systemInfo: systemInfo,
+      adapterName: adapter.capabilities.adapterName,
+      pools: poolSummaries,
+      disks: disks,
+      datasets: datasetSummaries,
+      alerts: alerts,
+      localUsers: localUsers,
+      officialUpdate: officialUpdate,
+      dockerStatus: dockerStatus,
+      installedApps: installedApps,
+      usedAppPorts: usedAppPorts,
+      services: services,
+      snapshotTasks: snapshotTasks,
+      zvols: zvols,
+      allSmbShares: smbShares,
+      scrubTasks: scrubTasks,
+      upsStatus: upsStatus,
+      replications: replications,
+      cloudSyncs: cloudSyncs,
+      vms: vms,
+      securityPosture: securityPosture,
+      systemPulse: systemPulse,
+      fetchedAt: DateTime.now(),
+    );
+  }
+
+  /// Lazily loads `filesystem.getacl` for a dataset (e.g. a non-SMB dataset
+  /// selected in the detail inspector) and re-evaluates its guardrail & family
+  /// access map.
+  Future<DatasetSpaceSummary> hydrateDatasetAcl({
+    required DatasetSpaceSummary summary,
+    required List<NasUserDto> localUsers,
+  }) async {
+    final adapter = _adapter;
+    final endpoint = _activeEndpoint;
+    final ds = summary.dataset;
+    final mp = ds.mountpoint.trim();
+    if (adapter == null ||
+        endpoint == null ||
+        ds.locked ||
+        mp.isEmpty ||
+        mp == 'none' ||
+        mp == 'legacy' ||
+        !mp.startsWith('/')) {
+      return summary;
+    }
+    final acl = await adapter.fetchAcl(mp);
+    final familyUsers = localUsers
+        .where((u) => !u.builtin && !u.isAdmin && !u.isPrivilegedAccount)
+        .toList();
+    final guardrail = guardrailEvaluator.evaluateDataset(
+      dataset: ds,
+      acl: acl,
+      smbShare: summary.smbShare,
+      baseWebUiUri: endpoint.nativeWebUiUri,
+      familyUserUids: familyUsers.map((u) => u.uid).toSet(),
+    );
+    final decodedAccess = guardrail.isReadOnly
+        ? const <int, FamilyAccessLevel>{}
+        : shareSpaceUseCase.aclCompiler.decodeFromAcl(
+            acl: acl,
+            familyUsers: familyUsers,
+          );
+    return DatasetSpaceSummary(
+      dataset: ds,
+      smbShare: summary.smbShare,
+      smbShares: summary.smbShares,
+      guardrail: guardrail,
+      familyAccess: decodedAccess,
+      acl: acl,
+    );
+  }
+
+  Future<void> dismissAlert(String uuid) async {
+    final adapter = _adapter;
+    if (adapter == null) return;
+    await adapter.dismissAlert(uuid);
+  }
+
+  ExecutionPlan buildOfficialUpdatePlan(
+    UpdateAvailabilityDto update, {
+    bool reboot = false,
+  }) {
+    return ExecutionPlan(
+      title: 'Apply Official TrueNAS Update (${update.newVersion ?? 'Latest'})',
+      summary:
+          'Download and stage the official update directly via TrueNAS middleware without modifying any system partitions.',
+      steps: [
+        ExecutionStep(
+          plainTitle: 'Download & stage official TrueNAS update package',
+          rpcMethod: 'update.run',
+          rpcParamsPreview: [
+            {'reboot': reboot},
+          ],
+          isDestructive: false,
+        ),
+      ],
+      warnings: const [
+        'Active SMB transfers may briefly pause if you later choose to reboot into the new boot environment.',
+      ],
+    );
+  }
+
+  Stream<TrueNasJobProgress> runOfficialUpdate({bool reboot = false}) {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    return adapter.startOfficialUpdate(reboot: reboot);
+  }
+
+  // --- M2 Orchestrated Write Operations ---
+
+  Stream<TrueNasJobProgress> createPool({
+    required String name,
+    required PoolRedundancyProfile profile,
+    required List<DiskDto> selectedDisks,
+  }) {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    return adapter.createPool(
+      name: name.trim(),
+      vdevType: profile.rpcVdevType,
+      diskNames: selectedDisks.map((d) => d.name).toList(),
+    );
+  }
+
+  Stream<TrueNasJobProgress> wipeDisk(String diskName) {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    return adapter.wipeDisk(diskName);
+  }
+
+  Future<NasUserDto> createFamilyMember({
+    required String username,
+    required String fullName,
+    required String password,
+  }) async {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    return adapter.createFamilyUser(
+      username: username.trim().toLowerCase(),
+      fullName: fullName.trim(),
+      password: password,
+    );
+  }
+
+  /// Runs the 4-in-1 Shared Space wizard and yields user-friendly progress updates.
+  Stream<TrueNasJobProgress> createSharedSpace(ShareSpaceRequest req) async* {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+
+    yield TrueNasJobProgress(
+      jobId: 1,
+      method: 'pool.dataset.create',
+      state: 'RUNNING',
+      percent: 15,
+      description: 'Creating dataset "${req.fullDatasetName}"...',
+    );
+    final createdDs = await adapter.createDataset(
+      fullName: req.fullDatasetName,
+      comments: req.managedComment,
+      quotaBytes: req.quotaBytes,
+    );
+    final targetPath =
+        createdDs.mountpoint.isNotEmpty ? createdDs.mountpoint : req.mountpoint;
+
+    yield const TrueNasJobProgress(
+      jobId: 2,
+      method: 'filesystem.setacl',
+      state: 'RUNNING',
+      percent: 45,
+      description: 'Applying Family Permission Matrix (NFSv4 ACL)...',
+    );
+    final dacl = shareSpaceUseCase.aclCompiler.compileNfs4Dacl(req.accessByUid);
+    await for (final aclProgress in adapter.setFilesystemAcl(
+      path: targetPath,
+      dacl: dacl,
+    )) {
+      if (aclProgress.isFailed) {
+        throw TrueNasConnectionException(
+          'ACL update failed: ${aclProgress.error ?? aclProgress.state}',
+        );
+      }
+    }
+
+    yield TrueNasJobProgress(
+      jobId: 3,
+      method: 'sharing.smb.create',
+      state: 'RUNNING',
+      percent: 70,
+      description: 'Publishing SMB folder "${req.spaceName.trim()}"...',
+    );
+    await adapter.createSmbShare(
+      name: req.spaceName.trim(),
+      path: targetPath,
+      comment: req.managedComment,
+    );
+
+    yield const TrueNasJobProgress(
+      jobId: 4,
+      method: 'service.start',
+      state: 'RUNNING',
+      percent: 85,
+      description: 'Ensuring Windows/Mac file sharing service is running...',
+    );
+    await adapter.ensureSmbServiceRunning();
+
+    if (req.enableDailySnapshots) {
+      yield const TrueNasJobProgress(
+        jobId: 5,
+        method: 'pool.snapshottask.create',
+        state: 'RUNNING',
+        percent: 95,
+        description: 'Enabling daily Time-Machine snapshots...',
+      );
+      await adapter.createDailySnapshotTask(
+        dataset: req.fullDatasetName,
+        retentionDays: req.snapshotRetentionDays,
+      );
+    }
+
+    yield TrueNasJobProgress(
+      jobId: 5,
+      method: 'share_space.create',
+      state: 'SUCCESS',
+      percent: 100,
+      description: 'Shared space "${req.spaceName.trim()}" is ready to use!',
+    );
+  }
+
+  /// Updates the Family Permission Matrix on a non-read-only Shared Space.
+  ///
+  /// Re-fetches the live ACL immediately before writing so concurrent edits or
+  /// non-family app/service ACEs (e.g. `USER/GROUP 568 apps`) are never
+  /// silently overwritten.
+  Stream<TrueNasJobProgress> updateSpacePermissions({
+    required DatasetSpaceSummary space,
+    required Map<int, FamilyAccessLevel> accessByUid,
+    bool recursive = true,
+  }) async* {
+    final adapter = _adapter;
+    final endpoint = _activeEndpoint;
+    if (adapter == null || endpoint == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    if (space.guardrail.isReadOnly) {
+      throw StateError(
+        'Refused to modify read-only protected space "${space.dataset.name}".',
+      );
+    }
+
+    // Re-read live ACL & re-evaluate guardrails right before writing to guard
+    // against concurrent external changes or newly added app/service ACLs.
+    final liveAcl = space.dataset.mountpoint.isNotEmpty
+        ? await adapter.fetchAcl(space.dataset.mountpoint)
+        : space.acl;
+    final managedFamilyUids = <int>{
+      ...space.familyAccess.keys,
+      ...accessByUid.keys,
+    };
+    if (liveAcl != null) {
+      final liveGuard = guardrailEvaluator.evaluateDataset(
+        dataset: space.dataset,
+        acl: liveAcl,
+        smbShare: space.smbShare,
+        baseWebUiUri: endpoint.nativeWebUiUri,
+        familyUserUids: managedFamilyUids,
+      );
+      if (liveGuard.isReadOnly) {
+        throw StateError(
+          'ACL on "${space.dataset.name}" changed externally and is now read-only protected: ${liveGuard.reasons.join('; ')}',
+        );
+      }
+    }
+
+    final dacl = shareSpaceUseCase.aclCompiler.compileNfs4Dacl(
+      accessByUid,
+      existingAcl: liveAcl ?? space.acl,
+      managedFamilyUids: managedFamilyUids,
+    );
+    yield* adapter.setFilesystemAcl(
+      path: space.dataset.mountpoint,
+      dacl: dacl,
+      recursive: recursive,
+    );
+  }
+
+  Future<void> updateFamilyUserPassword({
+    required int userId,
+    required String newPassword,
+  }) async {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    await adapter.updateFamilyUserPassword(
+      userId: userId,
+      newPassword: newPassword,
+    );
+  }
+
+  Future<void> deleteFamilyUser(int userId) async {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    await adapter.deleteFamilyUser(userId);
+  }
+
+  /// Safely deletes a PoolDeck-managed space or Time Machine temporary recovery
+  /// clone without leaving orphaned ZFS datasets or dangling snapshot tasks:
+  /// 1. Cleans up automatic `pool.snapshottask` schedules targeting this dataset
+  /// 2. Unpublishes attached SMB shares (required by TrueNAS before dataset destroy)
+  /// 3. Destroys the dataset with `recursive: true` so child Time-Machine
+  ///    snapshots never abort deletion mid-way.
+  Future<void> deleteManagedSpace(DatasetSpaceSummary space) async {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    if (!shareSpaceUseCase.canSafelyDeleteSpace(space)) {
+      throw StateError(
+        'Refused to delete external non-PoolDeck dataset "${space.dataset.id}".',
+      );
+    }
+    try {
+      final tasks = await adapter.fetchSnapshotTasks();
+      for (final task in tasks) {
+        if (task.dataset == space.dataset.id) {
+          await adapter.deleteSnapshotTask(task.id);
+        }
+      }
+    } catch (_) {
+      // Proceed even if snapshot task inspection is unsupported.
+    }
+    for (final share in space.smbShares) {
+      await adapter.deleteSmbShare(share.id);
+    }
+    await adapter.deleteDataset(space.dataset.id, recursive: true);
+  }
+
+  // --- M3 Time Machine Snapshots & Faulty Disk Replacement ---
+
+  Future<SnapshotTimeMachineState> fetchDatasetTimeMachine(
+    String dataset, {
+    int snapshotLimit = 100,
+  }) async {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    final results = await Future.wait<dynamic>([
+      adapter.fetchSnapshots(dataset: dataset, limit: snapshotLimit),
+      adapter.fetchSnapshotTasks(),
+    ]);
+    final snapshots = results[0] as List<SnapshotDto>;
+    final allTasks = results[1] as List<SnapshotTaskDto>;
+    final resolved = timeMachineUseCase.resolveTasksForDataset(
+      dataset: dataset,
+      allTasks: allTasks,
+    );
+    return SnapshotTimeMachineState(
+      dataset: dataset,
+      snapshots: snapshots,
+      tasks: resolved.directTasks,
+      inheritedTasks: resolved.inheritedTasks,
+      activePreset: timeMachineUseCase.detectActivePreset(
+        resolved.directTasks,
+        inheritedTasks: resolved.inheritedTasks,
+      ),
+    );
+  }
+
+  Future<SnapshotDto> createManualSnapshot({
+    required String dataset,
+    required String name,
+  }) async {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    return adapter.createManualSnapshot(dataset: dataset, name: name);
+  }
+
+  Future<void> applyTimeMachinePreset({
+    required String dataset,
+    required TimeMachinePreset preset,
+    required List<SnapshotTaskDto> existingTasks,
+  }) async {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    // v0.5 atomic ordering: create replacement snapshot schedules FIRST before
+    // deleting old tasks so a mid-flight network error never leaves a dataset
+    // completely unprotected with 0 snapshot schedules.
+    for (final spec in timeMachineUseCase.specsForPreset(preset)) {
+      await adapter.createScheduledSnapshotTask(
+        dataset: dataset,
+        lifetimeValue: spec.lifetimeValue,
+        lifetimeUnit: spec.lifetimeUnit,
+        schedule: spec.schedule,
+      );
+    }
+    for (final task in existingTasks) {
+      await adapter.deleteSnapshotTask(task.id);
+    }
+  }
+
+  Future<String> cloneSnapshotToRecoverySpace({
+    required SnapshotDto snapshot,
+    required String targetDataset,
+    String? recoveryShareName,
+  }) async {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    await adapter.cloneSnapshot(
+      snapshotId: snapshot.id,
+      destinationDataset: targetDataset,
+    );
+    if (recoveryShareName != null && recoveryShareName.trim().isNotEmpty) {
+      await adapter.createSmbShare(
+        name: recoveryShareName.trim(),
+        path: '/mnt/$targetDataset',
+        comment: '[PoolDeck] Temporary snapshot recovery folder',
+      );
+      await adapter.ensureSmbServiceRunning();
+    }
+    return targetDataset;
+  }
+
+  Future<void> rollbackSnapshot({
+    required String snapshotId,
+    bool force = true,
+  }) async {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    await adapter.rollbackSnapshot(snapshotId: snapshotId, force: force);
+  }
+
+  Future<void> deleteSnapshot(String snapshotId) async {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    await adapter.deleteSnapshot(snapshotId);
+  }
+
+  Future<void> offlinePoolDisk({
+    required int poolId,
+    required String label,
+  }) async {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    await adapter.offlinePoolDisk(poolId: poolId, label: label);
+  }
+
+  Stream<TrueNasJobProgress> replacePoolDisk({
+    required int poolId,
+    required String label,
+    required String newDiskIdentifier,
+    bool force = false,
+  }) {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    return adapter.replacePoolDisk(
+      poolId: poolId,
+      label: label,
+      newDiskIdentifier: newDiskIdentifier,
+      force: force,
+    );
+  }
+
+  // --- M4 Docker Apps Engine, Curated Templates & Tailscale Remote Endpoint ---
+
+  Stream<TrueNasJobProgress> configureAppsPool(String poolName) {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    return adapter.configureAppsPool(poolName);
+  }
+
+  /// App-Space Storage Access Contract: non-destructively grants a curated
+  /// non-root container's service UID/GID (e.g. Syncthing `apps` 568:568)
+  /// inherited NFSv4 `MODIFY` access to a mounted shared space while preserving
+  /// 100% of existing family and system ACEs.
+  Future<void> grantServiceUidAccessToSpace({
+    required String mountPath,
+    required int uid,
+    int? gid,
+  }) async {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    final normalized = DatasetWritePolicy.normalizeMountPath(mountPath);
+    if (!DatasetWritePolicy.isSafeMntPath(normalized)) {
+      throw ProtectedDatasetAclException(
+        path: normalized,
+        message:
+            'Blocked automatic filesystem.setacl on invalid mount path "$normalized".',
+      );
+    }
+    // Defense-in-depth Layer 1: enforce DatasetWritePolicy against live snapshot.
+    DatasetWritePolicy.assertAclPathsAllowed(
+      paths: [normalized],
+      datasets: _lastDatasetSummaries,
+    );
+
+    final liveAcl = await adapter.fetchAcl(normalized);
+    if (liveAcl == null) return;
+    final aclTypeUpper = liveAcl.aclType.toUpperCase();
+    if (aclTypeUpper != 'NFS4') {
+      throw ProtectedDatasetAclException(
+        path: normalized,
+        message:
+            'Blocked automatic filesystem.setacl on non-NFSv4 ($aclTypeUpper) dataset "$normalized".',
+      );
+    }
+    // Defense-in-depth Layer 2: even without a cached snapshot, refuse to touch
+    // any live ACL containing explicit DENY ACEs or external directory UIDs.
+    final hasDangerousComplexAce = liveAcl.entries.any(
+      (e) =>
+          e.type.toUpperCase() == 'DENY' ||
+          (e.id != null && e.id! >= 100000) ||
+          ((e.who ?? '').contains('\\')),
+    );
+    if (hasDangerousComplexAce) {
+      throw ProtectedDatasetAclException(
+        path: normalized,
+        message:
+            'Blocked automatic filesystem.setacl on "$normalized": complex native ACL (DENY / directory identity) detected.',
+      );
+    }
+
+    final effectiveGid = gid ?? uid;
+    final hasUidAce = liveAcl.entries.any(
+      (e) =>
+          e.tag.toUpperCase() == 'USER' &&
+          e.id == uid &&
+          e.type.toUpperCase() == 'ALLOW',
+    );
+    final hasGidAce = liveAcl.entries.any(
+      (e) =>
+          e.tag.toUpperCase() == 'GROUP' &&
+          e.id == effectiveGid &&
+          e.type.toUpperCase() == 'ALLOW',
+    );
+    if (hasUidAce && hasGidAce) return;
+
+    final merged = liveAcl.entries.map((e) => e.toSetAclEntry()).toList();
+    if (!hasUidAce) {
+      merged.add({
+        'tag': 'USER',
+        'id': uid,
+        'perms': {'BASIC': 'MODIFY'},
+        'flags': {'BASIC': 'INHERIT'},
+        'type': 'ALLOW',
+      });
+    }
+    if (!hasGidAce) {
+      merged.add({
+        'tag': 'GROUP',
+        'id': effectiveGid,
+        'perms': {'BASIC': 'MODIFY'},
+        'flags': {'BASIC': 'INHERIT'},
+        'type': 'ALLOW',
+      });
+    }
+
+    await for (final progress in adapter.setFilesystemAcl(
+      path: normalized,
+      dacl: merged,
+      aclType: 'NFS4',
+      recursive: true,
+    )) {
+      if (progress.isFailed) {
+        throw TrueNasConnectionException(
+          'Failed to grant app UID $uid access to "$normalized": '
+          '${progress.error ?? progress.state}',
+        );
+      }
+    }
+  }
+
+  Stream<TrueNasJobProgress> deployCustomComposeApp({
+    required String appName,
+    required String composeYaml,
+    String? grantServiceUidMountPath,
+    List<String> grantAclMountPaths = const [],
+    int? serviceRunAsUid,
+    int? serviceRunAsGid,
+  }) async* {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    final allAclPaths = <String>{
+      if (grantServiceUidMountPath != null &&
+          grantServiceUidMountPath.startsWith('/mnt/'))
+        grantServiceUidMountPath,
+      for (final p in grantAclMountPaths)
+        if (p.trim().startsWith('/mnt/')) p.trim(),
+    };
+    final effectiveUid = serviceRunAsUid ?? (grantAclMountPaths.isNotEmpty ? 568 : null);
+    if (effectiveUid != null && allAclPaths.isNotEmpty) {
+      for (final p in allAclPaths) {
+        yield TrueNasJobProgress(
+          jobId: 0,
+          method: 'filesystem.setacl',
+          state: 'RUNNING',
+          percent: 15,
+          description:
+              'Granting app service account (UID $effectiveUid) access to $p...',
+        );
+        await grantServiceUidAccessToSpace(
+          mountPath: p,
+          uid: effectiveUid,
+          gid: serviceRunAsGid ?? effectiveUid,
+        );
+      }
+    }
+    yield* adapter.createCustomComposeApp(
+      appName: appName,
+      composeYaml: composeYaml,
+    );
+  }
+
+  Stream<TrueNasJobProgress> startApp(String appName) {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    return adapter.startApp(appName);
+  }
+
+  Stream<TrueNasJobProgress> stopApp(String appName) {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    return adapter.stopApp(appName);
+  }
+
+  Stream<TrueNasJobProgress> redeployApp(String appName) {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    return adapter.redeployApp(appName);
+  }
+
+  Stream<TrueNasJobProgress> upgradeApp(String appName) {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    return adapter.upgradeApp(appName);
+  }
+
+  Future<List<String>> fetchAppContainerIds(String appName) async {
+    final adapter = _adapter;
+    if (adapter == null) return const [];
+    return adapter.fetchAppContainerIds(appName);
+  }
+
+  // --- v0.6 Official TrueNAS Catalog, Full App Lifecycle & Container Logs ---
+
+  Future<List<String>> fetchAppCategories() async {
+    final adapter = _adapter;
+    if (adapter == null) return const [];
+    return adapter.fetchAppCategories();
+  }
+
+  Future<List<CatalogAppSummaryDto>> fetchCatalogApps() async {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    return adapter.fetchCatalogApps();
+  }
+
+  Future<CatalogAppDetailsDto> fetchCatalogAppDetails({
+    required String appName,
+    String train = 'stable',
+  }) async {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    return adapter.fetchCatalogAppDetails(appName: appName, train: train);
+  }
+
+  Stream<TrueNasJobProgress> syncOfficialCatalog() {
+    final adapter = _adapter;
+    if (adapter == null) {
+      return Stream.error(
+        const TrueNasConnectionException('Not connected to TrueNAS.'),
+      );
+    }
+    return adapter.syncCatalog();
+  }
+
+  Future<Map<String, dynamic>> fetchAppGpuChoices() async {
+    final adapter = _adapter;
+    if (adapter == null) return const {};
+    return adapter.fetchAppGpuChoices();
+  }
+
+  /// Installs an official TrueNAS Catalog app, automatically granting non-root
+  /// `apps` (`UID 568`) inherited NFSv4 access to any mounted PoolDeck spaces.
+  Stream<TrueNasJobProgress> installCatalogApp({
+    required String appName,
+    required String catalogApp,
+    String train = 'stable',
+    String version = 'latest',
+    required Map<String, dynamic> values,
+    List<String> grantAclMountPaths = const [],
+  }) async* {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    for (final rawPath in grantAclMountPaths) {
+      final path = rawPath.trim();
+      if (!path.startsWith('/mnt/')) continue;
+      yield TrueNasJobProgress(
+        jobId: 0,
+        method: 'filesystem.setacl',
+        state: 'RUNNING',
+        percent: 12,
+        description:
+            'Granting app service account (UID 568) access to $path...',
+      );
+      await grantServiceUidAccessToSpace(mountPath: path, uid: 568, gid: 568);
+    }
+    yield* adapter.createCatalogApp(
+      appName: appName,
+      catalogApp: catalogApp,
+      train: train,
+      version: version,
+      values: values,
+    );
+  }
+
+  Future<AppUpgradeSummaryDto?> fetchAppUpgradeSummary(
+    String appName, {
+    String appVersion = 'latest',
+  }) async {
+    final adapter = _adapter;
+    if (adapter == null) return null;
+    return adapter.fetchAppUpgradeSummary(appName, appVersion: appVersion);
+  }
+
+  Future<List<String>> fetchAppRollbackVersions(String appName) async {
+    final adapter = _adapter;
+    if (adapter == null) return const [];
+    return adapter.fetchAppRollbackVersions(appName);
+  }
+
+  Stream<TrueNasJobProgress> rollbackApp({
+    required String appName,
+    required String appVersion,
+    bool rollbackSnapshot = true,
+  }) {
+    final adapter = _adapter;
+    if (adapter == null) {
+      return Stream.error(
+        const TrueNasConnectionException('Not connected to TrueNAS.'),
+      );
+    }
+    return adapter.rollbackApp(
+      appName: appName,
+      appVersion: appVersion,
+      rollbackSnapshot: rollbackSnapshot,
+    );
+  }
+
+  Stream<TrueNasJobProgress> convertAppToCustom(String appName) {
+    final adapter = _adapter;
+    if (adapter == null) {
+      return Stream.error(
+        const TrueNasConnectionException('Not connected to TrueNAS.'),
+      );
+    }
+    return adapter.convertAppToCustom(appName);
+  }
+
+  Future<List<OutdatedAppImageDto>> fetchOutdatedAppImages(
+    String appName,
+  ) async {
+    final adapter = _adapter;
+    if (adapter == null) return const [];
+    return adapter.fetchOutdatedAppImages(appName);
+  }
+
+  Stream<TrueNasJobProgress> pullAppImagesAndRedeploy(
+    String appName, {
+    bool redeploy = true,
+  }) {
+    final adapter = _adapter;
+    if (adapter == null) {
+      return Stream.error(
+        const TrueNasConnectionException('Not connected to TrueNAS.'),
+      );
+    }
+    return adapter.pullAppImages(appName, redeploy: redeploy);
+  }
+
+  Future<List<ContainerInfoDto>> fetchAppContainers(String appName) async {
+    final adapter = _adapter;
+    if (adapter == null) return const [];
+    return adapter.fetchAppContainers(appName);
+  }
+
+  Stream<ContainerLogLineDto> subscribeContainerLogs({
+    required String appName,
+    required String containerId,
+    int tailLines = 200,
+  }) {
+    final adapter = _adapter;
+    if (adapter == null) {
+      return Stream.error(
+        const TrueNasConnectionException('Not connected to TrueNAS.'),
+      );
+    }
+    return adapter.subscribeContainerLogs(
+      appName: appName,
+      containerId: containerId,
+      tailLines: tailLines,
+    );
+  }
+
+  Stream<TrueNasJobProgress> deleteApp(
+    String appName, {
+    bool removeImages = false,
+  }) {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    return adapter.deleteApp(appName, removeImages: removeImages);
+  }
+
+  /// Saves a Tailscale MagicDNS / encrypted remote endpoint onto the active
+  /// profile so PoolDeck automatically fails over from LAN to Remote outside home.
+  Future<NasServerProfile?> updateActiveRemoteEndpoint({
+    required String remoteHost,
+    int remotePort = 443,
+  }) async {
+    final profile = _activeProfile;
+    if (profile == null) return null;
+    final updated = profile.copyWith(
+      remoteHost: remoteHost.trim(),
+      remotePort: remotePort,
+    );
+    _activeProfile = updated;
+    if (!updated.isDemo) {
+      await vaultService.saveProfile(updated);
+    }
+    return updated;
+  }
+
+  // --- v0.2 Official Config Backup Vault, Declarative Audit & Local Notes ---
+
+  /// Downloads an official TrueNAS configuration archive (`config.save` via
+  /// `core.download`) using TOFU-pinned HTTPS/HTTP and saves it into
+  /// [ConfigVaultService] with SHA-256 verification.
+  Future<OfficialConfigBackupRecord> downloadOfficialConfigBackup({
+    required DashboardSnapshot currentSnapshot,
+    bool includeSecretSeed = true,
+    bool includePoolKeys = true,
+    String note = '',
+  }) async {
+    final adapter = _adapter;
+    final profile = _activeProfile;
+    final endpoint = _activeEndpoint;
+    if (adapter == null || profile == null || endpoint == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    if (_accessMode == SessionAccessMode.serverReadOnly) {
+      throw const TrueNasAuthException(
+        'TrueNAS restricts config.save archive downloads to Full Admin accounts because backups can include encryption keys and secret seeds.',
+      );
+    }
+    if (_accessMode == SessionAccessMode.clientReadOnly) {
+      throw const ReadOnlySessionException('core.download(config.save)');
+    }
+
+    final ts = DateTime.now();
+    String two(int n) => n.toString().padLeft(2, '0');
+    final stamp =
+        '${ts.year}${two(ts.month)}${two(ts.day)}-${two(ts.hour)}${two(ts.minute)}';
+    final safeHost = currentSnapshot.systemInfo.hostname
+        .replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    final ext = (includeSecretSeed || includePoolKeys) ? 'tar' : 'db';
+    final filename = '$safeHost-${currentSnapshot.systemInfo.version}-$stamp.$ext';
+
+    final ticket = await adapter.requestOfficialConfigBackupDownload(
+      filename: filename,
+      includeSecretSeed: includeSecretSeed,
+      includePoolKeys: includePoolKeys,
+    );
+
+    // Wait up to 30 seconds for buffered config.save job to finish cleanly before HTTP GET.
+    var jobSucceeded = false;
+    for (var i = 0; i < 120; i++) {
+      final jobs = await rpcClient.call('core.get_jobs', [
+        [
+          ['id', '=', ticket.jobId],
+        ],
+      ]);
+      if (jobs is List && jobs.isNotEmpty && jobs.first is Map) {
+        final state =
+            (jobs.first as Map)['state']?.toString().toUpperCase() ?? '';
+        if (state == 'SUCCESS') {
+          jobSucceeded = true;
+          break;
+        }
+        if (state == 'FAILED' || state == 'ABORTED') {
+          throw TrueNasConnectionException(
+            'TrueNAS config.save job failed: ${(jobs.first as Map)['error']}',
+          );
+        }
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    if (!jobSucceeded) {
+      throw TrueNasConnectionException(
+        'Timed out waiting for TrueNAS config.save job (${ticket.jobId}) to complete.',
+      );
+    }
+
+    final downloadUri = endpoint.nativeWebUiUri.resolve(ticket.downloadPath);
+    final serverKey = TofuCertVerifier.serverKeyFor(endpoint.wsUri);
+    final pinnedFp =
+        profile.useTls ? await vaultService.getPinnedFingerprint(serverKey) : null;
+
+    TofuCertificateInfo? rejectedCert;
+    final httpClient = profile.useTls
+        ? rpcClient.certVerifier.createHttpClient(
+            pinnedFingerprint: pinnedFp,
+            connectionTimeout: const Duration(seconds: 20),
+            onRejected: (info) => rejectedCert = info,
+          )
+        : (HttpClient()..connectionTimeout = const Duration(seconds: 20));
+
+    try {
+      final req = await httpClient.getUrl(downloadUri);
+      final resp = await req.close();
+      if (resp.statusCode != HttpStatus.ok) {
+        throw TrueNasConnectionException(
+          'Config backup download HTTP ${resp.statusCode} for $downloadUri',
+        );
+      }
+      final bytes = <int>[];
+      await for (final chunk in resp) {
+        bytes.addAll(chunk);
+      }
+      if (bytes.isEmpty) {
+        throw const TrueNasConnectionException(
+          'Downloaded TrueNAS config backup was empty.',
+        );
+      }
+      return await configVaultService.saveOfficialBackupBytes(
+        serverId: profile.id,
+        hostname: currentSnapshot.systemInfo.hostname,
+        truenasVersion: currentSnapshot.systemInfo.version,
+        filename: filename,
+        bytes: bytes,
+        includesSecretSeed: includeSecretSeed,
+        includesPoolKeys: includePoolKeys,
+        note: note,
+      );
+    } on HandshakeException catch (e) {
+      if (rejectedCert != null) {
+        if (pinnedFp == null || pinnedFp.isEmpty) {
+          throw UntrustedCertificateException(
+            rejectedCert!,
+            wsUri: endpoint.wsUri,
+          );
+        }
+        throw CertificateMismatchException(
+          certificate: rejectedCert!,
+          expectedFingerprint: pinnedFp,
+          wsUri: endpoint.wsUri,
+        );
+      }
+      throw TrueNasConnectionException(
+        'TLS handshake failed downloading config backup from ${downloadUri.host}: ${e.message}',
+        cause: e,
+      );
+    } finally {
+      httpClient.close(force: true);
+    }
+  }
+
+  Future<List<FileEntryDto>> listDirectory(String path, {int limit = 250}) {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected.');
+    }
+    return adapter.listDirectory(path, limit: limit);
+  }
+
+  static bool isWithinRootBoundary({
+    required String targetPath,
+    required String rootBoundary,
+  }) {
+    var root = rootBoundary.trim();
+    if (root.endsWith('/') && root.length > 1) {
+      root = root.substring(0, root.length - 1);
+    }
+    final target = targetPath.trim();
+    if (!root.startsWith('/mnt/') || !target.startsWith('/mnt/')) return false;
+    if (target.contains('..') || target.contains('\x00')) return false;
+    return target == root || target.startsWith('$root/');
+  }
+
+  /// Downloads a single file under `/mnt/` via `core.download('filesystem.get')`
+  /// over TOFU-pinned HTTPS/HTTP. Permitted in both Read-Only and Full Admin modes.
+  Future<Uint8List> downloadSpaceFileBytes({
+    required String remotePath,
+    required String filename,
+    required String rootBoundary,
+    int maxBytes = 50 * 1024 * 1024,
+  }) async {
+    final adapter = _adapter;
+    final profile = _activeProfile;
+    final endpoint = _activeEndpoint;
+    if (adapter == null || profile == null || endpoint == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    if (!isWithinRootBoundary(
+      targetPath: remotePath,
+      rootBoundary: rootBoundary,
+    )) {
+      throw const TrueNasConnectionException(
+        'File download path violates space directory boundary.',
+      );
+    }
+
+    final ticket = await adapter.requestFileDownload(
+      path: remotePath,
+      filename: filename,
+    );
+
+    final downloadUri = endpoint.nativeWebUiUri.resolve(ticket.downloadPath);
+    final serverKey = TofuCertVerifier.serverKeyFor(endpoint.wsUri);
+    final pinnedFp =
+        profile.useTls ? await vaultService.getPinnedFingerprint(serverKey) : null;
+
+    TofuCertificateInfo? rejectedCert;
+    final httpClient = profile.useTls
+        ? rpcClient.certVerifier.createHttpClient(
+            pinnedFingerprint: pinnedFp,
+            connectionTimeout: const Duration(seconds: 20),
+            onRejected: (info) => rejectedCert = info,
+          )
+        : (HttpClient()..connectionTimeout = const Duration(seconds: 20));
+
+    try {
+      final req = await httpClient.getUrl(downloadUri);
+      final resp = await req.close();
+      if (resp.statusCode != HttpStatus.ok) {
+        throw TrueNasConnectionException(
+          'File download HTTP ${resp.statusCode} for $filename',
+        );
+      }
+      final builder = BytesBuilder(copy: false);
+      var total = 0;
+      await for (final chunk in resp) {
+        total += chunk.length;
+        if (total > maxBytes) {
+          throw TrueNasConnectionException(
+            'File exceeds the ${(maxBytes / (1024 * 1024)).round()} MB inline limit.',
+          );
+        }
+        builder.add(chunk);
+      }
+      return builder.takeBytes();
+    } on HandshakeException catch (e) {
+      if (rejectedCert != null) {
+        if (pinnedFp == null || pinnedFp.isEmpty) {
+          throw UntrustedCertificateException(
+            rejectedCert!,
+            wsUri: endpoint.wsUri,
+          );
+        }
+        throw CertificateMismatchException(
+          certificate: rejectedCert!,
+          expectedFingerprint: pinnedFp,
+          wsUri: endpoint.wsUri,
+        );
+      }
+      throw TrueNasConnectionException(
+        'TLS handshake failed downloading $filename: ${e.message}',
+        cause: e,
+      );
+    } finally {
+      httpClient.close(force: true);
+    }
+  }
+
+  /// Creates a subdirectory inside an editable Shared Space via `filesystem.mkdir`
+  /// (`raise_chmod_error: false` for NFSv4 RESTRICTED datasets).
+  Future<void> mkdirInSpace({
+    required String parentPath,
+    required String folderName,
+    required String rootBoundary,
+  }) async {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    if (isReadOnlySession) {
+      throw const ReadOnlySessionException('filesystem.mkdir');
+    }
+    final cleanName = folderName.trim();
+    if (cleanName.isEmpty ||
+        cleanName == '.' ||
+        cleanName == '..' ||
+        cleanName.contains('/') ||
+        cleanName.contains(r'\') ||
+        cleanName.contains('\x00')) {
+      throw const TrueNasConnectionException(
+        'Folder name cannot be empty or contain path separators.',
+      );
+    }
+    final normParent = parentPath.endsWith('/') && parentPath.length > 1
+        ? parentPath.substring(0, parentPath.length - 1)
+        : parentPath.trim();
+    final targetPath = '$normParent/$cleanName';
+    if (!isWithinRootBoundary(
+      targetPath: targetPath,
+      rootBoundary: rootBoundary,
+    )) {
+      throw const TrueNasConnectionException(
+        'Target directory violates space directory boundary.',
+      );
+    }
+    await adapter.mkdirPath(targetPath);
+  }
+
+  /// Uploads a single file (<= 50 MB) to an editable Shared Space via official
+  /// TrueNAS HTTP `POST /_upload` (`filesystem.put`) over TOFU-pinned HTTPS.
+  Future<void> uploadFileToSpace({
+    required String parentPath,
+    required String filename,
+    required Uint8List bytes,
+    required String rootBoundary,
+    int maxBytes = 50 * 1024 * 1024,
+  }) async {
+    final adapter = _adapter;
+    final profile = _activeProfile;
+    final endpoint = _activeEndpoint;
+    if (adapter == null || profile == null || endpoint == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    if (isReadOnlySession) {
+      throw const ReadOnlySessionException('filesystem.put');
+    }
+    if (bytes.length > maxBytes) {
+      throw TrueNasConnectionException(
+        'File exceeds the ${(maxBytes / (1024 * 1024)).round()} MB upload limit.',
+      );
+    }
+    final cleanName = filename.trim();
+    if (cleanName.isEmpty ||
+        cleanName == '.' ||
+        cleanName == '..' ||
+        cleanName.contains('/') ||
+        cleanName.contains(r'\') ||
+        cleanName.contains('\x00')) {
+      throw const TrueNasConnectionException(
+        'File name cannot be empty or contain path separators.',
+      );
+    }
+    final normParent = parentPath.endsWith('/') && parentPath.length > 1
+        ? parentPath.substring(0, parentPath.length - 1)
+        : parentPath.trim();
+    final targetPath = '$normParent/$cleanName';
+    if (!isWithinRootBoundary(
+      targetPath: targetPath,
+      rootBoundary: rootBoundary,
+    )) {
+      throw const TrueNasConnectionException(
+        'Upload destination violates space directory boundary.',
+      );
+    }
+
+    var bearerKey = _activeSessionApiKey ?? await vaultService.getApiKey(profile.id);
+    if ((bearerKey == null || bearerKey.isEmpty) && profile.isDemo) {
+      bearerKey = '1-demo-pooldeck-key';
+    }
+    if (bearerKey == null || bearerKey.isEmpty) {
+      // Session was unlocked from a Read-Only password login — provision a
+      // device API key cleanly over the authenticated Full Admin WebSocket.
+      final created = await rpcClient.call('api_key.create', [
+        {
+          'name': 'PoolDeck-Upload-${DateTime.now().millisecondsSinceEpoch}',
+          'username': _currentUser?.username ?? profile.username ?? 'truenas_admin',
+        },
+      ]);
+      if (created is Map && created['key'] != null) {
+        bearerKey = created['key'].toString();
+        _activeSessionApiKey = bearerKey;
+      }
+    }
+    if (bearerKey == null || bearerKey.isEmpty) {
+      throw const TrueNasAuthException(
+        'Uploading requires an authenticated Full Admin API key.',
+      );
+    }
+
+    final uploadUri = endpoint.nativeWebUiUri.resolve('/_upload');
+    final serverKey = TofuCertVerifier.serverKeyFor(endpoint.wsUri);
+    final pinnedFp =
+        profile.useTls ? await vaultService.getPinnedFingerprint(serverKey) : null;
+
+    TofuCertificateInfo? rejectedCert;
+    final httpClient = profile.useTls
+        ? rpcClient.certVerifier.createHttpClient(
+            pinnedFingerprint: pinnedFp,
+            connectionTimeout: const Duration(seconds: 30),
+            onRejected: (info) => rejectedCert = info,
+          )
+        : (HttpClient()..connectionTimeout = const Duration(seconds: 30));
+
+    final boundary = '----PoolDeckUpload${DateTime.now().microsecondsSinceEpoch}';
+    final metaJson = jsonEncode({
+      'method': 'filesystem.put',
+      'params': [targetPath, const <String, dynamic>{}],
+    });
+    final safeHeaderFile = cleanName.replaceAll('"', '_');
+    final bodyBuilder = BytesBuilder(copy: false)
+      ..add(utf8.encode('--$boundary\r\n'))
+      ..add(utf8.encode('Content-Disposition: form-data; name="data"\r\n\r\n'))
+      ..add(utf8.encode('$metaJson\r\n'))
+      ..add(utf8.encode('--$boundary\r\n'))
+      ..add(
+        utf8.encode(
+          'Content-Disposition: form-data; name="file"; filename="$safeHeaderFile"\r\n'
+          'Content-Type: application/octet-stream\r\n\r\n',
+        ),
+      )
+      ..add(bytes)
+      ..add(utf8.encode('\r\n--$boundary--\r\n'));
+
+    try {
+      final req = await httpClient.postUrl(uploadUri);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $bearerKey');
+      req.headers.set(
+        HttpHeaders.contentTypeHeader,
+        'multipart/form-data; boundary=$boundary',
+      );
+      req.add(bodyBuilder.takeBytes());
+      final resp = await req.close();
+      final respText = await utf8.decoder.bind(resp).join();
+      if (resp.statusCode != HttpStatus.ok) {
+        throw TrueNasConnectionException(
+          'Upload HTTP ${resp.statusCode}: $respText',
+        );
+      }
+      final parsed = jsonDecode(respText);
+      final jobId = parsed is Map ? (parsed['job_id'] as num?)?.toInt() : null;
+      if (jobId != null) {
+        for (var i = 0; i < 120; i++) {
+          final jobs = await rpcClient.call('core.get_jobs', [
+            [
+              ['id', '=', jobId],
+            ],
+          ]);
+          if (jobs is List && jobs.isNotEmpty && jobs.first is Map) {
+            final state =
+                (jobs.first as Map)['state']?.toString().toUpperCase() ?? '';
+            if (state == 'SUCCESS') return;
+            if (state == 'FAILED' || state == 'ABORTED') {
+              throw TrueNasConnectionException(
+                'TrueNAS upload job failed: ${(jobs.first as Map)['error']}',
+              );
+            }
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+        }
+        throw TrueNasConnectionException(
+          'Timed out waiting for TrueNAS upload job #$jobId.',
+        );
+      }
+    } on HandshakeException catch (e) {
+      if (rejectedCert != null) {
+        if (pinnedFp == null || pinnedFp.isEmpty) {
+          throw UntrustedCertificateException(
+            rejectedCert!,
+            wsUri: endpoint.wsUri,
+          );
+        }
+        throw CertificateMismatchException(
+          certificate: rejectedCert!,
+          expectedFingerprint: pinnedFp,
+          wsUri: endpoint.wsUri,
+        );
+      }
+      throw TrueNasConnectionException(
+        'TLS handshake failed uploading $cleanName: ${e.message}',
+        cause: e,
+      );
+    } finally {
+      httpClient.close(force: true);
+    }
+  }
+
+  ExecutionPlan buildPoolScrubPlan(PoolDto pool) {
+    return ExecutionPlan(
+      title: 'Start Storage Pool Scrub (${pool.name})',
+      summary:
+          'Starts an online ZFS Scrub check on pool "${pool.name}" to verify every data block checksum and automatically heal silent bit-rot using redundancy.',
+      steps: [
+        ExecutionStep(
+          plainTitle: 'Start online ZFS Scrub on pool "${pool.name}"',
+          rpcMethod: 'pool.scrub',
+          rpcParamsPreview: [pool.id, 'START'],
+        ),
+      ],
+      warnings: const [
+        'Scrub runs safely in the background without taking shares offline, though disk activity may increase temporarily.',
+      ],
+    );
+  }
+
+  Stream<TrueNasJobProgress> startPoolScrub(int poolId) {
+    final adapter = _adapter;
+    if (adapter == null) {
+      return Stream.error(const TrueNasConnectionException('Not connected.'));
+    }
+    return adapter.startPoolScrub(poolId);
+  }
+
+  ExecutionPlan buildRebootSystemPlan(String hostname) {
+    return ExecutionPlan(
+      title: 'Reboot TrueNAS Server ($hostname)',
+      summary:
+          'Gracefully stops shares and Docker apps, flushes ZFS caches, and restarts "$hostname".',
+      steps: const [
+        ExecutionStep(
+          plainTitle: 'Reboot TrueNAS server',
+          rpcMethod: 'system.reboot',
+          rpcParamsPreview: ['PoolDeck admin reboot'],
+          isDestructive: true,
+        ),
+      ],
+      warnings: const [
+        'All SMB file shares, apps, and active connections will drop for 1–3 minutes while TrueNAS restarts.',
+      ],
+    );
+  }
+
+  Future<void> rebootSystem() async {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected.');
+    }
+    await adapter.rebootSystem();
+  }
+
+  ExecutionPlan buildShutdownSystemPlan(String hostname) {
+    return ExecutionPlan(
+      title: 'Shut Down TrueNAS Server ($hostname)',
+      summary:
+          'Gracefully stops all services and powers off "$hostname". Physical access or Wake-on-LAN / IPMI will be required to turn it back on.',
+      steps: const [
+        ExecutionStep(
+          plainTitle: 'Power off TrueNAS server',
+          rpcMethod: 'system.shutdown',
+          rpcParamsPreview: ['PoolDeck admin shutdown'],
+          isDestructive: true,
+        ),
+      ],
+      warnings: const [
+        'Once powered off, PoolDeck cannot wake the NAS remotely unless you have IPMI / Wake-on-LAN.',
+      ],
+    );
+  }
+
+  Future<void> shutdownSystem() async {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected.');
+    }
+    await adapter.shutdownSystem();
+  }
+
+  Future<ConfigAuditSnapshot> captureAndSaveAuditSnapshot(
+    DashboardSnapshot snapshot,
+  ) async {
+    final audit = configAuditUseCase.captureSnapshot(
+      snapshot,
+      snapshotTasks: snapshot.snapshotTasks,
+      services: snapshot.services,
+    );
+    await configVaultService.saveAuditSnapshot(audit);
+    return audit;
+  }
+
+  Future<void> revokeActiveDeviceApiKey() async {
+    final adapter = _adapter;
+    final profile = _activeProfile;
+    final keyId = profile?.apiKeyId;
+    if (adapter == null ||
+        profile == null ||
+        keyId == null ||
+        profile.isDemo ||
+        isReadOnlySession) {
+      return;
+    }
+    try {
+      await adapter.revokeApiKey(keyId);
+    } catch (_) {
+      // Ignore if already revoked server-side.
+    }
+    await vaultService.deleteApiKey(profile.id);
+  }
+
+  Future<void> disconnect({bool revokeApiKey = false}) async {
+    if (revokeApiKey) {
+      await revokeActiveDeviceApiKey();
+    }
+    rpcClient.readOnlyEnforced = false;
+    await rpcClient.disconnect();
+    _adapter = null;
+    _activeProfile = null;
+    _activeEndpoint = null;
+    _lastDatasetSummaries = const [];
+    _currentUser = null;
+    _activeSessionApiKey = null;
+    _accessMode = SessionAccessMode.fullAdmin;
+  }
+}

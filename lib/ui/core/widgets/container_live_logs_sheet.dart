@@ -1,0 +1,331 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/ui/core/formatters.dart';
+import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
+import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:provider/provider.dart';
+
+/// Real-time TrueNAS container log viewer powered by `app.container_ids` and
+/// `core.subscribe('app.container_log_follow:...')`.
+///
+/// Always unsubscribes on dispose to guarantee zero dangling WebSocket streams.
+class ContainerLiveLogsSheet extends StatefulWidget {
+  const ContainerLiveLogsSheet({
+    super.key,
+    required this.appName,
+  });
+
+  final String appName;
+
+  static Future<void> show(
+    BuildContext context, {
+    required String appName,
+  }) {
+    return showPoolDeckActionSheet<void>(
+      context: context,
+      desktopWidth: 720,
+      builder: (_) => ContainerLiveLogsSheet(appName: appName),
+    );
+  }
+
+  @override
+  State<ContainerLiveLogsSheet> createState() => _ContainerLiveLogsSheetState();
+}
+
+class _ContainerLiveLogsSheetState extends State<ContainerLiveLogsSheet> {
+  static const int _maxLines = 1000;
+
+  final _filterCtrl = TextEditingController();
+  final _scrollCtrl = ScrollController();
+
+  List<ContainerInfoDto> _containers = const [];
+  String? _selectedContainerId;
+  bool _loadingContainers = true;
+  bool _autoScroll = true;
+  String? _error;
+  final List<ContainerLogLineDto> _lines = [];
+  StreamSubscription<ContainerLogLineDto>? _logSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadContainers();
+  }
+
+  @override
+  void dispose() {
+    _logSub?.cancel();
+    _logSub = null;
+    _filterCtrl.dispose();
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadContainers() async {
+    final vm = context.read<DashboardViewModel>();
+    setState(() {
+      _loadingContainers = true;
+      _error = null;
+    });
+    try {
+      final list = await vm.fetchAppContainers(widget.appName);
+      if (!mounted) return;
+      setState(() {
+        _containers = list;
+        _selectedContainerId = list.isNotEmpty ? list.first.id : null;
+        _loadingContainers = false;
+      });
+      if (_selectedContainerId != null) {
+        _subscribeTo(_selectedContainerId!);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e.toString();
+        _loadingContainers = false;
+      });
+    }
+  }
+
+  void _subscribeTo(String containerId) {
+    _logSub?.cancel();
+    _logSub = null;
+    setState(() {
+      _selectedContainerId = containerId;
+      _lines.clear();
+      _error = null;
+    });
+
+    final vm = context.read<DashboardViewModel>();
+    _logSub = vm
+        .subscribeContainerLogs(
+          appName: widget.appName,
+          containerId: containerId,
+          tailLines: 200,
+        )
+        .listen(
+      (line) {
+        if (!mounted) return;
+        setState(() {
+          _lines.add(line);
+          if (_lines.length > _maxLines) {
+            _lines.removeRange(0, _lines.length - _maxLines);
+          }
+        });
+        if (_autoScroll) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (_scrollCtrl.hasClients) {
+              _scrollCtrl.jumpTo(_scrollCtrl.position.maxScrollExtent);
+            }
+          });
+        }
+      },
+      onError: (Object err) {
+        if (!mounted) return;
+        setState(() => _error = err.toString());
+      },
+    );
+  }
+
+  List<ContainerLogLineDto> get _visibleLines {
+    final q = _filterCtrl.text.trim().toLowerCase();
+    if (q.isEmpty) return _lines;
+    return _lines
+        .where((l) => l.data.toLowerCase().contains(q))
+        .toList(growable: false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final vm = context.read<DashboardViewModel>();
+    final visible = _visibleLines;
+
+    return PoolDeckSheetScaffold(
+      title: isZh ? '${widget.appName} 实时日志' : '${widget.appName} Live Logs',
+      icon: Icons.terminal_rounded,
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_loadingContainers)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 28),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (_containers.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Text(
+                _error ??
+                    (isZh
+                        ? '当前未检测到正在运行的容器实例（请确认应用已启动）。'
+                        : 'No active container instances detected (ensure the app is running).'),
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            )
+          else ...[
+            if (_containers.length > 1) ...[
+              DropdownButtonFormField<String>(
+                key: const Key('live_logs_container_selector'),
+                initialValue: _selectedContainerId,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: isZh ? '选择容器实例' : 'Container Instance',
+                  border: const OutlineInputBorder(),
+                  isDense: true,
+                ),
+                items: _containers
+                    .map(
+                      (c) => DropdownMenuItem(
+                        value: c.id,
+                        child: Text(
+                          '${c.serviceName} (${c.state}) · ${c.id.length > 12 ? c.id.substring(0, 12) : c.id}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null && v != _selectedContainerId) {
+                    _subscribeTo(v);
+                  }
+                },
+              ),
+              const SizedBox(height: 10),
+            ],
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    key: const Key('live_logs_filter_input'),
+                    controller: _filterCtrl,
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                      hintText: isZh ? '按关键字筛选日志...' : 'Filter log lines...',
+                      isDense: true,
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                IconButton(
+                  key: const Key('live_logs_autoscroll_btn'),
+                  tooltip: _autoScroll
+                      ? (isZh ? '暂停自动滚动' : 'Pause auto-scroll')
+                      : (isZh ? '恢复自动滚动' : 'Resume auto-scroll'),
+                  icon: Icon(
+                    _autoScroll
+                        ? Icons.pause_circle_outline_rounded
+                        : Icons.play_circle_outline_rounded,
+                  ),
+                  onPressed: () => setState(() => _autoScroll = !_autoScroll),
+                ),
+                IconButton(
+                  key: const Key('live_logs_clear_btn'),
+                  tooltip: isZh ? '清空当前视图' : 'Clear view',
+                  icon: const Icon(Icons.cleaning_services_outlined),
+                  onPressed: () => setState(() => _lines.clear()),
+                ),
+                IconButton(
+                  key: const Key('live_logs_copy_btn'),
+                  tooltip: isZh ? '复制当前日志' : 'Copy visible logs',
+                  icon: const Icon(Icons.copy_rounded),
+                  onPressed: visible.isEmpty
+                      ? null
+                      : () {
+                          final text = visible.map((l) => l.data).join('\n');
+                          Clipboard.setData(ClipboardData(text: text));
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                isZh ? '已复制 ${visible.length} 行日志' : 'Copied ${visible.length} log lines',
+                              ),
+                            ),
+                          );
+                        },
+                ),
+              ],
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                style: TextStyle(
+                  color: context.semanticColors.critical,
+                  fontSize: 12,
+                ),
+              ),
+            ],
+            const SizedBox(height: 10),
+            Container(
+              key: const Key('live_logs_viewport'),
+              height: 320,
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFF14181F),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                ),
+              ),
+              child: visible.isEmpty
+                  ? Center(
+                      child: Text(
+                        isZh
+                            ? '正在等待容器输出日志流...'
+                            : 'Waiting for container log stream...',
+                        style: const TextStyle(
+                          color: Color(0xFF94A3B8),
+                          fontFamily: 'monospace',
+                          fontFamilyFallback: kPoolDeckMonoFontFallback,
+                          fontSize: 12,
+                        ),
+                      ),
+                    )
+                  : ListView.builder(
+                      controller: _scrollCtrl,
+                      itemCount: visible.length,
+                      itemBuilder: (_, idx) {
+                        final line = visible[idx];
+                        return SelectableText(
+                          line.data,
+                          style: const TextStyle(
+                            color: Color(0xFFE2E8F0),
+                            fontFamily: 'monospace',
+                            fontFamilyFallback: kPoolDeckMonoFontFallback,
+                            fontSize: 12,
+                            height: 1.4,
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        OutlinedButton.icon(
+          onPressed: () {
+            final base = vm.snapshot?.endpoint.nativeWebUiUri;
+            if (base != null) {
+              vm.openNativeWebUi(base.resolve('/ui/apps/installed/${widget.appName}'));
+            }
+          },
+          icon: const Icon(Icons.open_in_new_rounded, size: 16),
+          label: Text(isZh ? '在 TrueNAS 打开' : 'Open in TrueNAS'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(isZh ? '关闭' : 'Close'),
+        ),
+      ],
+    );
+  }
+}

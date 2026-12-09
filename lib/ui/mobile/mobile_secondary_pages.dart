@@ -1,0 +1,791 @@
+import 'dart:io';
+
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/data/models/server_profile.dart';
+import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
+import 'package:pooldeck/domain/use_cases/share_space_use_case.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/formatters.dart';
+import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/app_center_hub.dart';
+import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
+import 'package:pooldeck/ui/core/widgets/m2_wizards.dart';
+import 'package:pooldeck/ui/core/widgets/m3_wizards.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
+import 'package:pooldeck/ui/core/widgets/space_file_browser_sheet.dart';
+import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:provider/provider.dart';
+
+/// Dedicated Mobile Spaces view with quick Create Space, Family Member add,
+/// Shared-First / Tree toggle, Family Connection Cards, and BottomSheet Permissions.
+class MobileSpacesPage extends StatefulWidget {
+  const MobileSpacesPage({super.key});
+
+  @override
+  State<MobileSpacesPage> createState() => _MobileSpacesPageState();
+}
+
+class _MobileSpacesPageState extends State<MobileSpacesPage> {
+  bool _showAllTree = false;
+  final Set<String> _requestedAclIds = {};
+
+  void _scheduleLazyAclHydration(
+    DashboardViewModel vm,
+    List<DatasetSpaceSummary> visibleDatasets,
+  ) {
+    final pending = <String>[];
+    for (final space in visibleDatasets) {
+      if (space.acl == null &&
+          !space.dataset.locked &&
+          space.dataset.mountpoint.startsWith('/mnt/') &&
+          !_requestedAclIds.contains(space.dataset.id)) {
+        _requestedAclIds.add(space.dataset.id);
+        pending.add(space.dataset.id);
+        if (pending.length >= 6) break;
+      }
+    }
+    if (pending.isEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      for (final id in pending) {
+        vm.hydrateDatasetAcl(id);
+      }
+    });
+  }
+
+  void _openFamilyCard(
+    BuildContext context,
+    DashboardViewModel vm,
+    String shareName, {
+    DatasetSpaceSummary? space,
+  }) {
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final members = vm.snapshot?.familyMembers ?? const [];
+    String? suggestedUser;
+    if (space != null) {
+      for (final m in members) {
+        final lvl = space.familyAccess[m.uid];
+        if (lvl != null && lvl != FamilyAccessLevel.hidden) {
+          suggestedUser = m.username;
+          break;
+        }
+      }
+    }
+    suggestedUser ??= members.firstOrNull?.username;
+    final card = vm.buildFamilyConnectionCard(
+      shareName: shareName,
+      suggestedUsername: suggestedUser,
+      isChinese: isZh,
+    );
+    if (card == null) return;
+    showDialog<void>(
+      context: context,
+      builder: (_) => FamilyConnectionCardDialog(card: card),
+    );
+  }
+
+  Future<void> _deleteManagedSpace(
+    BuildContext context,
+    DashboardViewModel vm,
+    DatasetSpaceSummary space,
+    bool showTech,
+  ) async {
+    final plan = vm.shareSpaceUseCase.buildDeleteManagedSpacePlan(space);
+    final confirmTarget = space.smbShare?.name ?? space.dataset.name;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => DryRunPreviewDialog(
+        plan: plan,
+        initiallyExpanded: showTech,
+        confirmationTextTarget: confirmTarget,
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+    try {
+      await vm.deleteManagedSpace(space);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString())),
+        );
+      }
+    }
+  }
+
+  Future<void> _openMobilePermissionsSheet(
+    BuildContext context,
+    DashboardViewModel vm,
+    DatasetSpaceSummary space,
+    bool showTech,
+  ) async {
+    final familyMembers = vm.snapshot?.familyMembers ?? const [];
+    final draft = Map<int, FamilyAccessLevel>.from(space.familyAccess);
+
+    final shouldSave = await showModalBottomSheet<bool>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetCtx) {
+        final l10n = AppLocalizations.of(sheetCtx);
+        return StatefulBuilder(
+          builder: (sheetCtx, setSheetState) {
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${space.smbShare?.name ?? space.dataset.name} — ${l10n.familyMembersTitle}',
+                      style: Theme.of(sheetCtx)
+                          .textTheme
+                          .titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 14),
+                    FamilyPermissionMatrixEditor(
+                      familyMembers: familyMembers,
+                      accessByUid: draft,
+                      onChanged: (uid, level) =>
+                          setSheetState(() => draft[uid] = level),
+                    ),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed:
+                            (familyMembers.isEmpty || vm.isReadOnlySession)
+                                ? null
+                                : () => Navigator.of(sheetCtx).pop(true),
+                        child: Text(l10n.spaceSavePermissions),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    if (shouldSave != true || !context.mounted) return;
+    final plan = vm.shareSpaceUseCase.buildUpdatePermissionsPlan(
+      space: space,
+      accessByUid: draft,
+    );
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => DryRunPreviewDialog(
+        plan: plan,
+        initiallyExpanded: showTech,
+      ),
+    );
+    if (confirmed != true || !context.mounted) return;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => JobProgressDialog(
+        title: plan.title,
+        progressStream: vm.updateSpacePermissions(
+          space: space,
+          accessByUid: draft,
+        ),
+      ),
+    );
+    if (ok == true && context.mounted) {
+      await vm.refresh();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final vm = context.watch<DashboardViewModel>();
+    final prefs = context.watch<AppPreferencesViewModel>();
+    final snap = vm.snapshot;
+    final allDatasets = snap?.datasets ?? const <DatasetSpaceSummary>[];
+    final sharedDatasets =
+        allDatasets.where((d) => d.hasAnySmbShare).toList(growable: false);
+    final datasets = (_showAllTree || sharedDatasets.isEmpty)
+        ? allDatasets
+        : sharedDatasets;
+    _scheduleLazyAclHydration(vm, datasets);
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      children: [
+        Wrap(
+          spacing: 10,
+          runSpacing: 8,
+          children: [
+            FilledButton.icon(
+              key: const Key('mobile_create_space_btn'),
+              onPressed: vm.canCreateSharedSpace
+                  ? () async {
+                      final createdName =
+                          await CreateSpaceWizardDialog.show(context);
+                      if (createdName != null && context.mounted) {
+                        _openFamilyCard(context, vm, createdName);
+                      }
+                    }
+                  : null,
+              icon: const Icon(Icons.create_new_folder_rounded, size: 18),
+              label: Text(l10n.spaceCreateAction),
+            ),
+            OutlinedButton.icon(
+              key: const Key('mobile_add_family_btn'),
+              onPressed: vm.canManageFamilyMembers
+                  ? () => AddFamilyMemberDialog.show(context)
+                  : null,
+              icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+              label: Text(l10n.familyAddMemberAction),
+            ),
+            if ((snap?.familyMembers ?? const []).isNotEmpty)
+              OutlinedButton.icon(
+                key: const Key('mobile_manage_family_btn'),
+                onPressed: vm.canManageFamilyMembers
+                    ? () => ManageFamilyMembersDialog.show(context)
+                    : null,
+                icon: const Icon(Icons.manage_accounts_outlined, size: 18),
+                label: Text(
+                  Localizations.localeOf(context).languageCode == 'zh'
+                      ? '管理成员'
+                      : 'Manage Members',
+                ),
+              ),
+          ],
+        ),
+        if (allDatasets.length > sharedDatasets.length &&
+            sharedDatasets.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          SegmentedButton<bool>(
+            key: const Key('mobile_spaces_view_toggle'),
+            segments: [
+              ButtonSegment<bool>(
+                value: false,
+                label: Text(l10n.spacesViewSharedFirst),
+              ),
+              ButtonSegment<bool>(
+                value: true,
+                label: Text(l10n.spacesViewAllTree),
+              ),
+            ],
+            selected: {_showAllTree},
+            onSelectionChanged: (s) => setState(() => _showAllTree = s.first),
+          ),
+        ],
+        const SizedBox(height: 14),
+        for (final space in datasets) ...[
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          space.smbShare?.name ?? space.dataset.name,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      GuardrailBadge(assessment: space.guardrail),
+                    ],
+                  ),
+                  if (space.plainDescription.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      space.plainDescription,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                  const SizedBox(height: 6),
+                  Text(
+                    Localizations.localeOf(context).languageCode == 'zh'
+                        ? '已用 ${PoolDeckFormatters.formatBytes(space.dataset.usedBytes)} • ${space.dataset.mountpoint}'
+                        : '${PoolDeckFormatters.formatBytes(space.dataset.usedBytes)} used • ${space.dataset.mountpoint}',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                  ),
+                  if (prefs.showTechnicalDetails) ...[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        if (space.dataset.recordSize.isNotEmpty)
+                          Chip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text(
+                              'recordsize: ${space.dataset.recordSize}',
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontFamilyFallback: kPoolDeckMonoFontFallback,
+                                fontSize: 10.5,
+                              ),
+                            ),
+                          ),
+                        if (space.dataset.compression.isNotEmpty)
+                          Chip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text(
+                              'compression: ${space.dataset.compression}',
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontFamilyFallback: kPoolDeckMonoFontFallback,
+                                fontSize: 10.5,
+                              ),
+                            ),
+                          ),
+                        if (space.dataset.isEncrypted)
+                          Chip(
+                            visualDensity: VisualDensity.compact,
+                            label: Text(
+                              space.dataset.locked ? 'LOCKED' : 'ENCRYPTED',
+                              style: const TextStyle(
+                                fontFamily: 'monospace',
+                                fontFamilyFallback: kPoolDeckMonoFontFallback,
+                                fontSize: 10.5,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  if (space.guardrail.isReadOnly) ...[
+                    if (prefs.showTechnicalDetails &&
+                        space.guardrail.reasons.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          space.guardrail
+                              .localizedReasons(
+                                isZh: Localizations.localeOf(context)
+                                        .languageCode ==
+                                    'zh',
+                              )
+                              .join(' • '),
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if (!space.dataset.locked &&
+                            space.dataset.mountpoint.startsWith('/mnt/'))
+                          OutlinedButton.icon(
+                            key: Key(
+                              'mobile_browse_files_btn_${space.dataset.name}',
+                            ),
+                            onPressed: () => showPoolDeckActionSheet<void>(
+                              context: context,
+                              builder: (_) =>
+                                  SpaceFileBrowserSheet(space: space),
+                            ),
+                            icon: const Icon(
+                              Icons.folder_open_rounded,
+                              size: 16,
+                            ),
+                            label: Text(
+                              Localizations.localeOf(context).languageCode ==
+                                      'zh'
+                                  ? '浏览文件'
+                                  : 'Browse Files',
+                            ),
+                          ),
+                        OutlinedButton.icon(
+                          key: Key(
+                            'mobile_time_machine_btn_${space.dataset.name}',
+                          ),
+                          onPressed: () => showPoolDeckActionSheet<void>(
+                            context: context,
+                            builder: (_) => TimeMachineDialog(space: space),
+                          ),
+                          icon: const Icon(Icons.history_rounded, size: 16),
+                          label: Text(l10n.timeMachineAction),
+                        ),
+                        if (space.smbShare != null)
+                          OutlinedButton.icon(
+                            key: Key(
+                              'mobile_readonly_family_card_btn_${space.dataset.name}',
+                            ),
+                            onPressed: () => _openFamilyCard(
+                              context,
+                              vm,
+                              space.smbShare!.name,
+                              space: space,
+                            ),
+                            icon: const Icon(Icons.share_rounded, size: 16),
+                            label: Text(l10n.familyCardAction),
+                          ),
+                        OutlinedButton.icon(
+                          onPressed: () => vm
+                              .openNativeWebUi(space.guardrail.nativeWebUiUri),
+                          icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                          label: Text(l10n.actionOpenNative),
+                        ),
+                      ],
+                    ),
+                  ] else
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        FilledButton.tonalIcon(
+                          onPressed: vm.isReadOnlySession
+                              ? null
+                              : () => _openMobilePermissionsSheet(
+                                    context,
+                                    vm,
+                                    space,
+                                    prefs.showTechnicalDetails,
+                                  ),
+                          icon: const Icon(Icons.tune_rounded, size: 16),
+                          label: Text(l10n.editPermissionsAction),
+                        ),
+                        if (!space.dataset.locked &&
+                            space.dataset.mountpoint.startsWith('/mnt/'))
+                          OutlinedButton.icon(
+                            key: Key(
+                              'mobile_browse_files_btn_${space.dataset.name}',
+                            ),
+                            onPressed: () => showPoolDeckActionSheet<void>(
+                              context: context,
+                              builder: (_) =>
+                                  SpaceFileBrowserSheet(space: space),
+                            ),
+                            icon: const Icon(
+                              Icons.folder_open_rounded,
+                              size: 16,
+                            ),
+                            label: Text(
+                              Localizations.localeOf(context).languageCode ==
+                                      'zh'
+                                  ? '浏览文件'
+                                  : 'Browse Files',
+                            ),
+                          ),
+                        OutlinedButton.icon(
+                          key: Key('mobile_time_machine_btn_${space.dataset.name}'),
+                          onPressed: () => showPoolDeckActionSheet<void>(
+                            context: context,
+                            builder: (_) => TimeMachineDialog(space: space),
+                          ),
+                          icon: const Icon(Icons.history_rounded, size: 16),
+                          label: Text(l10n.timeMachineAction),
+                        ),
+                        if (space.smbShare != null)
+                          OutlinedButton.icon(
+                            onPressed: () => _openFamilyCard(
+                              context,
+                              vm,
+                              space.smbShare!.name,
+                              space: space,
+                            ),
+                            icon: const Icon(Icons.share_rounded, size: 16),
+                            label: Text(l10n.familyCardAction),
+                          ),
+                        if (vm.shareSpaceUseCase.canSafelyDeleteSpace(space))
+                          TextButton.icon(
+                            key: Key(
+                              'mobile_delete_space_btn_${space.dataset.name}',
+                            ),
+                            style: TextButton.styleFrom(
+                              foregroundColor: context.semanticColors.critical,
+                            ),
+                            onPressed: vm.isReadOnlySession
+                                ? null
+                                : () => _deleteManagedSpace(
+                                      context,
+                                      vm,
+                                      space,
+                                      prefs.showTechnicalDetails,
+                                    ),
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 16,
+                            ),
+                            label: Text(
+                              Localizations.localeOf(context).languageCode ==
+                                      'zh'
+                                  ? '删除'
+                                  : 'Delete',
+                            ),
+                          ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
+      ],
+    );
+  }
+}
+
+class MobileAppsPage extends StatelessWidget {
+  const MobileAppsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const AppCenterHub(isCompactMobile: true);
+  }
+}
+
+class MobileDevicePage extends StatelessWidget {
+  const MobileDevicePage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final prefs = context.watch<AppPreferencesViewModel>();
+    final conn = context.watch<ConnectionViewModel>();
+    final dash = context.watch<DashboardViewModel>();
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      children: [
+        PoolDeckHoverCard(
+          child: ListTile(
+            key: const Key('mobile_open_config_vault_btn'),
+            leading: SquircleIconBadge(
+              icon: Icons.archive_rounded,
+              color: Theme.of(context).colorScheme.primary,
+              size: 38,
+            ),
+            title: Text(
+              l10n.navConfigVault,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            subtitle: Text(l10n.configVaultBackupCardTitle),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => context.push('/device/config-vault'),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Column(
+            children: [
+              if (conn.accessMode != SessionAccessMode.serverReadOnly) ...[
+                SwitchListTile(
+                  key: const Key('mobile_readonly_lock_switch'),
+                  title: Text(
+                    Localizations.localeOf(context).languageCode == 'zh'
+                        ? '只读安全保护锁'
+                        : 'Read-Only Safety Lock',
+                  ),
+                  subtitle: Text(
+                    conn.isReadOnlySession
+                        ? l10n.readOnlyBadgeClient
+                        : l10n.loginModeFullAdminTitle,
+                  ),
+                  value: conn.isReadOnlySession,
+                  onChanged: (lock) async {
+                    if (lock) {
+                      conn.setClientReadOnly(true);
+                      return;
+                    }
+                    if (await conn.vaultService.isBiometricLockEnabled()) {
+                      if (!context.mounted) return;
+                      final isZh =
+                          Localizations.localeOf(context).languageCode == 'zh';
+                      final ok = await conn.vaultService.authenticateBiometric(
+                        isZh
+                            ? '请验证身份以解锁 TrueNAS 完整管理权限'
+                            : 'Authenticate to unlock Full Management',
+                      );
+                      if (!ok) return;
+                    }
+                    conn.setClientReadOnly(false);
+                  },
+                ),
+                const Divider(height: 1),
+              ],
+              SwitchListTile(
+                title: Text(l10n.transparencyToggleLabel),
+                subtitle: Text(l10n.transparencyToggleHint),
+                value: prefs.showTechnicalDetails,
+                onChanged: prefs.setShowTechnicalDetails,
+              ),
+              const Divider(height: 1),
+              ListTile(
+                title: Text(l10n.settingsLanguage),
+                trailing: DropdownButton<String>(
+                  value: prefs.locale?.languageCode ?? 'system',
+                  underline: const SizedBox.shrink(),
+                  items: [
+                    DropdownMenuItem(
+                      value: 'system',
+                      child: Text(l10n.settingsThemeSystem),
+                    ),
+                    const DropdownMenuItem(value: 'en', child: Text('English')),
+                    const DropdownMenuItem(value: 'zh', child: Text('中文')),
+                  ],
+                  onChanged: (v) {
+                    if (v == 'system') {
+                      prefs.setLocale(null);
+                    } else if (v != null) {
+                      prefs.setLocale(Locale(v));
+                    }
+                  },
+                ),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                title: Text(l10n.settingsAppearance),
+                trailing: DropdownButton<ThemeMode>(
+                  value: prefs.themeMode,
+                  underline: const SizedBox.shrink(),
+                  items: [
+                    DropdownMenuItem(
+                      value: ThemeMode.system,
+                      child: Text(l10n.settingsThemeSystem),
+                    ),
+                    DropdownMenuItem(
+                      value: ThemeMode.light,
+                      child: Text(l10n.settingsThemeLight),
+                    ),
+                    DropdownMenuItem(
+                      value: ThemeMode.dark,
+                      child: Text(l10n.settingsThemeDark),
+                    ),
+                  ],
+                  onChanged: (m) {
+                    if (m != null) prefs.setThemeMode(m);
+                  },
+                ),
+              ),
+              if (prefs.biometricSupported) ...[
+                const Divider(height: 1),
+                SwitchListTile(
+                  title: Text(l10n.settingsBiometricLock),
+                  value: prefs.biometricLockEnabled,
+                  onChanged: prefs.setBiometricLockEnabled,
+                ),
+              ],
+              if (Platform.isAndroid) ...[
+                const Divider(height: 1),
+                SwitchListTile(
+                  key: const Key('mobile_flag_secure_switch'),
+                  title: Text(
+                    Localizations.localeOf(context).languageCode == 'zh'
+                        ? '隐私防截屏保护'
+                        : 'Screen Capture Protection',
+                  ),
+                  subtitle: Text(
+                    Localizations.localeOf(context).languageCode == 'zh'
+                        ? '开启后将禁止系统截屏/录屏并隐藏最近任务缩略图（默认关闭）'
+                        : 'Block screenshots/screen recording and hide recent-apps previews (off by default)',
+                  ),
+                  value: prefs.screenCaptureProtectionEnabled,
+                  onChanged: prefs.setScreenCaptureProtectionEnabled,
+                ),
+              ],
+              const Divider(height: 1),
+              ListTile(
+                key: const Key('open_servers_tofu_manager_btn'),
+                leading: const Icon(Icons.verified_user_outlined),
+                title: Text(
+                  Localizations.localeOf(context).languageCode == 'zh'
+                      ? '已保存的服务器与 TOFU 证书'
+                      : 'Saved Servers & TOFU Certificates',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => openSavedServersAndTofuSheet(context),
+              ),
+            ],
+          ),
+        ),
+        if (dash.snapshot != null) ...[
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                key: const Key('device_reboot_nas_btn'),
+                onPressed: dash.isReadOnlySession
+                    ? null
+                    : () => runSystemPowerFlow(
+                          context,
+                          dash,
+                          isShutdown: false,
+                          showTech: prefs.showTechnicalDetails,
+                        ),
+                icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                label: Text(
+                  Localizations.localeOf(context).languageCode == 'zh'
+                      ? '重启 NAS'
+                      : 'Reboot NAS',
+                ),
+              ),
+              OutlinedButton.icon(
+                key: const Key('device_shutdown_nas_btn'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: context.semanticColors.critical,
+                ),
+                onPressed: dash.isReadOnlySession
+                    ? null
+                    : () => runSystemPowerFlow(
+                          context,
+                          dash,
+                          isShutdown: true,
+                          showTech: prefs.showTechnicalDetails,
+                        ),
+                icon: const Icon(Icons.power_settings_new_rounded, size: 18),
+                label: Text(
+                  Localizations.localeOf(context).languageCode == 'zh'
+                      ? '安全关机'
+                      : 'Shut Down NAS',
+                ),
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 16),
+        OutlinedButton.icon(
+          onPressed: dash.openNativeWebUi,
+          icon: const Icon(Icons.open_in_new_rounded),
+          label: Text(l10n.dashboardOpenNativeUi),
+        ),
+        const SizedBox(height: 10),
+        FilledButton.tonalIcon(
+          key: const Key('mobile_disconnect_btn'),
+          onPressed: () => runDisconnectFlow(context, conn, dash),
+          icon: const Icon(Icons.logout_rounded),
+          label: Text(l10n.dashboardDisconnect),
+        ),
+        const SizedBox(height: 16),
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.info_outline_rounded),
+            title: Text(l10n.settingsAbout),
+            subtitle: Text(l10n.settingsAboutBody),
+          ),
+        ),
+      ],
+    );
+  }
+}

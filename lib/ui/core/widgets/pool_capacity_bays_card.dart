@@ -1,0 +1,1387 @@
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
+import 'package:pooldeck/domain/models/domain_messages.dart';
+import 'package:pooldeck/domain/use_cases/disk_replacement_use_case.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/formatters.dart';
+import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/m3_wizards.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
+import 'package:pooldeck/ui/core/zh_plan_localizer.dart';
+
+/// Smooth animated circular capacity gauge for a ZFS storage pool.
+class PoolCapacityRing extends StatelessWidget {
+  const PoolCapacityRing({
+    super.key,
+    required this.ratio,
+    this.size = 104,
+    this.strokeWidth = 10.5,
+    this.isFaulted = false,
+    this.isDegraded = false,
+    this.centerSubtitle,
+  });
+
+  final double ratio;
+  final double size;
+  final double strokeWidth;
+  final bool isFaulted;
+  final bool isDegraded;
+  final String? centerSubtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    final clamped = ratio.clamp(0.0, 1.0);
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+
+    final (gradStart, gradEnd, textColor) = (isFaulted || clamped >= 0.92)
+        ? (colors.criticalGradientStart, colors.criticalGradientEnd, colors.critical)
+        : (isDegraded || clamped >= 0.80)
+            ? (
+                colors.attentionGradientStart,
+                colors.attentionGradientEnd,
+                colors.attention,
+              )
+            : (
+                colors.heroGradientStart,
+                colors.heroGradientEnd,
+                theme.colorScheme.primary,
+              );
+
+    final trackColor = theme.brightness == Brightness.dark
+        ? const Color(0xFF22304A)
+        : const Color(0xFFE7EEF6);
+
+    return SizedBox(
+      width: size,
+      height: size,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween<double>(begin: 0, end: clamped),
+        duration:
+            disableAnimations ? Duration.zero : const Duration(milliseconds: 450),
+        curve: Curves.easeOutCubic,
+        builder: (context, animatedValue, _) {
+          final pct = (animatedValue * 100).round();
+          return CustomPaint(
+            painter: _PoolRingPainter(
+              progress: animatedValue,
+              strokeWidth: strokeWidth,
+              trackColor: trackColor,
+              startColor: gradStart,
+              endColor: gradEnd,
+            ),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '$pct%',
+                    style: (size >= 96
+                            ? theme.textTheme.titleLarge
+                            : theme.textTheme.titleMedium)
+                        ?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: textColor,
+                      height: 1.05,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  if (centerSubtitle != null && centerSubtitle!.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      centerSubtitle!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontSize: 10.5,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _PoolRingPainter extends CustomPainter {
+  const _PoolRingPainter({
+    required this.progress,
+    required this.strokeWidth,
+    required this.trackColor,
+    required this.startColor,
+    required this.endColor,
+  });
+
+  final double progress;
+  final double strokeWidth;
+  final Color trackColor;
+  final Color startColor;
+  final Color endColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = (math.min(size.width, size.height) - strokeWidth) / 2;
+    if (radius <= 0) return;
+
+    final trackPaint = Paint()
+      ..color = trackColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth;
+
+    canvas.drawCircle(center, radius, trackPaint);
+
+    final sweep = (progress.clamp(0.0, 1.0)) * 2 * math.pi;
+    if (sweep <= 0.005) return;
+
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    final progressPaint = Paint()
+      ..shader = LinearGradient(
+        colors: [startColor, endColor],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+      ).createShader(rect)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round;
+
+    canvas.drawArc(rect, -math.pi / 2, sweep, false, progressPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _PoolRingPainter oldDelegate) {
+    return oldDelegate.progress != progress ||
+        oldDelegate.strokeWidth != strokeWidth ||
+        oldDelegate.trackColor != trackColor ||
+        oldDelegate.startColor != startColor ||
+        oldDelegate.endColor != endColor;
+  }
+}
+
+enum _BayRole {
+  data,
+  cache,
+  log,
+  spare,
+  special,
+  dedup,
+}
+
+class _PoolBayEntry {
+  const _PoolBayEntry({
+    required this.role,
+    required this.deviceName,
+    required this.status,
+    required this.needsReplacement,
+    this.disk,
+    this.readErrors = 0,
+    this.writeErrors = 0,
+    this.checksumErrors = 0,
+  });
+
+  final _BayRole role;
+  final String deviceName;
+  final String status;
+  final bool needsReplacement;
+  final DiskDto? disk;
+  final int readErrors;
+  final int writeErrors;
+  final int checksumErrors;
+}
+
+/// Unified Pool Capacity Ring + Integrated Hardware Drive Bay Rack card.
+/// Unites storage capacity, redundancy/TRIM/Scrub health badges, per-bay role
+/// slots (Data / L2ARC / SLOG / Spare / Special), drive thermal mini-bars, and
+/// in-place faulty drive replacement triggers.
+class PoolCapacityAndBaysCard extends StatelessWidget {
+  const PoolCapacityAndBaysCard({
+    super.key,
+    required this.pool,
+    required this.allDisks,
+    this.scrubTask,
+    this.faultyCandidates = const [],
+    this.onOpenNativeWebUi,
+    this.onRunScrub,
+    this.compact = false,
+    this.showTechnicalDetails = false,
+    this.showGuardrailReasons = false,
+  });
+
+  final PoolSummary pool;
+  final List<DiskDto> allDisks;
+  final ScrubTaskDto? scrubTask;
+  final List<FaultyDiskCandidate> faultyCandidates;
+  final VoidCallback? onOpenNativeWebUi;
+  final VoidCallback? onRunScrub;
+  final bool compact;
+  final bool showTechnicalDetails;
+  final bool showGuardrailReasons;
+
+  List<_PoolBayEntry> _buildBayEntries() {
+    final diskByName = <String, DiskDto>{
+      for (final d in allDisks) d.name: d,
+    };
+    final entries = <_PoolBayEntry>[];
+    final seenNames = <String>{};
+
+    void addVdevs(List<VdevTopologyDto> vdevs, _BayRole role) {
+      for (final vdev in vdevs) {
+        if (vdev.members.isNotEmpty) {
+          for (final m in vdev.members) {
+            final name = m.displayDiskName;
+            // CRITICAL: Never look up a missing/offline vdev member in live
+            // `diskByName` using its historical device name — after a reboot,
+            // Linux drive-letter drift can reassign `/dev/sdX` to a DIFFERENT
+            // healthy spare disk! Always prefer `m.unavailDisk` for missing drives.
+            final matchedDisk =
+                m.isAlreadyOfflineOrMissing || m.diskName == null
+                    ? m.unavailDisk
+                    : (diskByName[m.diskName!] ?? m.unavailDisk);
+            if (!m.isAlreadyOfflineOrMissing && m.diskName != null) {
+              seenNames.add(m.diskName!);
+              if (matchedDisk != null) seenNames.add(matchedDisk.name);
+            }
+            entries.add(
+              _PoolBayEntry(
+                role: role,
+                deviceName: name,
+                status: m.status,
+                needsReplacement: m.needsReplacement,
+                disk: matchedDisk,
+                readErrors: m.readErrors,
+                writeErrors: m.writeErrors,
+                checksumErrors: m.checksumErrors,
+              ),
+            );
+          }
+        } else {
+          for (final diskName in vdev.diskNames) {
+            final matchedDisk = diskByName[diskName];
+            seenNames.add(diskName);
+            entries.add(
+              _PoolBayEntry(
+                role: role,
+                deviceName: diskName,
+                status: vdev.status,
+                needsReplacement:
+                    vdev.status == 'FAULTED' || vdev.status == 'REMOVED',
+                disk: matchedDisk,
+              ),
+            );
+          }
+        }
+      }
+    }
+
+    addVdevs(pool.dto.dataVdevs, _BayRole.data);
+    addVdevs(pool.dto.specialVdevs, _BayRole.special);
+    addVdevs(pool.dto.dedupVdevs, _BayRole.dedup);
+    addVdevs(pool.dto.cacheVdevs, _BayRole.cache);
+    addVdevs(pool.dto.logVdevs, _BayRole.log);
+    addVdevs(pool.dto.spareVdevs, _BayRole.spare);
+
+    for (final disk in allDisks) {
+      if (disk.isPhantomZeroSize) continue;
+      if (disk.pool == pool.dto.name && !seenNames.contains(disk.name)) {
+        seenNames.add(disk.name);
+        entries.add(
+          _PoolBayEntry(
+            role: _BayRole.data,
+            deviceName: disk.name,
+            status: 'ONLINE',
+            needsReplacement: false,
+            disk: disk,
+          ),
+        );
+      }
+    }
+
+    return entries;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    final bays = _buildBayEntries();
+    final isFaulted =
+        !pool.dto.healthy || pool.dto.status == 'FAULTED' || pool.dto.status == 'OFFLINE';
+    final isDegraded = pool.dto.status == 'DEGRADED';
+    final statusColor = isFaulted
+        ? colors.critical
+        : isDegraded
+            ? colors.attention
+            : colors.healthy;
+    final statusBg = isFaulted
+        ? colors.criticalContainer
+        : isDegraded
+            ? colors.attentionContainer
+            : colors.healthyContainer;
+
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final usedLabel = PoolDeckFormatters.formatBytes(pool.effectiveUsedBytes);
+    final totalLabel = PoolDeckFormatters.formatBytes(pool.effectiveTotalBytes);
+    final freeLabel = PoolDeckFormatters.formatBytes(pool.effectiveFreeBytes);
+    final ringSubtitle = isZh ? '$freeLabel 可用' : '$freeLabel free';
+
+    return PoolDeckHoverCard(
+      key: Key('pool_capacity_bays_card_${pool.dto.name}'),
+      padding: EdgeInsets.all(compact ? 16 : 20),
+      borderColor: isFaulted
+          ? colors.critical.withValues(alpha: 0.45)
+          : isDegraded
+              ? colors.attention.withValues(alpha: 0.45)
+              : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final ringSize = compact || constraints.maxWidth < 430 ? 84.0 : 104.0;
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  PoolCapacityRing(
+                    ratio: pool.usedRatio,
+                    size: ringSize,
+                    strokeWidth: ringSize >= 96 ? 10.5 : 8.5,
+                    isFaulted: isFaulted,
+                    isDegraded: isDegraded,
+                    centerSubtitle: ringSubtitle,
+                  ),
+                  SizedBox(width: compact ? 14 : 20),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              pool.dto.name,
+                              style: theme.textTheme.titleLarge?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.2,
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: statusBg,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 6,
+                                    height: 6,
+                                    decoration: BoxDecoration(
+                                      color: statusColor,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    showTechnicalDetails
+                                        ? pool.dto.status
+                                        : switch (pool.dto.status.toUpperCase()) {
+                                            'ONLINE' => l10n.poolStatusHealthy,
+                                            'DEGRADED' => l10n.poolStatusDegraded,
+                                            'FAULTED' || 'OFFLINE' =>
+                                              l10n.poolStatusFaulted,
+                                            _ => pool.dto.status,
+                                          },
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: statusColor,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            GuardrailBadge(assessment: pool.guardrail),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          showTechnicalDetails && pool.rootDataset != null
+                              ? '${l10n.poolUsedOfTotal(usedLabel, totalLabel)}  •  Raw ${PoolDeckFormatters.formatBytes(pool.dto.sizeBytes)}'
+                              : l10n.poolUsedOfTotal(usedLabel, totalLabel),
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w500,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            _InfoPill(
+                              icon: Icons.layers_outlined,
+                              label: pool.topologyFriendlyLabel(
+                                isChinese: isZh,
+                                showTechnical: showTechnicalDetails,
+                              ),
+                            ),
+                            if (pool.dto.isAutoTrimEnabled)
+                              _InfoPill(
+                                icon: Icons.auto_fix_high_rounded,
+                                label: l10n.storageAutoTrimBadge,
+                                fg: colors.healthy,
+                                bg: colors.healthyContainer,
+                              ),
+                            if (scrubTask != null && scrubTask!.enabled)
+                              _InfoPill(
+                                icon: Icons.verified_outlined,
+                                label: l10n.storageScrubScheduled(
+                                  scrubTask!.scheduleSummary.isEmpty
+                                      ? (isZh
+                                          ? '每 ${scrubTask!.thresholdDays} 天'
+                                          : '${scrubTask!.thresholdDays}d')
+                                      : DomainMessageLocalizer.formatScrubSchedule(
+                                          scrubTask!.scheduleSummary,
+                                          isZh: isZh,
+                                        ),
+                                ),
+                              ),
+                            if (onRunScrub != null)
+                              ActionChip(
+                                key: Key('pool_scrub_now_btn_${pool.dto.name}'),
+                                visualDensity: VisualDensity.compact,
+                                avatar: const Icon(
+                                  Icons.health_and_safety_outlined,
+                                  size: 14,
+                                ),
+                                label: Text(
+                                  isZh ? '立即体检 (Scrub)' : 'Scrub Now',
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                                onPressed: onRunScrub,
+                              ),
+                            if (pool.guardrail.isReadOnly &&
+                                onOpenNativeWebUi != null)
+                              ActionChip(
+                                visualDensity: VisualDensity.compact,
+                                avatar: const Icon(
+                                  Icons.open_in_new_rounded,
+                                  size: 14,
+                                ),
+                                label: Text(
+                                  l10n.actionOpenNative,
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                                onPressed: onOpenNativeWebUi,
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+          if (pool.dto.scan?.isResilvering == true) ...[
+            const SizedBox(height: 14),
+            CapacityBreakdownBar(
+              ratio: (pool.dto.scan!.percentage / 100.0).clamp(0.0, 1.0),
+              label: isZh
+                  ? '正在重建数据 (Resilver) • ${pool.dto.scan!.percentage.toStringAsFixed(1)}%'
+                  : 'Resilvering • ${pool.dto.scan!.percentage.toStringAsFixed(1)}%',
+            ),
+          ],
+          if (bays.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            const Divider(height: 1),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Icon(
+                  Icons.dns_outlined,
+                  size: 15,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  l10n.poolBaysSectionLabel(bays.length),
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (compact)
+              SizedBox(
+                height: showTechnicalDetails ? 124 : 108,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: bays.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (context, index) => SizedBox(
+                    width: 172,
+                    child: _DriveBaySlot(
+                      bay: bays[index],
+                      showTechnicalDetails: showTechnicalDetails,
+                    ),
+                  ),
+                ),
+              )
+            else
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final slotWidth = constraints.maxWidth < 410
+                      ? (constraints.maxWidth - 10) / 2
+                      : 196.0;
+                  return Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      for (final bay in bays)
+                        SizedBox(
+                          width: math.min(slotWidth, constraints.maxWidth),
+                          child: _DriveBaySlot(
+                            bay: bay,
+                            showTechnicalDetails: showTechnicalDetails,
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+          ],
+          for (final faulty in faultyCandidates) ...[
+            const SizedBox(height: 14),
+            FaultyDriveAlertStrip(candidate: faulty),
+          ],
+          if (showTechnicalDetails) ...[
+            const SizedBox(height: 12),
+            Text(
+              '${l10n.poolTermHint} • ${pool.topologyPlainLabel} • ${pool.dto.status}',
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontFamilyFallback: kPoolDeckMonoFontFallback,
+                fontSize: 12,
+              ),
+            ),
+          ],
+          if ((showTechnicalDetails || showGuardrailReasons) &&
+              pool.guardrail.reasons.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              pool.guardrail.localizedReasons(isZh: isZh).join(' • '),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.protected,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _InfoPill extends StatelessWidget {
+  const _InfoPill({
+    required this.icon,
+    required this.label,
+    this.fg,
+    this.bg,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color? fg;
+  final Color? bg;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = fg ?? theme.colorScheme.onSurfaceVariant;
+    final fill = bg ??
+        theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.65);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: color),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: color,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DriveBaySlot extends StatelessWidget {
+  const _DriveBaySlot({
+    required this.bay,
+    this.showTechnicalDetails = false,
+  });
+
+  final _PoolBayEntry bay;
+  final bool showTechnicalDetails;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    final disk = bay.disk;
+    final temp = disk?.temperatureCelsius;
+
+    final (roleLabel, roleBg, roleFg) = switch (bay.role) {
+      _BayRole.data => (
+          l10n.bayRoleData,
+          colors.baySurface,
+          theme.colorScheme.onSurfaceVariant,
+        ),
+      _BayRole.cache => (
+          l10n.bayRoleCache,
+          colors.bayL2arcTint,
+          theme.colorScheme.primary,
+        ),
+      _BayRole.log => (
+          l10n.bayRoleLog,
+          colors.baySlogTint,
+          const Color(0xFF4F46E5),
+        ),
+      _BayRole.spare => (
+          l10n.bayRoleSpare,
+          colors.baySpareTint,
+          colors.healthy,
+        ),
+      _BayRole.special => (
+          l10n.bayRoleSpecial,
+          colors.protectedContainer,
+          colors.protected,
+        ),
+      _BayRole.dedup => (
+          'DEDUP',
+          colors.protectedContainer,
+          colors.protected,
+        ),
+    };
+
+    final hasIoErrors =
+        bay.readErrors > 0 || bay.writeErrors > 0 || bay.checksumErrors > 0;
+    final isHot = temp != null && temp >= 52;
+    final isWarm = temp != null && temp >= 45 && temp < 52;
+    final ledColor = bay.needsReplacement
+        ? colors.critical
+        : hasIoErrors
+            ? colors.attention
+            : isHot
+                ? colors.critical
+                : isWarm
+                    ? colors.attention
+                    : colors.healthy;
+
+    final slotBg = bay.needsReplacement
+        ? colors.criticalContainer.withValues(alpha: 0.78)
+        : hasIoErrors
+            ? colors.attentionContainer.withValues(alpha: 0.65)
+            : roleBg;
+    final slotBorder = bay.needsReplacement
+        ? colors.critical.withValues(alpha: 0.72)
+        : hasIoErrors
+            ? colors.attention.withValues(alpha: 0.72)
+            : colors.cardBorder;
+
+    final sizeText = disk != null && disk.sizeBytes > 0
+        ? PoolDeckFormatters.formatBytes(disk.sizeBytes)
+        : '—';
+    final mediaType = (disk != null && disk.type != 'UNKNOWN')
+        ? disk.type
+        : null;
+    final shortSn = disk != null && disk.serial.isNotEmpty
+        ? PoolDeckFormatters.shortSerial(disk.serial)
+        : null;
+
+    final tooltipLines = <String>[
+      '${bay.deviceName} ($roleLabel) • ${bay.status}',
+      if (disk != null && disk.model.isNotEmpty) disk.model,
+      if (shortSn != null) 'S/N $shortSn',
+      if (bay.readErrors > 0 || bay.writeErrors > 0 || bay.checksumErrors > 0)
+        'Errors R:${bay.readErrors} W:${bay.writeErrors} C:${bay.checksumErrors}',
+    ];
+
+    return Tooltip(
+      message: tooltipLines.join('\n'),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => _showDriveBayDetailModal(
+            context,
+            bay: bay,
+            roleLabel: roleLabel,
+          ),
+          child: Container(
+            key: Key('drive_bay_slot_${bay.deviceName}'),
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+        decoration: BoxDecoration(
+          color: slotBg,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: slotBorder,
+            width: bay.needsReplacement ? 1.5 : 1.0,
+          ),
+          boxShadow: bay.needsReplacement
+              ? [
+                  BoxShadow(
+                    color: colors.critical.withValues(alpha: 0.20),
+                    blurRadius: 10,
+                    spreadRadius: 1,
+                  ),
+                ]
+              : null,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: ledColor,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    bay.deviceName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: bay.needsReplacement
+                        ? colors.critical.withValues(alpha: 0.16)
+                        : theme.colorScheme.surface.withValues(alpha: 0.72),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    roleLabel,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: bay.needsReplacement ? colors.critical : roleFg,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              mediaType != null ? '$sizeText • $mediaType' : sizeText,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontWeight: FontWeight.w600,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            if (shortSn != null) ...[
+              const SizedBox(height: 2),
+              Text(
+                shortSn,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontSize: 10.5,
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+            const SizedBox(height: 7),
+            if (bay.needsReplacement)
+              Text(
+                PoolDeckZhLocalizer.localizeDiskStatus(
+                  bay.status,
+                  isZh: Localizations.localeOf(context).languageCode == 'zh',
+                ),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colors.critical,
+                  fontWeight: FontWeight.w800,
+                ),
+              )
+            else if (hasIoErrors)
+              Text(
+                'ERR R:${bay.readErrors} W:${bay.writeErrors} C:${bay.checksumErrors}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colors.attention,
+                  fontWeight: FontWeight.w800,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              )
+            else if (temp != null)
+              Row(
+                children: [
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(999),
+                      child: LinearProgressIndicator(
+                        value: (temp / 65.0).clamp(0.15, 1.0),
+                        minHeight: 4,
+                        backgroundColor: theme.colorScheme.onSurface
+                            .withValues(alpha: 0.10),
+                        valueColor: AlwaysStoppedAnimation<Color>(ledColor),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    '$temp°C',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: ledColor,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              )
+            else
+              Text(
+                PoolDeckZhLocalizer.localizeDiskStatus(
+                  bay.status,
+                  isZh: Localizations.localeOf(context).languageCode == 'zh',
+                ),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            if (showTechnicalDetails && !hasIoErrors) ...[
+              const SizedBox(height: 3),
+              Text(
+                'R:${bay.readErrors} W:${bay.writeErrors} C:${bay.checksumErrors}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontSize: 10,
+                  fontFamily: 'monospace',
+                  fontFamilyFallback: kPoolDeckMonoFontFallback,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      ),
+      ),
+    );
+  }
+}
+
+void _showDriveBayDetailModal(
+  BuildContext context, {
+  required _PoolBayEntry bay,
+  required String roleLabel,
+}) {
+  final isZh = Localizations.localeOf(context).languageCode == 'zh';
+  final disk = bay.disk;
+  final theme = Theme.of(context);
+  final colors = context.semanticColors;
+
+  Widget row(String label, String value, {bool mono = false, bool copyable = false}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 110,
+            child: Text(
+              label,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          Expanded(
+            child: SelectableText(
+              value,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                fontFamily: mono ? 'monospace' : null,
+                fontFamilyFallback: mono ? kPoolDeckMonoFontFallback : null,
+              ),
+            ),
+          ),
+          if (copyable && value.isNotEmpty && value != '—')
+            IconButton(
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+              tooltip: isZh ? '复制' : 'Copy',
+              icon: const Icon(Icons.copy_rounded, size: 15),
+              onPressed: () => Clipboard.setData(ClipboardData(text: value)),
+            ),
+        ],
+      ),
+    );
+  }
+
+  showDialog<void>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      key: Key('drive_bay_detail_dialog_${bay.deviceName}'),
+      title: Row(
+        children: [
+          Icon(
+            bay.needsReplacement
+                ? Icons.disc_full_rounded
+                : Icons.storage_rounded,
+            color: bay.needsReplacement
+                ? colors.critical
+                : theme.colorScheme.primary,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              isZh
+                  ? '硬盘硬件详情：${bay.deviceName}'
+                  : 'Drive Hardware Details: ${bay.deviceName}',
+            ),
+          ),
+        ],
+      ),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            row(isZh ? '盘位角色' : 'Vdev Role', roleLabel),
+            row(isZh ? '运行状态' : 'ZFS Status', bay.status),
+            row(
+              isZh ? '硬盘型号' : 'Model',
+              (disk != null && disk.model.isNotEmpty) ? disk.model : '—',
+            ),
+            row(
+              isZh ? '完整序列号' : 'Full Serial',
+              (disk != null && disk.serial.isNotEmpty) ? disk.serial : '—',
+              mono: true,
+              copyable: true,
+            ),
+            row(
+              isZh ? '介质与总线' : 'Media / Bus',
+              disk != null
+                  ? '${disk.type}${disk.bus.isNotEmpty ? ' • ${disk.bus}' : ''}'
+                  : '—',
+            ),
+            row(
+              isZh ? '物理容量' : 'Capacity',
+              (disk != null && disk.sizeBytes > 0)
+                  ? PoolDeckFormatters.formatBytes(disk.sizeBytes)
+                  : '—',
+            ),
+            row(
+              isZh ? '当前温度' : 'Temperature',
+              disk?.temperatureCelsius != null
+                  ? '${disk!.temperatureCelsius}°C'
+                  : (isZh ? '暂无传感器读数' : 'N/A'),
+            ),
+            row(
+              isZh ? 'I/O 校验错误' : 'ZFS I/O Errors',
+              'Read: ${bay.readErrors}  •  Write: ${bay.writeErrors}  •  Checksum: ${bay.checksumErrors}',
+              mono: true,
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.of(ctx).pop(),
+          child: Text(isZh ? '关闭' : 'Close'),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Dedicated bay tray for unassigned / standby physical drives ready for pool
+/// creation or hot-replacement.
+class UnusedDriveBaysTray extends StatelessWidget {
+  const UnusedDriveBaysTray({
+    super.key,
+    required this.unusedDisks,
+    this.onCreatePool,
+    this.onWipeDisk,
+    this.compact = false,
+  });
+
+  final List<DiskDto> unusedDisks;
+  final VoidCallback? onCreatePool;
+  final void Function(DiskDto disk)? onWipeDisk;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    if (unusedDisks.isEmpty) return const SizedBox.shrink();
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+
+    return PoolDeckHoverCard(
+      key: const Key('unused_drive_bays_tray'),
+      padding: EdgeInsets.all(compact ? 16 : 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              SquircleIconBadge(
+                icon: Icons.add_to_drive_rounded,
+                color: colors.healthy,
+                backgroundColor: colors.healthyContainer,
+                size: 38,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      l10n.unusedBaysTitle(unusedDisks.length),
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      l10n.unusedBaysSubtitle,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (onCreatePool != null && !compact) ...[
+                const SizedBox(width: 10),
+                OutlinedButton.icon(
+                  onPressed: onCreatePool,
+                  icon: const Icon(Icons.add_circle_outline_rounded, size: 17),
+                  label: Text(l10n.poolCreateAction),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              for (final disk in unusedDisks)
+                Container(
+                  width: compact ? 150 : 168,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.baySurface,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: colors.cardBorder,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: colors.healthy,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              disk.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          if (disk.temperatureCelsius != null)
+                            Text(
+                              '${disk.temperatureCelsius}°C',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        '${PoolDeckFormatters.formatBytes(disk.sizeBytes)}${disk.type != 'UNKNOWN' ? ' • ${disk.type}' : ''}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        disk.hasExportedZpool
+                            ? (Localizations.localeOf(context).languageCode ==
+                                    'zh'
+                                ? '旧 ZFS 池（${disk.exportedZpool}）· 需先擦除'
+                                : 'Old ZFS pool (${disk.exportedZpool}) • Wipe first')
+                            : '${l10n.driveStatusUnused} • ${PoolDeckFormatters.shortSerial(disk.serial)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontSize: 10.5,
+                          color: disk.hasExportedZpool
+                              ? colors.attention
+                              : theme.colorScheme.onSurfaceVariant,
+                          fontWeight: disk.hasExportedZpool
+                              ? FontWeight.w700
+                              : FontWeight.normal,
+                        ),
+                      ),
+                      if (onWipeDisk != null) ...[
+                        const SizedBox(height: 6),
+                        SizedBox(
+                          width: double.infinity,
+                          child: TextButton.icon(
+                            key: Key('wipe_unused_disk_${disk.name}'),
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                              foregroundColor: colors.attention,
+                            ),
+                            onPressed: () => onWipeDisk!(disk),
+                            icon: const Icon(
+                              Icons.cleaning_services_outlined,
+                              size: 13,
+                            ),
+                            label: Text(
+                              Localizations.localeOf(context).languageCode ==
+                                      'zh'
+                                  ? '快速擦除'
+                                  : 'Quick Wipe',
+                              style: const TextStyle(fontSize: 11),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+            ],
+          ),
+          if (onCreatePool != null && compact) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: onCreatePool,
+                icon: const Icon(Icons.add_circle_outline_rounded, size: 17),
+                label: Text(l10n.poolCreateAction),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Soft placeholder skeleton shown during the first dashboard snapshot fetch
+/// (avoids jarring blank spinner flashes without running an infinite ticker).
+class PoolDeckDashboardSkeleton extends StatelessWidget {
+  const PoolDeckDashboardSkeleton({
+    super.key,
+    this.compact = false,
+  });
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.semanticColors;
+    final pad = compact ? 16.0 : 28.0;
+
+    Widget bar({double? width, double height = 14, double radius = 8}) {
+      return Container(
+        width: width,
+        height: height,
+        decoration: BoxDecoration(
+          color: colors.skeletonBase,
+          borderRadius: BorderRadius.circular(radius),
+        ),
+      );
+    }
+
+    return ListView(
+      key: const Key('pooldeck_dashboard_skeleton'),
+      padding: EdgeInsets.all(pad),
+      children: [
+        Container(
+          height: 92,
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: colors.skeletonBase,
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: colors.skeletonHighlight,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 180,
+                      height: 16,
+                      decoration: BoxDecoration(
+                        color: colors.skeletonHighlight,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Container(
+                      width: 260,
+                      height: 12,
+                      decoration: BoxDecoration(
+                        color: colors.skeletonHighlight,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+        PoolDeckHoverCard(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: compact ? 84 : 104,
+                    height: compact ? 84 : 104,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: colors.skeletonBase,
+                        width: 10,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 20),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        bar(width: 140, height: 18),
+                        const SizedBox(height: 10),
+                        bar(width: 200, height: 13),
+                        const SizedBox(height: 12),
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            bar(width: 84, height: 22, radius: 999),
+                            bar(width: 96, height: 22, radius: 999),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              Wrap(
+                spacing: 10,
+                runSpacing: 10,
+                children: List.generate(
+                  4,
+                  (_) => bar(width: compact ? 136 : 154, height: 76, radius: 14),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}

@@ -1,0 +1,381 @@
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
+import 'package:pooldeck/ui/router/app_router.dart';
+
+/// Displays an adaptive PoolDeck wizard container:
+/// - Desktop (`width >= 760`): slides a rounded right-hand Side Sheet (240ms)
+///   keeping the left workspace visible for context.
+/// - Mobile (`width < 760`): presents a rounded 24px ModalBottomSheet with a
+///   drag handle and safe keyboard inset padding.
+Future<T?> showPoolDeckActionSheet<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  double desktopWidth = 540,
+  bool barrierDismissible = true,
+}) {
+  final size = MediaQuery.sizeOf(context);
+  // Align with `kPoolDeckWideLayoutBreakpoint` (900dp) so wide Android/tablets
+  // and desktops use one cohesive shell + side sheet, while narrow phones use
+  // mobile shell + root-navigator bottom sheet.
+  final isDesktop = size.width >= kPoolDeckWideLayoutBreakpoint;
+
+  if (!isDesktop) {
+    final theme = Theme.of(context);
+    return showModalBottomSheet<T>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      isDismissible: barrierDismissible,
+      enableDrag: barrierDismissible,
+      useSafeArea: true,
+      showDragHandle: true,
+      backgroundColor:
+          theme.bottomSheetTheme.backgroundColor ?? theme.colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetCtx) {
+        final bottomInset = MediaQuery.viewInsetsOf(sheetCtx).bottom;
+        final maxHeight = MediaQuery.sizeOf(sheetCtx).height * 0.88;
+        return Padding(
+          padding: EdgeInsets.only(bottom: bottomInset),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxHeight),
+            child: KeyedSubtree(
+              key: const Key('pooldeck_mobile_bottom_sheet'),
+              child: builder(sheetCtx),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  final disableAnimations = MediaQuery.disableAnimationsOf(context);
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+
+  return showGeneralDialog<T>(
+    context: context,
+    useRootNavigator: true,
+    barrierDismissible: barrierDismissible,
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    barrierColor: Colors.black.withValues(alpha: isDark ? 0.56 : 0.30),
+    transitionDuration:
+        disableAnimations ? Duration.zero : const Duration(milliseconds: 240),
+    pageBuilder: (sheetCtx, animation, secondaryAnimation) {
+      final theme = Theme.of(sheetCtx);
+      final colors = sheetCtx.semanticColors;
+      final screenWidth = MediaQuery.sizeOf(sheetCtx).width;
+      final sheetWidth = math.min(desktopWidth, screenWidth * 0.92);
+      final bottomInset = MediaQuery.viewInsetsOf(sheetCtx).bottom;
+
+      return Align(
+        alignment: Alignment.centerRight,
+        child: Padding(
+          padding: EdgeInsets.only(bottom: bottomInset),
+          child: Material(
+            key: const Key('pooldeck_desktop_side_sheet'),
+            color: theme.dialogTheme.backgroundColor ??
+                theme.colorScheme.surface,
+            surfaceTintColor: Colors.transparent,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: const BorderRadius.horizontal(
+                left: Radius.circular(24),
+              ),
+              side: BorderSide(color: colors.cardBorder),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Container(
+              width: sheetWidth,
+              height: double.infinity,
+              decoration: BoxDecoration(
+                boxShadow: [
+                  BoxShadow(
+                    color: colors.cardShadow,
+                    blurRadius: 32,
+                    offset: const Offset(-8, 0),
+                  ),
+                ],
+              ),
+              child: SafeArea(
+                left: false,
+                child: builder(sheetCtx),
+              ),
+            ),
+          ),
+        ),
+      );
+    },
+    transitionBuilder: (context, animation, secondaryAnimation, child) {
+      if (disableAnimations) return child;
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      return SlideTransition(
+        position: Tween<Offset>(
+          begin: const Offset(1.0, 0.0),
+          end: Offset.zero,
+        ).animate(curved),
+        child: FadeTransition(
+          opacity: Tween<double>(begin: 0.75, end: 1.0).animate(curved),
+          child: child,
+        ),
+      );
+    },
+  );
+}
+
+/// Consistent layout scaffold for all PoolDeck adaptive Action Sheets
+/// (Desktop right Side Sheet & Mobile rounded Bottom Sheet).
+///
+/// Automatically provides a visible scrollbar and an interactive
+/// "Scroll down for more options" pill whenever tall wizard content overflows
+/// below the fold, plus an optional [footerHint] right above [actions].
+class PoolDeckSheetScaffold extends StatefulWidget {
+  const PoolDeckSheetScaffold({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.icon,
+    this.iconColor,
+    this.iconBg,
+    required this.body,
+    required this.actions,
+    this.headerTrailing,
+    this.footerHint,
+    this.showCloseButton = true,
+    this.onClose,
+  });
+
+  final String title;
+  final String? subtitle;
+  final IconData? icon;
+  final Color? iconColor;
+  final Color? iconBg;
+  final Widget body;
+  final List<Widget> actions;
+  final Widget? headerTrailing;
+  final Widget? footerHint;
+  final bool showCloseButton;
+  final VoidCallback? onClose;
+
+  @override
+  State<PoolDeckSheetScaffold> createState() => _PoolDeckSheetScaffoldState();
+}
+
+class _PoolDeckSheetScaffoldState extends State<PoolDeckSheetScaffold> {
+  final ScrollController _scrollCtrl = ScrollController();
+  bool _canScrollDown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollCtrl.addListener(_updateScrollHint);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _updateScrollHint());
+  }
+
+  @override
+  void didUpdateWidget(covariant PoolDeckSheetScaffold oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _updateScrollHint());
+  }
+
+  @override
+  void dispose() {
+    _scrollCtrl.removeListener(_updateScrollHint);
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  void _updateScrollHint() {
+    if (!mounted || !_scrollCtrl.hasClients) return;
+    final pos = _scrollCtrl.position;
+    final next = pos.maxScrollExtent > 16 && (pos.maxScrollExtent - pos.pixels) > 16;
+    if (next != _canScrollDown) {
+      setState(() => _canScrollDown = next);
+    }
+  }
+
+  void _scrollToBottom() {
+    if (!_scrollCtrl.hasClients) return;
+    _scrollCtrl.animateTo(
+      _scrollCtrl.position.maxScrollExtent,
+      duration: const Duration(milliseconds: 260),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final isDesktop = MediaQuery.sizeOf(context).width >= 760;
+    final horizontalPad = isDesktop ? 24.0 : 20.0;
+
+    return Column(
+      mainAxisSize: isDesktop ? MainAxisSize.max : MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            horizontalPad,
+            isDesktop ? 22 : 4,
+            isDesktop ? 16 : 12,
+            14,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              if (widget.icon != null) ...[
+                SquircleIconBadge(
+                  icon: widget.icon!,
+                  color: widget.iconColor ?? theme.colorScheme.primary,
+                  backgroundColor: widget.iconBg,
+                  size: 42,
+                ),
+                const SizedBox(width: 14),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      widget.title,
+                      style: theme.textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (widget.subtitle != null &&
+                        widget.subtitle!.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        widget.subtitle!,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (widget.headerTrailing != null) ...[
+                const SizedBox(width: 8),
+                widget.headerTrailing!,
+              ],
+              if (widget.showCloseButton)
+                IconButton(
+                  key: const Key('sheet_close_btn'),
+                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+                  onPressed:
+                      widget.onClose ?? () => Navigator.of(context).maybePop(),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        Flexible(
+          fit: isDesktop ? FlexFit.tight : FlexFit.loose,
+          child: Stack(
+            children: [
+              NotificationListener<ScrollMetricsNotification>(
+                onNotification: (_) {
+                  _updateScrollHint();
+                  return false;
+                },
+                child: Scrollbar(
+                  controller: _scrollCtrl,
+                  thumbVisibility: true,
+                  child: SingleChildScrollView(
+                    controller: _scrollCtrl,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: horizontalPad,
+                      vertical: 18,
+                    ),
+                    child: widget.body,
+                  ),
+                ),
+              ),
+              if (_canScrollDown)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 8,
+                  child: Center(
+                    child: Material(
+                      elevation: 2,
+                      borderRadius: BorderRadius.circular(999),
+                      color: theme.colorScheme.secondaryContainer,
+                      child: InkWell(
+                        key: const Key('sheet_scroll_down_pill'),
+                        borderRadius: BorderRadius.circular(999),
+                        onTap: _scrollToBottom,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 5,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 16,
+                                color: theme.colorScheme.onSecondaryContainer,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                isZh
+                                    ? '向下滚动查看更多选项'
+                                    : 'Scroll down for more options',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: theme.colorScheme.onSecondaryContainer,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (widget.footerHint != null) ...[
+          const Divider(height: 1),
+          Padding(
+            padding: EdgeInsets.fromLTRB(horizontalPad, 10, horizontalPad, 0),
+            child: widget.footerHint!,
+          ),
+        ],
+        if (widget.actions.isNotEmpty) ...[
+          if (widget.footerHint == null) const Divider(height: 1),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              horizontalPad,
+              12,
+              horizontalPad,
+              isDesktop ? 20 : 16,
+            ),
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 10,
+              runSpacing: 8,
+              children: widget.actions,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}

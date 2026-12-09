@@ -1,0 +1,497 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/data/models/server_profile.dart';
+import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/services/apps/external_app_store_service.dart';
+import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
+import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
+import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
+import 'package:pooldeck/data/services/os_bridge/smb_mounter_service.dart';
+import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
+import 'package:pooldeck/data/services/transport/tofu_cert_verifier.dart';
+import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
+import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
+
+class _LoopbackHttpOverrides extends HttpOverrides {}
+
+class _ExpiredFakeX509Cert implements X509Certificate {
+  _ExpiredFakeX509Cert({required this.der});
+
+  @override
+  final Uint8List der;
+
+  @override
+  String get pem => '';
+
+  @override
+  Uint8List get sha1 => Uint8List(20);
+
+  @override
+  String get subject => 'CN=truenas.local';
+
+  @override
+  String get issuer => 'CN=truenas.local';
+
+  @override
+  DateTime get startValidity => DateTime.utc(2022, 1, 1);
+
+  @override
+  DateTime get endValidity => DateTime.utc(2024, 1, 1);
+}
+
+void main() {
+  setUpAll(() {
+    HttpOverrides.global = _LoopbackHttpOverrides();
+  });
+
+  List<File> allDartFilesIn(String dirPath) {
+    final dir = Directory(dirPath);
+    if (!dir.existsSync()) return const [];
+    return dir
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.dart'))
+        .toList();
+  }
+
+  group('Phase 4.3 — Static Security & Platform Manifest Gates (<0.5s)', () {
+    test('1. AndroidManifest disables allowBackup & configures extraction rules',
+        () {
+      final manifest =
+          File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+      expect(manifest, contains('android:allowBackup="false"'));
+      expect(
+        manifest,
+        contains('android:dataExtractionRules="@xml/data_extraction_rules"'),
+      );
+      expect(
+        manifest,
+        contains('android:fullBackupContent="@xml/backup_rules"'),
+      );
+      expect(
+        File('android/app/src/main/res/xml/data_extraction_rules.xml')
+            .existsSync(),
+        isTrue,
+      );
+      expect(
+        File('android/app/src/main/res/xml/backup_rules.xml').existsSync(),
+        isTrue,
+      );
+    });
+
+    test('2. Android network_security_config blocks global cleartext traffic',
+        () {
+      final cfg = File(
+        'android/app/src/main/res/xml/network_security_config.xml',
+      ).readAsStringSync();
+      expect(cfg, contains('<base-config cleartextTrafficPermitted="false">'));
+      expect(
+        cfg,
+        isNot(contains('<base-config cleartextTrafficPermitted="true">')),
+      );
+      expect(cfg, contains('127.0.0.1'));
+      expect(cfg, contains('localhost'));
+    });
+
+    test('3. MainActivity extends FlutterFragmentActivity with SAF & FLAG_SECURE',
+        () {
+      final kt = File(
+        'android/app/src/main/kotlin/io/github/pooldeck/pooldeck/MainActivity.kt',
+      ).readAsStringSync();
+      expect(kt, contains('FlutterFragmentActivity()'));
+      expect(kt, contains('ACTION_CREATE_DOCUMENT'));
+      expect(kt, contains('ACTION_OPEN_DOCUMENT'));
+      expect(kt, contains('FLAG_SECURE'));
+      expect(kt, contains('io.github.pooldeck/platform_security'));
+    });
+
+    test('4. lib/ contains zero unconditional badCertificateCallback bypasses',
+        () {
+      final badPattern = RegExp(
+        r'badCertificateCallback\s*=\s*\([^)]*\)\s*=>\s*true',
+      );
+      for (final file in allDartFilesIn('lib')) {
+        final content = file.readAsStringSync();
+        expect(
+          badPattern.hasMatch(content),
+          isFalse,
+          reason: 'Unsafe badCertificateCallback => true in ${file.path}',
+        );
+      }
+    });
+
+    test('5. lib/ never uses unslashed startsWith(_rootPath)', () {
+      final unslashed = RegExp(r'startsWith\s*\(\s*_rootPath\s*\)');
+      for (final file in allDartFilesIn('lib')) {
+        final content = file.readAsStringSync();
+        expect(
+          unslashed.hasMatch(content),
+          isFalse,
+          reason:
+              'Missing trailing slash on _rootPath prefix check in ${file.path}',
+        );
+      }
+    });
+
+    test(
+        '6. lib/ never opens AddFamilyMemberDialog or CreateSpaceWizardDialog via untyped showPoolDeckActionSheet<bool>',
+        () {
+      final untypedPattern = RegExp(
+        r'showPoolDeckActionSheet<bool>\s*\([\s\S]{0,220}?(AddFamilyMemberDialog|CreateSpaceWizardDialog)',
+      );
+      for (final file in allDartFilesIn('lib')) {
+        final content = file.readAsStringSync();
+        expect(
+          untypedPattern.hasMatch(content),
+          isFalse,
+          reason: 'Untyped showPoolDeckActionSheet<bool> in ${file.path}',
+        );
+      }
+    });
+
+    test('7. isUsingVolatileFallback is actively consumed in lib/ui/', () {
+      var found = false;
+      for (final file in allDartFilesIn('lib/ui')) {
+        if (file.readAsStringSync().contains('isUsingVolatileFallback')) {
+          found = true;
+          break;
+        }
+      }
+      expect(
+        found,
+        isTrue,
+        reason: 'isUsingVolatileFallback must be rendered & guarded in lib/ui/',
+      );
+    });
+
+    test('8. v0.6 external_app_store_service enforces ZIP Slip guard, bomb cap, and 0 default stores', () {
+      final src = File('lib/data/services/apps/external_app_store_service.dart')
+          .readAsStringSync();
+      expect(src, contains('isSafeArchiveEntryPath'));
+      expect(src, contains('kMaxDecompressedBytes'));
+      expect(src, contains('kMaxDownloadBytes'));
+      expect(ExternalAppStoreService.defaultEnabledSources, isEmpty);
+    });
+
+    test('9. v0.6 NasRepository.isWithinRootBoundary strictly enforces trailing-slash & traversal bounds', () {
+      expect(
+        NasRepository.isWithinRootBoundary(
+          targetPath: '/mnt/tank/photo/a.jpg',
+          rootBoundary: '/mnt/tank/photo',
+        ),
+        isTrue,
+      );
+      expect(
+        NasRepository.isWithinRootBoundary(
+          targetPath: '/mnt/tank/photo2/secret.jpg',
+          rootBoundary: '/mnt/tank/photo',
+        ),
+        isFalse,
+      );
+      expect(
+        NasRepository.isWithinRootBoundary(
+          targetPath: '/mnt/tank/photo/../corp/secret.jpg',
+          rootBoundary: '/mnt/tank/photo',
+        ),
+        isFalse,
+      );
+      expect(
+        NasRepository.isWithinRootBoundary(
+          targetPath: '/etc/passwd',
+          rootBoundary: '/mnt/tank/photo',
+        ),
+        isFalse,
+      );
+    });
+
+    test('10. v0.6.1 lib/ contains zero ad-hoc _splitHostPort duplicates (must use EndpointAddress)', () {
+      final splitPattern = RegExp(r'\b_splitHostPort\s*\(');
+      for (final file in allDartFilesIn('lib')) {
+        final content = file.readAsStringSync();
+        expect(
+          splitPattern.hasMatch(content),
+          isFalse,
+          reason:
+              'Ad-hoc _splitHostPort found in ${file.path}; use EndpointAddress instead.',
+        );
+      }
+    });
+
+    test('11. v0.6.1 all 3 app deployment wizards enforce DatasetWritePolicy & PoolDeckStorageMountPicker', () {
+      const wizardPaths = [
+        'lib/ui/core/widgets/official_catalog_install_sheet.dart',
+        'lib/ui/core/widgets/m4_apps_wizards.dart',
+        'lib/ui/core/widgets/compose_import_and_adapt_sheet.dart',
+      ];
+      for (final path in wizardPaths) {
+        final src = File(path).readAsStringSync();
+        expect(
+          src,
+          contains('DatasetWritePolicy'),
+          reason: '$path must delegate storage safety checks to DatasetWritePolicy',
+        );
+        expect(
+          src,
+          contains('PoolDeckStorageMountPicker'),
+          reason: '$path must render protected-aware PoolDeckStorageMountPicker',
+        );
+      }
+      final repoSrc =
+          File('lib/data/repositories/nas_repository.dart').readAsStringSync();
+      expect(
+        repoSrc,
+        contains('DatasetWritePolicy.assertAclPathsAllowed'),
+        reason: 'NasRepository must hard-gate ACL mutations via DatasetWritePolicy',
+      );
+    });
+  });
+
+  group('Phase 4.2 — Runtime Crypto, Volatile Fallback, UNC & Expired Cert TOFU',
+      () {
+    test(
+        'ConfigVault uses PDV2 with AAD, rejects cross-record tamper, rejects plaintext fallback, and blocks volatile encryption',
+        () async {
+      final tempDir = await Directory.systemTemp.createTemp('pooldeck_sec_');
+      addTearDown(() => tempDir.deleteSync(recursive: true));
+
+      final key = List<int>.generate(32, (i) => i + 11);
+      var volatile = false;
+      final vault = LocalFileConfigVaultService(
+        rootDirectory: tempDir,
+        masterKeyProvider: () async => key,
+        isVolatileKeyProvider: () => volatile,
+      );
+
+      final plaintext = utf8.encode('truenas-secretseed-and-pool-keys-payload');
+      final rec = await vault.saveOfficialBackupBytes(
+        serverId: 'srv-1',
+        hostname: 'nas.local',
+        truenasVersion: 'TrueNAS-25.10.7',
+        filename: 'truenas-config.tar',
+        bytes: plaintext,
+        includesSecretSeed: true,
+        includesPoolKeys: true,
+      );
+      expect(rec.isEncrypted, isTrue);
+
+      // Verify PDV2 magic header on disk (not plaintext!)
+      final rawOnDisk = await File(rec.localPath).readAsBytes();
+      expect(utf8.decode(rawOnDisk.sublist(0, 4)), 'PDV2');
+      expect(rawOnDisk, isNot(equals(plaintext)));
+
+      // Legitimate decrypt succeeds
+      final decrypted = await vault.readOfficialBackupBytes(
+        serverId: 'srv-1',
+        backupId: rec.id,
+      );
+      expect(decrypted, equals(plaintext));
+
+      // Cross-record ciphertext substitution MUST fail MAC verification due to AAD!
+      final rec2 = await vault.saveOfficialBackupBytes(
+        serverId: 'srv-1',
+        hostname: 'nas.local',
+        truenasVersion: 'TrueNAS-25.10.7',
+        filename: 'truenas-config-2.tar',
+        bytes: utf8.encode('other-payload'),
+        includesSecretSeed: true,
+        includesPoolKeys: true,
+      );
+      await File(rec2.localPath).writeAsBytes(rawOnDisk, flush: true);
+      await expectLater(
+        vault.readOfficialBackupBytes(serverId: 'srv-1', backupId: rec2.id),
+        throwsA(isA<SecretBoxAuthenticationError>()),
+      );
+
+      // Overwriting an encrypted archive with plaintext MUST throw (no silent fallback!)
+      await File(rec.localPath).writeAsBytes(utf8.encode('plain-text-tamper'));
+      await expectLater(
+        vault.readOfficialBackupBytes(serverId: 'srv-1', backupId: rec.id),
+        throwsA(isA<StateError>()),
+      );
+
+      // Volatile fallback MUST hard-block encrypted backup creation
+      volatile = true;
+      await expectLater(
+        vault.saveOfficialBackupBytes(
+          serverId: 'srv-1',
+          hostname: 'nas.local',
+          truenasVersion: 'TrueNAS-25.10.7',
+          filename: 'blocked.tar',
+          bytes: plaintext,
+          includesSecretSeed: true,
+          includesPoolKeys: true,
+        ),
+        throwsA(isA<StateError>()),
+      );
+
+      // Plain non-secret DB backup still succeeds even in volatile mode
+      final plainRec = await vault.saveOfficialBackupBytes(
+        serverId: 'srv-1',
+        hostname: 'nas.local',
+        truenasVersion: 'TrueNAS-25.10.7',
+        filename: 'plain.db',
+        bytes: utf8.encode('sqlite-db'),
+        includesSecretSeed: false,
+        includesPoolKeys: false,
+      );
+      expect(plainRec.isEncrypted, isFalse);
+    });
+
+    test('SMB UNC target validator blocks command & path injection payloads',
+        () {
+      expect(
+        OsBridgeService.isValidUncTarget(host: '10.0.0.5', shareName: 'Photos'),
+        isTrue,
+      );
+      expect(
+        OsBridgeService.isValidUncTarget(
+          host: 'nas.home.lan',
+          shareName: 'Family Backup (2026)',
+        ),
+        isTrue,
+      );
+      expect(
+        OsBridgeService.isValidUncTarget(
+          host: '10.0.0.5 & calc.exe',
+          shareName: 'Photos',
+        ),
+        isFalse,
+      );
+      expect(
+        OsBridgeService.isValidUncTarget(
+          host: '10.0.0.5',
+          shareName: r'Photos\..\..\Windows',
+        ),
+        isFalse,
+      );
+      expect(
+        OsBridgeService.isValidUncTarget(
+          host: '10.0.0.5',
+          shareName: 'Photos" /select,C:\\Windows',
+        ),
+        isFalse,
+      );
+    });
+
+    testWidgets(
+        'Expired TrueNAS built-in self-signed cert still passes TOFU pinning and displays amber notice in TofuTrustDialog',
+        (tester) async {
+      final expiredX509 = _ExpiredFakeX509Cert(
+        der: Uint8List.fromList(utf8.encode('truenas-expired-self-signed-der')),
+      );
+      const verifier = TofuCertVerifier();
+      TofuCertificateInfo? rejectedInfo;
+
+      // 1. First connection (unpinned): rejected with full expired cert metadata
+      final unpinnedAllowed = verifier.verifyCallback(
+        cert: expiredX509,
+        host: 'nas.local',
+        port: 443,
+        pinnedFingerprint: null,
+        onRejected: (info) => rejectedInfo = info,
+      );
+      expect(unpinnedAllowed, isFalse);
+      expect(rejectedInfo, isNotNull);
+      expect(rejectedInfo!.endValidity.isBefore(DateTime.now().toUtc()), isTrue);
+
+      // 2. Once user pins the SHA-256 fingerprint, expired built-in cert seamlessly passes TLS
+      final pinnedAllowed = verifier.verifyCallback(
+        cert: expiredX509,
+        host: 'nas.local',
+        port: 443,
+        pinnedFingerprint: rejectedInfo!.sha256Fingerprint,
+        onRejected: (_) => fail('Pinned expired cert should be allowed'),
+      );
+      expect(pinnedAllowed, isTrue);
+
+      // 3. Verify TofuTrustDialog renders the friendly expired-cert amber notice in ZH
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh'),
+          theme: PoolDeckTheme.light(),
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: TofuTrustDialog(certificate: rejectedInfo!),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('tofu_expired_cert_notice')), findsOneWidget);
+      expect(find.textContaining('证书已过期提醒'), findsOneWidget);
+    });
+
+    test(
+        'v0.6.1 NasRepository hard-blocks filesystem.setacl on protected CorpAD dataset AND nested subdirectory',
+        () async {
+      final server = EmbeddedDemoTrueNasServer();
+      await server.start();
+      final rpc = TrueNasRpcClient();
+      final vault = InMemorySecureVaultService();
+      final repo = NasRepository(
+        rpcClient: rpc,
+        vaultService: vault,
+        endpointResolver: EndpointResolver(),
+      );
+      addTearDown(() async {
+        await repo.disconnect();
+        await rpc.dispose();
+        await server.stop();
+      });
+
+      final profile = NasServerProfile(
+        id: 'sec-acl-gate',
+        name: 'Demo Sec Gate',
+        lanHost: '127.0.0.1',
+        lanPort: server.port,
+        useTls: false,
+        isDemo: true,
+      );
+      await repo.connect(profile: profile, apiKey: '1-demo-pooldeck-key');
+
+      // Layer 2 (before snapshot cache is populated): live NFS4 DENY ACL check blocks it!
+      await expectLater(
+        () => repo.grantServiceUidAccessToSpace(
+          mountPath: '/mnt/pro-vault/corp-ad',
+          uid: 568,
+        ),
+        throwsA(isA<ProtectedDatasetAclException>()),
+      );
+
+      // Layer 1 (after snapshot cache is populated): cached DatasetWritePolicy blocks exact AND nested child path!
+      await repo.fetchDashboardSnapshot();
+      await expectLater(
+        () => repo.grantServiceUidAccessToSpace(
+          mountPath: '/mnt/pro-vault/corp-ad',
+          uid: 568,
+        ),
+        throwsA(isA<ProtectedDatasetAclException>()),
+      );
+      await expectLater(
+        () => repo.grantServiceUidAccessToSpace(
+          mountPath: '/mnt/pro-vault/corp-ad/hr-docs',
+          uid: 568,
+        ),
+        throwsA(isA<ProtectedDatasetAclException>()),
+      );
+
+      // Unprotected writable space succeeds cleanly
+      await repo.grantServiceUidAccessToSpace(
+        mountPath: '/mnt/tank/photos',
+        uid: 568,
+      );
+    });
+  });
+}

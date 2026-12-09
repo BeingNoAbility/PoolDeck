@@ -1,0 +1,357 @@
+import 'package:pooldeck/data/models/server_profile.dart';
+import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/domain/guardrails/guardrail_evaluator.dart';
+import 'package:pooldeck/domain/use_cases/share_space_use_case.dart';
+
+enum OverallHealthLevel {
+  healthy,
+  attention,
+  critical,
+}
+
+class PoolSummary {
+  const PoolSummary({
+    required this.dto,
+    required this.guardrail,
+    this.rootDataset,
+  });
+
+  final PoolDto dto;
+  final GuardrailAssessment guardrail;
+
+  /// Root ZFS dataset for this pool (`pool.dataset.query` entry with no `/`),
+  /// giving post-parity effective usable & free space that matches SMB and
+  /// the Pool Creation Wizard estimate.
+  final DatasetDto? rootDataset;
+
+  int get effectiveUsedBytes =>
+      rootDataset != null ? rootDataset!.usedBytes : dto.allocatedBytes;
+
+  int get effectiveFreeBytes =>
+      rootDataset != null ? rootDataset!.availableBytes : dto.freeBytes;
+
+  int get effectiveTotalBytes {
+    final rd = rootDataset;
+    if (rd != null && (rd.usedBytes + rd.availableBytes) > 0) {
+      return rd.usedBytes + rd.availableBytes;
+    }
+    return dto.sizeBytes;
+  }
+
+  double get usedRatio => effectiveTotalBytes > 0
+      ? (effectiveUsedBytes / effectiveTotalBytes).clamp(0, 1)
+      : 0;
+
+  static int _countVdevDisks(List<VdevTopologyDto> vdevs) {
+    return vdevs.fold<int>(0, (sum, v) {
+      if (v.members.isNotEmpty) return sum + v.members.length;
+      if (v.diskNames.isNotEmpty) return sum + v.diskNames.length;
+      return sum + 1;
+    });
+  }
+
+  String get topologyPlainLabel {
+    if (dto.dataVdevs.isEmpty) return 'ZFS';
+    final parts = <String>[];
+    final types = dto.dataVdevs.map((v) => v.type).toSet();
+    final totalDataDisks = _countVdevDisks(dto.dataVdevs);
+    parts.add(
+      totalDataDisks > 0
+          ? '${types.join(' + ')} ($totalDataDisks)'
+          : types.join(' + '),
+    );
+    if (dto.specialVdevs.isNotEmpty) {
+      parts.add('SPECIAL (${_countVdevDisks(dto.specialVdevs)})');
+    }
+    if (dto.dedupVdevs.isNotEmpty) {
+      parts.add('DEDUP (${_countVdevDisks(dto.dedupVdevs)})');
+    }
+    if (dto.cacheVdevs.isNotEmpty) {
+      parts.add('L2ARC (${_countVdevDisks(dto.cacheVdevs)})');
+    }
+    if (dto.logVdevs.isNotEmpty) {
+      parts.add('SLOG (${_countVdevDisks(dto.logVdevs)})');
+    }
+    if (dto.spareVdevs.isNotEmpty) {
+      parts.add('Spare (${_countVdevDisks(dto.spareVdevs)})');
+    }
+    return parts.join(' + ');
+  }
+
+  /// Friendly plain-language topology description when [showTechnical] is
+  /// false, strictly separating pool-critical metadata/dedup vdevs from
+  /// non-fatal read/write acceleration caches (`L2ARC` / `SLOG`).
+  String topologyFriendlyLabel({
+    required bool isChinese,
+    required bool showTechnical,
+  }) {
+    if (showTechnical) return topologyPlainLabel;
+    if (dto.dataVdevs.isEmpty) return isChinese ? 'ZFS 存储池' : 'ZFS Pool';
+    final types = dto.dataVdevs.map((v) => v.type.toUpperCase()).toSet();
+    final totalDataDisks = _countVdevDisks(dto.dataVdevs);
+    final specialDisks = _countVdevDisks(dto.specialVdevs);
+    final dedupDisks = _countVdevDisks(dto.dedupVdevs);
+    final cacheDisks = _countVdevDisks(dto.cacheVdevs);
+    final logDisks = _countVdevDisks(dto.logVdevs);
+    final spareDisks = _countVdevDisks(dto.spareVdevs);
+
+    String baseLabel;
+    if (types.length == 1) {
+      final t = types.first;
+      baseLabel = switch (t) {
+        'MIRROR' => isChinese
+            ? (totalDataDisks >= 3
+                ? '多盘全镜像（$totalDataDisks 盘）'
+                : '双盘互备（$totalDataDisks 盘）')
+            : (totalDataDisks >= 3
+                ? '$totalDataDisks-Way Mirror'
+                : 'Mirror ($totalDataDisks drives)'),
+        'RAIDZ1' => isChinese
+            ? '单盘容错保护（$totalDataDisks 盘）'
+            : 'Single-Drive Protection ($totalDataDisks drives)',
+        'RAIDZ2' => isChinese
+            ? '双盘容错保护（$totalDataDisks 盘）'
+            : 'Dual-Drive Protection ($totalDataDisks drives)',
+        'RAIDZ3' => isChinese
+            ? '三盘容错保护（$totalDataDisks 盘）'
+            : 'Triple-Drive Protection ($totalDataDisks drives)',
+        'STRIPE' => isChinese
+            ? '无冗余直连（$totalDataDisks 盘）'
+            : 'No Redundancy ($totalDataDisks drives)',
+        _ => topologyPlainLabel,
+      };
+    } else {
+      baseLabel = isChinese ? '混合存储阵列（$totalDataDisks 盘）' : 'Mixed Array ($totalDataDisks drives)';
+    }
+
+    final extras = <String>[baseLabel];
+    if (specialDisks > 0) {
+      extras.add(
+        isChinese
+            ? '+ $specialDisks 块元数据盘（关键）'
+            : '+ $specialDisks metadata (critical)',
+      );
+    }
+    if (dedupDisks > 0) {
+      extras.add(
+        isChinese
+            ? '+ $dedupDisks 块去重盘（关键）'
+            : '+ $dedupDisks dedup (critical)',
+      );
+    }
+    if (cacheDisks > 0) {
+      extras.add(isChinese ? '+ $cacheDisks 块读缓存盘' : '+ $cacheDisks read cache');
+    }
+    if (logDisks > 0) {
+      extras.add(isChinese ? '+ $logDisks 块写日志盘' : '+ $logDisks write log');
+    }
+    if (spareDisks > 0) {
+      extras.add(isChinese ? '+ $spareDisks 块热备盘' : '+ $spareDisks spare');
+    }
+    return extras.join(' ');
+  }
+}
+
+class DatasetSpaceSummary {
+  const DatasetSpaceSummary({
+    required this.dataset,
+    required this.guardrail,
+    this.smbShare,
+    this.smbShares = const [],
+    this.familyAccess = const {},
+    this.acl,
+  });
+
+  final DatasetDto dataset;
+  final GuardrailAssessment guardrail;
+
+  /// Primary SMB share directly attached to this dataset (if any).
+  final SmbShareDto? smbShare;
+
+  /// All SMB shares attached to this dataset or its subdirectories.
+  final List<SmbShareDto> smbShares;
+
+  final Map<int, FamilyAccessLevel> familyAccess;
+
+  /// Last fetched ACL snapshot (used for merge-preserving updates & conflict checks).
+  final FilesystemAclDto? acl;
+
+  List<SmbShareDto> get effectiveSmbShares {
+    if (smbShares.isNotEmpty) return smbShares;
+    if (smbShare != null) return [smbShare!];
+    return const [];
+  }
+
+  bool get hasAnySmbShare => effectiveSmbShares.isNotEmpty;
+
+  /// User-written plain-language remark with PoolDeck's internal marker
+  /// (`[PoolDeck]` / `pooldeck:managed`) cleanly stripped.
+  /// Returns `''` when the remark merely repeats the space's own display title.
+  String get plainDescription {
+    final raw = dataset.comments.trim().isNotEmpty
+        ? dataset.comments.trim()
+        : (smbShare?.comment.trim() ?? '');
+    if (raw.isEmpty) return '';
+    final cleaned = raw
+        .replaceAll(RegExp(r'\[PoolDeck\]', caseSensitive: false), '')
+        .replaceAll(RegExp(r'pooldeck:managed', caseSensitive: false), '')
+        .replaceAll(RegExp(r'^\s*[-·|:]+\s*'), '')
+        .replaceAll(RegExp(r'\s*[-·|:]+\s*$'), '')
+        .trim();
+    final title = (smbShare?.name ?? dataset.name.split('/').last).trim();
+    if (cleaned.isEmpty || cleaned.toLowerCase() == title.toLowerCase()) {
+      return '';
+    }
+    return cleaned;
+  }
+}
+
+class DashboardSnapshot {
+  const DashboardSnapshot({
+    required this.serverProfile,
+    required this.endpoint,
+    required this.systemInfo,
+    required this.adapterName,
+    required this.pools,
+    required this.disks,
+    required this.datasets,
+    required this.alerts,
+    required this.fetchedAt,
+    this.localUsers = const [],
+    this.officialUpdate,
+    this.dockerStatus,
+    this.installedApps = const [],
+    this.usedAppPorts = const {},
+    this.services = const [],
+    this.snapshotTasks = const [],
+    this.zvols = const [],
+    this.allSmbShares = const [],
+    this.scrubTasks = const [],
+    this.upsStatus,
+    this.replications = const [],
+    this.cloudSyncs = const [],
+    this.vms = const [],
+    this.securityPosture,
+    this.systemPulse,
+  });
+
+  final NasServerProfile serverProfile;
+  final ResolvedEndpoint endpoint;
+  final SystemInfoDto systemInfo;
+  final String adapterName;
+  final List<PoolSummary> pools;
+  final List<DiskDto> disks;
+  final List<DatasetSpaceSummary> datasets;
+  final List<AlertDto> alerts;
+  final List<NasUserDto> localUsers;
+  final DateTime fetchedAt;
+  final UpdateAvailabilityDto? officialUpdate;
+  final DockerStatusDto? dockerStatus;
+  final List<InstalledAppDto> installedApps;
+  final Set<int> usedAppPorts;
+  final List<ServiceStatusDto> services;
+  final List<SnapshotTaskDto> snapshotTasks;
+  final List<DatasetDto> zvols;
+  final List<SmbShareDto> allSmbShares;
+  final List<ScrubTaskDto> scrubTasks;
+  final UpsStatusDto? upsStatus;
+  final List<ReplicationSummaryDto> replications;
+  final List<CloudSyncSummaryDto> cloudSyncs;
+  final List<VmSummaryDto> vms;
+  final SecurityPostureDto? securityPosture;
+  final SystemMetricsPulseDto? systemPulse;
+
+  DashboardSnapshot copyWith({
+    UpdateAvailabilityDto? officialUpdate,
+    SystemMetricsPulseDto? systemPulse,
+  }) {
+    return DashboardSnapshot(
+      serverProfile: serverProfile,
+      endpoint: endpoint,
+      systemInfo: systemInfo,
+      adapterName: adapterName,
+      pools: pools,
+      disks: disks,
+      datasets: datasets,
+      alerts: alerts,
+      localUsers: localUsers,
+      fetchedAt: fetchedAt,
+      officialUpdate: officialUpdate ?? this.officialUpdate,
+      dockerStatus: dockerStatus,
+      installedApps: installedApps,
+      usedAppPorts: usedAppPorts,
+      services: services,
+      snapshotTasks: snapshotTasks,
+      zvols: zvols,
+      allSmbShares: allSmbShares,
+      scrubTasks: scrubTasks,
+      upsStatus: upsStatus,
+      replications: replications,
+      cloudSyncs: cloudSyncs,
+      vms: vms,
+      securityPosture: securityPosture,
+      systemPulse: systemPulse ?? this.systemPulse,
+    );
+  }
+
+  /// Non-admin, non-privileged local SMB family members ready for permission assignment.
+  List<NasUserDto> get familyMembers => localUsers
+      .where((u) => !u.builtin && !u.isAdmin && !u.isPrivilegedAccount)
+      .toList(growable: false);
+
+  List<AlertDto> get activeAlerts =>
+      alerts.where((a) => !a.dismissed).toList(growable: false);
+
+  /// Real storage drives excluding 0 GiB virtual/empty-slot phantom devices.
+  List<DiskDto> get physicalDisks =>
+      disks.where((d) => !d.isPhantomZeroSize).toList(growable: false);
+
+  List<DiskDto> get unusedDisks => disks
+      .where((d) => d.isUnused && !d.isPhantomZeroSize)
+      .toList(growable: false);
+
+  ScrubTaskDto? scrubTaskForPool(String poolName) {
+    for (final t in scrubTasks) {
+      if (t.poolName == poolName) return t;
+    }
+    return null;
+  }
+
+  bool get hasOpsProtectionStripData =>
+      (upsStatus?.configured ?? false) ||
+      replications.isNotEmpty ||
+      cloudSyncs.isNotEmpty ||
+      vms.isNotEmpty;
+
+  OverallHealthLevel get overallHealth {
+    final hasFaultedPool = pools.any(
+      (p) =>
+          !p.dto.healthy ||
+          p.dto.status == 'FAULTED' ||
+          p.dto.status == 'OFFLINE' ||
+          p.dto.faultyMembers.isNotEmpty,
+    );
+    final hasCriticalAlert = activeAlerts.any(
+      (a) => a.level == 'CRITICAL' || a.level == 'ALERT' || a.level == 'ERROR',
+    );
+    if (hasFaultedPool || hasCriticalAlert) {
+      return OverallHealthLevel.critical;
+    }
+
+    if (pools.isEmpty) {
+      return OverallHealthLevel.attention;
+    }
+
+    final hasDegradedPool = pools.any(
+      (p) => p.dto.status == 'DEGRADED' || p.dto.ioErrorMembers.isNotEmpty,
+    );
+    final hasWarningAlert = activeAlerts.any((a) => a.level == 'WARNING');
+    final hasHotDrive =
+        disks.any((d) => (d.temperatureCelsius ?? 0) >= 52);
+    if (hasDegradedPool || hasWarningAlert || hasHotDrive) {
+      return OverallHealthLevel.attention;
+    }
+
+    return OverallHealthLevel.healthy;
+  }
+}

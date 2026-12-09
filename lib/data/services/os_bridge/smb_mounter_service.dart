@@ -1,0 +1,88 @@
+import 'dart:io';
+
+import 'package:url_launcher/url_launcher.dart';
+
+/// Native OS bridge for desktop 1-click SMB mounting and opening the
+/// native TrueNAS WebUI escape hatch in the system browser.
+class OsBridgeService {
+  const OsBridgeService();
+
+  bool get supportsOneClickSmbMount =>
+      Platform.isMacOS || Platform.isWindows || Platform.isLinux;
+
+  Future<bool> openNativeWebUi(Uri url) async {
+    return launchUrl(url, mode: LaunchMode.externalApplication);
+  }
+
+  static final RegExp _safeHostRe =
+      RegExp(r'^[a-zA-Z0-9._:\[\]-]{1,253}$');
+  static final RegExp _safeShareRe =
+      RegExp(r'^[a-zA-Z0-9 ._\-()]{1,80}$');
+
+  /// Validates that [host] and [shareName] contain no UNC/command-line
+  /// injection or path traversal characters.
+  static bool isValidUncTarget({
+    required String host,
+    required String shareName,
+  }) {
+    final trimmedHost = host.trim();
+    final trimmedShare = shareName.trim();
+    if (!_safeHostRe.hasMatch(trimmedHost)) return false;
+    if (!_safeShareRe.hasMatch(trimmedShare)) return false;
+    if (trimmedShare == '.' ||
+        trimmedShare == '..' ||
+        trimmedShare.contains('..')) {
+      return false;
+    }
+    return true;
+  }
+
+  /// Opens a TrueNAS SMB share directly in the desktop OS file manager.
+  /// Never passes plaintext passwords on the command line.
+  Future<bool> mountSmbShare({
+    required String host,
+    required String shareName,
+    String? username,
+  }) async {
+    final cleanHost = host.trim();
+    final cleanShare = shareName.trim();
+    if (!isValidUncTarget(host: cleanHost, shareName: cleanShare)) {
+      return false;
+    }
+    final safeShare = Uri.encodeComponent(cleanShare);
+    final authPrefix = username != null && username.isNotEmpty
+        ? '${Uri.encodeComponent(username)}@'
+        : '';
+
+    if (Platform.isMacOS) {
+      final result =
+          await Process.run('open', ['smb://$authPrefix$cleanHost/$safeShare']);
+      return result.exitCode == 0;
+    }
+
+    if (Platform.isWindows) {
+      final result =
+          await Process.run('explorer.exe', ['\\\\$cleanHost\\$cleanShare']);
+      return result.exitCode == 0;
+    }
+
+    if (Platform.isLinux) {
+      final smbUrl = 'smb://$authPrefix$cleanHost/$safeShare';
+      // Hand off directly to the desktop file manager (Nautilus/Dolphin/Thunar)
+      // so password-protected SMB shares trigger the native GUI auth dialog
+      // instead of blocking on a non-interactive TTY `gio mount` prompt.
+      try {
+        final openResult = await Process.run('xdg-open', [smbUrl]);
+        if (openResult.exitCode == 0) return true;
+      } catch (_) {}
+      try {
+        final gioResult = await Process.run('gio', ['open', smbUrl]);
+        return gioResult.exitCode == 0;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    return false;
+  }
+}

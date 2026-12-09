@@ -1,0 +1,210 @@
+import 'package:flutter/foundation.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/widgets/config_vault_page.dart';
+import 'package:pooldeck/ui/desktop/desktop_dashboard_page.dart';
+import 'package:pooldeck/ui/desktop/desktop_onboarding_page.dart';
+import 'package:pooldeck/ui/desktop/desktop_secondary_pages.dart';
+import 'package:pooldeck/ui/desktop/desktop_shell.dart';
+import 'package:pooldeck/ui/mobile/mobile_dashboard_page.dart';
+import 'package:pooldeck/ui/mobile/mobile_onboarding_page.dart';
+import 'package:pooldeck/ui/mobile/mobile_secondary_pages.dart';
+import 'package:pooldeck/ui/mobile/mobile_shell.dart';
+import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
+
+/// Shared width breakpoint separating wide multi-column desktop/tablet shells
+/// (including 1280dp landscape Android) from single-column phone shells.
+const double kPoolDeckWideLayoutBreakpoint = 900.0;
+
+/// Explicit UI shell form factor (strictly separate UX rather than naive stretching).
+enum UiFormFactor {
+  mobile,
+  desktop,
+}
+
+UiFormFactor detectDefaultFormFactor({double? logicalWidth}) {
+  final width = logicalWidth ?? _currentViewportLogicalWidth();
+  if (width != null && width > 0) {
+    return width >= kPoolDeckWideLayoutBreakpoint
+        ? UiFormFactor.desktop
+        : UiFormFactor.mobile;
+  }
+  return switch (defaultTargetPlatform) {
+    TargetPlatform.android || TargetPlatform.iOS => UiFormFactor.mobile,
+    _ => UiFormFactor.desktop,
+  };
+}
+
+double? _currentViewportLogicalWidth() {
+  final views = WidgetsBinding.instance.platformDispatcher.views;
+  if (views.isEmpty) return null;
+  final view = views.first;
+  if (view.physicalSize.width <= 0 || view.devicePixelRatio <= 0) return null;
+  return view.physicalSize.width / view.devicePixelRatio;
+}
+
+GoRouter createPoolDeckRouter({
+  required ConnectionViewModel connectionViewModel,
+  required UiFormFactor formFactor,
+  String initialLocation = '/onboarding',
+}) {
+  final isMobile = formFactor == UiFormFactor.mobile;
+  final rootNavigatorKey = GlobalKey<NavigatorState>(
+    debugLabel: 'pooldeck_root_nav',
+  );
+
+  return GoRouter(
+    navigatorKey: rootNavigatorKey,
+    initialLocation: initialLocation,
+    refreshListenable: connectionViewModel,
+    redirect: (context, state) {
+      final isOnboarding = state.matchedLocation == '/onboarding';
+      // Explicit SessionPhase guard: ONLY redirect to /onboarding when the user
+      // has no established session. During transient reconnections, preserve
+      // the active route & form context and let the shell show a reconnect bar.
+      if (!connectionViewModel.hasActiveSession && !isOnboarding) {
+        return '/onboarding';
+      }
+      if (connectionViewModel.isConnected && isOnboarding) {
+        return '/overview';
+      }
+      // Mobile shell merges storage pools into `/overview`; map `/storage`
+      // cleanly so deep links (e.g. from Config Vault baseline fixes) never 404.
+      if (isMobile && state.matchedLocation == '/storage') {
+        return '/overview';
+      }
+      return null;
+    },
+    routes: [
+      GoRoute(
+        path: '/onboarding',
+        builder: (context, state) => isMobile
+            ? const MobileOnboardingPage()
+            : const DesktopOnboardingPage(),
+      ),
+      if (isMobile) ...[
+        GoRoute(
+          path: '/storage',
+          redirect: (_, _) => '/overview',
+        ),
+        StatefulShellRoute.indexedStack(
+          builder: (context, state, navigationShell) =>
+              MobileShell(navigationShell: navigationShell),
+          branches: [
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: '/overview',
+                  builder: (_, _) => const MobileDashboardPage(),
+                ),
+              ],
+            ),
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: '/spaces',
+                  builder: (_, _) => const MobileSpacesPage(),
+                ),
+              ],
+            ),
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: '/apps',
+                  builder: (_, _) => const MobileAppsPage(),
+                ),
+              ],
+            ),
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: '/device',
+                  builder: (_, _) => const MobileDevicePage(),
+                  routes: [
+                    GoRoute(
+                      path: 'config-vault',
+                      // Render on the root navigator so mobile Config Vault
+                      // displays ONE crisp AppBar with BackButton (no double 112dp AppBar).
+                      parentNavigatorKey: rootNavigatorKey,
+                      builder: (ctx, _) => Scaffold(
+                        appBar: AppBar(
+                          leading: BackButton(
+                            key: const Key('mobile_config_vault_back_btn'),
+                            onPressed: () {
+                              if (ctx.canPop()) {
+                                ctx.pop();
+                              } else {
+                                ctx.go('/device');
+                              }
+                            },
+                          ),
+                          title: Text(AppLocalizations.of(ctx).navConfigVault),
+                        ),
+                        body: const ConfigVaultPage(),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
+      ] else
+        StatefulShellRoute.indexedStack(
+          builder: (context, state, navigationShell) =>
+              DesktopShell(navigationShell: navigationShell),
+          branches: [
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: '/overview',
+                  builder: (_, _) => const DesktopDashboardPage(),
+                ),
+              ],
+            ),
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: '/storage',
+                  builder: (_, _) => const DesktopStoragePage(),
+                ),
+              ],
+            ),
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: '/spaces',
+                  builder: (_, _) => const DesktopSpacesPage(),
+                ),
+              ],
+            ),
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: '/apps',
+                  builder: (_, _) => const DesktopAppsPage(),
+                ),
+              ],
+            ),
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: '/config-vault',
+                  builder: (_, _) => const ConfigVaultPage(),
+                ),
+              ],
+            ),
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: '/settings',
+                  builder: (_, _) => const DesktopSettingsPage(),
+                ),
+              ],
+            ),
+          ],
+        ),
+    ],
+  );
+}
