@@ -188,3 +188,20 @@ class ReadOnlySessionException extends PoolDeckException {
 
   final String blockedMethod;
 }
+
+/// Thrown by [TrueNasRpcClient] when runtime schema introspection
+/// (`core.get_methods`) detected a breaking incompatibility (removed method,
+/// newly added required parameter, or incompatible parameter type/enum) on the
+/// connected TrueNAS version and automatically locked the write RPC.
+class ApiSchemaIncompatibleException extends PoolDeckException {
+  ApiSchemaIncompatibleException({
+    required this.method,
+    required this.reasons,
+  }) : super(
+          'Locked incompatible RPC "$method" on connected TrueNAS version: '
+          '${reasons.join('; ')}',
+        );
+
+  final String method;
+  final List<String> reasons;
+}

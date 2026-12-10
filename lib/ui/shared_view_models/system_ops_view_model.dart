@@ -45,6 +45,9 @@ class SystemOpsViewModel extends ChangeNotifier {
   bool _securityLoaded = false;
   String? _securityError;
   TwoFactorConfigDto _twoFactorConfig = const TwoFactorConfigDto();
+  List<TlsCertificateDto> _certificates = const [];
+  List<AcmeDnsAuthenticatorDto> _acmeAuthenticators = const [];
+  Map<String, String> _acmeServerChoices = const {};
 
   bool _loadingGeneral = false;
   bool _generalLoaded = false;
@@ -98,6 +101,10 @@ class SystemOpsViewModel extends ChangeNotifier {
   bool get securityLoaded => _securityLoaded;
   String? get securityError => _securityError;
   TwoFactorConfigDto get twoFactorConfig => _twoFactorConfig;
+  List<TlsCertificateDto> get certificates => _certificates;
+  List<AcmeDnsAuthenticatorDto> get acmeAuthenticators => _acmeAuthenticators;
+  Map<String, String> get acmeServerChoices => _acmeServerChoices;
+  int? get activeUiCertificateId => _generalConfig.uiCertificateId;
 
   bool get loadingGeneral => _loadingGeneral;
   bool get generalLoaded => _generalLoaded;
@@ -149,6 +156,9 @@ class SystemOpsViewModel extends ChangeNotifier {
     _upsDrivers = const {};
     _upsPorts = const ['auto'];
     _twoFactorConfig = const TwoFactorConfigDto();
+    _certificates = const [];
+    _acmeAuthenticators = const [];
+    _acmeServerChoices = const {};
     _generalConfig = const SystemGeneralConfigDto();
     _timezoneChoices = const {};
     _ntpServers = const [];
@@ -232,7 +242,26 @@ class SystemOpsViewModel extends ChangeNotifier {
     _securityError = null;
     _safeNotify();
     try {
-      _twoFactorConfig = await repository.fetchTwoFactorConfig();
+      final results = await Future.wait<dynamic>([
+        repository.fetchTwoFactorConfig(),
+        repository
+            .fetchCertificates()
+            .catchError((_) => const <TlsCertificateDto>[]),
+        repository
+            .fetchAcmeAuthenticators()
+            .catchError((_) => const <AcmeDnsAuthenticatorDto>[]),
+        repository
+            .fetchAcmeServerChoices()
+            .catchError((_) => const <String, String>{}),
+        repository
+            .fetchSystemGeneralConfig()
+            .catchError((_) => _generalConfig),
+      ]);
+      _twoFactorConfig = results[0] as TwoFactorConfigDto;
+      _certificates = results[1] as List<TlsCertificateDto>;
+      _acmeAuthenticators = results[2] as List<AcmeDnsAuthenticatorDto>;
+      _acmeServerChoices = results[3] as Map<String, String>;
+      _generalConfig = results[4] as SystemGeneralConfigDto;
       _securityLoaded = true;
     } catch (e) {
       _securityError = e.toString();
@@ -798,5 +827,103 @@ class SystemOpsViewModel extends ChangeNotifier {
   Future<void> executeDeleteApiKey(int keyId) => _runBusy(() async {
         await repository.executeDeleteApiKey(keyId);
         await loadGeneralAndKeys(force: true);
+      });
+
+  // --- v1.1.0 TLS Certificates & ACME DNS Authenticators ---
+
+  ExecutionPlan planCreateSelfSignedCertificate({
+    required String name,
+    required String commonName,
+    required List<String> sanList,
+    int lifetimeDays = 825,
+    bool setAsActiveWebUiCert = false,
+    required bool isZh,
+  }) =>
+      repository.planCreateSelfSignedCertificate(
+        name: name,
+        commonName: commonName,
+        sanList: sanList,
+        lifetimeDays: lifetimeDays,
+        setAsActiveWebUiCert: setAsActiveWebUiCert,
+        isZh: isZh,
+      );
+
+  Future<void> executeCreateSelfSignedCertificate({
+    required String name,
+    required String commonName,
+    required List<String> sanList,
+    int lifetimeDays = 825,
+    bool setAsActiveWebUiCert = false,
+  }) =>
+      _runBusy(() async {
+        await repository.executeCreateSelfSignedCertificate(
+          name: name,
+          commonName: commonName,
+          sanList: sanList,
+          lifetimeDays: lifetimeDays,
+          setAsActiveWebUiCert: setAsActiveWebUiCert,
+        );
+        await loadSecurity(force: true);
+        await dashboardViewModel.refresh();
+      });
+
+  ExecutionPlan planSwitchWebUiCertificate({
+    required TlsCertificateDto cert,
+    required bool isZh,
+  }) =>
+      repository.planSwitchWebUiCertificate(cert: cert, isZh: isZh);
+
+  Future<void> executeSwitchWebUiCertificate(int certId) => _runBusy(() async {
+        await repository.executeSwitchWebUiCertificate(certId);
+        await loadSecurity(force: true);
+        await dashboardViewModel.refresh();
+      });
+
+  ExecutionPlan planDeleteCertificate({
+    required TlsCertificateDto cert,
+    required bool isZh,
+  }) =>
+      repository.planDeleteCertificate(cert: cert, isZh: isZh);
+
+  Future<void> executeDeleteCertificate(int certId) => _runBusy(() async {
+        await repository.executeDeleteCertificate(
+          certId: certId,
+          activeUiCertificateId: activeUiCertificateId,
+        );
+        await loadSecurity(force: true);
+      });
+
+  ExecutionPlan planSaveAcmeAuthenticator({
+    int? existingId,
+    required Map<String, dynamic> payload,
+    required bool isZh,
+  }) =>
+      repository.planSaveAcmeAuthenticator(
+        existingId: existingId,
+        payload: payload,
+        isZh: isZh,
+      );
+
+  Future<void> executeSaveAcmeAuthenticator({
+    int? existingId,
+    required Map<String, dynamic> payload,
+  }) =>
+      _runBusy(() async {
+        await repository.executeSaveAcmeAuthenticator(
+          existingId: existingId,
+          payload: payload,
+        );
+        await loadSecurity(force: true);
+      });
+
+  ExecutionPlan planDeleteAcmeAuthenticator({
+    required AcmeDnsAuthenticatorDto auth,
+    required bool isZh,
+  }) =>
+      repository.planDeleteAcmeAuthenticator(auth: auth, isZh: isZh);
+
+  Future<void> executeDeleteAcmeAuthenticator(int id) => _runBusy(() async {
+        await repository.executeDeleteAcmeAuthenticator(id);
+        await loadSecurity(force: true);
       });
 }

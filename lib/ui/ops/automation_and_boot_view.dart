@@ -4,7 +4,9 @@ import 'package:pooldeck/data/models/network_and_automation_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
+import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
+import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
 import 'package:provider/provider.dart';
 
@@ -254,6 +256,9 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final vm = context.watch<NetworkAndAutomationViewModel>();
+    final compat = Provider.of<ApiCompatibilityViewModel?>(context);
+    final cronCreateLocked = compat?.isMethodLocked('cronjob.create') ?? false;
+    final bootScrubLocked = compat?.isMethodLocked('boot.scrub') ?? false;
 
     if (!vm.automationLoaded && vm.automationError == null) {
       return const Center(child: CircularProgressIndicator());
@@ -266,6 +271,10 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
       children: [
         if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
+        const ApiCompatLockBanner(
+          domain: 'automation',
+          nativeWebUiPath: '/system/cron',
+        ),
         if (vm.automationError != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
@@ -460,7 +469,7 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
                 alignment: Alignment.centerLeft,
                 child: FilledButton.tonalIcon(
                   key: const Key('cron_add_btn'),
-                  onPressed: vm.isReadOnlySession
+                  onPressed: (vm.isReadOnlySession || cronCreateLocked)
                       ? null
                       : () => _CronJobEditorSheet.show(context),
                   icon: const Icon(Icons.add_rounded, size: 18),
@@ -660,7 +669,9 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
                     ),
                     OutlinedButton.icon(
                       key: const Key('boot_scrub_btn'),
-                      onPressed: (vm.isReadOnlySession || vm.isBusy)
+                      onPressed: (vm.isReadOnlySession ||
+                              vm.isBusy ||
+                              bootScrubLocked)
                           ? null
                           : () => _scrubBootPool(vm),
                       icon: const Icon(Icons.health_and_safety_outlined, size: 17),

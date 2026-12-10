@@ -401,6 +401,8 @@ class SystemGeneralConfigDto {
     this.uiPort = 80,
     this.uiHttpsPort = 443,
     this.uiHttpsRedirect = false,
+    this.uiCertificateId,
+    this.uiCertificateName = '',
     this.crashReporting,
   });
 
@@ -410,9 +412,16 @@ class SystemGeneralConfigDto {
   final int uiPort;
   final int uiHttpsPort;
   final bool uiHttpsRedirect;
+  final int? uiCertificateId;
+  final String uiCertificateName;
   final bool? crashReporting;
 
   factory SystemGeneralConfigDto.fromJson(Map<String, dynamic> json) {
+    final cert = json['ui_certificate'];
+    final certId = cert is Map
+        ? (cert['id'] as num?)?.toInt()
+        : (cert as num?)?.toInt();
+    final certName = cert is Map ? (cert['name']?.toString() ?? '') : '';
     return SystemGeneralConfigDto(
       timezone: json['timezone']?.toString() ?? 'UTC',
       language: json['language']?.toString() ?? 'en',
@@ -420,6 +429,8 @@ class SystemGeneralConfigDto {
       uiPort: (json['ui_port'] as num?)?.toInt() ?? 80,
       uiHttpsPort: (json['ui_httpsport'] as num?)?.toInt() ?? 443,
       uiHttpsRedirect: json['ui_httpsredirect'] as bool? ?? false,
+      uiCertificateId: certId,
+      uiCertificateName: certName,
       crashReporting: json['crash_reporting'] as bool?,
     );
   }
@@ -611,4 +622,98 @@ class DatasetUpdateSpec {
         if (atime != null && atime!.isNotEmpty) 'atime': atime,
         if (sync != null && sync!.isNotEmpty) 'sync': sync,
       };
+}
+
+/// TrueNAS TLS Certificate inventory entry (`certificate.query`).
+class TlsCertificateDto {
+  const TlsCertificateDto({
+    required this.id,
+    required this.name,
+    this.issuer = '',
+    this.commonName = '',
+    this.sanList = const [],
+    this.validFrom,
+    this.validUntil,
+    this.isAcme = false,
+    this.keyType = 'RSA',
+    this.keyLength = 2048,
+  });
+
+  final int id;
+  final String name;
+  final String issuer;
+  final String commonName;
+  final List<String> sanList;
+  final DateTime? validFrom;
+  final DateTime? validUntil;
+  final bool isAcme;
+  final String keyType;
+  final int keyLength;
+
+  int? get daysRemaining {
+    if (validUntil == null) return null;
+    return validUntil!.difference(DateTime.now()).inDays;
+  }
+
+  bool get isExpired => (daysRemaining ?? 1) < 0;
+  bool get isExpiringSoon => !isExpired && (daysRemaining ?? 999) <= 30;
+
+  static DateTime? _parseCertDate(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is Map && raw[r'$date'] is num) {
+      return DateTime.fromMillisecondsSinceEpoch((raw[r'$date'] as num).toInt());
+    }
+    final str = raw.toString().trim();
+    if (str.isEmpty) return null;
+    final iso = DateTime.tryParse(str);
+    if (iso != null) return iso;
+    // TrueNAS sometimes formats OpenSSL ctime strings; ignore gracefully if unparseable.
+    return null;
+  }
+
+  factory TlsCertificateDto.fromJson(Map<String, dynamic> json) {
+    final rawSan = json['SAN'];
+    final sans = rawSan is List
+        ? rawSan.map((e) => e.toString()).where((s) => s.isNotEmpty).toList(growable: false)
+        : const <String>[];
+    return TlsCertificateDto(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      name: json['name']?.toString() ?? 'cert-${json['id'] ?? ''}',
+      issuer: json['issuer']?.toString() ?? '',
+      commonName: json['common']?.toString() ?? '',
+      sanList: sans,
+      validFrom: _parseCertDate(json['from']),
+      validUntil: _parseCertDate(json['until']),
+      isAcme: json['acme'] != null,
+      keyType: json['key_type']?.toString() ?? 'RSA',
+      keyLength: (json['key_length'] as num?)?.toInt() ?? 2048,
+    );
+  }
+}
+
+/// TrueNAS ACME DNS Authenticator entry (`acme.dns.authenticator.query`).
+class AcmeDnsAuthenticatorDto {
+  const AcmeDnsAuthenticatorDto({
+    required this.id,
+    required this.name,
+    required this.authenticator,
+    this.attributes = const {},
+  });
+
+  final int id;
+  final String name;
+  final String authenticator; // cloudflare, route53, ovh, ...
+  final Map<String, dynamic> attributes;
+
+  factory AcmeDnsAuthenticatorDto.fromJson(Map<String, dynamic> json) {
+    final rawAttrs = json['attributes'];
+    return AcmeDnsAuthenticatorDto(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      name: json['name']?.toString() ?? '',
+      authenticator: json['authenticator']?.toString() ?? 'cloudflare',
+      attributes: rawAttrs is Map
+          ? Map<String, dynamic>.from(rawAttrs)
+          : const <String, dynamic>{},
+    );
+  }
 }

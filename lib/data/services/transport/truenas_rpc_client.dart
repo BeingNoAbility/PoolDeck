@@ -221,14 +221,49 @@ class TrueNasRpcClient {
     'staticroute.query',
     'boot.environment.query',
     'boot.get_state',
+    // v1.1 Runtime API Compatibility Introspection & TLS/ACME Inspection (strictly read-only)
+    'core.get_methods',
+    'certificate.get_instance',
+    'certificate.acme_server_choices',
+    'system.general.ui_certificate_choices',
+    'acme.dns.authenticator.query',
+    'acme.dns.authenticator.authenticator_schemas',
   };
 
+  /// Runtime map of mutating RPC methods automatically locked by
+  /// `ApiCompatibilityViewModel` after introspecting the connected TrueNAS
+  /// server's live `core.get_methods` schema (`method -> breaking reasons`).
+  Map<String, List<String>> _incompatibleLockedMethods = const {};
+
+  Set<String> get incompatibleLockedMethods =>
+      Set<String>.unmodifiable(_incompatibleLockedMethods.keys);
+
+  List<String>? incompatibleReasonsFor(String method) =>
+      _incompatibleLockedMethods[method];
+
+  void setIncompatibleLocks(Map<String, List<String>> locks) {
+    _incompatibleLockedMethods = Map<String, List<String>>.unmodifiable(
+      locks.map((k, v) => MapEntry(k, List<String>.unmodifiable(v))),
+    );
+  }
+
+  void clearIncompatibleLocks() {
+    _incompatibleLockedMethods = const {};
+  }
+
   /// Verifies [method] (and optional [params]) is allowed under the current
-  /// [readOnlyEnforced] guard.
+  /// [readOnlyEnforced] guard and runtime [incompatibleLockedMethods] guard.
   void assertMethodAllowed(
     String method, [
     List<dynamic> params = const [],
   ]) {
+    final incompatReasons = _incompatibleLockedMethods[method];
+    if (incompatReasons != null) {
+      throw ApiSchemaIncompatibleException(
+        method: method,
+        reasons: incompatReasons,
+      );
+    }
     if (!readOnlyEnforced) return;
     if (method == 'core.download') {
       final subMethod = params.isNotEmpty ? params.first?.toString() : null;
@@ -735,6 +770,7 @@ class TrueNasRpcClient {
 
   Future<void> disconnect() async {
     _intentionalDisconnect = true;
+    clearIncompatibleLocks();
     _failAllPending(
       const TrueNasConnectionException('Client disconnected intentionally.'),
     );

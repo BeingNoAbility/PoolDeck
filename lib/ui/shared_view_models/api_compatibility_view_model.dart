@@ -1,0 +1,132 @@
+import 'package:flutter/foundation.dart';
+import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
+import 'package:pooldeck/domain/models/api_compatibility_models.dart';
+import 'package:pooldeck/domain/use_cases/api_compatibility_diff_use_case.dart';
+
+/// Runtime API Compatibility Coordinator:
+/// - Calls official read-only `core.get_methods` directly against the user's
+///   connected TrueNAS server (100% local, zero silent internet calls).
+/// - Diffs PoolDeck's expected contracts against the live server JSON Schema.
+/// - Synchronizes breaking write-method locks down into [TrueNasRpcClient] so
+///   both UI buttons (greyed-out lock) and transport layer stay protected.
+class ApiCompatibilityViewModel extends ChangeNotifier {
+  ApiCompatibilityViewModel({
+    required this.rpcClient,
+    required this.nasRepository,
+    this.diffUseCase = const ApiCompatibilityDiffUseCase(),
+  });
+
+  final TrueNasRpcClient rpcClient;
+  final NasRepository nasRepository;
+  final ApiCompatibilityDiffUseCase diffUseCase;
+
+  bool _inspecting = false;
+  bool _disposed = false;
+  ApiCompatibilitySummary _summary = const ApiCompatibilitySummary();
+
+  void _safeNotify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  bool get inspecting => _inspecting;
+  ApiCompatibilitySummary get summary => _summary;
+  bool get isInspected => _summary.isInspected;
+  bool get hasIncompatibleLocks => _summary.hasIncompatibleLocks;
+
+  bool isMethodLocked(String method) => _summary.isMethodLocked(method);
+
+  bool isAnyMethodLocked(Iterable<String> methods) =>
+      methods.any(_summary.isMethodLocked);
+
+  List<ApiMethodCompatReport> lockedReportsForMethods(
+    Iterable<String> methods,
+  ) =>
+      _summary.lockedReportsForMethods(methods);
+
+  List<ApiMethodCompatReport> lockedReportsForDomain(String domain) =>
+      _summary.lockedReportsForDomain(domain);
+
+  void clear() {
+    _inspecting = false;
+    _summary = const ApiCompatibilitySummary();
+    rpcClient.clearIncompatibleLocks();
+    _safeNotify();
+  }
+
+  /// Lazily queries `core.get_methods` from the connected TrueNAS server and
+  /// updates both UI compatibility badges and transport-layer write locks.
+  Future<void> inspectConnectedServer({bool force = false}) async {
+    if (!nasRepository.isConnected) return;
+    if (_inspecting) return;
+    if (_summary.isInspected && !force) return;
+
+    _inspecting = true;
+    _safeNotify();
+    try {
+      var version = 'TrueNAS';
+      try {
+        final v = await rpcClient.call('system.version');
+        if (v != null && v.toString().trim().isNotEmpty) {
+          version = v.toString().trim();
+        }
+      } catch (_) {}
+      final raw = await rpcClient.call(
+        'core.get_methods',
+        const [null, 'WS'],
+        const Duration(seconds: 25),
+      );
+      if (raw is Map) {
+        final liveMap = raw.map((k, v) => MapEntry(k.toString(), v));
+        _applyEvaluation(serverVersion: version, liveMethods: liveMap);
+      } else {
+        _summary = ApiCompatibilitySummary(
+          serverVersion: version,
+          inspectedAt: DateTime.now(),
+          isInspected: false,
+          inspectionError:
+              'core.get_methods returned unexpected type (${raw.runtimeType}).',
+        );
+      }
+    } catch (e) {
+      _summary = ApiCompatibilitySummary(
+        serverVersion: _summary.serverVersion,
+        inspectedAt: DateTime.now(),
+        isInspected: false,
+        inspectionError: e.toString(),
+      );
+    } finally {
+      _inspecting = false;
+      _safeNotify();
+    }
+  }
+
+  /// Evaluates a supplied live method map (used internally and by deterministic
+  /// tests simulating future breaking TrueNAS 28.0 schemas).
+  void applyLiveSchemaSnapshot({
+    required String serverVersion,
+    required Map<String, dynamic> liveMethods,
+  }) {
+    _applyEvaluation(serverVersion: serverVersion, liveMethods: liveMethods);
+    _safeNotify();
+  }
+
+  void _applyEvaluation({
+    required String serverVersion,
+    required Map<String, dynamic> liveMethods,
+  }) {
+    _summary = diffUseCase.evaluate(
+      serverVersion: serverVersion,
+      liveMethods: liveMethods,
+    );
+    rpcClient.setIncompatibleLocks(_summary.incompatibleWriteLocks);
+  }
+}

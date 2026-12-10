@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/virtualization_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
+import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
+import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/virtualization_view_model.dart';
 import 'package:pooldeck/ui/virtualization/vm_editors.dart';
 import 'package:provider/provider.dart';
@@ -281,6 +283,8 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final vm = context.watch<VirtualizationViewModel>();
+    final compat = Provider.of<ApiCompatibilityViewModel?>(context);
+    final vmCreateLocked = compat?.isMethodLocked('vm.create') ?? false;
 
     if (!vm.loaded && vm.loadError == null) {
       return const Padding(
@@ -299,6 +303,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
+        const ApiCompatLockBanner(domain: 'vms', nativeWebUiPath: '/vm'),
         if (vm.loadError != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
@@ -382,11 +387,20 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
                   ),
                   FilledButton.icon(
                     key: const Key('vm_create_btn'),
-                    onPressed: vm.isReadOnlySession
+                    onPressed: (vm.isReadOnlySession || vmCreateLocked)
                         ? null
                         : () => VmCreateWizardSheet.show(context),
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: Text(isZh ? '新建虚拟机' : 'New VM'),
+                    icon: Icon(
+                      vmCreateLocked
+                          ? Icons.lock_outline_rounded
+                          : Icons.add_rounded,
+                      size: 18,
+                    ),
+                    label: Text(
+                      vmCreateLocked
+                          ? (isZh ? '接口变动已锁定' : 'Locked (API Drift)')
+                          : (isZh ? '新建虚拟机' : 'New VM'),
+                    ),
                   ),
                 ],
               ),

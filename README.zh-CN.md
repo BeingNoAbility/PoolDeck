@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-**PoolDeck** 是一款开源（Apache-2.0）、100% 纯本地运行、中英双语的跨平台控制台，专为 **官方原版 TrueNAS 25.04+ / 26.x** 打造。
+**PoolDeck** 是一款开源（Apache-2.0）、100% 纯本地运行、中英双语的跨平台控制台，专为 **官方原版 TrueNAS 25.04+ / 26.x / 27.x / 28.x** 打造。
 
 它用温暖、清晰、大白话的个人云体验驾驭专业级 ZFS 与 TrueNAS —— **不修改 TrueNAS 系统的一行代码**，**无需任何云账号或中转服务器**，随时直吃官方更新。
 
@@ -10,7 +10,7 @@
 
 ## 为什么选择 PoolDeck？
 
-- **零系统改动，100% 官方原版接口**：全程仅通过 TrueNAS 官方 JSON-RPC 2.0 WebSocket 接口（`/api/current`）通信，不往 NAS 植入任何第三方脚本或守护进程。官方系统更新随时可点，任意时刻均可一键跳转原版 TrueNAS WebUI。
+- **零系统改动、100% 官方原版接口 & 运行时 API 兼容自动加锁**：全程仅通过 TrueNAS 官方 JSON-RPC 2.0 WebSocket 接口（`/api/current`）通信，不往 NAS 植入任何第三方脚本或守护进程。连接后仅在本地自动调用本机只读 `core.get_methods` 执行语义 Schema Diff（零静默外网请求）：新增返回值或可选入参保持绿灯不误杀；遇未来大版本破坏性写接口变更时，自动在传输层硬拦截并将界面对应按钮置灰加锁，同时附带一键跳转原版 TrueNAS WebUI 逃生入口。
 - **100% 纯本地直连，零隐私泄露**：局域网支持 mDNS 自动发现与自签名 TLS 证书 **TOFU（SHA-256 指纹锁定）**，离家后自动无缝切换至你的专属远程地址（支持 Tailscale / ZeroTier / WireGuard / DDNS 或自定义端口域名）。无遥测、无云端绑定、冷启动零静默外网请求。
 - **默认安全，凭据保存自主掌控**：首次登录默认提供 **只读巡检模式**（传输层硬锁拦截一切写 API、不生成 API Key），原生兼容 TrueNAS `READONLY_ADMIN` 只读账号；认证方式、权限模式与凭据保存彻底解耦（自由选择签发设备 API Key / 硬件钥匙串记住密码零写 NAS / 仅本次运行有效）；所有写入与高危操作前均提供清晰的 **执行前操作预览（Dry-Run）**。
 - **新手好上手，老手不添乱**：日常界面以通俗大白话呈现，同时对既有复杂 ACL 或高级 ZFS 拓扑自动启用 **只读安全围栏** 防止误覆盖；右上角/侧边栏可随时开启 **专业透视模式** 查看底层 ZFS 与技术参数。
@@ -34,6 +34,7 @@
 - **一体化容量环、折叠硬盘盘位架与存储池全生命周期**：直观展示存储池健康度、容量占用与可折叠归属盘位（区分数据盘、关键元数据盘 `Special`、`L2ARC`、`SLOG`、`Spare`）、单盘温度、深度硬件体检弹窗（含 `disk.temperature_agg`/`disk.temperature_alerts` 24 小时温度区间、标称转速、支持通过 `disk.update` 编辑待机休眠/APM/盘位备注及关联告警）、一键在线 **Scrub 体检**、**定期 Scrub 计划 CRUD**（`pool.scrub.*`）、**SSD Auto-TRIM 开关**（`pool.update`），并完整覆盖 **导入已有 ZFS 存储池**（`pool.import_find/import_pool`）、**换盘后在线扩容**（`pool.expand`）、**单盘/镜像加盘转镜像**（`pool.attach`，含容量校验）、**ZFS 特性版本升级**（`pool.is_upgraded/upgrade`，带红色单向不可逆警示）与 **安全导出/断开池**（`pool.export`，默认保留数据且需输入池名强确认）。
 - **傻瓜式建池向导**：自动按机械盘/固态盘介质隔离分组，清晰解释冗余容错方案，遇到混盘时自动给出零浪费最优建议，全 SSD/NVMe 池自动建议开启 Auto-TRIM，并支持二手旧盘快速擦除残留 ZFS 签名。
 - **四步换盘向导**：严格通过 **硬盘序列号后 6 位** 精准锁定故障盘（无视重启后盘符漂移），自动过滤容量不足的替换盘，引导完成安全离线 → 拔插换盘 → 实时 ZFS 重建（Resilver）。
+- **定时 S.M.A.R.T. 硬盘自检（短检 / 长检 / 运输模式）**：针对 TrueNAS 25.10+ 移除官方 S.M.A.R.T. 定时界面的痛点，严格基于官方 `cronjob.*` + 系统自带 `smartctl` / `lsblk` 恢复一等公民自检向导 —— 执行期按硬盘序列号动态解析盘符（100% 免疫重启盘符漂移）、运输模式/机械盘模式自动跳过 NVMe/USB 防报错刷屏、无缝识别 TrueNAS 25.10 升级迁移来的历史 S.M.A.R.T. 任务，并支持一键立即自检（`cronjob.run`）与直达应用市场安装 Scrutiny。
 - **实时系统脉搏与双速可配置自动刷新**：实时呈现 CPU 趋势曲线、系统负载、内存与 ZFS ARC 缓存分层占比以及活跃网卡的实时上下行吞吐速率；支持 5 档持久化的双速自动刷新（实时 5s / 标准 15s / 节能 30s / 低频 60s / 仅手动），切后台自动停表省电、回前台即刻恢复同步。
 
 ### 独立 3-2-1 数据保护中心
@@ -64,12 +65,12 @@
 - **系统服务总控台**：统一控制全部 TrueNAS 守护服务的启动、停止、重启与开机自启（`service.*`），内置 **UPS 断电保护**（常见品牌快捷筛选 + 驱动/端口选择）、**SSH 安全加固**（关闭密码登录前自动校验当前管理员 SSH 公钥防锁死）、**SMB 全局**、**NFS 全局** 与 **FTP** 双轨配置面板。
 - **防失联网络管理（`interface.*` / `network.configuration.*` / `staticroute.*`）**：自动标注当前 PoolDeck 会话所在的管理网卡（`interface.websocket_interface`），支持 DHCP / 静态 IP / 别名 / MTU / 网桥 / VLAN 编辑，内置 **「虚拟机网桥 `br0` 一键向导」**（将物理网卡 IP 无损迁移至 `br0` 让虚拟机与宿主机互通），严格接入 TrueNAS **60 秒两阶段防失联提交状态机**（暂存草稿 → `interface.commit` 60 秒实时倒计时横幅 → 连通点击 `interface.checkin` 固化，失联自动回滚或一键 `interface.rollback`），并提供全局主机名/网关/快捷 DNS 预设（阿里/腾讯/Cloudflare/Google）与静态路由 CRUD。
 - **高级自动化与系统启动环境（`cronjob.*` / `initshutdownscript.*` / `boot.environment.*`）**：支持定时任务完整 CRUD、大白话定时预设、立即测试执行（`cronjob.run`）及 stdout/stderr 静默开关；支持开机前/开机后/关机前脚本（内置 Wake-on-LAN / `vm.swappiness` 一键模板）；完整管理 **系统启动环境** 与启动盘 Scrub（`boot.get_state` / `boot.scrub`），支持升级翻车一键「设为下次启动（`activate`）」回滚、锁定防清理（`keep`）、克隆与防自毁删除（严格禁止删活动/下次启动/锁定环境）。
-- **防锁死 2FA、系统常规、NTP 与 API 密钥中心**：纯本地离线生成 2FA TOTP 二维码（`user.renew_2fa_secret`），强制通过本机 **RFC 6238 6 位动态口令核验**后方允许开启全局 2FA（`auth.twofactor.update`）；支持时区设置、**管理后台强制 HTTPS 跳转**（`system.general.*`）、NTP 时间服务器管理（`system.ntpserver.*`）以及 **API Key 管理中心**（`api_key.*`，支持一次性明文签发与当前会话防误删保护）。
+- **防锁死 2FA、TLS 证书与 ACME、本机 API 兼容矩阵、系统常规、NTP 与 API 密钥中心**：纯本地离线生成 2FA TOTP 二维码（`user.renew_2fa_secret`），强制通过本机 **RFC 6238 6 位动态口令核验**后方允许开启全局 2FA（`auth.twofactor.update`）；内置 **WebUI TLS 证书与 ACME DNS-01 认证器管理**（`certificate.*` / `acme.dns.authenticator.*`，查看到期倒计时、一键生成新自签名证书、切换活动证书、严禁删除活动 WebUI 证书、Cloudflare/Route53/OVH 认证器脱敏 CRUD）；内置 **本机 API 版本兼容性自检矩阵**（`core.get_methods`）；支持时区设置、**管理后台强制 HTTPS 跳转**（`system.general.*`）、NTP 服务器（`system.ntpserver.*`）与 **API Key 管理中心**（`api_key.*`）。
 
 ### 安全底座、配置保险箱与高阶体检
 - **TOFU 证书锁 & 双重验证（2FA）**：支持 TrueNAS 默认自签名证书（含已过期内置自签名证书）的 SHA-256 指纹锁定与轮换对比告警，完整支持 TOTP 2FA 登录流程。
 - **官方整机配置保险箱与一键恢复（`config.save` / `config.upload`）**：一键通过官方接口下载 TrueNAS 整机配置归档，含密钥备份自动使用本机系统钥匙串主密钥进行 **AES-256-GCM（`PDV2` + AAD）** 加密落盘；随时可解密导出至 U 盘（Android 走原生 SAF），亦支持直接从加密保险箱内存解密或本地 `.db`/`.tar` 文件通过 TOFU HTTPS `POST /_upload`（`config.upload`）整机恢复配置（强制输入主机名二次确认）。
-- **4 大域 21 项高阶安全体检 & 站内一键直达修复**：惰性并发审计存储硬件、数据保护、账号网络安全（TLS 证书到期倒计时、HTTPS 强制跳转、告警推送通道、SMB 匿名暴露、NFS 无网段暴露、2FA、SSH 禁 Root/密钥加固）及应用/虚拟机/网卡降速运行态，采用双层折叠卡片与单行紧凑条展示、支持单项持久化「已知悉/忽略」，21 项检查中 **20 项支持点击直接跳转 PoolDeck 站内原生配置页闭环修复**；同时支持虚拟机、网卡、定时任务、启停脚本、NFS 共享与 Compose 镜像/端口的跨快照深度变动对比。
+- **4 大域 21 项高阶安全体检 & 100% 站内一键直达闭环**：惰性并发审计存储硬件、数据保护、账号网络安全（TLS 证书到期倒计时、HTTPS 强制跳转、告警推送通道、SMB 匿名暴露、NFS 无网段暴露、2FA、SSH 禁 Root/密钥加固）及应用/虚拟机/网卡降速运行态，采用双层折叠卡片与单行紧凑条展示、支持单项持久化「已知悉/忽略」，**全部 21 / 21 项检查（100%）支持点击直接跳转 PoolDeck 站内原生配置页闭环修复**；同时支持虚拟机、网卡、定时任务、启停脚本、NFS 共享与 Compose 镜像/端口的跨快照深度变动对比。
 
 ---
 
@@ -85,7 +86,7 @@
 | **Android (ARM64)** | `pooldeck-*-android-arm64-v8a.apk` | 现代 64 位安卓设备首选（约 22 MB） |
 | **Android (ARMv7)** | `pooldeck-*-android-armeabi-v7a.apk` | 较老的 32 位安卓设备兼容包（约 20 MB） |
 
-> **系统要求**：需配合 **TrueNAS 25.04+（Fangtooth / Goldeye）或 26.x** 使用（依赖官方 JSON-RPC 2.0 WebSocket `/api/current` 接口；不支持 TrueNAS 24.10 及更早版本）。
+> **系统要求**：需配合 **TrueNAS 25.04+（Fangtooth / Goldeye）或 26.x / 27.x / 28.x** 使用（依赖官方 JSON-RPC 2.0 WebSocket `/api/current` 接口，内置运行期 `core.get_methods` 兼容性自动加锁保护；不支持 TrueNAS 24.10 及更早版本）。
 
 ---
 
@@ -109,12 +110,13 @@ flutter gen-l10n
 flutter analyze
 flutter test
 dart run tool/api_contract_test/check_contracts.dart --fixture test/fixtures/truenas_25_10_live_schema.json
+dart run tool/api_contract_test/sync_official_api_matrix.dart --versions v25.10,v27.0,v27.1,v28.0
 
 # 本地运行
 flutter run -d linux   # 或 windows / macos / android
 
 # 本地构建 Linux 便携包与 Android 分架构 APK（含 SHA256SUMS）
-bash tool/release/build_release.sh v1.0.0
+bash tool/release/build_release.sh v1.1.0
 ```
 
 ---

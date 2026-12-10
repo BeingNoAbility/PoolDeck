@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/system_ops_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
+import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
@@ -325,6 +326,8 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 80),
       children: [
         if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
+        const ApiCompatibilityMatrixCard(),
+        const SizedBox(height: 14),
         if (vm.loadingGeneral && !vm.generalLoaded)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),

@@ -695,7 +695,7 @@ class ConfigAuditUseCase {
               : (isChinese
                   ? '证书「${current.activeCertName ?? 'default'}」剩余有效 $days 天'
                   : 'Certificate "${current.activeCertName ?? 'default'}" valid for $days more days'),
-          nativeWebUiPath: '/credentials/certificates',
+          recommendedRoute: '/system?tab=security',
         ),
       );
     }

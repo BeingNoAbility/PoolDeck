@@ -22,6 +22,8 @@ import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
 import 'package:pooldeck/data/services/transport/tofu_cert_verifier.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
+import 'package:pooldeck/domain/models/smart_test_models.dart';
+import 'package:pooldeck/domain/use_cases/smart_test_schedule_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
@@ -893,6 +895,110 @@ void main() {
           filename: 'backup.tar',
         ),
         throwsA(isA<ReadOnlySessionException>()),
+      );
+    });
+
+    test(
+        '18. v1.1.0 Read-Only whitelist isolates 6 new write RPCs, SMART command rejects shell injection, transport enforces API schema locks, and TLS active cert cannot be deleted',
+        () async {
+      const v110ReadOnly = <String>[
+        'core.get_methods',
+        'certificate.get_instance',
+        'certificate.acme_server_choices',
+        'system.general.ui_certificate_choices',
+        'acme.dns.authenticator.query',
+        'acme.dns.authenticator.authenticator_schemas',
+      ];
+      for (final m in v110ReadOnly) {
+        expect(
+          TrueNasRpcClient.kReadOnlyAllowedMethods.contains(m),
+          isTrue,
+          reason: 'v1.1.0 read-only RPC "$m" must be in kReadOnlyAllowedMethods',
+        );
+      }
+
+      const v110Writes = <String>[
+        'certificate.create',
+        'certificate.update',
+        'certificate.delete',
+        'acme.dns.authenticator.create',
+        'acme.dns.authenticator.update',
+        'acme.dns.authenticator.delete',
+      ];
+      for (final m in v110Writes) {
+        expect(
+          TrueNasRpcClient.kReadOnlyAllowedMethods.contains(m),
+          isFalse,
+          reason: 'v1.1.0 write RPC "$m" must NEVER be in kReadOnlyAllowedMethods!',
+        );
+      }
+
+      // Red Line 1: SMART command generator rejects shell metacharacters
+      const smartUseCase = SmartTestScheduleUseCase();
+      for (final badSerial in [
+        'WD123;rm -rf /',
+        'WD123|cat /etc/shadow',
+        r'$(whoami)',
+        '`id`',
+        'WD 123',
+        '../sda',
+      ]) {
+        expect(
+          () => smartUseCase.buildSmartctlCommand(
+            mode: SmartTestMode.short,
+            scope: SmartTestTargetScope.selectedSerials,
+            serials: [badSerial],
+          ),
+          throwsArgumentError,
+          reason: 'Unsafe serial "$badSerial" must be rejected',
+        );
+      }
+
+      // Red Line 2: Transport layer enforces runtime API schema incompatibility locks
+      final rpc = TrueNasRpcClient();
+      addTearDown(rpc.dispose);
+      rpc.setIncompatibleLocks({
+        'vm.create': ['New required parameter "hypervisor" on TrueNAS-28.0'],
+      });
+      await expectLater(
+        () => rpc.call('vm.create', [{'name': 'test'}]),
+        throwsA(isA<ApiSchemaIncompatibleException>()),
+      );
+
+      // Red Line 3: ACME tokens are redacted in Dry-Run previews & active TLS cert cannot be deleted
+      final redacted = SystemOpsRepository.redactSensitivePreview({
+        'name': 'CF-Home',
+        'authenticator': 'cloudflare',
+        'attributes': {
+          'cloudflare_email': 'admin@example.com',
+          'api_token': 'cf-secret-token-xyz',
+          'cloudflare_api_token': 'cf-secret-2',
+          'application_secret': 'ovh-secret',
+          'consumer_key': 'ovh-consumer',
+        },
+      }) as Map<String, dynamic>;
+      final attrs = redacted['attributes'] as Map<String, dynamic>;
+      expect(attrs['cloudflare_email'], 'admin@example.com');
+      expect(attrs['api_token'], '••••••');
+      expect(attrs['cloudflare_api_token'], '••••••');
+      expect(attrs['application_secret'], '••••••');
+      expect(attrs['consumer_key'], '••••••');
+
+      final nasRepo = NasRepository(
+        rpcClient: rpc,
+        vaultService: InMemorySecureVaultService(),
+        endpointResolver: EndpointResolver(),
+      );
+      final opsRepo = SystemOpsRepository(
+        rpcClient: rpc,
+        nasRepository: nasRepo,
+      );
+      await expectLater(
+        () => opsRepo.executeDeleteCertificate(
+          certId: 1,
+          activeUiCertificateId: 1,
+        ),
+        throwsA(isA<StateError>()),
       );
     });
   });

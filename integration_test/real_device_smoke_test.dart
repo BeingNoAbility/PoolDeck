@@ -261,8 +261,29 @@ void main() {
             '03_desktop_tab_$idx',
           );
 
-          // v0.9.0: On Storage tab (idx == 1), switch to Data Protection Hub & capture
+          // v0.9.0 + v1.1.0: On Storage tab (idx == 1), capture S.M.A.R.T. Self-Tests & Data Protection Hub
           if (idx == 1) {
+            final smartHeader =
+                find.byKey(const Key('smart_self_tests_card_header'));
+            if (smartHeader.evaluate().isNotEmpty) {
+              await tester.ensureVisible(smartHeader);
+              await tester.tap(smartHeader);
+              await _pumpUntilFound(
+                tester,
+                find.byKey(const Key('smart_test_add_btn')),
+              );
+              await tester.pumpAndSettle(const Duration(milliseconds: 300));
+              await tester.ensureVisible(
+                find.byKey(const Key('smart_test_add_btn')),
+              );
+              await tester.pumpAndSettle(const Duration(milliseconds: 300));
+              await _captureBoundaryPng(
+                tester,
+                binding,
+                boundaryKey,
+                'v110_desktop_smart_tests',
+              );
+            }
             final protTab = find.textContaining('Data Protection');
             final protTabZh = find.textContaining('数据保护');
             final targetProt =
@@ -529,6 +550,53 @@ void main() {
                 binding,
                 boundaryKey,
                 'v100_desktop_automation_boot',
+              );
+            }
+            // v1.1.0: Capture TLS Certificates & ACME (Security tab) + Live API Compat Matrix (General tab)
+            final secTabZh = find.text('安全与 2FA');
+            final secTabEn = find.text('Security & 2FA');
+            final targetSec =
+                secTabZh.evaluate().isNotEmpty ? secTabZh : secTabEn;
+            if (targetSec.evaluate().isNotEmpty) {
+              await tester.tap(targetSec.first);
+              await _pumpUntilFound(
+                tester,
+                find.text('truenas_default'),
+              );
+              await tester.ensureVisible(
+                find.text('Cloudflare-HomeDNS'),
+              );
+              await tester.pumpAndSettle(const Duration(milliseconds: 400));
+              await _captureBoundaryPng(
+                tester,
+                binding,
+                boundaryKey,
+                'v110_desktop_tls_certs',
+              );
+            }
+            final genTabZh = find.text('常规与密钥');
+            final genTabEn = find.text('General & Keys');
+            final targetGen =
+                genTabZh.evaluate().isNotEmpty ? genTabZh : genTabEn;
+            if (targetGen.evaluate().isNotEmpty) {
+              await tester.tap(targetGen.first);
+              await _pumpUntilFound(
+                tester,
+                find.byKey(const Key('api_compat_matrix_card_header')),
+              );
+              await tester.tap(
+                find.byKey(const Key('api_compat_matrix_card_header')),
+              );
+              await _pumpUntilFound(
+                tester,
+                find.byKey(const Key('api_compat_rescan_btn')),
+              );
+              await tester.pumpAndSettle(const Duration(milliseconds: 400));
+              await _captureBoundaryPng(
+                tester,
+                binding,
+                boundaryKey,
+                'v110_desktop_api_compat',
               );
             }
           }

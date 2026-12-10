@@ -3,7 +3,9 @@ import 'package:pooldeck/data/models/network_and_automation_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
+import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
+import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
 import 'package:provider/provider.dart';
 
@@ -201,6 +203,12 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final vm = context.watch<NetworkAndAutomationViewModel>();
+    final compat = Provider.of<ApiCompatibilityViewModel?>(context);
+    final ifaceLocked = compat?.isAnyMethodLocked(
+          const ['interface.create', 'interface.update'],
+        ) ??
+        false;
+    final commitLocked = compat?.isMethodLocked('interface.commit') ?? false;
 
     if (!vm.networkLoaded && vm.networkError == null) {
       return const Center(child: CircularProgressIndicator());
@@ -221,6 +229,7 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
       children: [
         if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
+        const ApiCompatLockBanner(domain: 'network', nativeWebUiPath: '/network'),
         if (vm.networkError != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
@@ -370,7 +379,7 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
                   children: [
                     FilledButton.icon(
                       key: const Key('network_test_commit_btn'),
-                      onPressed: (vm.isReadOnlySession || vm.isBusy)
+                      onPressed: (vm.isReadOnlySession || vm.isBusy || commitLocked)
                           ? null
                           : () => _testCommitChanges(vm),
                       icon: const Icon(Icons.shield_outlined, size: 18),
@@ -449,17 +458,22 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
                   ),
                   FilledButton.tonalIcon(
                     key: const Key('network_bridge_wizard_btn'),
-                    onPressed: vm.isReadOnlySession
+                    onPressed: (vm.isReadOnlySession || ifaceLocked)
                         ? null
                         : () => _VmBridgeWizardSheet.show(context),
-                    icon: const Icon(Icons.device_hub_rounded, size: 18),
+                    icon: Icon(
+                      ifaceLocked
+                          ? Icons.lock_outline_rounded
+                          : Icons.device_hub_rounded,
+                      size: 18,
+                    ),
                     label: Text(
                       isZh ? '虚拟机网桥 br0 向导' : 'VM Bridge br0 Wizard',
                     ),
                   ),
                   OutlinedButton.icon(
                     key: const Key('network_create_interface_btn'),
-                    onPressed: vm.isReadOnlySession
+                    onPressed: (vm.isReadOnlySession || ifaceLocked)
                         ? null
                         : () => _NetworkInterfaceEditorSheet.show(context),
                     icon: const Icon(Icons.add_rounded, size: 18),

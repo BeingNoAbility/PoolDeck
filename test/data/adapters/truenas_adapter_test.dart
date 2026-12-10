@@ -115,7 +115,7 @@ void main() {
     });
   });
 
-  test('TrueNasVersion comparison works properly', () {
+  test('TrueNasVersion comparison works properly (including 27.0 / 28.0 single-digit minors)', () {
     expect(
       TrueNasVersion.parse('25.04.0').isSupported,
       isTrue,
@@ -124,5 +124,13 @@ void main() {
       TrueNasVersion.parse('25.03.9').isSupported,
       isFalse,
     );
+    final v27 = TrueNasVersion.parse('TrueNAS-27.0');
+    expect(v27.isSupported, isTrue);
+    expect(v27.shortLabel, equals('27.0.0'));
+    final v28 = TrueNasVersion.parse('TrueNAS-28.0-BETA');
+    expect(v28.isSupported, isTrue);
+    expect(v28.major, equals(28));
+    expect(v28.minor, equals(0));
+    expect(v28.shortLabel, equals('28.0.0'));
   });
 }

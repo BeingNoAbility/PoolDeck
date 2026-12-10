@@ -26,6 +26,7 @@ import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:pooldeck/ui/sharing/nfs_and_block_shares_view.dart';
 import 'package:pooldeck/ui/sharing/smb_share_edit_sheet.dart';
 import 'package:pooldeck/ui/storage/pool_lifecycle_sheets.dart';
+import 'package:pooldeck/ui/storage/smart_self_tests_card.dart';
 import 'package:provider/provider.dart';
 
 class DesktopStoragePage extends StatefulWidget {
@@ -188,6 +189,8 @@ class _DesktopStoragePageState extends State<DesktopStoragePage> {
           ),
           const SizedBox(height: 20),
         ],
+        const SmartSelfTestsCard(),
+        const SizedBox(height: 16),
         if (snapshot.zvols.isNotEmpty) ...[
           Text(
             '${l10n.storageZvolsTitle} (${snapshot.zvols.length})',

@@ -262,6 +262,18 @@
     { "name": "boot.environment.keep", "milestone": "v1.0" },
     { "name": "boot.get_state", "milestone": "v1.0" },
     { "name": "boot.scrub", "milestone": "v1.0" },
-    { "name": "config.upload", "milestone": "v1.0" }
+    { "name": "config.upload", "milestone": "v1.0" },
+    { "name": "core.get_methods", "milestone": "v1.1" },
+    { "name": "certificate.get_instance", "milestone": "v1.1" },
+    { "name": "certificate.create", "milestone": "v1.1" },
+    { "name": "certificate.update", "milestone": "v1.1" },
+    { "name": "certificate.delete", "milestone": "v1.1" },
+    { "name": "certificate.acme_server_choices", "milestone": "v1.1" },
+    { "name": "system.general.ui_certificate_choices", "milestone": "v1.1" },
+    { "name": "acme.dns.authenticator.query", "milestone": "v1.1" },
+    { "name": "acme.dns.authenticator.authenticator_schemas", "milestone": "v1.1" },
+    { "name": "acme.dns.authenticator.create", "milestone": "v1.1" },
+    { "name": "acme.dns.authenticator.update", "milestone": "v1.1" },
+    { "name": "acme.dns.authenticator.delete", "milestone": "v1.1" }
   ]
 }

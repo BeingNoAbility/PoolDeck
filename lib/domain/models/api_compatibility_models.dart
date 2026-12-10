@@ -1,0 +1,588 @@
+/// Models & built-in Expected Contract Registry for PoolDeck's Runtime API
+/// Compatibility Engine (`core.get_methods` live schema introspection).
+library;
+
+/// Semantic compatibility classification for a single TrueNAS JSON-RPC method.
+enum ApiCompatSeverity {
+  /// Method exists and all PoolDeck-sent parameters match the server schema
+  /// (extra server return fields or extra optional input params stay compatible).
+  compatible,
+
+  /// Non-blocking notice (e.g., optional read-only observation method absent on
+  /// newer TrueNAS releases such as `virt.instance.query` on 27+).
+  notice,
+
+  /// Breaking incompatibility (method removed, new required input parameter
+  /// without default not supplied by PoolDeck, sent parameter removed, or
+  /// incompatible parameter type / enum removal). Write methods are locked!
+  incompatible,
+}
+
+/// Compact description of what PoolDeck actually sends to a TrueNAS RPC method.
+class ExpectedRpcContract {
+  const ExpectedRpcContract({
+    required this.method,
+    required this.domain,
+    this.isWrite = false,
+    this.optional = false,
+    this.payloadArgIndex,
+    this.sentPayloadKeys = const {},
+    this.sentEnumValues = const {},
+    this.nativeWebUiPath,
+  });
+
+  final String method;
+  final String domain;
+  final bool isWrite;
+  final bool optional;
+
+  /// Zero-based index into `accepts` where PoolDeck passes a JSON object payload
+  /// (e.g. `0` for `vm.create([payload])`, `1` for `vm.update([id, payload])`).
+  final int? payloadArgIndex;
+
+  /// Map of payload property name -> JSON type PoolDeck sends:
+  /// `'string'`, `'integer'`, `'number'`, `'boolean'`, `'array'`, `'object'`.
+  final Map<String, String> sentPayloadKeys;
+
+  /// Critical enum values PoolDeck may send for specific payload keys.
+  final Map<String, Set<String>> sentEnumValues;
+
+  /// Native TrueNAS WebUI path for fallback link when locked.
+  final String? nativeWebUiPath;
+}
+
+/// Per-method compatibility evaluation result against the connected NAS.
+class ApiMethodCompatReport {
+  const ApiMethodCompatReport({
+    required this.method,
+    required this.domain,
+    required this.isWrite,
+    required this.severity,
+    this.reasons = const [],
+    this.serverRoles = const [],
+    this.nativeWebUiPath,
+  });
+
+  final String method;
+  final String domain;
+  final bool isWrite;
+  final ApiCompatSeverity severity;
+  final List<String> reasons;
+  final List<String> serverRoles;
+  final String? nativeWebUiPath;
+
+  bool get isLocked => isWrite && severity == ApiCompatSeverity.incompatible;
+}
+
+/// Aggregated compatibility summary for the currently connected TrueNAS server.
+class ApiCompatibilitySummary {
+  const ApiCompatibilitySummary({
+    this.serverVersion = '',
+    this.inspectedAt,
+    this.totalServerMethods = 0,
+    this.reports = const [],
+    this.isInspected = false,
+    this.inspectionError,
+  });
+
+  final String serverVersion;
+  final DateTime? inspectedAt;
+  final int totalServerMethods;
+  final List<ApiMethodCompatReport> reports;
+  final bool isInspected;
+  final String? inspectionError;
+
+  int get totalTracked => reports.length;
+  int get compatibleCount =>
+      reports.where((r) => r.severity == ApiCompatSeverity.compatible).length;
+  int get noticeCount =>
+      reports.where((r) => r.severity == ApiCompatSeverity.notice).length;
+  int get incompatibleCount =>
+      reports.where((r) => r.severity == ApiCompatSeverity.incompatible).length;
+
+  bool get hasIncompatibleLocks =>
+      reports.any((r) => r.isLocked);
+
+  Map<String, List<String>> get incompatibleWriteLocks => {
+        for (final r in reports)
+          if (r.isLocked) r.method: r.reasons,
+      };
+
+  ApiMethodCompatReport? reportFor(String method) {
+    for (final r in reports) {
+      if (r.method == method) return r;
+    }
+    return null;
+  }
+
+  bool isMethodLocked(String method) => reportFor(method)?.isLocked ?? false;
+
+  List<ApiMethodCompatReport> lockedReportsForMethods(
+    Iterable<String> methods,
+  ) {
+    final target = methods.toSet();
+    return reports
+        .where((r) => target.contains(r.method) && r.isLocked)
+        .toList(growable: false);
+  }
+
+  List<ApiMethodCompatReport> lockedReportsForDomain(String domain) => reports
+      .where((r) => r.domain == domain && r.isLocked)
+      .toList(growable: false);
+}
+
+/// Core built-in expected contract registry covering PoolDeck's key read & write
+/// domains across TrueNAS 25.04 / 25.10 / 27.x / 28.x.
+const List<ExpectedRpcContract> kPoolDeckExpectedContracts = [
+  // Storage & Pools
+  ExpectedRpcContract(
+    method: 'pool.query',
+    domain: 'storage',
+    nativeWebUiPath: '/storage',
+  ),
+  ExpectedRpcContract(
+    method: 'disk.query',
+    domain: 'storage',
+    nativeWebUiPath: '/storage/disks',
+  ),
+  ExpectedRpcContract(
+    method: 'pool.create',
+    domain: 'storage',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {'name': 'string', 'topology': 'object'},
+    nativeWebUiPath: '/storage/create',
+  ),
+  ExpectedRpcContract(
+    method: 'pool.update',
+    domain: 'storage',
+    isWrite: true,
+    payloadArgIndex: 1,
+    sentPayloadKeys: {'autotrim': 'string'},
+    sentEnumValues: {
+      'autotrim': {'ON', 'OFF'},
+    },
+    nativeWebUiPath: '/storage',
+  ),
+  ExpectedRpcContract(
+    method: 'pool.export',
+    domain: 'storage',
+    isWrite: true,
+    payloadArgIndex: 1,
+    sentPayloadKeys: {'destroy': 'boolean', 'cascade': 'boolean'},
+    nativeWebUiPath: '/storage',
+  ),
+  ExpectedRpcContract(
+    method: 'pool.scrub.create',
+    domain: 'storage',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {
+      'pool': 'integer',
+      'threshold': 'integer',
+      'schedule': 'object',
+      'enabled': 'boolean',
+    },
+    nativeWebUiPath: '/data-protection',
+  ),
+  ExpectedRpcContract(
+    method: 'disk.update',
+    domain: 'storage',
+    isWrite: true,
+    payloadArgIndex: 1,
+    sentPayloadKeys: {'description': 'string'},
+    nativeWebUiPath: '/storage/disks',
+  ),
+
+  // Datasets, Sharing & Accounts
+  ExpectedRpcContract(
+    method: 'pool.dataset.create',
+    domain: 'sharing',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {'name': 'string'},
+    nativeWebUiPath: '/datasets',
+  ),
+  ExpectedRpcContract(
+    method: 'sharing.smb.create',
+    domain: 'sharing',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {'path': 'string', 'name': 'string'},
+    nativeWebUiPath: '/sharing/smb',
+  ),
+  ExpectedRpcContract(
+    method: 'sharing.smb.update',
+    domain: 'sharing',
+    isWrite: true,
+    payloadArgIndex: 1,
+    sentPayloadKeys: {'enabled': 'boolean', 'guestok': 'boolean'},
+    nativeWebUiPath: '/sharing/smb',
+  ),
+  ExpectedRpcContract(
+    method: 'sharing.nfs.create',
+    domain: 'sharing',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {'path': 'string', 'networks': 'array', 'ro': 'boolean'},
+    nativeWebUiPath: '/sharing/nfs',
+  ),
+  ExpectedRpcContract(
+    method: 'user.create',
+    domain: 'accounts',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {'username': 'string', 'full_name': 'string'},
+    nativeWebUiPath: '/credentials/users',
+  ),
+  ExpectedRpcContract(
+    method: 'group.create',
+    domain: 'accounts',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {'name': 'string', 'smb': 'boolean'},
+    nativeWebUiPath: '/credentials/groups',
+  ),
+
+  // 3-2-1 Data Protection
+  ExpectedRpcContract(
+    method: 'pool.snapshottask.create',
+    domain: 'protection',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {
+      'dataset': 'string',
+      'recursive': 'boolean',
+      'schedule': 'object',
+      'enabled': 'boolean',
+    },
+    nativeWebUiPath: '/data-protection',
+  ),
+  ExpectedRpcContract(
+    method: 'cloudsync.create',
+    domain: 'protection',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {
+      'description': 'string',
+      'direction': 'string',
+      'transfer_mode': 'string',
+      'path': 'string',
+      'credentials': 'integer',
+      'schedule': 'object',
+    },
+    nativeWebUiPath: '/data-protection',
+  ),
+  ExpectedRpcContract(
+    method: 'cloud_backup.create',
+    domain: 'protection',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {
+      'description': 'string',
+      'path': 'string',
+      'credentials': 'integer',
+      'schedule': 'object',
+    },
+    nativeWebUiPath: '/data-protection',
+  ),
+  ExpectedRpcContract(
+    method: 'replication.create',
+    domain: 'protection',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {
+      'name': 'string',
+      'direction': 'string',
+      'transport': 'string',
+      'source_datasets': 'array',
+      'target_dataset': 'string',
+    },
+    nativeWebUiPath: '/data-protection',
+  ),
+  ExpectedRpcContract(
+    method: 'rsynctask.create',
+    domain: 'protection',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {
+      'path': 'string',
+      'user': 'string',
+      'direction': 'string',
+      'schedule': 'object',
+    },
+    nativeWebUiPath: '/data-protection',
+  ),
+
+  // Apps & Virtualization
+  ExpectedRpcContract(
+    method: 'app.create',
+    domain: 'apps',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {'app_name': 'string', 'values': 'object'},
+    nativeWebUiPath: '/apps',
+  ),
+  ExpectedRpcContract(
+    method: 'app.update',
+    domain: 'apps',
+    isWrite: true,
+    payloadArgIndex: 1,
+    sentPayloadKeys: {'values': 'object'},
+    nativeWebUiPath: '/apps',
+  ),
+  ExpectedRpcContract(
+    method: 'vm.create',
+    domain: 'vms',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {
+      'name': 'string',
+      'vcpus': 'integer',
+      'cores': 'integer',
+      'threads': 'integer',
+      'memory': 'integer',
+      'bootloader': 'string',
+      'autostart': 'boolean',
+    },
+    nativeWebUiPath: '/vm',
+  ),
+  ExpectedRpcContract(
+    method: 'vm.update',
+    domain: 'vms',
+    isWrite: true,
+    payloadArgIndex: 1,
+    sentPayloadKeys: {'name': 'string', 'memory': 'integer', 'autostart': 'boolean'},
+    nativeWebUiPath: '/vm',
+  ),
+  ExpectedRpcContract(
+    method: 'vm.delete',
+    domain: 'vms',
+    isWrite: true,
+    payloadArgIndex: 1,
+    sentPayloadKeys: {'zvols': 'boolean', 'force': 'boolean'},
+    nativeWebUiPath: '/vm',
+  ),
+  ExpectedRpcContract(
+    method: 'vm.start',
+    domain: 'vms',
+    isWrite: true,
+    nativeWebUiPath: '/vm',
+  ),
+  ExpectedRpcContract(
+    method: 'vm.stop',
+    domain: 'vms',
+    isWrite: true,
+    nativeWebUiPath: '/vm',
+  ),
+  ExpectedRpcContract(
+    method: 'vm.device.create',
+    domain: 'vms',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {'vm': 'integer', 'dtype': 'string', 'attributes': 'object'},
+    nativeWebUiPath: '/vm',
+  ),
+  ExpectedRpcContract(
+    method: 'virt.instance.query',
+    domain: 'vms',
+    optional: true,
+    nativeWebUiPath: '/instances',
+  ),
+
+  // Anti-Lockout Network
+  ExpectedRpcContract(
+    method: 'interface.create',
+    domain: 'network',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {'name': 'string', 'type': 'string'},
+    nativeWebUiPath: '/network',
+  ),
+  ExpectedRpcContract(
+    method: 'interface.update',
+    domain: 'network',
+    isWrite: true,
+    payloadArgIndex: 1,
+    sentPayloadKeys: {'ipv4_dhcp': 'boolean', 'aliases': 'array'},
+    nativeWebUiPath: '/network',
+  ),
+  ExpectedRpcContract(
+    method: 'interface.commit',
+    domain: 'network',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {'rollback': 'boolean', 'checkin_timeout': 'integer'},
+    nativeWebUiPath: '/network',
+  ),
+  ExpectedRpcContract(
+    method: 'interface.checkin',
+    domain: 'network',
+    isWrite: true,
+    nativeWebUiPath: '/network',
+  ),
+  ExpectedRpcContract(
+    method: 'interface.rollback',
+    domain: 'network',
+    isWrite: true,
+    nativeWebUiPath: '/network',
+  ),
+  ExpectedRpcContract(
+    method: 'network.configuration.update',
+    domain: 'network',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {'hostname': 'string', 'domain': 'string'},
+    nativeWebUiPath: '/network',
+  ),
+  ExpectedRpcContract(
+    method: 'staticroute.create',
+    domain: 'network',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {'destination': 'string', 'gateway': 'string'},
+    nativeWebUiPath: '/network',
+  ),
+
+  // Automation, S.M.A.R.T. Cron & Boot Environments
+  ExpectedRpcContract(
+    method: 'cronjob.create',
+    domain: 'automation',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {
+      'command': 'string',
+      'user': 'string',
+      'schedule': 'object',
+      'enabled': 'boolean',
+    },
+    nativeWebUiPath: '/system/cron',
+  ),
+  ExpectedRpcContract(
+    method: 'cronjob.update',
+    domain: 'automation',
+    isWrite: true,
+    payloadArgIndex: 1,
+    sentPayloadKeys: {'command': 'string', 'enabled': 'boolean'},
+    nativeWebUiPath: '/system/cron',
+  ),
+  ExpectedRpcContract(
+    method: 'cronjob.delete',
+    domain: 'automation',
+    isWrite: true,
+    nativeWebUiPath: '/system/cron',
+  ),
+  ExpectedRpcContract(
+    method: 'cronjob.run',
+    domain: 'automation',
+    isWrite: true,
+    nativeWebUiPath: '/system/cron',
+  ),
+  ExpectedRpcContract(
+    method: 'initshutdownscript.create',
+    domain: 'automation',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {'type': 'string', 'when': 'string', 'enabled': 'boolean'},
+    sentEnumValues: {
+      'type': {'COMMAND', 'SCRIPT'},
+      'when': {'PREINIT', 'POSTINIT', 'SHUTDOWN'},
+    },
+    nativeWebUiPath: '/system/initshutdown',
+  ),
+  ExpectedRpcContract(
+    method: 'boot.environment.activate',
+    domain: 'automation',
+    isWrite: true,
+    nativeWebUiPath: '/system/boot',
+  ),
+  ExpectedRpcContract(
+    method: 'boot.environment.destroy',
+    domain: 'automation',
+    isWrite: true,
+    nativeWebUiPath: '/system/boot',
+  ),
+  ExpectedRpcContract(
+    method: 'boot.scrub',
+    domain: 'automation',
+    isWrite: true,
+    nativeWebUiPath: '/system/boot',
+  ),
+
+  // System Ops, Alerts, Services, 2FA & TLS/ACME
+  ExpectedRpcContract(
+    method: 'mail.update',
+    domain: 'alerts',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {'fromemail': 'string', 'outgoingserver': 'string'},
+    nativeWebUiPath: '/system/email',
+  ),
+  ExpectedRpcContract(
+    method: 'service.update',
+    domain: 'services',
+    isWrite: true,
+    payloadArgIndex: 1,
+    sentPayloadKeys: {'enable': 'boolean'},
+    nativeWebUiPath: '/services',
+  ),
+  ExpectedRpcContract(
+    method: 'auth.twofactor.update',
+    domain: 'security',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {'enabled': 'boolean'},
+    nativeWebUiPath: '/credentials/two-factor',
+  ),
+  ExpectedRpcContract(
+    method: 'system.general.update',
+    domain: 'general',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {'timezone': 'string', 'ui_httpsredirect': 'boolean'},
+    nativeWebUiPath: '/system/general',
+  ),
+  ExpectedRpcContract(
+    method: 'certificate.query',
+    domain: 'security',
+    nativeWebUiPath: '/credentials/certificates',
+  ),
+  ExpectedRpcContract(
+    method: 'certificate.create',
+    domain: 'security',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {'name': 'string', 'create_type': 'string'},
+    nativeWebUiPath: '/credentials/certificates',
+  ),
+  ExpectedRpcContract(
+    method: 'certificate.delete',
+    domain: 'security',
+    isWrite: true,
+    nativeWebUiPath: '/credentials/certificates',
+  ),
+  ExpectedRpcContract(
+    method: 'acme.dns.authenticator.create',
+    domain: 'security',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {
+      'name': 'string',
+      'authenticator': 'string',
+      'attributes': 'object',
+    },
+    nativeWebUiPath: '/credentials/certificates',
+  ),
+  ExpectedRpcContract(
+    method: 'acme.dns.authenticator.delete',
+    domain: 'security',
+    isWrite: true,
+    nativeWebUiPath: '/credentials/certificates',
+  ),
+  ExpectedRpcContract(
+    method: 'config.upload',
+    domain: 'vault',
+    isWrite: true,
+    nativeWebUiPath: '/system/general',
+  ),
+];

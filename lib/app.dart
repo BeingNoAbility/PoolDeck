@@ -14,6 +14,7 @@ import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/router/app_router.dart';
+import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
@@ -66,6 +67,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   late final SharingAndPoolViewModel _sharingAndPoolVm;
   late final VirtualizationViewModel _virtualizationVm;
   late final NetworkAndAutomationViewModel _networkAndAutomationVm;
+  late final ApiCompatibilityViewModel _apiCompatVm;
   late UiFormFactor _activeFormFactor;
   late GoRouter _router;
 
@@ -149,6 +151,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
       } else {
         _dashboardVm.refresh();
       }
+      _apiCompatVm.inspectConnectedServer();
     } else if (!nowActiveSession && _wasActiveSession) {
       // Explicit logout / return to onboarding: clear cached dashboard & ops state.
       _dashboardVm.clear();
@@ -157,6 +160,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
       _sharingAndPoolVm.clear();
       _virtualizationVm.clear();
       _networkAndAutomationVm.clear();
+      _apiCompatVm.clear();
     } else if (nowConnected && nowReadOnly != _wasReadOnly) {
       _dashboardVm.notifySessionChanged();
       _opsVm.clear();
@@ -232,6 +236,10 @@ class _PoolDeckAppState extends State<PoolDeckApp>
       repository: _networkAndAutomationRepository,
       dashboardViewModel: _dashboardVm,
     );
+    _apiCompatVm = ApiCompatibilityViewModel(
+      rpcClient: _rpcClient,
+      nasRepository: _repository,
+    );
     _initBiometricGate();
     _connectionVm = ConnectionViewModel(
       repository: _repository,
@@ -306,6 +314,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     _sharingAndPoolVm.dispose();
     _virtualizationVm.dispose();
     _networkAndAutomationVm.dispose();
+    _apiCompatVm.dispose();
     _opsVm.dispose();
     _dashboardVm.dispose();
     _connectionVm.dispose();
@@ -326,6 +335,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
         ChangeNotifierProvider.value(value: _sharingAndPoolVm),
         ChangeNotifierProvider.value(value: _virtualizationVm),
         ChangeNotifierProvider.value(value: _networkAndAutomationVm),
+        ChangeNotifierProvider.value(value: _apiCompatVm),
       ],
       child: Consumer<AppPreferencesViewModel>(
         builder: (context, prefs, _) {

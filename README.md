@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-**PoolDeck** is an open-source, 100% local-first, bilingual (English / 中文) desktop and mobile control deck for **official TrueNAS 25.04+ / 26.x**.
+**PoolDeck** is an open-source, 100% local-first, bilingual (English / 中文) desktop and mobile control deck for **official TrueNAS 25.04+ / 26.x / 27.x / 28.x**.
 
 It brings a clean, warm, plain-language personal cloud experience to TrueNAS — **without modifying a single byte of the TrueNAS operating system** and **without any cloud account or relay server**.
 
@@ -10,7 +10,7 @@ It brings a clean, warm, plain-language personal cloud experience to TrueNAS —
 
 ## Why PoolDeck?
 
-- **100% Vanilla TrueNAS, Zero OS Modification**: Communicates exclusively through TrueNAS's official JSON-RPC 2.0 WebSocket API (`/api/current`). You can apply official TrueNAS updates at any time and switch back to the native TrueNAS WebUI in one click.
+- **100% Vanilla TrueNAS, Zero OS Modification & Runtime API Version Auto-Lock**: Communicates exclusively through TrueNAS's official JSON-RPC 2.0 WebSocket API (`/api/current`). On connect, PoolDeck locally inspects `core.get_methods` against its built-in contract registry (zero silent external calls): harmless new fields stay green, while breaking write-RPC schema drifts in future TrueNAS releases automatically grey-out affected buttons, lock them at the transport layer, and offer a 1-click native TrueNAS WebUI fallback.
 - **100% Local-First & Private**: Connects directly over your LAN (with mDNS discovery and TOFU SHA-256 self-signed TLS certificate pinning) and switches seamlessly to your own remote endpoint (Tailscale, ZeroTier, WireGuard, DDNS, or custom-port domain). Zero telemetry, zero cloud lock-in, and zero silent external network requests.
 - **Safe by Default & Decoupled Credentials**: Starts in **Read-Only Inspection Mode** (transport-layer RPC write lock with zero API keys minted), supports TrueNAS `READONLY_ADMIN` accounts, lets you freely choose how credentials are stored (revocable Device API Key, OS Keychain password with zero NAS writes, or volatile session-only), and shows a transparent **Action Preview (Dry-Run)** before every write.
 - **Built for Both Newcomers and Veterans**: Plain-language everyday workflows by default, paired with automatic **Read-Only Guardrails** over complex native ACLs or advanced ZFS topologies, plus a 1-click **Technical Details** toggle for power users.
@@ -34,6 +34,7 @@ It brings a clean, warm, plain-language personal cloud experience to TrueNAS —
 - **Visual Pool Capacity, Drive Bays & Full Pool Lifecycle**: Animated circular capacity gauges paired with collapsible color-coded drive bay racks (`Data`, `Special`, `L2ARC`, `SLOG`, `Spare`), drive temperatures, deep hardware detail sheets (24h min/avg/max thermal stats via `disk.temperature_agg`/`disk.temperature_alerts`, spindle RPM, standby/APM & bay label editing via `disk.update`, correlated drive alerts), 1-click online **ZFS Scrub**, **Scheduled Scrub CRUD** (`pool.scrub.*`), **SSD Auto-TRIM** (`pool.update`), plus full pool lifecycle operations: **Import Existing ZFS Pools** (`pool.import_find/import_pool`), **Online Expand** (`pool.expand`), **Attach Mirror Disk** (`pool.attach` with capacity check), **ZFS Feature Upgrade** (`pool.is_upgraded/upgrade` with irreversible red warning), and **Safe Pool Export** (`pool.export`, defaulting `destroy=false` with pool-name confirmation).
 - **Guided ZFS Pool Wizard**: Smart drive grouping (never mixing HDD and NVMe automatically), clear redundancy explanations, mixed-drive bottleneck calculations with zero-waste recommendations, automatic SSD Auto-TRIM recommendation on all-SSD pools, and old-signature drive wipe (`disk.wipe`).
 - **4-Step Guided Disk Replacement**: Identifies failing drives by **last-6 serial number** (immune to drive-letter drift across reboots), filters replacement candidates by capacity, and guides offline → swap → live ZFS Resilver.
+- **Scheduled S.M.A.R.T. Disk Self-Tests (Short / Long / Conveyance)**: Restores scheduled SMART self-tests removed from the TrueNAS 25.10+ WebUI using 100% official `cronjob.*` + on-box `smartctl` / `lsblk` — pinned by drive serial number (immune to `/dev/sdX` drift), automatically skipping NVMe/USB drives on conveyance/HDD runs, detecting legacy TrueNAS 25.10 migrated SMART cron jobs, and supporting 1-click Run Now (`cronjob.run`) and Scrutiny installation.
 - **Live System Pulse & Configurable Two-Tier Auto-Refresh**: Real-time CPU sparkline, load averages, Memory vs. ZFS ARC breakdown, and active NIC RX/TX throughput (`reporting.get_data`), with 5 persisted refresh presets (Real-Time 5s / Balanced 15s / Eco 30s / Low Power 60s / Manual Only) that pause automatically in the background to save battery and resume on foreground return.
 
 ### 3-2-1 Data Protection Hub
@@ -60,12 +61,12 @@ It brings a clean, warm, plain-language personal cloud experience to TrueNAS —
 - **System Services Console**: Start, stop, restart, and configure autostart for all TrueNAS daemons (`service.*`), plus native guided & pro configuration sheets for **UPS** (brand quick-filter, USB/NUT driver & port choices), **SSH** (with anti-lockout SSH public-key guard before disabling password login), **SMB Global**, **NFS Global**, and **FTP**.
 - **Anti-Lockout Network Console (`interface.*`, `network.configuration.*`, `staticroute.*`)**: Highlights the NIC carrying your active PoolDeck session (`interface.websocket_interface`), supports full DHCP / Static IP / alias / MTU / VLAN / Bridge editing, includes a **1-Click VM Bridge (`br0`) Wizard** that migrates your physical NIC IP to `br0` so VMs communicate seamlessly with the TrueNAS host, enforces TrueNAS's **two-phase 60-second anti-lockout commit** (`interface.commit` → live 60s countdown banner → `interface.checkin` to persist or `interface.rollback` to revert), plus Global Hostname/Gateway/DNS presets (AliDNS / DNSPod / Cloudflare / Google) and Static Routes CRUD.
 - **Advanced Automation & Boot Environments (`cronjob.*`, `initshutdownscript.*`, `boot.environment.*`)**: Scheduled Cron Jobs CRUD with plain-language schedule presets, Run Now (`cronjob.run`), and stdout/stderr mail silence switches; Init/Shutdown Scripts (`PREINIT`/`POSTINIT`/`SHUTDOWN`, with 1-click Wake-on-LAN & sysctl templates); and OS **Boot Environments** manager with Boot Pool health & Scrub (`boot.get_state`/`boot.scrub`), 1-click **Activate on Reboot** for instant OS-upgrade rollback, Lock (`keep`), Clone, and Safe Delete (blocks deleting active, next-boot, or locked snapshots).
-- **Anti-Lockout 2FA, System General, NTP & API Keys**: Offline QR code provisioning (`user.renew_2fa_secret`) with mandatory local **RFC 6238 6-digit TOTP verification** before activating global 2FA (`auth.twofactor.update`), system timezone & **Force HTTP→HTTPS Redirect** (`system.general.*`), NTP server management (`system.ntpserver.*`), and an **API Keys Manager** (`api_key.*`) with one-time secret reveal and active-session self-revocation protection.
+- **Anti-Lockout 2FA, TLS Certificates & ACME, System General, API Compatibility Matrix, NTP & API Keys**: Offline QR code provisioning (`user.renew_2fa_secret`) with mandatory local **RFC 6238 6-digit TOTP verification** before activating global 2FA (`auth.twofactor.update`); **WebUI TLS Certificates & ACME DNS-01 Authenticators** (`certificate.*`, `acme.dns.authenticator.*`) with expiry countdown, 1-click self-signed cert generation, active WebUI cert switching, active-cert delete guard, and secret-redacted Cloudflare/Route53/OVH authenticator CRUD; live local **API Compatibility Matrix** (`core.get_methods`); system timezone & **Force HTTP→HTTPS Redirect** (`system.general.*`); NTP servers (`system.ntpserver.*`); and an **API Keys Manager** (`api_key.*`) with active-session self-revocation protection.
 
 ### Security, Config Vault & Safety Baseline
 - **TOFU TLS Pinning & 2FA**: Pins self-signed TrueNAS certificates by SHA-256 fingerprint (including built-in expired self-signed certs with a friendly notice), detects certificate rotation with side-by-side fingerprint diff, and supports full **2FA (TOTP)** login.
 - **Encrypted Config Vault & Official Config Restore (`config.save` / `config.upload`)**: Downloads official TrueNAS configuration backups, encrypts sensitive archives locally with Keychain-backed **AES-256-GCM (`PDV2` with AAD)**, supports decrypt-on-export to USB / offline storage (including native Android SAF), and restores directly to TrueNAS via TOFU-pinned HTTPS `POST /_upload` (`config.upload`) from either an encrypted vault archive or a local `.db`/`.tar` file with mandatory hostname confirmation.
-- **4-Domain 21-Check Pro Security Audit & 1-Click In-App Remediation**: Lazily audits Storage & Hardware, Data Protection & Backup, Identity & Network Security (TLS cert expiry, HTTPS redirect, alert channels, SMB guest exposure, unrestricted NFS exports, 2FA, SSH hardening), and Apps/VMs/NIC Runtime — presented in compact single-line collapsible rows with per-check persisted "Ignore", direct 1-click jump into PoolDeck's native remediation pages (**20 / 21 checks** closed natively in-app), and deep configuration Diff across VMs, NICs, Cron jobs, Init/Shutdown scripts, NFS shares, and Compose images/ports.
+- **4-Domain 21-Check Pro Security Audit & 100% Native In-App Remediation**: Lazily audits Storage & Hardware, Data Protection & Backup, Identity & Network Security (TLS cert expiry, HTTPS redirect, alert channels, SMB guest exposure, unrestricted NFS exports, 2FA, SSH hardening), and Apps/VMs/NIC Runtime — presented in compact single-line collapsible rows with per-check persisted "Ignore", direct 1-click jump into PoolDeck's native remediation pages (**21 / 21 checks — 100%** closed natively in-app), and deep configuration Diff across VMs, NICs, Cron jobs, Init/Shutdown scripts, NFS shares, and Compose images/ports.
 
 ---
 
@@ -81,7 +82,7 @@ Pre-built binaries and `SHA256SUMS.txt` are available on the [GitHub Releases](h
 | **Android (ARM64)** | `pooldeck-*-android-arm64-v8a.apk` | Recommended for modern Android devices (~22 MB) |
 | **Android (ARMv7)** | `pooldeck-*-android-armeabi-v7a.apk` | For older 32-bit ARM Android devices (~20 MB) |
 
-> **Compatibility**: Requires **TrueNAS 25.04+ (Fangtooth / Goldeye) or 26.x** with the official JSON-RPC 2.0 WebSocket API (`/api/current`). TrueNAS 24.10 and earlier are not supported.
+> **Compatibility**: Requires **TrueNAS 25.04+ (Fangtooth / Goldeye) or 26.x / 27.x / 28.x** with the official JSON-RPC 2.0 WebSocket API (`/api/current`). Built-in runtime `core.get_methods` schema diff automatically guards write actions across future TrueNAS releases. TrueNAS 24.10 and earlier are not supported.
 
 ---
 
@@ -105,12 +106,13 @@ flutter gen-l10n
 flutter analyze
 flutter test
 dart run tool/api_contract_test/check_contracts.dart --fixture test/fixtures/truenas_25_10_live_schema.json
+dart run tool/api_contract_test/sync_official_api_matrix.dart --versions v25.10,v27.0,v27.1,v28.0
 
 # Run locally
 flutter run -d linux   # or windows / macos / android
 
 # Build reproducible local Linux + split-ABI Android release packages
-bash tool/release/build_release.sh v1.0.0
+bash tool/release/build_release.sh v1.1.0
 ```
 
 ---

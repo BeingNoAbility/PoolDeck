@@ -24,9 +24,10 @@ class TrueNasVersion implements Comparable<TrueNasVersion> {
 
   bool get isSupported => compareTo(minimumSupported) >= 0;
 
-  static final RegExp _versionPattern = RegExp(r'(\d{2})\.(\d{2})(?:\.(\d+))?');
+  static final RegExp _versionPattern = RegExp(r'(\d{2})\.(\d{1,2})(?:\.(\d+))?');
 
-  /// Parses strings such as `TrueNAS-SCALE-25.10.1`, `TrueNAS-25.04.0`, or `26.04.2`.
+  /// Parses strings such as `TrueNAS-SCALE-25.10.1`, `TrueNAS-25.04.0`, `26.04.2`,
+  /// or TrueNAS 27+/28+ single-digit minor strings like `TrueNAS-27.0` / `TrueNAS-28.0-BETA`.
   factory TrueNasVersion.parse(String raw) {
     final match = _versionPattern.firstMatch(raw);
     if (match == null) {
@@ -40,8 +41,10 @@ class TrueNasVersion implements Comparable<TrueNasVersion> {
     );
   }
 
-  String get shortLabel =>
-      '${major.toString().padLeft(2, '0')}.${minor.toString().padLeft(2, '0')}.$patch';
+  String get shortLabel {
+    final minorStr = major >= 27 ? '$minor' : minor.toString().padLeft(2, '0');
+    return '${major.toString().padLeft(2, '0')}.$minorStr.$patch';
+  }
 
   @override
   int compareTo(TrueNasVersion other) {

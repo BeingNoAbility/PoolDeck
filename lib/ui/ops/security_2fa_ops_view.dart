@@ -6,6 +6,7 @@ import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/qr_code_widget.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
+import 'package:pooldeck/ui/ops/tls_certificates_and_acme_card.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
@@ -193,9 +194,11 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
         ((_pendingSecret != null && _totpVerified) ||
             (_pendingSecret == null && (adminUser?.twoFactorConfigured ?? false)));
 
-    return ListView(
+    return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 80),
-      children: [
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
         if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
         if (vm.loadingSecurity && !vm.securityLoaded)
           Padding(
@@ -543,7 +546,10 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
             ],
           ),
         ),
-      ],
+        const SizedBox(height: 16),
+        const TlsCertificatesAndAcmeCard(),
+        ],
+      ),
     );
   }
 }

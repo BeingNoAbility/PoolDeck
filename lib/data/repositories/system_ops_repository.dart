@@ -49,11 +49,15 @@ class SystemOpsRepository {
             lower == 'monpwd' ||
             lower == 'bot_token' ||
             lower == 'api_key' ||
+            lower == 'api_token' ||
+            lower == 'cloudflare_api_token' ||
             lower == 'secret' ||
             lower == 'secret_key' ||
             lower == 'secret_access_key' ||
             lower == 'aws_secret_access_key' ||
             lower == 'application_key' ||
+            lower == 'application_secret' ||
+            lower == 'consumer_key' ||
             lower == 'encryption_password' ||
             lower == 'encryption_salt' ||
             lower == 'private_key' ||
@@ -1342,5 +1346,247 @@ class SystemOpsRepository {
   Future<void> executeDeleteApiKey(int keyId) async {
     _requireWritable('api_key.delete');
     await rpcClient.call('api_key.delete', [keyId]);
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 5. v1.1.0 TLS Certificates & ACME DNS Authenticators (`certificate.*`, `acme.*`)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  Future<List<TlsCertificateDto>> fetchCertificates() async {
+    final raw = await rpcClient.call('certificate.query');
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((m) => TlsCertificateDto.fromJson(Map<String, dynamic>.from(m)))
+        .toList(growable: false);
+  }
+
+  Future<Map<String, String>> fetchUiCertificateChoices() async {
+    final raw = await rpcClient.call('system.general.ui_certificate_choices');
+    if (raw is! Map) return const {};
+    return raw.map((k, v) => MapEntry(k.toString(), v.toString()));
+  }
+
+  Future<Map<String, String>> fetchAcmeServerChoices() async {
+    final raw = await rpcClient.call('certificate.acme_server_choices');
+    if (raw is! Map) return const {};
+    return raw.map((k, v) => MapEntry(k.toString(), v.toString()));
+  }
+
+  Future<List<AcmeDnsAuthenticatorDto>> fetchAcmeAuthenticators() async {
+    final raw = await rpcClient.call('acme.dns.authenticator.query');
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map(
+          (m) => AcmeDnsAuthenticatorDto.fromJson(Map<String, dynamic>.from(m)),
+        )
+        .toList(growable: false);
+  }
+
+  ExecutionPlan planCreateSelfSignedCertificate({
+    required String name,
+    required String commonName,
+    required List<String> sanList,
+    int lifetimeDays = 825,
+    bool setAsActiveWebUiCert = false,
+    required bool isZh,
+  }) {
+    final payload = <String, dynamic>{
+      'name': name.trim(),
+      'create_type': 'CERTIFICATE_CREATE_INTERNAL',
+      'key_type': 'RSA',
+      'key_length': 2048,
+      'digest_algorithm': 'SHA256',
+      'lifetime': lifetimeDays,
+      'country': 'US',
+      'state': 'Local',
+      'city': 'HomeLab',
+      'organization': 'PoolDeck',
+      'email': 'admin@local.lan',
+      'common': commonName.trim(),
+      'san': sanList,
+    };
+    return ExecutionPlan(
+      title: isZh ? '生成自签名 TLS 证书「$name」' : 'Create Self-Signed TLS Certificate "$name"',
+      summary: isZh
+          ? '生成有效期 $lifetimeDays 天的自签名 HTTPS 证书${setAsActiveWebUiCert ? "并切换为当前 WebUI 活动证书" : ""}（新证书生效后首次连接需在 PoolDeck 中核对一次新 TOFU 指纹）。'
+          : 'Creates a $lifetimeDays-day self-signed TLS certificate${setAsActiveWebUiCert ? " and activates it for the TrueNAS WebUI" : ""}.',
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '生成自签名证书「$name」' : 'Create self-signed cert "$name"',
+          rpcMethod: 'certificate.create',
+          rpcParamsPreview: [payload],
+        ),
+        if (setAsActiveWebUiCert)
+          ExecutionStep(
+            plainTitle: isZh ? '绑定为 WebUI 活动证书' : 'Activate for TrueNAS WebUI',
+            rpcMethod: 'system.general.update',
+            rpcParamsPreview: [
+              {'ui_certificate': '<new_cert_id>'},
+            ],
+          ),
+      ],
+    );
+  }
+
+  Future<void> executeCreateSelfSignedCertificate({
+    required String name,
+    required String commonName,
+    required List<String> sanList,
+    int lifetimeDays = 825,
+    bool setAsActiveWebUiCert = false,
+  }) async {
+    _requireWritable('certificate.create');
+    final payload = <String, dynamic>{
+      'name': name.trim(),
+      'create_type': 'CERTIFICATE_CREATE_INTERNAL',
+      'key_type': 'RSA',
+      'key_length': 2048,
+      'digest_algorithm': 'SHA256',
+      'lifetime': lifetimeDays,
+      'country': 'US',
+      'state': 'Local',
+      'city': 'HomeLab',
+      'organization': 'PoolDeck',
+      'email': 'admin@local.lan',
+      'common': commonName.trim(),
+      'san': sanList,
+    };
+    final created = await _callPossiblyAsyncJob('certificate.create', [payload]);
+    if (setAsActiveWebUiCert && created is Map && created['id'] is num) {
+      _requireWritable('system.general.update');
+      await rpcClient.call('system.general.update', [
+        {'ui_certificate': (created['id'] as num).toInt()},
+      ]);
+    }
+  }
+
+  ExecutionPlan planSwitchWebUiCertificate({
+    required TlsCertificateDto cert,
+    required bool isZh,
+  }) {
+    return ExecutionPlan(
+      title: isZh ? '切换 WebUI 证书为「${cert.name}」' : 'Switch WebUI Certificate to "${cert.name}"',
+      summary: isZh
+          ? '将 TrueNAS 管理界面的 HTTPS 证书切换为「${cert.name}」。切换后重新连接时 PoolDeck 会提醒您核对新证书的 SHA-256 指纹。'
+          : 'Sets "${cert.name}" as the active TrueNAS WebUI HTTPS certificate.',
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '切换 WebUI 活动证书' : 'Update active WebUI certificate',
+          rpcMethod: 'system.general.update',
+          rpcParamsPreview: [
+            {'ui_certificate': cert.id},
+          ],
+        ),
+      ],
+    );
+  }
+
+  Future<void> executeSwitchWebUiCertificate(int certId) async {
+    _requireWritable('system.general.update');
+    await rpcClient.call('system.general.update', [
+      {'ui_certificate': certId},
+    ]);
+  }
+
+  ExecutionPlan planDeleteCertificate({
+    required TlsCertificateDto cert,
+    required bool isZh,
+  }) {
+    return ExecutionPlan(
+      title: isZh ? '删除未使用的 TLS 证书「${cert.name}」' : 'Delete Unused TLS Certificate "${cert.name}"',
+      summary: isZh
+          ? '永久删除证书「${cert.name}」（严禁删除当前正在使用的 WebUI 活动证书）。'
+          : 'Permanently deletes unused certificate "${cert.name}".',
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '删除证书 #${cert.id}' : 'Delete certificate #${cert.id}',
+          rpcMethod: 'certificate.delete',
+          rpcParamsPreview: [cert.id],
+          isDestructive: true,
+        ),
+      ],
+    );
+  }
+
+  Future<void> executeDeleteCertificate({
+    required int certId,
+    int? activeUiCertificateId,
+  }) async {
+    if (activeUiCertificateId != null && certId == activeUiCertificateId) {
+      throw StateError(
+        'Refusing to delete active WebUI TLS certificate #$certId.',
+      );
+    }
+    _requireWritable('certificate.delete');
+    await _callPossiblyAsyncJob('certificate.delete', [certId]);
+  }
+
+  ExecutionPlan planSaveAcmeAuthenticator({
+    int? existingId,
+    required Map<String, dynamic> payload,
+    required bool isZh,
+  }) {
+    final isEdit = existingId != null;
+    final name = payload['name']?.toString() ?? 'ACME DNS';
+    final redacted = redactSensitivePreview(payload);
+    return ExecutionPlan(
+      title: isZh
+          ? (isEdit ? '更新 ACME DNS 认证器「$name」' : '新增 ACME DNS 认证器「$name」')
+          : (isEdit ? 'Update ACME Authenticator "$name"' : 'Add ACME Authenticator "$name"'),
+      summary: isZh
+          ? '配置自动续签 Let\'s Encrypt 通配符/内网域名的 DNS-01 认证器（API 令牌已自动脱敏）。'
+          : 'Configures DNS-01 authenticator for automated Let\'s Encrypt renewals (tokens redacted).',
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh
+              ? (isEdit ? '更新认证器 #$existingId' : '新建认证器「$name」')
+              : (isEdit ? 'Update authenticator #$existingId' : 'Create authenticator "$name"'),
+          rpcMethod: isEdit
+              ? 'acme.dns.authenticator.update'
+              : 'acme.dns.authenticator.create',
+          rpcParamsPreview: isEdit ? [existingId, redacted] : [redacted],
+        ),
+      ],
+    );
+  }
+
+  Future<void> executeSaveAcmeAuthenticator({
+    int? existingId,
+    required Map<String, dynamic> payload,
+  }) async {
+    if (existingId != null) {
+      _requireWritable('acme.dns.authenticator.update');
+      await rpcClient.call('acme.dns.authenticator.update', [existingId, payload]);
+    } else {
+      _requireWritable('acme.dns.authenticator.create');
+      await rpcClient.call('acme.dns.authenticator.create', [payload]);
+    }
+  }
+
+  ExecutionPlan planDeleteAcmeAuthenticator({
+    required AcmeDnsAuthenticatorDto auth,
+    required bool isZh,
+  }) {
+    return ExecutionPlan(
+      title: isZh ? '删除 ACME DNS 认证器「${auth.name}」' : 'Delete ACME Authenticator "${auth.name}"',
+      summary: isZh
+          ? '删除后依赖该认证器的 ACME 证书将无法自动续签。'
+          : 'Removes DNS-01 authenticator "${auth.name}".',
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '删除认证器 #${auth.id}' : 'Delete authenticator #${auth.id}',
+          rpcMethod: 'acme.dns.authenticator.delete',
+          rpcParamsPreview: [auth.id],
+          isDestructive: true,
+        ),
+      ],
+    );
+  }
+
+  Future<void> executeDeleteAcmeAuthenticator(int id) async {
+    _requireWritable('acme.dns.authenticator.delete');
+    await rpcClient.call('acme.dns.authenticator.delete', [id]);
   }
 }

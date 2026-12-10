@@ -10,6 +10,7 @@ import 'package:pooldeck/ui/core/widgets/system_pulse_card.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:pooldeck/ui/storage/smart_self_tests_card.dart';
 import 'package:provider/provider.dart';
 
 class MobileDashboardPage extends StatefulWidget {
@@ -336,6 +337,9 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
             ),
             const SizedBox(height: 16),
           ],
+
+          const SmartSelfTestsCard(),
+          const SizedBox(height: 16),
 
           // Active Alerts
           Text(

@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:pooldeck/domain/models/api_compatibility_models.dart';
+
 /// Real in-process JSON-RPC 2.0 WebSocket server emulating TrueNAS 25.10
 /// (Goldeye) or 26.04 with full M1 + M2 stateful persistence in memory.
 ///
@@ -22,6 +24,8 @@ class EmbeddedDemoTrueNasServer {
     this.simulateReadOnlyUser = false,
     this.requireTwoFactor = false,
     this.validOtpCode = '123456',
+    this.simulatedMethodSchemaOverrides = const {},
+    this.simulatedRemovedMethods = const {},
   }) {
     _apiKeys.addAll(validApiKeys);
     _resetFixtures();
@@ -38,6 +42,8 @@ class EmbeddedDemoTrueNasServer {
   final bool simulateReadOnlyUser;
   final bool requireTwoFactor;
   final String validOtpCode;
+  final Map<String, dynamic> simulatedMethodSchemaOverrides;
+  final Set<String> simulatedRemovedMethods;
 
   final Set<String> _apiKeys = {};
   final List<Map<String, dynamic>> _alerts = [];
@@ -94,6 +100,11 @@ class EmbeddedDemoTrueNasServer {
   int _nextCronId = 10;
   int _nextInitScriptId = 10;
   int _configUploadCount = 0;
+  // v1.1.0 stateful collections (TLS Certificates & ACME DNS Authenticators)
+  final List<Map<String, dynamic>> _certificates = [];
+  final List<Map<String, dynamic>> _acmeAuthenticators = [];
+  int _nextCertId = 10;
+  int _nextAcmeId = 10;
   Map<String, dynamic> _mailConfig = {};
   Map<String, dynamic> _alertClasses = {};
   Map<String, dynamic> _upsConfig = {};
@@ -1307,6 +1318,51 @@ class EmbeddedDemoTrueNasServer {
           'rawspace': 2684354560,
           'created': {r'$date': DateTime.now().subtract(const Duration(days: 120)).millisecondsSinceEpoch},
           'can_activate': true,
+        },
+      ]);
+
+    // v1.1.0 fixtures: TLS Certificates & ACME DNS Authenticators
+    final now = DateTime.now();
+    _certificates
+      ..clear()
+      ..addAll([
+        {
+          'id': 1,
+          'name': 'truenas_default',
+          'type': 1,
+          'cert_type_existing': true,
+          'issuer': 'self-signed',
+          'common': '$hostname.local',
+          'SAN': ['$hostname.local', '192.168.1.50'],
+          'from': now.subtract(const Duration(days: 185)).toUtc().toIso8601String(),
+          'until': now.add(const Duration(days: 180)).toUtc().toIso8601String(),
+          'acme': null,
+          'key_length': 2048,
+          'key_type': 'RSA',
+        },
+        {
+          'id': 2,
+          'name': 'homelab-expiring-cert',
+          'type': 1,
+          'cert_type_existing': true,
+          'issuer': 'self-signed',
+          'common': 'nas.home.arpa',
+          'SAN': ['nas.home.arpa'],
+          'from': now.subtract(const Duration(days: 350)).toUtc().toIso8601String(),
+          'until': now.add(const Duration(days: 15)).toUtc().toIso8601String(),
+          'acme': null,
+          'key_length': 2048,
+          'key_type': 'RSA',
+        },
+      ]);
+    _acmeAuthenticators
+      ..clear()
+      ..addAll([
+        {
+          'id': 1,
+          'name': 'Cloudflare-HomeDNS',
+          'authenticator': 'cloudflare',
+          'attributes': {'cloudflare_email': 'admin@home.arpa', 'api_key': '••••••'},
         },
       ]);
   }
@@ -3148,8 +3204,25 @@ class EmbeddedDemoTrueNasServer {
         replyOk(Map<String, dynamic>.from(_ftpConfig));
       case 'system.general.config':
         replyOk(Map<String, dynamic>.from(_systemGeneralConfig));
+      case 'system.general.ui_certificate_choices':
+        replyOk({
+          for (final c in _certificates)
+            c['id'].toString(): c['name'].toString(),
+        });
       case 'system.general.update':
         final patch = Map<String, dynamic>.from(params.first as Map);
+        if (patch['ui_certificate'] is num) {
+          final targetId = (patch['ui_certificate'] as num).toInt();
+          final found = _certificates
+              .where((c) => c['id'] == targetId)
+              .firstOrNull;
+          if (found != null) {
+            patch['ui_certificate'] = {
+              'id': found['id'],
+              'name': found['name'],
+            };
+          }
+        }
         _systemGeneralConfig.addAll(patch);
         replyOk(Map<String, dynamic>.from(_systemGeneralConfig));
       case 'system.general.timezone_choices':
@@ -3189,15 +3262,123 @@ class EmbeddedDemoTrueNasServer {
         final nid = (params.first as num).toInt();
         _ntpServers.removeWhere((n) => n['id'] == nid);
         replyOk(true);
+      case 'core.get_methods':
+        replyOk(_buildSimulatedMethodsSchema());
       case 'certificate.query':
-        final futureExpiry = DateTime.now().add(const Duration(days: 180));
+        replyOk(_cloneListOfMaps(_certificates));
+      case 'certificate.get_instance':
+        final cid = (params.first as num).toInt();
+        final found = _certificates.where((c) => c['id'] == cid).firstOrNull;
+        if (found == null) {
+          replyErr(-32602, 'Certificate #$cid not found');
+        } else {
+          replyOk(Map<String, dynamic>.from(found));
+        }
+      case 'certificate.acme_server_choices':
+        replyOk({
+          'https://acme-v02.api.letsencrypt.org/directory':
+              "Let's Encrypt Production Directory",
+          'https://acme-staging-v02.api.letsencrypt.org/directory':
+              "Let's Encrypt Staging Directory",
+        });
+      case 'certificate.create':
+        final data = Map<String, dynamic>.from(params.first as Map);
+        final cid = _nextCertId++;
+        final lifetime = (data['lifetime'] as num?)?.toInt() ?? 825;
+        final now = DateTime.now();
+        final sanRaw = data['san'];
+        final sanList = sanRaw is List
+            ? sanRaw.map((e) => e.toString()).toList()
+            : <String>['$hostname.local'];
+        final created = <String, dynamic>{
+          'id': cid,
+          'name': data['name']?.toString() ?? 'cert-$cid',
+          'type': 1,
+          'cert_type_existing': true,
+          'issuer': data['create_type'] == 'CERTIFICATE_CREATE_ACME'
+              ? "Let's Encrypt"
+              : 'self-signed',
+          'common': data['common']?.toString() ?? sanList.first,
+          'SAN': sanList,
+          'from': now.toUtc().toIso8601String(),
+          'until': now.add(Duration(days: lifetime)).toUtc().toIso8601String(),
+          'acme': data['create_type'] == 'CERTIFICATE_CREATE_ACME'
+              ? {'uri': data['acme_directory_uri']?.toString() ?? ''}
+              : null,
+          'key_length': (data['key_length'] as num?)?.toInt() ?? 2048,
+          'key_type': data['key_type']?.toString() ?? 'RSA',
+        };
+        _certificates.add(created);
+        replyOk(Map<String, dynamic>.from(created));
+      case 'certificate.update':
+        final cid = (params[0] as num).toInt();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        Map<String, dynamic>? updated;
+        for (final c in _certificates) {
+          if (c['id'] == cid) {
+            c.addAll(patch);
+            updated = Map<String, dynamic>.from(c);
+          }
+        }
+        replyOk(updated ?? true);
+      case 'certificate.delete':
+        final cid = (params.first as num).toInt();
+        final activeCert = _systemGeneralConfig['ui_certificate'];
+        final activeId = activeCert is Map ? (activeCert['id'] as num?)?.toInt() : null;
+        if (activeId == cid) {
+          replyErr(-32000, 'Cannot delete active WebUI TLS certificate.');
+        } else {
+          _certificates.removeWhere((c) => c['id'] == cid);
+          replyOk(true);
+        }
+      case 'acme.dns.authenticator.query':
+        replyOk(_cloneListOfMaps(_acmeAuthenticators));
+      case 'acme.dns.authenticator.authenticator_schemas':
         replyOk([
           {
-            'id': 1,
-            'name': 'truenas_default',
-            'until': futureExpiry.toUtc().toIso8601String(),
+            'key': 'cloudflare',
+            'title': 'Cloudflare',
+            'schema': ['cloudflare_email', 'api_key', 'api_token'],
+          },
+          {
+            'key': 'route53',
+            'title': 'AWS Route53',
+            'schema': ['access_key_id', 'secret_access_key'],
+          },
+          {
+            'key': 'ovh',
+            'title': 'OVH',
+            'schema': ['application_key', 'application_secret', 'consumer_key'],
           },
         ]);
+      case 'acme.dns.authenticator.create':
+        final data = Map<String, dynamic>.from(params.first as Map);
+        final aid = _nextAcmeId++;
+        final item = <String, dynamic>{
+          'id': aid,
+          'name': data['name']?.toString() ?? 'acme-$aid',
+          'authenticator': data['authenticator']?.toString() ?? 'cloudflare',
+          'attributes': data['attributes'] is Map
+              ? Map<String, dynamic>.from(data['attributes'] as Map)
+              : const <String, dynamic>{},
+        };
+        _acmeAuthenticators.add(item);
+        replyOk(Map<String, dynamic>.from(item));
+      case 'acme.dns.authenticator.update':
+        final aid = (params[0] as num).toInt();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        Map<String, dynamic>? updated;
+        for (final a in _acmeAuthenticators) {
+          if (a['id'] == aid) {
+            a.addAll(patch);
+            updated = Map<String, dynamic>.from(a);
+          }
+        }
+        replyOk(updated ?? true);
+      case 'acme.dns.authenticator.delete':
+        final aid = (params.first as num).toInt();
+        _acmeAuthenticators.removeWhere((a) => a['id'] == aid);
+        replyOk(true);
       case 'interface.query':
         replyOk(_cloneListOfMaps(_stagedInterfaces));
       case 'interface.choices':
@@ -5035,5 +5216,47 @@ class EmbeddedDemoTrueNasServer {
       ..add(chunk('IDAT', idat))
       ..add(chunk('IEND', const []));
     return png.toBytes();
+  }
+
+  /// Emulates TrueNAS `core.get_methods` returning JSON Schema metadata for
+  /// every PoolDeck-tracked RPC contract, with optional test overrides
+  /// ([simulatedRemovedMethods] and [simulatedMethodSchemaOverrides]).
+  Map<String, dynamic> _buildSimulatedMethodsSchema() {
+    final result = <String, dynamic>{};
+    for (final c in kPoolDeckExpectedContracts) {
+      if (simulatedRemovedMethods.contains(c.method)) continue;
+      final accepts = <dynamic>[];
+      if (c.payloadArgIndex != null) {
+        for (var i = 0; i < c.payloadArgIndex!; i++) {
+          accepts.add({'type': 'integer'});
+        }
+        final props = <String, dynamic>{};
+        for (final e in c.sentPayloadKeys.entries) {
+          final prop = <String, dynamic>{'type': e.value};
+          final enums = c.sentEnumValues[e.key];
+          if (enums != null && enums.isNotEmpty) {
+            prop['enum'] = enums.toList(growable: false);
+          }
+          props[e.key] = prop;
+        }
+        accepts.add({
+          'type': 'object',
+          'properties': props,
+          'required': const <String>[],
+          'additionalProperties': true,
+        });
+      }
+      result[c.method] = <String, dynamic>{
+        'accepts': accepts,
+        'returns': const {'type': 'object'},
+        'roles': c.isWrite ? const ['FULL_ADMIN'] : const ['READONLY_ADMIN'],
+        'filterable': c.method.endsWith('.query'),
+      };
+    }
+    for (final override in simulatedMethodSchemaOverrides.entries) {
+      if (simulatedRemovedMethods.contains(override.key)) continue;
+      result[override.key] = override.value;
+    }
+    return result;
   }
 }
