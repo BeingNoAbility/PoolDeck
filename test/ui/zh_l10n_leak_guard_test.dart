@@ -257,7 +257,7 @@ void main() {
       now: DateTime(2026, 12, 9, 10, 5, 0),
     );
     expect(isPoolDeckRestoreCloneDatasetName(cloneName), isTrue);
-    expect(isPoolDeckRestoreCloneDatasetName('tank/photos-recover-20261209'), isTrue);
+    expect(isPoolDeckRestoreCloneDatasetName('tank/photos-other-20261209'), isFalse);
 
     final summary = DatasetSpaceSummary(
       dataset: DatasetDto(

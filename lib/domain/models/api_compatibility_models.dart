@@ -220,7 +220,7 @@ String computePoolDeckContractFingerprint([
   List<ExpectedRpcContract> contracts = kPoolDeckExpectedContracts,
   String rbacScope = 'full_admin',
 ]) {
-  final buf = StringBuffer('v2|$rbacScope|${contracts.length}|');
+  final buf = StringBuffer('v1|$rbacScope|${contracts.length}|');
   for (final c in contracts) {
     buf
       ..write(c.method)
@@ -236,7 +236,7 @@ String computePoolDeckContractFingerprint([
     hash ^= code;
     hash = (hash * 0x01000193) & 0xffffffff;
   }
-  return 'v2-$rbacScope-${contracts.length}-${hash.toRadixString(16).padLeft(8, '0')}';
+  return 'v1-$rbacScope-${contracts.length}-${hash.toRadixString(16).padLeft(8, '0')}';
 }
 
 /// Core built-in expected contract registry covering PoolDeck's key read & write

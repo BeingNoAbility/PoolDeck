@@ -86,12 +86,6 @@ GoRouter createPoolDeckRouter({
         if (parsed == SystemOpsTab.audit) return '/device/config-vault';
         return '/device/ops/${parsed.name}';
       }
-      if (isMobile && state.uri.path == '/config-vault') {
-        return '/device/config-vault';
-      }
-      if (!isMobile && state.uri.path == '/config-vault') {
-        return '/system?tab=audit';
-      }
       return null;
     },
     routes: [
@@ -116,10 +110,6 @@ GoRouter createPoolDeckRouter({
             if (parsed == SystemOpsTab.audit) return '/device/config-vault';
             return '/device/ops/${parsed.name}';
           },
-        ),
-        GoRoute(
-          path: '/config-vault',
-          redirect: (_, _) => '/device/config-vault',
         ),
         StatefulShellRoute.indexedStack(
           builder: (context, state, navigationShell) =>
@@ -236,10 +226,6 @@ GoRouter createPoolDeckRouter({
           ],
         ),
       ] else ...[
-        GoRoute(
-          path: '/config-vault',
-          redirect: (_, _) => '/system?tab=audit',
-        ),
         StatefulShellRoute.indexedStack(
           builder: (context, state, navigationShell) =>
               DesktopShell(navigationShell: navigationShell),

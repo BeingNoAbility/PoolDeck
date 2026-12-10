@@ -118,7 +118,7 @@ class MobileShell extends StatelessWidget {
                   ? Theme.of(context).colorScheme.primary
                   : null,
             ),
-            onPressed: prefs.toggleTechnicalDetails,
+            onPressed: prefs.toggleWorkspaceMode,
           ),
         ],
       ),

@@ -183,7 +183,7 @@ class _DesktopStoragePageState extends State<DesktopStoragePage> {
             allDisks: snapshot.physicalDisks,
             scrubTask: snapshot.scrubTaskForPool(pool.dto.name),
             faultyCandidates: vm.faultyDisksForPool(pool.dto.id),
-            showTechnicalDetails: prefs.showTechnicalDetails,
+            isProMode: prefs.isProMode,
             showGuardrailReasons: true,
             onRunScrub: vm.isReadOnlySession
                 ? null
@@ -191,7 +191,7 @@ class _DesktopStoragePageState extends State<DesktopStoragePage> {
                       context,
                       vm,
                       pool.dto,
-                      prefs.showTechnicalDetails,
+                      prefs.isProMode,
                     ),
             onOpenNativeWebUi: pool.guardrail.isReadOnly
                 ? () => vm.openNativeWebUi(pool.guardrail.nativeWebUiUri)
@@ -210,7 +210,7 @@ class _DesktopStoragePageState extends State<DesktopStoragePage> {
                       context,
                       vm,
                       disk,
-                      prefs.showTechnicalDetails,
+                      prefs.isProMode,
                     )
                 : null,
           ),
@@ -1265,7 +1265,7 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                                         context,
                                         vm,
                                         selected,
-                                        prefs.showTechnicalDetails,
+                                        prefs.isProMode,
                                       ),
                               icon: const Icon(
                                 Icons.delete_outline_rounded,
@@ -1341,7 +1341,7 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                           ],
                         ),
                       ],
-                      if (prefs.showTechnicalDetails) ...[
+                      if (prefs.isProMode) ...[
                         const SizedBox(height: 10),
                         Wrap(
                           key: const Key('space_tech_details_chips'),
@@ -1536,7 +1536,7 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                                                 context,
                                                 vm,
                                                 selected,
-                                                prefs.showTechnicalDetails,
+                                                prefs.isProMode,
                                               ),
                                       icon: const Icon(
                                         Icons.save_outlined,
@@ -1822,7 +1822,7 @@ class DesktopSettingsPage extends StatelessWidget {
                   key: const Key('open_servers_tofu_manager_btn'),
                   leading: const Icon(Icons.verified_user_outlined),
                   title: Text(
-                    prefs.showTechnicalDetails
+                    prefs.isProMode
                         ? (isZh
                             ? '已保存的服务器与受信任证书 (TOFU)'
                             : 'Saved Servers & Trusted TLS Certificates (TOFU)')

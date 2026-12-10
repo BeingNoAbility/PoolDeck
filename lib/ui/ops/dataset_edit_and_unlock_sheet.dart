@@ -540,7 +540,7 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
                 ),
               ],
             ),
-            if (prefs.showTechnicalDetails) ...[
+            if (prefs.isProMode) ...[
               const SizedBox(height: 10),
               Row(
                 children: [

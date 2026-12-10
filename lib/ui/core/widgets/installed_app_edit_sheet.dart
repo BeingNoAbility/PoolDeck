@@ -121,7 +121,7 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
   Future<void> _saveCustomCompose() async {
     final vm = context.read<DashboardViewModel>();
     final showTech =
-        context.read<AppPreferencesViewModel>().showTechnicalDetails;
+        context.read<AppPreferencesViewModel>().isProMode;
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
 
     _runLinter();

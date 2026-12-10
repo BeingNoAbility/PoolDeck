@@ -29,7 +29,6 @@ IconData iconForCuratedApp(CuratedAppId id) => switch (id) {
       CuratedAppId.tailscale => Icons.vpn_lock_rounded,
       CuratedAppId.zerotier => Icons.hub_rounded,
       CuratedAppId.immich => Icons.photo_library_rounded,
-      CuratedAppId.photoprism => Icons.collections_rounded,
       CuratedAppId.jellyfin => Icons.movie_creation_rounded,
       CuratedAppId.qbittorrent => Icons.downloading_rounded,
       CuratedAppId.syncthing => Icons.enhanced_encryption_rounded,
@@ -42,7 +41,6 @@ String descriptionForCuratedApp(AppLocalizations l10n, CuratedAppId id) =>
       CuratedAppId.tailscale => l10n.appsDescTailscale,
       CuratedAppId.zerotier => l10n.appsDescZerotier,
       CuratedAppId.immich => l10n.appsDescImmich,
-      CuratedAppId.photoprism => l10n.appsDescPhotoprism,
       CuratedAppId.jellyfin => l10n.appsDescJellyfin,
       CuratedAppId.qbittorrent => l10n.localeName.startsWith('zh')
           ? '纯净 BT / PT 下载器，直接保存到你的共享空间（底层走 TrueNAS 官方目录）。'
@@ -91,7 +89,7 @@ class _AppsPoolSetupBannerState extends State<AppsPoolSetupBanner> {
     String poolName,
   ) async {
     final showTech =
-        context.read<AppPreferencesViewModel>().showTechnicalDetails;
+        context.read<AppPreferencesViewModel>().isProMode;
     final plan = vm.curatedAppsUseCase.buildConfigureAppsPoolPlan(poolName);
     final confirmed = await showDialog<bool>(
       context: context,
@@ -660,7 +658,7 @@ class InstalledAppCard extends StatelessWidget {
     bool start,
   ) async {
     final showTech =
-        context.read<AppPreferencesViewModel>().showTechnicalDetails;
+        context.read<AppPreferencesViewModel>().isProMode;
     final plan = vm.curatedAppsUseCase.buildToggleAppPlan(
       app: app,
       start: start,
@@ -696,7 +694,7 @@ class InstalledAppCard extends StatelessWidget {
 
   Future<void> _delete(BuildContext context, DashboardViewModel vm) async {
     final showTech =
-        context.read<AppPreferencesViewModel>().showTechnicalDetails;
+        context.read<AppPreferencesViewModel>().isProMode;
     final plan = vm.curatedAppsUseCase.buildDeleteAppPlan(app: app);
     final confirmed = await showDialog<bool>(
       context: context,
@@ -722,7 +720,7 @@ class InstalledAppCard extends StatelessWidget {
 
   Future<void> _redeploy(BuildContext context, DashboardViewModel vm) async {
     final showTech =
-        context.read<AppPreferencesViewModel>().showTechnicalDetails;
+        context.read<AppPreferencesViewModel>().isProMode;
     final plan = vm.curatedAppsUseCase.buildRedeployAppPlan(app);
     final confirmed = await showDialog<bool>(
       context: context,
@@ -748,7 +746,7 @@ class InstalledAppCard extends StatelessWidget {
 
   Future<void> _upgrade(BuildContext context, DashboardViewModel vm) async {
     final showTech =
-        context.read<AppPreferencesViewModel>().showTechnicalDetails;
+        context.read<AppPreferencesViewModel>().isProMode;
     final summary = await vm.fetchAppUpgradeSummary(app.name);
     if (!context.mounted) return;
     final basePlan = vm.curatedAppsUseCase.buildUpgradeAppPlan(app);
@@ -817,7 +815,7 @@ class InstalledAppCard extends StatelessWidget {
     );
     if (chosen == null || !context.mounted) return;
     final showTech =
-        context.read<AppPreferencesViewModel>().showTechnicalDetails;
+        context.read<AppPreferencesViewModel>().isProMode;
     final plan = vm.catalogSchemaExtractor.buildRollbackPlan(
       appName: app.name,
       targetVersion: chosen,
@@ -850,7 +848,7 @@ class InstalledAppCard extends StatelessWidget {
   ) async {
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final showTech =
-        context.read<AppPreferencesViewModel>().showTechnicalDetails;
+        context.read<AppPreferencesViewModel>().isProMode;
     final plan = vm.catalogSchemaExtractor.buildConvertToCustomPlan(app.name);
     final confirmed = await showDialog<bool>(
       context: context,
@@ -892,7 +890,7 @@ class InstalledAppCard extends StatelessWidget {
       return;
     }
     final showTech =
-        context.read<AppPreferencesViewModel>().showTechnicalDetails;
+        context.read<AppPreferencesViewModel>().isProMode;
     final plan = vm.catalogSchemaExtractor.buildPullImagesPlan(
       appName: app.name,
       outdatedImages: outdated,
@@ -1349,7 +1347,7 @@ class _InstallCuratedAppDialogState extends State<InstallCuratedAppDialog> {
   Future<void> _submit() async {
     final vm = context.read<DashboardViewModel>();
     final showTech =
-        context.read<AppPreferencesViewModel>().showTechnicalDetails;
+        context.read<AppPreferencesViewModel>().isProMode;
     final usedPorts = vm.snapshot?.usedAppPorts ?? const <int>{};
     final parsedPort = int.tryParse(_portCtrl.text.trim());
     final datasets = vm.snapshot?.datasets ?? const <DatasetSpaceSummary>[];
@@ -1645,7 +1643,7 @@ class _TailscaleRemoteWizardDialogState
   Future<void> _deployTailscale() async {
     final vm = context.read<DashboardViewModel>();
     final showTech =
-        context.read<AppPreferencesViewModel>().showTechnicalDetails;
+        context.read<AppPreferencesViewModel>().isProMode;
     final template = vm.curatedAppsUseCase.templateFor(CuratedAppId.tailscale);
 
     final built = vm.curatedAppsUseCase.buildCompose(
@@ -2168,7 +2166,7 @@ class _SyncthingPeerBackupDialogState extends State<SyncthingPeerBackupDialog> {
     final l10n = AppLocalizations.of(context);
     final vm = context.read<DashboardViewModel>();
     final showTech =
-        context.read<AppPreferencesViewModel>().showTechnicalDetails;
+        context.read<AppPreferencesViewModel>().isProMode;
 
     final req = SyncthingEncryptedPairRequest(
       peerDeviceId: _peerIdCtrl.text,

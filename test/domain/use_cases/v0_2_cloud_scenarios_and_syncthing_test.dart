@@ -6,7 +6,7 @@ import 'package:pooldeck/domain/use_cases/curated_apps_use_case.dart';
 import 'package:pooldeck/domain/use_cases/syncthing_peer_backup_use_case.dart';
 
 void main() {
-  group('v0.2 Curated Templates (ZeroTier, PhotoPrism, Syncthing)', () {
+  group('v0.2 Curated Templates (ZeroTier, FileBrowser, Syncthing)', () {
     const useCase = CuratedAppsUseCase();
 
     test('validates ZeroTier 16-hex Network ID and builds host-network Compose', () {
@@ -31,21 +31,18 @@ void main() {
       expect(valid.composeYaml, contains('["8056c2e21c000001"]'));
     });
 
-    test('builds read-only PhotoPrism and API-key-protected Syncthing stacks with redaction', () {
-      final pp = useCase.buildCompose(
+    test('builds FileBrowser and API-key-protected Syncthing stacks with redaction', () {
+      final fb = useCase.buildCompose(
         const CuratedAppDeployRequest(
-          templateId: CuratedAppId.photoprism,
-          appName: 'photoprism',
+          templateId: CuratedAppId.filebrowser,
+          appName: 'filebrowser',
           dataMountPath: '/mnt/tank/photos',
-          hostPort: 2342,
+          hostPort: 8085,
         ),
-        deterministicSecretOverride: 'PhotoSecret2026',
       );
-      expect(pp.isValid, isTrue);
-      expect(pp.composeYaml, contains('photoprism/photoprism:240915'));
-      expect(pp.composeYaml, contains('"/mnt/tank/photos:/photoprism/originals:ro"'));
-      expect(pp.composeYaml, contains('PHOTOPRISM_ADMIN_PASSWORD=PhotoSecret2026'));
-      expect(pp.redactedPreviewYaml, isNot(contains('PhotoSecret2026')));
+      expect(fb.isValid, isTrue);
+      expect(fb.composeYaml, contains('filebrowser/filebrowser:v2.32.0'));
+      expect(fb.composeYaml, contains('"/mnt/tank/photos:/srv"'));
 
       final st = useCase.buildCompose(
         const CuratedAppDeployRequest(

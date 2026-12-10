@@ -19,7 +19,7 @@ Future<bool> confirmAndRunOpsAction(
     context: context,
     builder: (_) => DryRunPreviewDialog(
       plan: plan,
-      initiallyExpanded: prefs.showTechnicalDetails,
+      initiallyExpanded: prefs.isProMode,
       confirmationTextTarget: confirmationTextTarget,
       requireDestructiveAck: requireDestructiveAck,
     ),

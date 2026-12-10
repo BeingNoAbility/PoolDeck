@@ -552,8 +552,6 @@ class PoolDeckZhLocalizer {
         '先在 my.zerotier.com 勾选授权此 NAS 设备，再将其 ZeroTier IP 填入 PoolDeck 远程地址。',
       'immich' =>
         '下载官方 Immich 手机 App，服务器地址填入 http://<NAS地址>:2283 即可自动备份相册。',
-      'photoprism' =>
-        '浏览器打开 http://<NAS地址>:2342（现有照片目录已按只读安全挂载，不会误改原图）。',
       'jellyfin' =>
         '在电视或手机安装 Infuse / Swiftfin / Findroid / Jellyfin 客户端，连接 http://<NAS地址>:8096。',
       'syncthing' =>

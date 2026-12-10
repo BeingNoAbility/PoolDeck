@@ -145,10 +145,10 @@ void main() {
         expect(find.textContaining('家用安全基线'), findsWidgets);
 
         // Enabling Pro Technical Details mode reveals technical metadata
-        prefsVm.setShowTechnicalDetails(true);
+        prefsVm.setProMode(true);
         await tester.pumpAndSettle();
         expect(find.textContaining('core.download'), findsOneWidget);
-        prefsVm.setShowTechnicalDetails(false);
+        prefsVm.setProMode(false);
         await tester.pumpAndSettle();
 
         // 2. DesktopSpacesPage renders plainDescription cleanly (no raw [PoolDeck] prefix)

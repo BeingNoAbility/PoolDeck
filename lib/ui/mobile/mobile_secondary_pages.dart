@@ -426,7 +426,7 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
                                 context,
                                 vm,
                                 space,
-                                prefs.showTechnicalDetails,
+                                prefs.isProMode,
                               ),
                       icon: const Icon(Icons.tune_rounded, size: 16),
                       label: Text(l10n.editPermissionsAction),
@@ -776,7 +776,7 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
                           ],
                         ),
                       ],
-                      if (prefs.showTechnicalDetails) ...[
+                      if (prefs.isProMode) ...[
                         const SizedBox(height: 6),
                         Wrap(
                           spacing: 6,
@@ -940,7 +940,7 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
                           ],
                         )
                       else if (space.guardrail.isReadOnly) ...[
-                        if (prefs.showTechnicalDetails &&
+                        if (prefs.isProMode &&
                             space.guardrail.reasons.isNotEmpty)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 8),
@@ -1061,7 +1061,7 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
                                         context,
                                         vm,
                                         space,
-                                        prefs.showTechnicalDetails,
+                                        prefs.isProMode,
                                       ),
                               icon: const Icon(Icons.tune_rounded, size: 16),
                               label: Text(l10n.editPermissionsAction),
@@ -1175,7 +1175,7 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
                                           context,
                                           vm,
                                           space,
-                                          prefs.showTechnicalDetails,
+                                          prefs.isProMode,
                                         ),
                                 icon: const Icon(
                                   Icons.delete_outline_rounded,
@@ -1720,7 +1720,7 @@ class MobileDevicePage extends StatelessWidget {
                 key: const Key('open_servers_tofu_manager_btn'),
                 leading: const Icon(Icons.verified_user_outlined),
                 title: Text(
-                  prefs.showTechnicalDetails
+                  prefs.isProMode
                       ? (Localizations.localeOf(context).languageCode == 'zh'
                           ? '已保存的服务器与受信任证书 (TOFU)'
                           : 'Saved Servers & Trusted Certificates (TOFU)')
@@ -1748,7 +1748,7 @@ class MobileDevicePage extends StatelessWidget {
                           context,
                           dash,
                           isShutdown: false,
-                          showTech: prefs.showTechnicalDetails,
+                          showTech: prefs.isProMode,
                         ),
                 icon: const Icon(Icons.restart_alt_rounded, size: 18),
                 label: Text(
@@ -1768,7 +1768,7 @@ class MobileDevicePage extends StatelessWidget {
                           context,
                           dash,
                           isShutdown: true,
-                          showTech: prefs.showTechnicalDetails,
+                          showTech: prefs.isProMode,
                         ),
                 icon: const Icon(Icons.power_settings_new_rounded, size: 18),
                 label: Text(

@@ -423,7 +423,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                       : (v) => setState(() => _httpsRedirect = v),
                 ),
               ),
-              if (prefs.showTechnicalDetails) ...[
+              if (prefs.isProMode) ...[
                 const SizedBox(height: 8),
                 Row(
                   children: [
@@ -707,7 +707,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                                   context,
                                   dash,
                                   isShutdown: false,
-                                  showTech: prefs.showTechnicalDetails,
+                                  showTech: prefs.isProMode,
                                 ),
                         icon: const Icon(Icons.restart_alt_rounded, size: 18),
                         label: Text(isZh ? '重启 NAS' : 'Reboot NAS'),
@@ -723,7 +723,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                                   context,
                                   dash,
                                   isShutdown: true,
-                                  showTech: prefs.showTechnicalDetails,
+                                  showTech: prefs.isProMode,
                                 ),
                         icon: const Icon(
                           Icons.power_settings_new_rounded,

@@ -303,7 +303,7 @@ class _SavedServersAndTofuSheetState extends State<SavedServersAndTofuSheet> {
     final conn = context.watch<ConnectionViewModel>();
     bool showTech = false;
     try {
-      showTech = context.watch<AppPreferencesViewModel>().showTechnicalDetails;
+      showTech = context.watch<AppPreferencesViewModel>().isProMode;
     } catch (_) {}
     final theme = Theme.of(context);
     final colors = context.semanticColors;

@@ -15,7 +15,7 @@ class SystemPulseCard extends StatelessWidget {
   const SystemPulseCard({
     super.key,
     required this.snapshot,
-    this.showTechnicalDetails = false,
+    this.isProMode = false,
     this.compact = false,
     this.refreshPreset,
     this.lastUpdatedAt,
@@ -24,7 +24,7 @@ class SystemPulseCard extends StatelessWidget {
   });
 
   final DashboardSnapshot snapshot;
-  final bool showTechnicalDetails;
+  final bool isProMode;
   final bool compact;
   final DashboardRefreshPreset? refreshPreset;
   final DateTime? lastUpdatedAt;
@@ -478,7 +478,7 @@ class SystemPulseCard extends StatelessWidget {
               'CPU',
               '${info.cores} ${isZh ? '核' : 'cores'} • ${info.cpuModel}',
             ),
-          if (showTechnicalDetails)
+          if (isProMode)
             _PulseStatLine(l10n.dashboardAdapterLabel, snapshot.adapterName),
           if (lastUpdatedAt != null)
             _PulseStatLine(

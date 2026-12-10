@@ -14,14 +14,10 @@ const String kPoolDeckManagedMarker = '[PoolDeck]';
 /// e.g. `tank/photos-restore-20261209-141022`.
 const String kPoolDeckRestoreCloneMarker = '-restore-';
 
-/// Legacy marker accepted for backwards-compatible cleanup of older clones.
-const String kLegacyPoolDeckRecoverMarker = '-recover-';
-
 /// Single authoritative check deciding whether [datasetName] is a PoolDeck
 /// Time Machine temporary recovery clone.
 bool isPoolDeckRestoreCloneDatasetName(String datasetName) =>
-    datasetName.contains(kPoolDeckRestoreCloneMarker) ||
-    datasetName.contains(kLegacyPoolDeckRecoverMarker);
+    datasetName.contains(kPoolDeckRestoreCloneMarker);
 
 /// Single authoritative check deciding whether [datasetName] belongs to
 /// TrueNAS internal system/apps datasets (`ix-apps`, `.system`, `boot-pool`,

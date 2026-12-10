@@ -931,10 +931,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Flexible virtual LAN VPN supporting self-hosted Moon relays for complex home networks.';
 
   @override
-  String get appsDescPhotoprism =>
-      'AI photo gallery designed to index your existing organized folders read-only without moving files.';
-
-  @override
   String get appsDescSyncthing =>
       'Zero-cost off-site 3-2-1 backup with a friend\'s NAS — client-side content encryption & filename obfuscation.';
 

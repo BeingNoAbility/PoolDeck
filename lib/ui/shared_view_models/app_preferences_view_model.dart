@@ -95,16 +95,16 @@ class AppPreferencesViewModel extends ChangeNotifier {
     required this.vaultService,
     Locale? initialLocale,
     ThemeMode initialThemeMode = ThemeMode.system,
-    bool initialShowTechnicalDetails = false,
+    WorkspaceMode initialWorkspaceMode = WorkspaceMode.simple,
   })  : _locale = initialLocale,
         _hasExplicitInitialLocale = initialLocale != null,
         _themeMode = initialThemeMode,
         _hasExplicitInitialTheme = initialThemeMode != ThemeMode.system,
-        _showTechnicalDetails = initialShowTechnicalDetails;
+        _workspaceMode = initialWorkspaceMode;
 
   static const _prefLocale = 'locale';
   static const _prefTheme = 'theme_mode';
-  static const _prefShowTech = 'show_technical_details';
+  static const _prefWorkspaceMode = 'workspace_mode';
   static const _prefDismissedSignposts = 'dismissed_pro_signposts';
   static const _prefAutoReconnect = 'auto_reconnect_last_server';
   static const _prefScreenCaptureProtection = 'screen_capture_protection';
@@ -120,15 +120,10 @@ class AppPreferencesViewModel extends ChangeNotifier {
   Locale? _locale;
   Locale? get locale => _locale;
 
-  bool _showTechnicalDetails;
-  bool get showTechnicalDetails => _showTechnicalDetails;
-
-  /// Canonical dual-tier workspace mode (shares persistence with
-  /// [showTechnicalDetails] so existing user preferences migrate seamlessly).
-  WorkspaceMode get workspaceMode =>
-      _showTechnicalDetails ? WorkspaceMode.pro : WorkspaceMode.simple;
-  bool get isProMode => _showTechnicalDetails;
-  bool get isSimpleMode => !_showTechnicalDetails;
+  WorkspaceMode _workspaceMode;
+  WorkspaceMode get workspaceMode => _workspaceMode;
+  bool get isProMode => _workspaceMode.isPro;
+  bool get isSimpleMode => _workspaceMode.isSimple;
 
   final Set<String> _dismissedSignposts = <String>{};
   bool isSignpostDismissed(String id) => _dismissedSignposts.contains(id);
@@ -173,9 +168,11 @@ class AppPreferencesViewModel extends ChangeNotifier {
         _themeMode = ThemeMode.system;
       }
     }
-    final savedTech = await vaultService.getPreference(_prefShowTech);
-    if (savedTech == 'true' || savedTech == 'false') {
-      _showTechnicalDetails = savedTech == 'true';
+    final savedMode = await vaultService.getPreference(_prefWorkspaceMode);
+    if (savedMode == WorkspaceMode.pro.name) {
+      _workspaceMode = WorkspaceMode.pro;
+    } else if (savedMode == WorkspaceMode.simple.name) {
+      _workspaceMode = WorkspaceMode.simple;
     }
     final savedDismissed =
         await vaultService.getPreference(_prefDismissedSignposts);
@@ -222,21 +219,19 @@ class AppPreferencesViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setShowTechnicalDetails(bool value) {
-    if (_showTechnicalDetails == value) return;
-    _showTechnicalDetails = value;
-    unawaited(
-      vaultService.setPreference(_prefShowTech, value ? 'true' : 'false'),
-    );
+  void setWorkspaceMode(WorkspaceMode mode) {
+    if (_workspaceMode == mode) return;
+    _workspaceMode = mode;
+    unawaited(vaultService.setPreference(_prefWorkspaceMode, mode.name));
     notifyListeners();
   }
 
-  void setWorkspaceMode(WorkspaceMode mode) {
-    setShowTechnicalDetails(mode.isPro);
+  void setProMode(bool enabled) {
+    setWorkspaceMode(enabled ? WorkspaceMode.pro : WorkspaceMode.simple);
   }
 
-  void toggleTechnicalDetails() {
-    setShowTechnicalDetails(!_showTechnicalDetails);
+  void toggleWorkspaceMode() {
+    setWorkspaceMode(isProMode ? WorkspaceMode.simple : WorkspaceMode.pro);
   }
 
   void dismissSignpost(String id) {

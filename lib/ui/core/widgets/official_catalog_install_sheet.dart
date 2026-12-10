@@ -242,7 +242,7 @@ class _OfficialCatalogInstallSheetState
     if (plan == null) return;
     final vm = context.read<DashboardViewModel>();
     final showTech =
-        context.read<AppPreferencesViewModel>().showTechnicalDetails;
+        context.read<AppPreferencesViewModel>().isProMode;
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final datasets = vm.snapshot?.datasets ?? const <DatasetSpaceSummary>[];
 

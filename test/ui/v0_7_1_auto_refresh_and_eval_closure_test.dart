@@ -560,7 +560,7 @@ services:
       final ctx = await tester.runAsync(() => _connectDemo());
       addTearDown(() => tester.runAsync(() => _disposeDemo(ctx!)));
       final prefs = AppPreferencesViewModel(vaultService: ctx!.vault)
-        ..setShowTechnicalDetails(true);
+        ..setProMode(true);
       final initialCount = ctx.dashVm.snapshot!.familyMembers.length;
 
       await tester.pumpWidget(

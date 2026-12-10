@@ -266,7 +266,6 @@
   "catWebFiles": "文件与网盘",
   "appsDetectedExistingBadge": "已识别现有安装（{source}）",
   "appsDescZerotier": "灵活虚拟局域网组网，支持自建 Moon 节点，适合国内复杂宽带环境。",
-  "appsDescPhotoprism": "AI 图库引擎，支持以只读方式直接索引已有规整老照片目录，绝不打乱文件夹。",
   "appsDescSyncthing": "零云费好友异地互助容灾：客户端端到端内容加密 + 文件名混淆，对方完全看不见文件。",
   "appWizardZeroTierNetLabel": "ZeroTier 16 位网络 ID",
   "appWizardClientCardTitle": "官方客户端连接说明",

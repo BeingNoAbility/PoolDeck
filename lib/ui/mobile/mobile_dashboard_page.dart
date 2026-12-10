@@ -237,7 +237,7 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
                         : () => _previewAndRunUpdate(
                               context,
                               vm,
-                              prefs.showTechnicalDetails,
+                              prefs.isProMode,
                             ),
                     icon: const Icon(Icons.preview_rounded, size: 18),
                     label: Text(l10n.dashboardPreviewUpdateAction),
@@ -309,14 +309,14 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
                 scrubTask: snapshot.scrubTaskForPool(pool.dto.name),
                 faultyCandidates: vm.faultyDisksForPool(pool.dto.id),
                 compact: true,
-                showTechnicalDetails: prefs.showTechnicalDetails,
+                isProMode: prefs.isProMode,
                 onRunScrub: vm.isReadOnlySession
                     ? null
                     : () => runPoolScrubFlow(
                           context,
                           vm,
                           pool.dto,
-                          prefs.showTechnicalDetails,
+                          prefs.isProMode,
                         ),
                 onOpenNativeWebUi: pool.guardrail.isReadOnly
                     ? () => vm.openNativeWebUi(pool.guardrail.nativeWebUiUri)
@@ -337,7 +337,7 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
                         context,
                         vm,
                         disk,
-                        prefs.showTechnicalDetails,
+                        prefs.isProMode,
                       )
                   : null,
             ),
@@ -489,7 +489,7 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
                                       isCritical ? FontWeight.w600 : null,
                                 ),
                               ),
-                              if (prefs.showTechnicalDetails)
+                              if (prefs.isProMode)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 3),
                                   child: Text(
@@ -537,7 +537,7 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
               return SystemPulseCard(
                 snapshot: liveSnapshot,
                 compact: true,
-                showTechnicalDetails: prefs.showTechnicalDetails,
+                isProMode: prefs.isProMode,
                 refreshPreset: prefs.refreshPreset,
                 lastUpdatedAt: pulseVm?.lastUpdatedAt ?? vm.lastPulseUpdatedAt,
                 onRefreshPresetChanged: (p) {

@@ -294,7 +294,7 @@ class _PoolDeckCommandPaletteState extends State<PoolDeckCommandPalette> {
     final prefs = context.read<AppPreferencesViewModel>();
     Navigator.of(context).pop();
     if (item.actionId == 'toggle_workspace_mode') {
-      prefs.toggleTechnicalDetails();
+      prefs.toggleWorkspaceMode();
       return;
     }
     if (item.requiresProMode && !prefs.isProMode) {

@@ -1006,23 +1006,22 @@ void main() {
     });
 
     test(
-        '19. v1.2.0 WorkspaceMode defaults to Simple with zero-migration persistence, Care Pack emits zero destructive steps & verified 274 contracts, and /config-vault desktop redirect stays intact',
+        '19. v1.2.0 WorkspaceMode defaults to Simple with workspace_mode persistence, Care Pack emits zero destructive steps & verified 274 contracts, and canonical audit route mapping stays intact',
         () async {
-      // 1. Default Simple Mode + backward-compatible persistence key
+      // 1. Default Simple Mode + workspace_mode persistence
       final vault = InMemorySecureVaultService();
       final prefs = AppPreferencesViewModel(vaultService: vault);
       expect(prefs.workspaceMode, WorkspaceMode.simple);
       expect(prefs.isProMode, isFalse);
-      expect(prefs.showTechnicalDetails, isFalse);
 
-      await vault.setPreference('show_technical_details', 'true');
-      final migrated = AppPreferencesViewModel(vaultService: vault);
-      await migrated.initialize();
-      expect(migrated.workspaceMode, WorkspaceMode.pro);
-      expect(migrated.isProMode, isTrue);
+      await vault.setPreference('workspace_mode', 'pro');
+      final restored = AppPreferencesViewModel(vaultService: vault);
+      await restored.initialize();
+      expect(restored.workspaceMode, WorkspaceMode.pro);
+      expect(restored.isProMode, isTrue);
 
-      migrated.dismissSignpost('storage_pro');
-      expect(migrated.isSignpostDismissed('storage_pro'), isTrue);
+      restored.dismissSignpost('storage_pro');
+      expect(restored.isSignpostDismissed('storage_pro'), isTrue);
 
       // 2. RecommendedCarePackUseCase: non-destructive & strictly within required_methods.json
       final contractsJson = jsonDecode(
@@ -1088,10 +1087,10 @@ void main() {
         );
       }
 
-      // 3. Desktop /config-vault redirect preservation
+      // 3. Canonical /system?tab=audit <-> /device/config-vault mapping (no legacy /config-vault redirect)
       final routerSource = File('lib/ui/router/app_router.dart').readAsStringSync();
-      expect(routerSource.contains("path: '/config-vault'"), isTrue);
-      expect(routerSource.contains("'/system?tab=audit'"), isTrue);
+      expect(routerSource.contains("path: '/config-vault'"), isFalse);
+      expect(routerSource.contains("'/device/config-vault'"), isTrue);
     });
   });
 }

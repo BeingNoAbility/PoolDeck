@@ -1694,12 +1694,6 @@ abstract class AppLocalizations {
   /// **'Flexible virtual LAN VPN supporting self-hosted Moon relays for complex home networks.'**
   String get appsDescZerotier;
 
-  /// No description provided for @appsDescPhotoprism.
-  ///
-  /// In en, this message translates to:
-  /// **'AI photo gallery designed to index your existing organized folders read-only without moving files.'**
-  String get appsDescPhotoprism;
-
   /// No description provided for @appsDescSyncthing.
   ///
   /// In en, this message translates to:

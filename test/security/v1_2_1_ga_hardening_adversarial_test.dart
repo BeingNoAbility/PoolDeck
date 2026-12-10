@@ -328,6 +328,51 @@ void main() {
         () => vault.loadBackups('srv-hmac'),
         throwsA(isA<ConfigVaultIntegrityException>()),
       );
+
+      // Stripping hmac from envelope must also be rejected (prevents HMAC-stripping downgrade).
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      map.remove('hmac');
+      await idxFile.writeAsString(jsonEncode(map), flush: true);
+      await expectLater(
+        () => vault.loadBackups('srv-hmac'),
+        throwsA(isA<ConfigVaultIntegrityException>()),
+      );
+
+      // Bare unsigned JSON list format must also be rejected strictly.
+      await idxFile.writeAsString(jsonEncode(map['records']), flush: true);
+      await expectLater(
+        () => vault.loadBackups('srv-hmac'),
+        throwsA(isA<ConfigVaultIntegrityException>()),
+      );
+    });
+
+    test('Encrypted backup archive rejects legacy PDV1 header strictly (requires PDV2 with AAD)', () async {
+      final root = await Directory.systemTemp.createTemp('pooldeck_sec03_pdv2_');
+      addTearDown(() async {
+        if (root.existsSync()) await root.delete(recursive: true);
+      });
+      final vault = LocalFileConfigVaultService(rootDirectory: root);
+      final rec = await vault.saveOfficialBackupBytes(
+        serverId: 'srv-pdv2',
+        hostname: 'nas',
+        truenasVersion: '25.10.7',
+        filename: 'truenas-secrets.tar',
+        bytes: utf8.encode('secret-payload'),
+        includesSecretSeed: true,
+        includesPoolKeys: true,
+      );
+
+      // Rewrite PDV2 magic header to legacy PDV1 -> must be rejected!
+      final archiveFile = File(rec.localPath);
+      final bytes = (await archiveFile.readAsBytes()).toList();
+      expect(utf8.decode(bytes.sublist(0, 4)), 'PDV2');
+      bytes[3] = 0x31; // '1' -> PDV1
+      await archiveFile.writeAsBytes(bytes, flush: true);
+
+      await expectLater(
+        () => vault.readOfficialBackupBytes(serverId: 'srv-pdv2', backupId: rec.id),
+        throwsA(isA<StateError>()),
+      );
     });
   });
 
@@ -1157,8 +1202,8 @@ services:
         'rbac_restricted',
       );
       expect(fpFull, isNot(equals(fpRo)));
-      expect(fpFull, startsWith('v2-full_admin-'));
-      expect(fpRo, startsWith('v2-rbac_restricted-'));
+      expect(fpFull, startsWith('v1-full_admin-'));
+      expect(fpRo, startsWith('v1-rbac_restricted-'));
     });
 
     test('VirtualizationRepository.fetchDisplayWebUriResult surfaces flat TrueNAS 25.10 error & uri cleanly', () async {

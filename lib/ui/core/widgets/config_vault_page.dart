@@ -999,7 +999,7 @@ class _ConfigVaultPageState extends State<ConfigVaultPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final vm = context.watch<DashboardViewModel>();
-    final showTech = context.watch<AppPreferencesViewModel>().showTechnicalDetails;
+    final showTech = context.watch<AppPreferencesViewModel>().isProMode;
     final snap = vm.snapshot;
     final backups = vm.configBackups;
     final audits = vm.auditSnapshots;

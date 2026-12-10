@@ -140,7 +140,7 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
                             : () => _previewAndRunUpdate(
                                   context,
                                   vm,
-                                  prefs.showTechnicalDetails,
+                                  prefs.isProMode,
                                 ),
                         icon: const Icon(
                           Icons.system_update_alt_rounded,
@@ -157,7 +157,7 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
                             : () => _previewAndRunUpdate(
                                   context,
                                   vm,
-                                  prefs.showTechnicalDetails,
+                                  prefs.isProMode,
                                 ),
                         icon: const Icon(
                           Icons.system_update_alt_rounded,
@@ -355,14 +355,14 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
                           allDisks: snapshot.physicalDisks,
                           scrubTask: snapshot.scrubTaskForPool(pool.dto.name),
                           faultyCandidates: vm.faultyDisksForPool(pool.dto.id),
-                          showTechnicalDetails: prefs.showTechnicalDetails,
+                          isProMode: prefs.isProMode,
                           onRunScrub: vm.isReadOnlySession
                               ? null
                               : () => runPoolScrubFlow(
                                     context,
                                     vm,
                                     pool.dto,
-                                    prefs.showTechnicalDetails,
+                                    prefs.isProMode,
                                   ),
                           onOpenNativeWebUi: pool.guardrail.isReadOnly
                               ? () => vm.openNativeWebUi(
@@ -384,7 +384,7 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
                                   context,
                                   vm,
                                   disk,
-                                  prefs.showTechnicalDetails,
+                                  prefs.isProMode,
                                 )
                             : null,
                       ),
@@ -413,7 +413,7 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
                             : snapshot.copyWith(systemPulse: livePulse);
                         return SystemPulseCard(
                           snapshot: liveSnapshot,
-                          showTechnicalDetails: prefs.showTechnicalDetails,
+                          isProMode: prefs.isProMode,
                           refreshPreset: prefs.refreshPreset,
                           lastUpdatedAt:
                               pulseVm?.lastUpdatedAt ?? vm.lastPulseUpdatedAt,
@@ -522,7 +522,7 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
                                                 : null,
                                           ),
                                         ),
-                                        if (prefs.showTechnicalDetails)
+                                        if (prefs.isProMode)
                                           Padding(
                                             padding:
                                                 const EdgeInsets.only(top: 3),

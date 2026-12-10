@@ -340,7 +340,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
                           ? null
                           : (_) => _applyScrubPreset('weekly'),
                     ),
-                    if (prefs.showTechnicalDetails)
+                    if (prefs.isProMode)
                       ChoiceChip(
                         key: const Key('scrub_preset_custom'),
                         label: Text(isZh ? '自定义 Cron' : 'Custom Cron'),
@@ -351,7 +351,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
                       ),
                   ],
                 ),
-                if (prefs.showTechnicalDetails || _presetId == 'custom') ...[
+                if (prefs.isProMode || _presetId == 'custom') ...[
                   const SizedBox(height: 12),
                   Row(
                     children: [

@@ -373,7 +373,7 @@ class _PoolCreationWizardDialogState extends State<PoolCreationWizardDialog> {
                   selected: _profile == p,
                   enabled: selectedDisks.length >= p.minDisks,
                   selectedDiskCount: selectedDisks.length,
-                  showTechnical: prefs.showTechnicalDetails,
+                  showTechnical: prefs.isProMode,
                   onTap: () => setState(() {
                     _profile = p;
                     _userPickedProfile = true;
@@ -595,7 +595,7 @@ class _PoolCreationWizardDialogState extends State<PoolCreationWizardDialog> {
               ? () => _previewAndCreate(
                     vm,
                     selectedDisks,
-                    prefs.showTechnicalDetails,
+                    prefs.isProMode,
                   )
               : null,
           child: Text(l10n.poolPreviewAndCreate),
@@ -1015,7 +1015,7 @@ class _CreateSpaceWizardDialogState extends State<CreateSpaceWizardDialog> {
         FilledButton(
           key: const Key('space_wizard_submit_btn'),
           onPressed: validationError == null
-              ? () => _previewAndCreate(vm, req, prefs.showTechnicalDetails)
+              ? () => _previewAndCreate(vm, req, prefs.isProMode)
               : null,
           child: Text(l10n.spacePreviewAndCreate),
         ),
@@ -1116,7 +1116,7 @@ class _AddFamilyMemberDialogState extends State<AddFamilyMemberDialog> {
     // the password is ALWAYS masked as '••••••' in Dry-Run preview!
     bool showTech = false;
     try {
-      showTech = context.read<AppPreferencesViewModel>().showTechnicalDetails;
+      showTech = context.read<AppPreferencesViewModel>().isProMode;
     } catch (_) {}
     final plan = ExecutionPlan(
       title: isZh ? '添加家庭成员账号：$fullName' : 'Create Family Member: $fullName',
@@ -1295,7 +1295,7 @@ class _ManageFamilyMembersDialogState extends State<ManageFamilyMembersDialog> {
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.read<DashboardViewModel>();
     final showTech =
-        context.read<AppPreferencesViewModel>().showTechnicalDetails;
+        context.read<AppPreferencesViewModel>().isProMode;
 
     final newPass = await showDialog<String>(
       context: context,
@@ -1332,7 +1332,7 @@ class _ManageFamilyMembersDialogState extends State<ManageFamilyMembersDialog> {
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.read<DashboardViewModel>();
     final showTech =
-        context.read<AppPreferencesViewModel>().showTechnicalDetails;
+        context.read<AppPreferencesViewModel>().isProMode;
     final plan = vm.shareSpaceUseCase.buildDeleteFamilyMemberPlan(user);
     final confirmed = await showDialog<bool>(
       context: context,

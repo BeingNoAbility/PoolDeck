@@ -406,7 +406,7 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
               ),
             ),
           ],
-          if (prefs.showTechnicalDetails) ...[
+          if (prefs.isProMode) ...[
             const SizedBox(height: 10),
             Row(
               children: [

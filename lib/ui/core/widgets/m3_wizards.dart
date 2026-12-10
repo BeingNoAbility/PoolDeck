@@ -167,7 +167,7 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
 
     final vm = context.read<DashboardViewModel>();
     final showTech =
-        context.read<AppPreferencesViewModel>().showTechnicalDetails;
+        context.read<AppPreferencesViewModel>().isProMode;
     final plan = vm.timeMachineUseCase.buildApplyPresetPlan(
       dataset: widget.space.dataset.name,
       preset: preset,
@@ -205,7 +205,7 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
     if (_busy) return;
     final vm = context.read<DashboardViewModel>();
     final showTech =
-        context.read<AppPreferencesViewModel>().showTechnicalDetails;
+        context.read<AppPreferencesViewModel>().isProMode;
     final snapName = vm.timeMachineUseCase.generateManualSnapshotName(
       label: _labelCtrl.text,
     );
@@ -246,7 +246,7 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
     final l10n = AppLocalizations.of(context);
     final vm = context.read<DashboardViewModel>();
     final showTech =
-        context.read<AppPreferencesViewModel>().showTechnicalDetails;
+        context.read<AppPreferencesViewModel>().isProMode;
     final targetDataset =
         vm.timeMachineUseCase.generateSafeCloneDatasetName(snapshot);
     final shareName = _shareRecoveryOverSmb
@@ -295,7 +295,7 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
     final l10n = AppLocalizations.of(context);
     final vm = context.read<DashboardViewModel>();
     final showTech =
-        context.read<AppPreferencesViewModel>().showTechnicalDetails;
+        context.read<AppPreferencesViewModel>().isProMode;
     final plan = vm.timeMachineUseCase.buildRollbackPlan(snapshot: snapshot);
 
     final confirmed = await showDialog<bool>(
@@ -332,7 +332,7 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
     final vm = context.read<DashboardViewModel>();
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final showTech =
-        context.read<AppPreferencesViewModel>().showTechnicalDetails;
+        context.read<AppPreferencesViewModel>().isProMode;
     final plan = vm.timeMachineUseCase.buildDeleteSnapshotPlan(snapshot);
 
     final confirmed = await showDialog<bool>(
@@ -808,7 +808,7 @@ class _DiskReplacementWizardDialogState
   Future<void> _offlineDrive() async {
     final vm = context.read<DashboardViewModel>();
     final showTech =
-        context.read<AppPreferencesViewModel>().showTechnicalDetails;
+        context.read<AppPreferencesViewModel>().isProMode;
     final plan =
         vm.diskReplacementUseCase.buildOfflineDiskPlan(widget.candidate);
 
@@ -841,7 +841,7 @@ class _DiskReplacementWizardDialogState
   Future<void> _startReplace(DiskDto replacement) async {
     final vm = context.read<DashboardViewModel>();
     final showTech =
-        context.read<AppPreferencesViewModel>().showTechnicalDetails;
+        context.read<AppPreferencesViewModel>().isProMode;
     final plan = vm.diskReplacementUseCase.buildReplaceDiskPlan(
       target: widget.candidate,
       replacementDisk: replacement,

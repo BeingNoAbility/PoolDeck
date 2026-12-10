@@ -117,7 +117,6 @@ class LocalFileConfigVaultService implements ConfigVaultService {
     this.isVolatileKeyProvider,
   }) : _rootOverride = rootDirectory;
 
-  static const List<int> _encMagicV1 = [0x50, 0x44, 0x56, 0x31]; // 'PDV1'
   static const List<int> _encMagicV2 = [0x50, 0x44, 0x56, 0x32]; // 'PDV2' (AAD)
   static final AesGcm _aesGcm = AesGcm.with256bits();
 
@@ -348,12 +347,11 @@ class LocalFileConfigVaultService implements ConfigVaultService {
     required bool expectEncrypted,
   }) async {
     final isV2 = _hasMagic(raw, _encMagicV2);
-    final isV1 = !isV2 && _hasMagic(raw, _encMagicV1);
-    if (!isV2 && !isV1) {
+    if (!isV2) {
       if (expectEncrypted) {
         throw StateError(
-          'Encrypted backup archive "$backupId" is missing a valid PDV1/PDV2 '
-          'authentication header; refusing silent plaintext fallback.',
+          'Encrypted backup archive "$backupId" is missing a valid PDV2 '
+          'authentication header; refusing silent plaintext or unauthenticated fallback.',
         );
       }
       return raw;
@@ -366,7 +364,7 @@ class LocalFileConfigVaultService implements ConfigVaultService {
     return _aesGcm.decrypt(
       SecretBox(cipherText, nonce: nonce, mac: mac),
       secretKey: secretKey,
-      aad: isV2 ? utf8.encode('$serverId|$backupId') : const <int>[],
+      aad: utf8.encode('$serverId|$backupId'),
     );
   }
 
@@ -420,19 +418,13 @@ class LocalFileConfigVaultService implements ConfigVaultService {
   ) async {
     final listJson = records.map((e) => e.toJson()).toList(growable: false);
     final canonical = jsonEncode(listJson);
-    String? mac;
-    if (isVolatileKeyProvider?.call() != true) {
-      try {
-        mac = await _computeBackupsIndexHmac(serverId, canonical);
-      } catch (_) {}
-    }
-    final envelope = mac != null
-        ? <String, dynamic>{
-            'version': 1,
-            'hmac': mac,
-            'records': listJson,
-          }
-        : listJson;
+    final isVolatile = isVolatileKeyProvider?.call() == true;
+    final envelope = <String, dynamic>{
+      'version': 1,
+      if (!isVolatile)
+        'hmac': await _computeBackupsIndexHmac(serverId, canonical),
+      'records': listJson,
+    };
     await _writePrivateString(
       await _backupsIndexFile(serverId),
       const JsonEncoder.withIndent('  ').convert(envelope),
@@ -445,32 +437,35 @@ class LocalFileConfigVaultService implements ConfigVaultService {
     if (!file.existsSync()) return const [];
     final rawText = await file.readAsString();
     final decoded = jsonDecode(rawText);
-    if (decoded is Map<String, dynamic> && decoded['records'] is List) {
-      final recordsRaw = decoded['records'] as List<dynamic>;
-      final storedHmac = decoded['hmac']?.toString().trim() ?? '';
-      if (storedHmac.isNotEmpty) {
-        final expectedHmac =
-            await _computeBackupsIndexHmac(serverId, jsonEncode(recordsRaw));
-        if (!_constantTimeHexEquals(storedHmac, expectedHmac)) {
-          throw const ConfigVaultIntegrityException(
-            'Config Vault backup index failed HMAC-SHA256 integrity check; '
-            'refusing potentially tampered backup metadata.',
-          );
-        }
+    if (decoded is! Map<String, dynamic> || decoded['records'] is! List) {
+      throw const ConfigVaultIntegrityException(
+        'Config Vault backup index is missing the signed envelope structure; '
+        'refusing potentially tampered or downgraded backup metadata.',
+      );
+    }
+    final recordsRaw = decoded['records'] as List<dynamic>;
+    final storedHmac = decoded['hmac']?.toString().trim() ?? '';
+    final isVolatile = isVolatileKeyProvider?.call() == true;
+    if (!isVolatile) {
+      if (storedHmac.isEmpty) {
+        throw const ConfigVaultIntegrityException(
+          'Config Vault backup index is missing required HMAC-SHA256 signature; '
+          'refusing potentially tampered backup metadata.',
+        );
       }
-      return recordsRaw
-          .whereType<Map<String, dynamic>>()
-          .map(OfficialConfigBackupRecord.fromJson)
-          .toList();
+      final expectedHmac =
+          await _computeBackupsIndexHmac(serverId, jsonEncode(recordsRaw));
+      if (!_constantTimeHexEquals(storedHmac, expectedHmac)) {
+        throw const ConfigVaultIntegrityException(
+          'Config Vault backup index failed HMAC-SHA256 integrity check; '
+          'refusing potentially tampered backup metadata.',
+        );
+      }
     }
-    if (decoded is List<dynamic>) {
-      // Legacy unsigned list format — read gracefully and upgrade on next write.
-      return decoded
-          .whereType<Map<String, dynamic>>()
-          .map(OfficialConfigBackupRecord.fromJson)
-          .toList();
-    }
-    return const [];
+    return recordsRaw
+        .whereType<Map<String, dynamic>>()
+        .map(OfficialConfigBackupRecord.fromJson)
+        .toList();
   }
 
   @override

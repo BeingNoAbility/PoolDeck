@@ -221,7 +221,7 @@ class PoolCapacityAndBaysCard extends StatelessWidget {
     this.onOpenNativeWebUi,
     this.onRunScrub,
     this.compact = false,
-    this.showTechnicalDetails = false,
+    this.isProMode = false,
     this.showGuardrailReasons = false,
   });
 
@@ -232,7 +232,7 @@ class PoolCapacityAndBaysCard extends StatelessWidget {
   final VoidCallback? onOpenNativeWebUi;
   final VoidCallback? onRunScrub;
   final bool compact;
-  final bool showTechnicalDetails;
+  final bool isProMode;
   final bool showGuardrailReasons;
 
   List<_PoolBayEntry> _buildBayEntries() {
@@ -407,7 +407,7 @@ class PoolCapacityAndBaysCard extends StatelessWidget {
                                   ),
                                   const SizedBox(width: 5),
                                   Text(
-                                    showTechnicalDetails
+                                    isProMode
                                         ? pool.dto.status
                                         : switch (pool.dto.status.toUpperCase()) {
                                             'ONLINE' => l10n.poolStatusHealthy,
@@ -429,7 +429,7 @@ class PoolCapacityAndBaysCard extends StatelessWidget {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          showTechnicalDetails && pool.rootDataset != null
+                          isProMode && pool.rootDataset != null
                               ? '${l10n.poolUsedOfTotal(usedLabel, totalLabel)}  •  Raw ${PoolDeckFormatters.formatBytes(pool.dto.sizeBytes)}'
                               : l10n.poolUsedOfTotal(usedLabel, totalLabel),
                           style: theme.textTheme.bodyMedium?.copyWith(
@@ -447,7 +447,7 @@ class PoolCapacityAndBaysCard extends StatelessWidget {
                               icon: Icons.layers_outlined,
                               label: pool.topologyFriendlyLabel(
                                 isChinese: isZh,
-                                showTechnical: showTechnicalDetails,
+                                showTechnical: isProMode,
                               ),
                             ),
                             if (pool.dto.isAutoTrimEnabled)
@@ -581,7 +581,7 @@ class PoolCapacityAndBaysCard extends StatelessWidget {
                   initiallyExpanded: hasIssue || bays.length <= 4,
                   child: compact
                       ? SizedBox(
-                          height: showTechnicalDetails ? 124 : 108,
+                          height: isProMode ? 124 : 108,
                           child: ListView.separated(
                             scrollDirection: Axis.horizontal,
                             itemCount: bays.length,
@@ -591,7 +591,7 @@ class PoolCapacityAndBaysCard extends StatelessWidget {
                               width: 172,
                               child: _DriveBaySlot(
                                 bay: bays[index],
-                                showTechnicalDetails: showTechnicalDetails,
+                                isProMode: isProMode,
                               ),
                             ),
                           ),
@@ -611,7 +611,7 @@ class PoolCapacityAndBaysCard extends StatelessWidget {
                                         math.min(slotWidth, constraints.maxWidth),
                                     child: _DriveBaySlot(
                                       bay: bay,
-                                      showTechnicalDetails: showTechnicalDetails,
+                                      isProMode: isProMode,
                                     ),
                                   ),
                               ],
@@ -626,7 +626,7 @@ class PoolCapacityAndBaysCard extends StatelessWidget {
             const SizedBox(height: 14),
             FaultyDriveAlertStrip(candidate: faulty),
           ],
-          if (showTechnicalDetails) ...[
+          if (isProMode) ...[
             const SizedBox(height: 12),
             Text(
               '${l10n.poolTermHint} • ${pool.topologyPlainLabel} • ${pool.dto.status}',
@@ -637,7 +637,7 @@ class PoolCapacityAndBaysCard extends StatelessWidget {
               ),
             ),
           ],
-          if ((showTechnicalDetails || showGuardrailReasons) &&
+          if ((isProMode || showGuardrailReasons) &&
               pool.guardrail.reasons.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(
@@ -704,11 +704,11 @@ class _InfoPill extends StatelessWidget {
 class _DriveBaySlot extends StatelessWidget {
   const _DriveBaySlot({
     required this.bay,
-    this.showTechnicalDetails = false,
+    this.isProMode = false,
   });
 
   final _PoolBayEntry bay;
-  final bool showTechnicalDetails;
+  final bool isProMode;
 
   @override
   Widget build(BuildContext context) {
@@ -955,7 +955,7 @@ class _DriveBaySlot extends StatelessWidget {
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
-            if (showTechnicalDetails && !hasIoErrors) ...[
+            if (isProMode && !hasIoErrors) ...[
               const SizedBox(height: 3),
               Text(
                 'R:${bay.readErrors} W:${bay.writeErrors} C:${bay.checksumErrors}',

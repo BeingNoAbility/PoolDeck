@@ -23,7 +23,6 @@ enum CuratedAppId {
   tailscale,
   zerotier,
   immich,
-  photoprism,
   jellyfin,
   qbittorrent,
   syncthing,
@@ -46,7 +45,6 @@ class CuratedAppTemplate {
     this.officialCatalogTrain = 'community',
     this.officialStorageSlot,
     this.officialAdditionalMountPath,
-    this.isPrimaryCoreScenario = true,
     this.needsZeroTierNetworkId = false,
     this.supportsSyncthingPairing = false,
     this.defaultPort,
@@ -69,7 +67,6 @@ class CuratedAppTemplate {
   final String officialCatalogTrain;
   final String? officialStorageSlot;
   final String? officialAdditionalMountPath;
-  final bool isPrimaryCoreScenario;
   final bool needsZeroTierNetworkId;
   final bool supportsSyncthingPairing;
   final int? defaultPort;
@@ -207,7 +204,6 @@ class CuratedAppsUseCase {
           officialStorageSlot: item['officialStorageSlot']?.toString(),
           officialAdditionalMountPath:
               item['officialAdditionalMountPath']?.toString(),
-          isPrimaryCoreScenario: true,
           needsZeroTierNetworkId:
               item['needsZeroTierNetworkId'] as bool? ?? false,
           supportsSyncthingPairing:
@@ -243,8 +239,7 @@ class CuratedAppsUseCase {
 
   /// Primary core home scenarios shown in the "精选场景" tab (strictly <= 8).
   List<CuratedAppTemplate> get coreScenarios =>
-      _assetLoadedScenarios ??
-      catalog.where((t) => t.isPrimaryCoreScenario).toList(growable: false);
+      _assetLoadedScenarios ?? catalog;
 
   static const List<CuratedAppTemplate> catalog = [
     CuratedAppTemplate(
@@ -381,23 +376,6 @@ class CuratedAppsUseCase {
       bestForEn:
           'Aggregate cloud drives & WebDAV alongside your local NAS folders in one clean web portal',
       bestForZh: '多网盘聚合与 WebDAV 挂载（中文高频刚需），将本地 NAS 与云盘统一呈现',
-    ),
-    // Legacy compatibility template (kept out of the <=8 Core Scenarios tab).
-    CuratedAppTemplate(
-      id: CuratedAppId.photoprism,
-      category: CloudServiceCategory.photoLibrary,
-      defaultAppName: 'photoprism',
-      displayName: 'PhotoPrism',
-      pinnedImage: 'photoprism/photoprism:240915',
-      needsMediaFolder: true,
-      needsAuthKey: false,
-      isPrimaryCoreScenario: false,
-      defaultPort: 2342,
-      officialClientHint:
-          'Open http://<NAS-IP>:2342 in any browser (existing folder mounted read-only)',
-      bestForEn:
-          'Indexes your existing organized photo folders read-only without moving files',
-      bestForZh: '适合已有规整老照片目录，只读索引绝不打乱原有目录结构',
     ),
   ];
 
@@ -646,40 +624,6 @@ volumes:
           sanitizedAppName: appName,
           composeYaml: yaml,
           redactedPreviewYaml: yaml,
-        );
-
-      case CuratedAppId.photoprism:
-        final adminPass =
-            deterministicSecretOverride ?? _generateStrongSecret();
-        String renderPhotoPrism(String passVal) => '''
-# managed-by: pooldeck (audited template: photoprism)
-services:
-  photoprism:
-    image: ${template.pinnedImage}
-    restart: unless-stopped
-    ports:
-      - "$port:2342"
-    environment:
-      - TZ=$tz
-      - PHOTOPRISM_ADMIN_USER=admin
-      - PHOTOPRISM_ADMIN_PASSWORD=$passVal
-      - PHOTOPRISM_PUBLIC=false
-      - PHOTOPRISM_READONLY=true
-    volumes:
-      - "$mountPath:/photoprism/originals:ro"
-      - photoprism-storage:/photoprism/storage
-volumes:
-  photoprism-storage:
-''';
-        return CuratedAppBuildResult(
-          isValid: true,
-          sanitizedAppName: appName,
-          composeYaml: renderPhotoPrism(adminPass),
-          redactedPreviewYaml: renderPhotoPrism('***AUTO_GENERATED_SECRET***'),
-          generatedCredentials: {
-            'Username': 'admin',
-            'Password': adminPass,
-          },
         );
 
       case CuratedAppId.syncthing:

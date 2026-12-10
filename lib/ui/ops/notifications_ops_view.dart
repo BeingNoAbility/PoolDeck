@@ -631,7 +631,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                   ),
                 ),
               ],
-              if (prefs.showTechnicalDetails) ...[
+              if (prefs.isProMode) ...[
                 const SizedBox(height: 10),
                 TextField(
                   controller: _fromNameCtrl,

@@ -490,7 +490,7 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                     : 'Step 3: Activate Global TrueNAS 2FA',
                 style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
               ),
-              if (prefs.showTechnicalDetails) ...[
+              if (prefs.isProMode) ...[
                 const SizedBox(height: 8),
                 DropdownButtonFormField<int>(
                   initialValue: _window,
@@ -637,7 +637,7 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                                     context,
                                     dash,
                                     isShutdown: false,
-                                    showTech: prefs.showTechnicalDetails,
+                                    showTech: prefs.isProMode,
                                   ),
                           icon: const Icon(Icons.restart_alt_rounded, size: 17),
                           label: Text(isZh ? '重启 NAS' : 'Reboot NAS'),
@@ -653,7 +653,7 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                                     context,
                                     dash,
                                     isShutdown: true,
-                                    showTech: prefs.showTechnicalDetails,
+                                    showTech: prefs.isProMode,
                                   ),
                           icon: const Icon(
                             Icons.power_settings_new_rounded,

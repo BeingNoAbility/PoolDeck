@@ -888,9 +888,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appsDescZerotier => '灵活虚拟局域网组网，支持自建 Moon 节点，适合国内复杂宽带环境。';
 
   @override
-  String get appsDescPhotoprism => 'AI 图库引擎，支持以只读方式直接索引已有规整老照片目录，绝不打乱文件夹。';
-
-  @override
   String get appsDescSyncthing => '零云费好友异地互助容灾：客户端端到端内容加密 + 文件名混淆，对方完全看不见文件。';
 
   @override

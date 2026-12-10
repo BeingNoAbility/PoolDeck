@@ -575,7 +575,7 @@ class ConfigAuditUseCase {
           afterValue: isChinese
               ? '已识别 ${current.encryptedDatasetCount} 个加密数据集，建议导出含密钥的官方备份至离线 U 盘'
               : 'Detected ${current.encryptedDatasetCount} encrypted dataset(s); keep an offline key backup',
-          recommendedRoute: '/config-vault',
+          recommendedRoute: '/system?tab=audit',
         ),
       );
     }

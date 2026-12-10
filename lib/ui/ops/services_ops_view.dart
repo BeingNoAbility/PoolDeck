@@ -396,7 +396,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
         ),
         const SizedBox(height: 14),
         for (final svc in primaryServices)
-          _buildServiceRow(context, vm, svc, isZh, prefs.showTechnicalDetails),
+          _buildServiceRow(context, vm, svc, isZh, prefs.isProMode),
         if (otherServices.isNotEmpty) ...[
           const SizedBox(height: 8),
           PoolDeckCollapsibleCard(
@@ -419,7 +419,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
                     vm,
                     svc,
                     isZh,
-                    prefs.showTechnicalDetails,
+                    prefs.isProMode,
                   ),
               ],
             ),
