@@ -261,6 +261,7 @@ class ComposeAnalysisResult {
     this.parseError,
     this.suggestedAppName = '',
     this.serviceNames = const [],
+    this.includedPaths = const [],
     this.volumeCandidates = const [],
     this.portCandidates = const [],
     this.hasNon568PermissionHint = false,
@@ -273,6 +274,7 @@ class ComposeAnalysisResult {
   final String? parseError;
   final String suggestedAppName;
   final List<String> serviceNames;
+  final List<String> includedPaths;
   final List<ComposeVolumeCandidate> volumeCandidates;
   final List<ComposePortCandidate> portCandidates;
   final bool hasNon568PermissionHint;
@@ -280,6 +282,7 @@ class ComposeAnalysisResult {
   final List<ComposeRiskFinding> risks;
   final CasaOsAppMetadata? casaOsMeta;
 
+  bool get usesInclude => includedPaths.isNotEmpty;
   bool get hasHighRisk => risks.any((r) => r.isHigh);
   bool get hasMediumRisk =>
       risks.any((r) => r.severity == ComposeRiskSeverity.medium);
@@ -433,26 +436,35 @@ class ComposeAdapterAndLinter {
     if (decoded is! Map) {
       return const ComposeAnalysisResult(
         isValidYaml: false,
-        parseError: 'Top-level Compose YAML must be a mapping containing "services:".',
+        parseError:
+            'Top-level Compose YAML must be a mapping containing "services:" or "include:".',
       );
     }
 
     final root = _toPlainMap(decoded);
     final rawServices = root['services'];
-    if (rawServices is! Map || rawServices.isEmpty) {
+    final hasServices = rawServices is Map && rawServices.isNotEmpty;
+    final includedPaths = _extractIncludePaths(root['include']);
+    final hasIncludes = includedPaths.isNotEmpty;
+    if (!hasServices && !hasIncludes) {
       return const ComposeAnalysisResult(
         isValidYaml: false,
-        parseError: 'Compose YAML must declare at least one service under "services:".',
+        parseError:
+            'Compose YAML must declare at least one service under "services:" or at least one file under "include:".',
       );
     }
-    final services = _toPlainMap(rawServices);
+    final services = hasServices
+        ? _toPlainMap(rawServices)
+        : const <String, dynamic>{};
     final serviceNames = services.keys.toList();
     final casaOsMeta = extractCasaOsMetadata(root);
     final rawSuggested = appNameHint ??
         root['name']?.toString() ??
         (casaOsMeta?.mainService.isNotEmpty == true
             ? casaOsMeta!.mainService
-            : serviceNames.first);
+            : serviceNames.isNotEmpty
+                ? serviceNames.first
+                : _inferAppNameFromIncludePaths(includedPaths));
     final suggestedName = sanitizeAppName(rawSuggested);
 
     final volumes = <ComposeVolumeCandidate>[];
@@ -461,6 +473,22 @@ class ComposeAdapterAndLinter {
     final non568Details = <String>[];
     final reservedPorts = <int>{...usedPorts};
     final usedNamedVols = <String>{};
+
+    // Security check on `include:` paths (flag sensitive OS directories or path traversal).
+    for (final incPath in includedPaths) {
+      final norm = incPath.replaceAll(r'\', '/').trim();
+      final hasTraversal = norm.split('/').contains('..');
+      if (hasTraversal || _isSensitiveHostRootPath(norm)) {
+        risks.add(
+          ComposeRiskFinding(
+            code: ComposeRiskCode.rootOrEtcHostMount,
+            severity: ComposeRiskSeverity.high,
+            serviceName: 'include',
+            detail: norm,
+          ),
+        );
+      }
+    }
 
     for (final entry in services.entries) {
       final svcName = entry.key;
@@ -776,6 +804,7 @@ class ComposeAdapterAndLinter {
       isValidYaml: true,
       suggestedAppName: suggestedName,
       serviceNames: serviceNames,
+      includedPaths: includedPaths,
       volumeCandidates: volumes,
       portCandidates: ports,
       hasNon568PermissionHint: non568Details.isNotEmpty,
@@ -821,7 +850,11 @@ class ComposeAdapterAndLinter {
     root.remove('x-casaos');
     root.remove('name');
 
-    final services = _toPlainMap(root['services'] as Map);
+    final rawServices = root['services'];
+    final hasServices = rawServices is Map && rawServices.isNotEmpty;
+    final services = hasServices
+        ? _toPlainMap(rawServices)
+        : <String, dynamic>{};
     final topVolumes = root['volumes'] is Map
         ? _toPlainMap(root['volumes'] as Map)
         : <String, dynamic>{};
@@ -957,7 +990,11 @@ class ComposeAdapterAndLinter {
       services[svcName] = svc;
     }
 
-    root['services'] = services;
+    if (hasServices) {
+      root['services'] = services;
+    } else {
+      root.remove('services');
+    }
     if (topVolumes.isNotEmpty) {
       root['volumes'] = topVolumes;
     }
@@ -1301,6 +1338,48 @@ class ComposeAdapterAndLinter {
         buf.writeln('$pad- ${_formatScalar(item)}');
       }
     }
+  }
+
+  static List<String> _extractIncludePaths(dynamic rawInclude) {
+    if (rawInclude is! List) return const [];
+    final paths = <String>[];
+    for (final item in rawInclude) {
+      if (item is String) {
+        final s = item.trim();
+        if (s.isNotEmpty) paths.add(s);
+      } else if (item is Map) {
+        final rawPath = item['path'];
+        if (rawPath is String) {
+          final s = rawPath.trim();
+          if (s.isNotEmpty) paths.add(s);
+        } else if (rawPath is List) {
+          for (final p in rawPath) {
+            final s = p?.toString().trim() ?? '';
+            if (s.isNotEmpty) paths.add(s);
+          }
+        }
+      }
+    }
+    return paths;
+  }
+
+  static String _inferAppNameFromIncludePaths(List<String> includedPaths) {
+    if (includedPaths.isEmpty) return 'custom-stack';
+    final segs = includedPaths.first
+        .replaceAll(r'\', '/')
+        .split('/')
+        .where((s) => s.isNotEmpty)
+        .toList();
+    if (segs.isEmpty) return 'custom-stack';
+    final file = segs.last.toLowerCase();
+    final stem = file.replaceFirst(RegExp(r'\.(ya?ml)$'), '');
+    if (stem != 'docker-compose' && stem != 'compose' && stem.isNotEmpty) {
+      return stem;
+    }
+    if (segs.length >= 2) {
+      return segs[segs.length - 2];
+    }
+    return 'custom-stack';
   }
 
   static String _formatScalar(dynamic value) {

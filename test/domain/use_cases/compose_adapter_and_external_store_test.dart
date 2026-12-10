@@ -146,6 +146,103 @@ x-casaos:
       expect(plan.summary, contains('TrueNAS 官方接口'));
       expect(plan.steps.first.rpcMethod, 'filesystem.setacl');
     });
+
+    test('supports top-level Compose include: syntax (short, long map, and hybrid with services)', () {
+      // 1. Short list syntax without `services:`
+      const shortIncludeYaml = '''
+include:
+  - /mnt/pool/stacks/immich/docker-compose.yml
+  - /mnt/pool/stacks/common/networks.yml
+''';
+      final shortAnalysis = adapter.analyze(shortIncludeYaml);
+      expect(shortAnalysis.isValidYaml, isTrue);
+      expect(shortAnalysis.usesInclude, isTrue);
+      expect(shortAnalysis.serviceNames, isEmpty);
+      expect(shortAnalysis.includedPaths, [
+        '/mnt/pool/stacks/immich/docker-compose.yml',
+        '/mnt/pool/stacks/common/networks.yml',
+      ]);
+      expect(shortAnalysis.suggestedAppName, 'immich');
+      expect(shortAnalysis.hasHighRisk, isFalse);
+
+      final shortAdapted = adapter.adapt(
+        rawYaml: shortIncludeYaml,
+        appName: 'immich-stack',
+      );
+      expect(shortAdapted.isValid, isTrue);
+      expect(shortAdapted.adaptedYaml, contains('include:'));
+      expect(
+        shortAdapted.adaptedYaml,
+        contains('/mnt/pool/stacks/immich/docker-compose.yml'),
+      );
+      expect(shortAdapted.adaptedYaml, isNot(contains('services:')));
+
+      // 2. Long object syntax with path list, env_file & project_directory
+      const longIncludeYaml = '''
+include:
+  - path:
+      - /mnt/pool/stacks/media/base.yml
+      - /mnt/pool/stacks/media/override.yml
+    env_file: /mnt/pool/stacks/media/.env
+    project_directory: /mnt/pool/stacks/media
+''';
+      final longAnalysis = adapter.analyze(longIncludeYaml);
+      expect(longAnalysis.isValidYaml, isTrue);
+      expect(longAnalysis.usesInclude, isTrue);
+      expect(longAnalysis.includedPaths.length, 2);
+      expect(longAnalysis.hasHighRisk, isFalse);
+
+      final longAdapted = adapter.adapt(
+        rawYaml: longIncludeYaml,
+        appName: 'media-stack',
+      );
+      expect(longAdapted.isValid, isTrue);
+      expect(longAdapted.adaptedYaml, contains('include:'));
+      expect(longAdapted.adaptedYaml, contains('/mnt/pool/stacks/media/base.yml'));
+      expect(longAdapted.adaptedYaml, contains('env_file:'));
+
+      // 3. Hybrid `include:` + `services:`
+      const hybridYaml = '''
+include:
+  - /mnt/pool/stacks/shared/db.yml
+services:
+  web:
+    image: nginx:1.27-alpine
+    ports:
+      - "8088:80"
+''';
+      final hybridAnalysis = adapter.analyze(hybridYaml);
+      expect(hybridAnalysis.isValidYaml, isTrue);
+      expect(hybridAnalysis.usesInclude, isTrue);
+      expect(hybridAnalysis.serviceNames, ['web']);
+      final hybridAdapted = adapter.adapt(
+        rawYaml: hybridYaml,
+        appName: 'hybrid-app',
+      );
+      expect(hybridAdapted.isValid, isTrue);
+      expect(hybridAdapted.adaptedYaml, contains('include:'));
+      expect(hybridAdapted.adaptedYaml, contains('services:'));
+      expect(hybridAdapted.adaptedYaml, contains('8088:80'));
+
+      // 4. Dangerous include path (/etc or .. traversal) triggers high-risk warning
+      const evilInclude = '''
+include:
+  - /etc/compose.yml
+  - ../../etc/shadow
+''';
+      final evilAnalysis = adapter.analyze(evilInclude);
+      expect(evilAnalysis.isValidYaml, isTrue);
+      expect(evilAnalysis.hasHighRisk, isTrue);
+      expect(
+        evilAnalysis.risks.every((r) => r.code == ComposeRiskCode.rootOrEtcHostMount),
+        isTrue,
+      );
+
+      // 5. Empty `include: []` with no `services:` stays invalid
+      final emptyInclude = adapter.analyze('include: []\n');
+      expect(emptyInclude.isValidYaml, isFalse);
+      expect(emptyInclude.parseError, contains('include:'));
+    });
   });
 
   group('ExternalAppStoreService (Local-First x-casaos Single-ZIP Engine)', () {

@@ -339,7 +339,7 @@ class _ComposeImportAndAdaptSheetState
             ),
             decoration: InputDecoration(
               labelText: 'docker-compose.yml',
-              hintText: 'services:\n  app:\n    image: ...',
+              hintText: 'services:\n  app:\n    image: ...\n# or:\ninclude:\n  - /mnt/pool/stacks/app/compose.yaml',
               border: const OutlineInputBorder(),
             ),
           ),
@@ -385,6 +385,30 @@ class _ComposeImportAndAdaptSheetState
                 isDense: true,
               ),
             ),
+            if (analysis.usesInclude) ...[
+              const SizedBox(height: 10),
+              Container(
+                key: const Key('compose_import_include_notice'),
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Theme.of(context)
+                      .colorScheme
+                      .primaryContainer
+                      .withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  isZh
+                      ? '已识别 Docker Compose include 语法（引用 ${analysis.includedPaths.length} 个外部文件）：部署时将原样保留 include 配置；被引用外部文件内部的服务需在宿主机对应路径维护。'
+                      : 'Detected Docker Compose include (${analysis.includedPaths.length} external file(s)): include directives are preserved verbatim; services inside external files are managed at those host paths.',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+              ),
+            ],
 
             // Rule 1: Volume mapping
             if (analysis.volumeCandidates.isNotEmpty) ...[

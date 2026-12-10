@@ -362,7 +362,9 @@ class ExternalAppStoreService {
     for (final e in decoded.entries) {
       root[e.key.toString()] = e.value;
     }
-    if (root['services'] is! Map) return null;
+    final hasServices = root['services'] is Map && (root['services'] as Map).isNotEmpty;
+    final hasIncludes = root['include'] is List && (root['include'] as List).isNotEmpty;
+    if (!hasServices && !hasIncludes) return null;
 
     final segs = entryPath.replaceAll(r'\', '/').split('/');
     final folderName = segs.length >= 2 ? segs[segs.length - 2] : 'app';

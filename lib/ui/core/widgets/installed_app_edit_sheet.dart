@@ -129,7 +129,9 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
     if (analysis == null || !analysis.isValidYaml) {
       setState(() {
         _saveError = analysis?.parseError ??
-            (isZh ? 'YAML 格式无效，请检查缩进与 services 节点。' : 'Invalid Compose YAML.');
+            (isZh
+                ? 'YAML 格式无效，请检查缩进以及 services / include 节点。'
+                : 'Invalid Compose YAML.');
       });
       return;
     }
@@ -407,6 +409,26 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
                 _analysis!.parseError ??
                     (isZh ? 'YAML 语法有误' : 'Invalid Compose YAML'),
                 style: TextStyle(color: colors.critical, fontSize: 12.5),
+              ),
+            ],
+            if (_analysis != null && _analysis!.isValidYaml && _analysis!.usesInclude) ...[
+              const SizedBox(height: 8),
+              Container(
+                key: const Key('app_edit_include_notice'),
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primaryContainer.withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  isZh
+                      ? '已识别 Docker Compose include 语法（引用 ${_analysis!.includedPaths.length} 个外部文件）：PoolDeck 将原样保留 include 配置；外部文件内定义的服务需在对应宿主机文件中检查。'
+                      : 'Detected Docker Compose include (${_analysis!.includedPaths.length} external file(s)): PoolDeck preserves include directives verbatim; services inside external files are not linted inline.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
             ],
             if (_analysis != null && _analysis!.risks.isNotEmpty) ...[
