@@ -10,10 +10,12 @@ Every GitHub Release automatically extracts its corresponding version section fr
 ### English
 - Added support for editing already-saved TrueNAS server connection profiles (name, LAN/remote address & port, TLS, default access mode, username, and stored credentials) without deleting and re-adding ([`e6dd794`](https://github.com/BeingNoAbility/PoolDeck/commit/e6dd794862da9969a1baf33c824593e650a77f6b)).
 - Fixed Docker Compose validation so apps starting directly with `include:` (without inline `services:`) can be inspected, edited, and deployed cleanly ([`d524acb`](https://github.com/BeingNoAbility/PoolDeck/commit/d524acb0cb1bb1bae04534a379817186b0f25127)).
+- Improved community App Center Compose compatibility (auto-remapping `<1024` ports, preventing container name collisions, resolving built-in variables & alerting on custom placeholders) and completed category localization ([`1c0471e`](https://github.com/BeingNoAbility/PoolDeck/commit/1c0471ea60949b9e51d167f1a519fc6c7209a605)).
 
 ### 简体中文
 - 支持直接编辑已保存的 TrueNAS 服务器连接信息（名称、局域网/远程地址与端口、HTTPS/TLS、默认只读/管理模式、用户名及钥匙串凭据），无需删掉重加（[`e6dd794`](https://github.com/BeingNoAbility/PoolDeck/commit/e6dd794862da9969a1baf33c824593e650a77f6b)）。
 - 修复直接以 `include:` 开头（无内联 `services:`）的 Docker Compose 应用编辑与导入报错问题（[`d524acb`](https://github.com/BeingNoAbility/PoolDeck/commit/d524acb0cb1bb1bae04534a379817186b0f25127)）。
+- 优化社区应用商店模板一键适配兼容性（自动避让 `<1024` 特权端口、消除容器重名冲突、自动解析内置变量并提醒需手填的自定义占位符），同时补齐中文分类展示（[`1c0471e`](https://github.com/BeingNoAbility/PoolDeck/commit/1c0471ea60949b9e51d167f1a519fc6c7209a605)）。
 
 ---
 
