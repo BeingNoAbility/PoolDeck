@@ -491,6 +491,7 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                                             hasCustomPort
                                                 ? '${d.host}:${d.port}'
                                                 : d.host,
+                                            useTls: d.recommendedUseTls,
                                           );
                                         },
                                       ),

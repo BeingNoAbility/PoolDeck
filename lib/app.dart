@@ -22,6 +22,7 @@ import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/data_protection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/pulse_metrics_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/virtualization_view_model.dart';
@@ -63,6 +64,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   late final NetworkAndAutomationRepository _networkAndAutomationRepository;
   late final AppPreferencesViewModel _prefsVm;
   late final ConnectionViewModel _connectionVm;
+  late final PulseMetricsViewModel _pulseVm;
   late final DashboardViewModel _dashboardVm;
   late final SystemOpsViewModel _opsVm;
   late final DataProtectionViewModel _protectionVm;
@@ -175,6 +177,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   }
 
   void _clearAllDomainViewModels() {
+    _pulseVm.clear();
     _dashboardVm.clear();
     _opsVm.clear();
     _protectionVm.clear();
@@ -200,7 +203,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
       // into Server B.
       _clearAllDomainViewModels();
       _dashboardVm.refresh();
-      _apiCompatVm.inspectConnectedServer(force: true);
+      _apiCompatVm.inspectConnectedServer();
     } else if (nowConnected && !_wasConnected) {
       if (_wasActiveSession && nowServerId == _lastConnectedServerId) {
         // Reconnected to the SAME server after transient drop: re-register
@@ -210,7 +213,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
         _clearAllDomainViewModels();
         _dashboardVm.refresh();
       }
-      _apiCompatVm.inspectConnectedServer(force: !_wasActiveSession);
+      _apiCompatVm.inspectConnectedServer();
     } else if (!nowActiveSession && _wasActiveSession) {
       // Explicit logout / return to onboarding: clear cached dashboard & ops state.
       _clearAllDomainViewModels();
@@ -269,8 +272,10 @@ class _PoolDeckAppState extends State<PoolDeckApp>
       initialLocale: widget.initialLocale,
       initialThemeMode: widget.initialThemeMode,
     )..addListener(_onPrefsChanged);
+    _pulseVm = PulseMetricsViewModel();
     _dashboardVm = DashboardViewModel(
       repository: _repository,
+      pulseMetricsViewModel: _pulseVm,
       initialRefreshPreset: _prefsVm.refreshPreset,
     );
     _opsVm = SystemOpsViewModel(
@@ -375,6 +380,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     _apiCompatVm.dispose();
     _opsVm.dispose();
     _dashboardVm.dispose();
+    _pulseVm.dispose();
     _connectionVm.dispose();
     _prefsVm.dispose();
     _rpcClient.dispose();
@@ -387,6 +393,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
       providers: [
         ChangeNotifierProvider.value(value: _prefsVm),
         ChangeNotifierProvider.value(value: _connectionVm),
+        ChangeNotifierProvider.value(value: _pulseVm),
         ChangeNotifierProvider.value(value: _dashboardVm),
         ChangeNotifierProvider.value(value: _opsVm),
         ChangeNotifierProvider.value(value: _protectionVm),

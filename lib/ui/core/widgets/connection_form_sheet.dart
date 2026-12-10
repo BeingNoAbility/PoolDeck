@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/endpoint_address.dart';
@@ -138,13 +140,14 @@ class ConnectionFormBody extends StatefulWidget {
 /// prefill a saved profile or discovered LAN host directly into the form.
 class ConnectionFormController {
   void Function(NasServerProfile profile, {String? notice})? _prefillProfile;
-  void Function(String hostAddress)? _prefillHost;
+  void Function(String hostAddress, {bool? useTls})? _prefillHost;
   void Function(bool readOnly)? _setReadOnly;
 
   void prefillProfile(NasServerProfile profile, {String? notice}) =>
       _prefillProfile?.call(profile, notice: notice);
 
-  void prefillHost(String hostAddress) => _prefillHost?.call(hostAddress);
+  void prefillHost(String hostAddress, {bool? useTls}) =>
+      _prefillHost?.call(hostAddress, useTls: useTls);
 
   void setReadOnly(bool readOnly) => _setReadOnly?.call(readOnly);
 }
@@ -208,11 +211,14 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody> {
         if (mounted) _passwordFocusNode.requestFocus();
       });
     };
-    c._prefillHost = (hostAddr) {
+    c._prefillHost = (hostAddr, {bool? useTls}) {
       if (!mounted) return;
       setState(() {
         _hostCtrl.text = hostAddr;
         _onHostChanged(hostAddr);
+        if (useTls != null && (!Platform.isAndroid || useTls)) {
+          _useTls = useTls;
+        }
       });
     };
     c._setReadOnly = (ro) {
@@ -576,6 +582,9 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody> {
                                   : d.host;
                               _hostCtrl.text = addr;
                               _onHostChanged(addr);
+                              if (!Platform.isAndroid || d.recommendedUseTls) {
+                                setState(() => _useTls = d.recommendedUseTls);
+                              }
                             },
                           ),
                         )

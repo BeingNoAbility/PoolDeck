@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/sharing_and_accounts_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
@@ -59,7 +61,7 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
     final vm = context.read<SharingAndPoolViewModel>();
     final opsVm = context.read<SystemOpsViewModel?>();
     if (opsVm != null && !opsVm.servicesLoaded) {
-      opsVm.loadServices();
+      unawaited(opsVm.loadServices());
     }
     await vm.loadSmbPresets();
     final acl = await vm.fetchSmbShareAcl(widget.share.name);

@@ -615,9 +615,10 @@ class CatalogSchemaExtractor {
             );
           }
           final containerPath = mount.mountPath.trim();
+          final segments = containerPath.split('/');
           if (!containerPath.startsWith('/') ||
               containerPath.length < 2 ||
-              containerPath.contains('..')) {
+              segments.any((s) => s == '..' || s == '.')) {
             return CatalogValuesBuildResult(
               appName: cleanName,
               values: const {},

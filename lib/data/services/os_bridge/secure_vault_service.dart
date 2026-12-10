@@ -48,7 +48,16 @@ class KeychainSecureVaultService implements SecureVaultService {
   KeychainSecureVaultService({
     FlutterSecureStorage? storage,
     LocalAuthentication? localAuth,
-  })  : _storage = storage ?? const FlutterSecureStorage(),
+  })  : _storage = storage ??
+            const FlutterSecureStorage(
+              aOptions: AndroidOptions(resetOnError: false),
+              iOptions: IOSOptions(
+                accessibility: KeychainAccessibility.unlocked_this_device,
+              ),
+              mOptions: MacOsOptions(
+                accessibility: KeychainAccessibility.unlocked_this_device,
+              ),
+            ),
         _localAuth = localAuth ?? LocalAuthentication();
 
   static const _profilesKey = 'pooldeck_server_profiles_v1';
@@ -73,8 +82,10 @@ class KeychainSecureVaultService implements SecureVaultService {
   Future<String?> _read(String key) async {
     try {
       final val = await _storage.read(key: key);
+      // Self-heal transient keychain unavailability once OS storage responds.
+      _usingVolatileFallback = false;
       if (val != null) return val;
-      return _usingVolatileFallback ? _fallbackMemory[key] : null;
+      return _fallbackMemory[key];
     } catch (_) {
       _usingVolatileFallback = true;
       return _fallbackMemory[key];
@@ -84,7 +95,8 @@ class KeychainSecureVaultService implements SecureVaultService {
   Future<void> _write(String key, String value) async {
     try {
       await _storage.write(key: key, value: value);
-      // Keychain write succeeded: ensure plaintext copy does not linger on heap.
+      // Keychain write succeeded: clear fallback flag and remove heap copy.
+      _usingVolatileFallback = false;
       _fallbackMemory.remove(key);
     } catch (_) {
       // Headless Linux / CI environments without gnome-keyring fall back safely.

@@ -952,7 +952,7 @@ void main() {
         await repo.disconnect();
         await vault.removePinnedFingerprint(serverKey);
         await vault.deleteProfile(profileId);
-        rpc.dispose();
+        await rpc.dispose();
       }
     },
     skip: _liveUri.isEmpty || _liveUser.isEmpty || _livePass.isEmpty,

@@ -211,17 +211,26 @@ class NetworkAndAutomationRepository {
       physicalNic.id,
       {'ipv4_dhcp': false, 'aliases': const <Map<String, dynamic>>[]},
     ]);
-    await rpcClient.call('interface.create', [
-      {
-        'name': bridgeName,
-        'type': 'BRIDGE',
-        'description': 'PoolDeck VM Bridge ($bridgeName)',
-        'bridge_members': [physicalNic.name],
-        'ipv4_dhcp': false,
-        'aliases': [bridgeAlias.toJson()],
-        'mtu': physicalNic.mtu,
-      },
-    ]);
+    try {
+      await rpcClient.call('interface.create', [
+        {
+          'name': bridgeName,
+          'type': 'BRIDGE',
+          'description': 'PoolDeck VM Bridge ($bridgeName)',
+          'bridge_members': [physicalNic.name],
+          'ipv4_dhcp': false,
+          'aliases': [bridgeAlias.toJson()],
+          'mtu': physicalNic.mtu,
+        },
+      ]);
+    } catch (_) {
+      // Prevent leaving a dangling staged IP wipe on the physical NIC if Step 2
+      // (`interface.create`) fails validation.
+      try {
+        await rpcClient.call('interface.rollback');
+      } catch (_) {}
+      rethrow;
+    }
   }
 
   ExecutionPlan planDeleteInterface({

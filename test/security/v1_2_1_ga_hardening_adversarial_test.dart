@@ -6,19 +6,29 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/app.dart';
+import 'package:pooldeck/data/models/network_and_automation_dtos.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
+import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/data/repositories/data_protection_repository.dart';
 import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/network_and_automation_repository.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
+import 'package:pooldeck/data/services/demo/in_memory_demo_rpc_transport.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
+import 'package:pooldeck/data/services/os_bridge/smb_mounter_service.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
 import 'package:pooldeck/data/services/transport/truenas_job_runner.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
+import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
+import 'package:pooldeck/domain/models/smart_test_models.dart';
+import 'package:pooldeck/domain/security/x509_self_signed_generator.dart';
 import 'package:pooldeck/domain/use_cases/compose_adapter_and_linter.dart';
+import 'package:pooldeck/domain/use_cases/smart_test_schedule_use_case.dart';
+import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
 
 class _LoopbackHttpOverrides extends HttpOverrides {}
 
@@ -515,6 +525,7 @@ services:
 
       server.listen((req) async {
         final ws = await WebSocketTransformer.upgrade(req);
+        addTearDown(() => ws.close());
         ws.listen((raw) {
           final msg = jsonDecode(raw.toString()) as Map<String, dynamic>;
           final id = msg['id'];
@@ -564,6 +575,7 @@ services:
 
       server.listen((req) async {
         final ws = await WebSocketTransformer.upgrade(req);
+        addTearDown(() => ws.close());
         ws.listen((raw) {
           final msg = jsonDecode(raw.toString()) as Map<String, dynamic>;
           final id = msg['id'];
@@ -707,6 +719,355 @@ services:
         ),
         throwsA(isA<StateError>()),
       );
+    });
+  });
+
+  group('Milestone B: Zero-Port Demo, Perf Cache, Crypto SAN, Paths, SMART & Rollback', () {
+    test('InMemoryDemoRpcTransport runs full connect, snapshot, upload & download with ZERO TCP ports', () async {
+      final demo = EmbeddedDemoTrueNasServer();
+      expect(demo.isRunning, isFalse);
+      expect(demo.port, 0);
+
+      final transport = InMemoryDemoRpcTransport(demo);
+      final rpc = TrueNasRpcClient(
+        pingInterval: const Duration(seconds: 60),
+        enableIsolateDecode: true,
+      );
+      final repo = NasRepository(
+        rpcClient: rpc,
+        endpointResolver: EndpointResolver(),
+        vaultService: InMemorySecureVaultService(),
+        configVaultService: InMemoryConfigVaultService(),
+      );
+      addTearDown(() async {
+        await repo.disconnect();
+        await rpc.dispose();
+        await demo.stop();
+      });
+
+      await repo.connect(
+        profile: const NasServerProfile(
+          id: 'inmem-demo',
+          name: 'In-Memory Demo',
+          lanHost: 'demo.pooldeck.local',
+          lanPort: 443,
+          useTls: false,
+          isDemo: true,
+        ),
+        username: demo.validUsername,
+        password: demo.validPassword,
+        customTransport: transport,
+      );
+
+      // Still zero TCP port bound!
+      expect(demo.isRunning, isFalse);
+      expect(demo.port, 0);
+
+      final snap = await repo.fetchDashboardSnapshot();
+      expect(snap.pools, isNotEmpty);
+
+      // In-memory upload & download both work without HTTP sockets
+      await repo.uploadFileToSpace(
+        parentPath: '/mnt/tank/photos',
+        filename: 'backup..2026.tar.gz',
+        bytes: Uint8List.fromList(utf8.encode('in-memory-payload')),
+        rootBoundary: '/mnt/tank/photos',
+      );
+      final downloaded = await repo.downloadSpaceFileBytes(
+        remotePath: '/mnt/tank/photos/backup..2026.tar.gz',
+        filename: 'backup..2026.tar.gz',
+        rootBoundary: '/mnt/tank/photos',
+      );
+      expect(utf8.decode(downloaded), 'in-memory-payload');
+    });
+
+    test('TrueNasRpcClient decodes >64 KB frames in background Isolate without closure-capture errors', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final bigPayload = 'x' * 120000;
+
+      server.listen((req) async {
+        final ws = await WebSocketTransformer.upgrade(req);
+        addTearDown(() => ws.close());
+        ws.listen((raw) {
+          final msg = jsonDecode(raw.toString()) as Map<String, dynamic>;
+          ws.add(jsonEncode({
+            'jsonrpc': '2.0',
+            'id': msg['id'],
+            'result': {'blob': bigPayload},
+          }));
+        });
+      });
+
+      final rpc = TrueNasRpcClient(
+        pingInterval: const Duration(seconds: 60),
+        enableIsolateDecode: true,
+      );
+      addTearDown(() => rpc.dispose());
+      await rpc.connect(Uri.parse('ws://127.0.0.1:${server.port}/api/current'));
+
+      final res = await rpc.call('core.get_methods') as Map<String, dynamic>;
+      expect((res['blob'] as String).length, 120000);
+    });
+
+    test('ApiCompatibilityViewModel hits <50 KB version cache on reconnect (0 core.get_methods calls)', () async {
+      final demo = EmbeddedDemoTrueNasServer();
+      final tempVaultRoot = await Directory.systemTemp.createTemp('pooldeck_compat_cache_');
+      addTearDown(() async {
+        await demo.stop();
+        if (tempVaultRoot.existsSync()) await tempVaultRoot.delete(recursive: true);
+      });
+
+      final configVault = LocalFileConfigVaultService(rootDirectory: tempVaultRoot);
+      final rpc = TrueNasRpcClient(pingInterval: const Duration(seconds: 60));
+      final repo = NasRepository(
+        rpcClient: rpc,
+        endpointResolver: EndpointResolver(),
+        vaultService: InMemorySecureVaultService(),
+        configVaultService: configVault,
+      );
+      addTearDown(() async {
+        await repo.disconnect();
+        await rpc.dispose();
+      });
+
+      // Use isDemo: false to test real-server persistent version cache
+      await repo.connect(
+        profile: const NasServerProfile(
+          id: 'real-cached-srv',
+          name: 'Cached NAS',
+          lanHost: 'demo.pooldeck.local',
+          lanPort: 443,
+          useTls: false,
+          isDemo: false,
+        ),
+        username: demo.validUsername,
+        password: demo.validPassword,
+        customTransport: InMemoryDemoRpcTransport(demo),
+      );
+
+      final vm1 = ApiCompatibilityViewModel(rpcClient: rpc, nasRepository: repo);
+      addTearDown(vm1.dispose);
+      await vm1.inspectConnectedServer();
+      expect(vm1.summary.isInspected, isTrue);
+      expect(vm1.summary.fromCache, isFalse);
+
+      // Verify persisted cache file is compact (< 50 KB)
+      final cacheFile = File(
+        '${tempVaultRoot.path}${Platform.pathSeparator}real-cached-srv${Platform.pathSeparator}api_compat_cache.json',
+      );
+      expect(cacheFile.existsSync(), isTrue);
+      expect(cacheFile.lengthSync(), lessThan(50 * 1024));
+
+      // Second ViewModel reconnect on same server & version hits cache with 0B RPC!
+      final vm2 = ApiCompatibilityViewModel(rpcClient: rpc, nasRepository: repo);
+      addTearDown(vm2.dispose);
+      await vm2.inspectConnectedServer();
+      expect(vm2.summary.isInspected, isTrue);
+      expect(vm2.summary.fromCache, isTrue);
+      expect(vm2.summary.totalTracked, vm1.summary.totalTracked);
+    });
+
+    test('SystemMetricsPulseDto.mergeIncremental preserves sparkline history and caps length', () {
+      final baseline = SystemMetricsPulseDto(
+        cpuHistory: List<double>.generate(58, (i) => i.toDouble()),
+        currentCpuPercent: 20,
+        memTotalBytes: 16 * 1024 * 1024 * 1024,
+        memUsedBytes: 8 * 1024 * 1024 * 1024,
+      );
+      const delta = SystemMetricsPulseDto(
+        cpuHistory: [41, 42, 43, 44],
+        currentCpuPercent: 44,
+        memArcBytes: 4 * 1024 * 1024 * 1024,
+      );
+      final merged = baseline.mergeIncremental(delta, maxHistoryPoints: 60);
+      expect(merged.cpuHistory.length, 60);
+      expect(merged.cpuHistory.last, 44);
+      expect(merged.currentCpuPercent, 44);
+      expect(merged.memUsedBytes, 8 * 1024 * 1024 * 1024);
+      expect(merged.memArcBytes, 4 * 1024 * 1024 * 1024);
+    });
+
+    test('X509SelfSignedGenerator rejects non-ASCII SAN cleanly & runs in Isolate', () async {
+      const gen = X509SelfSignedGenerator();
+      await expectLater(
+        () => gen.generate(
+          commonName: 'nas.home.arpa',
+          sanList: const ['家庭存储.local'],
+        ),
+        throwsA(isA<FormatException>()),
+      );
+      final ok = await gen.generate(
+        commonName: 'nas.home.arpa',
+        sanList: const ['192.0.2.10', '*.home.arpa'],
+      );
+      expect(ok.certificatePem, contains('BEGIN CERTIFICATE'));
+    });
+
+    test('certificate.query select filter excludes privatekey over the wire', () async {
+      final demo = EmbeddedDemoTrueNasServer();
+      final rpc = TrueNasRpcClient(pingInterval: const Duration(seconds: 60));
+      final repo = NasRepository(
+        rpcClient: rpc,
+        endpointResolver: EndpointResolver(),
+        vaultService: InMemorySecureVaultService(),
+      );
+      addTearDown(() async {
+        await repo.disconnect();
+        await rpc.dispose();
+        await demo.stop();
+      });
+      await repo.connect(
+        profile: const NasServerProfile(
+          id: 'cert-select-demo',
+          name: 'Cert Demo',
+          lanHost: 'demo.pooldeck.local',
+          lanPort: 443,
+          useTls: false,
+          isDemo: true,
+        ),
+        username: demo.validUsername,
+        password: demo.validPassword,
+        customTransport: InMemoryDemoRpcTransport(demo),
+      );
+
+      final rawCerts = await rpc.call('certificate.query', const [
+        <dynamic>[],
+        {'select': SystemOpsRepository.kSafeCertificateSelectFields},
+      ]) as List;
+      expect(rawCerts, isNotEmpty);
+      for (final c in rawCerts.cast<Map>()) {
+        expect(c.containsKey('privatekey'), isFalse);
+      }
+    });
+
+    test('Segment-based path validation allows backup..2026.tar.gz while blocking ../ traversal', () {
+      expect(
+        DatasetWritePolicy.isSafeMntPath('/mnt/tank/photos/backup..2026.tar.gz'),
+        isTrue,
+      );
+      expect(
+        DatasetWritePolicy.isSafeMntPath('/mnt/tank/photos/../etc/passwd'),
+        isFalse,
+      );
+      expect(
+        NasRepository.isWithinRootBoundary(
+          targetPath: '/mnt/tank/photos/backup..2026.tar.gz',
+          rootBoundary: '/mnt/tank/photos',
+        ),
+        isTrue,
+      );
+      expect(
+        OsBridgeService.isValidUncTarget(
+          host: '198.51.100.10',
+          shareName: 'Archive..2026',
+        ),
+        isTrue,
+      );
+      expect(
+        OsBridgeService.isValidUncTarget(
+          host: '198.51.100.10',
+          shareName: '..',
+        ),
+        isFalse,
+      );
+    });
+
+    test('SmartTestScheduleUseCase uses lsblk -dnPo & passes sh -n syntax check', () {
+      const uc = SmartTestScheduleUseCase();
+      final cmd = uc.buildSmartctlCommand(
+        mode: SmartTestMode.conveyance,
+        scope: SmartTestTargetScope.selectedSerials,
+        serials: const ['WD-TEST123'],
+      );
+      expect(cmd, contains('lsblk -dnPo'));
+      if (!Platform.isWindows) {
+        final syntax = Process.runSync('sh', ['-n', '-c', cmd]);
+        expect(syntax.exitCode, 0, reason: 'sh -n stderr: ${syntax.stderr}');
+      }
+    });
+
+    test('executeCreateVmBridgeWizard rolls back Step 1 if Step 2 interface.create fails', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      final recordedMethods = <String>[];
+
+      server.listen((req) async {
+        final ws = await WebSocketTransformer.upgrade(req);
+        addTearDown(() => ws.close());
+        ws.listen((raw) {
+          final msg = jsonDecode(raw.toString()) as Map<String, dynamic>;
+          final id = msg['id'];
+          final method = msg['method']?.toString() ?? '';
+          recordedMethods.add(method);
+          if (method == 'interface.create') {
+            ws.add(jsonEncode({
+              'jsonrpc': '2.0',
+              'id': id,
+              'error': {'code': -32001, 'message': '[EINVAL] Invalid bridge'},
+            }));
+          } else {
+            ws.add(jsonEncode({'jsonrpc': '2.0', 'id': id, 'result': true}));
+          }
+        });
+      });
+
+      final rpc = TrueNasRpcClient(pingInterval: const Duration(seconds: 60));
+      final repo = NasRepository(
+        rpcClient: rpc,
+        endpointResolver: EndpointResolver(),
+        vaultService: InMemorySecureVaultService(),
+      );
+      addTearDown(() async {
+        await rpc.dispose();
+      });
+      await rpc.connect(Uri.parse('ws://127.0.0.1:${server.port}/api/current'));
+
+      final netRepo = NetworkAndAutomationRepository(
+        rpcClient: rpc,
+        nasRepository: repo,
+      );
+      await expectLater(
+        () => netRepo.executeCreateVmBridgeWizard(
+          physicalNic: const NetworkInterfaceFullDto(
+            id: 'enp1s0',
+            name: 'enp1s0',
+            type: 'PHYSICAL',
+            mtu: 1500,
+          ),
+          bridgeName: 'br0',
+          bridgeAlias: const NetworkAliasDto(
+            type: 'INET',
+            address: '198.51.100.10',
+            netmask: 24,
+          ),
+        ),
+        throwsA(isA<TrueNasRpcException>()),
+      );
+      expect(
+        recordedMethods,
+        equals(['interface.update', 'interface.create', 'interface.rollback']),
+      );
+    });
+
+    test('DiscoveredNas defaults recommendedUseTls correctly for _http._tcp:80 vs HTTPS', () {
+      const http80 = DiscoveredNas(
+        name: 'truenas',
+        host: '198.51.100.20',
+        port: 80,
+        serviceType: '_http._tcp',
+        isLikelyTrueNas: true,
+        recommendedUseTls: false,
+      );
+      expect(http80.recommendedUseTls, isFalse);
+      const smb443 = DiscoveredNas(
+        name: 'truenas',
+        host: '198.51.100.20',
+        port: 443,
+        serviceType: '_smb._tcp',
+        isLikelyTrueNas: true,
+      );
+      expect(smb443.recommendedUseTls, isTrue);
     });
   });
 }

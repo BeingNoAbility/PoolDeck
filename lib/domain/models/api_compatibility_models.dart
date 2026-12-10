@@ -72,6 +72,37 @@ class ApiMethodCompatReport {
   final String? nativeWebUiPath;
 
   bool get isLocked => isWrite && severity == ApiCompatSeverity.incompatible;
+
+  Map<String, dynamic> toJson() => {
+        'method': method,
+        'domain': domain,
+        'isWrite': isWrite,
+        'severity': severity.name,
+        'reasons': reasons,
+        'serverRoles': serverRoles,
+        if (nativeWebUiPath != null) 'nativeWebUiPath': nativeWebUiPath,
+      };
+
+  factory ApiMethodCompatReport.fromJson(Map<String, dynamic> json) {
+    final sevName = json['severity']?.toString() ?? 'compatible';
+    final severity = ApiCompatSeverity.values.firstWhere(
+      (s) => s.name == sevName,
+      orElse: () => ApiCompatSeverity.compatible,
+    );
+    return ApiMethodCompatReport(
+      method: json['method']?.toString() ?? '',
+      domain: json['domain']?.toString() ?? '',
+      isWrite: json['isWrite'] == true,
+      severity: severity,
+      reasons: (json['reasons'] is List)
+          ? (json['reasons'] as List).map((e) => e.toString()).toList()
+          : const [],
+      serverRoles: (json['serverRoles'] is List)
+          ? (json['serverRoles'] as List).map((e) => e.toString()).toList()
+          : const [],
+      nativeWebUiPath: json['nativeWebUiPath']?.toString(),
+    );
+  }
 }
 
 /// Aggregated compatibility summary for the currently connected TrueNAS server.
@@ -82,6 +113,7 @@ class ApiCompatibilitySummary {
     this.totalServerMethods = 0,
     this.reports = const [],
     this.isInspected = false,
+    this.fromCache = false,
     this.inspectionError,
   });
 
@@ -90,7 +122,41 @@ class ApiCompatibilitySummary {
   final int totalServerMethods;
   final List<ApiMethodCompatReport> reports;
   final bool isInspected;
+  final bool fromCache;
   final String? inspectionError;
+
+  Map<String, dynamic> toJson() => {
+        'serverVersion': serverVersion,
+        if (inspectedAt != null) 'inspectedAt': inspectedAt!.toIso8601String(),
+        'totalServerMethods': totalServerMethods,
+        'isInspected': isInspected,
+        'reports': reports.map((r) => r.toJson()).toList(),
+      };
+
+  factory ApiCompatibilitySummary.fromJson(
+    Map<String, dynamic> json, {
+    bool fromCache = true,
+  }) {
+    return ApiCompatibilitySummary(
+      serverVersion: json['serverVersion']?.toString() ?? '',
+      inspectedAt: json['inspectedAt'] != null
+          ? DateTime.tryParse(json['inspectedAt'].toString())
+          : null,
+      totalServerMethods: (json['totalServerMethods'] as num?)?.toInt() ?? 0,
+      isInspected: json['isInspected'] == true,
+      fromCache: fromCache,
+      reports: (json['reports'] is List)
+          ? (json['reports'] as List)
+              .whereType<Map>()
+              .map(
+                (m) => ApiMethodCompatReport.fromJson(
+                  Map<String, dynamic>.from(m),
+                ),
+              )
+              .toList(growable: false)
+          : const [],
+    );
+  }
 
   int get totalTracked => reports.length;
   int get compatibleCount =>
@@ -129,6 +195,31 @@ class ApiCompatibilitySummary {
   List<ApiMethodCompatReport> lockedReportsForDomain(String domain) => reports
       .where((r) => r.domain == domain && r.isLocked)
       .toList(growable: false);
+}
+
+/// Deterministic contract registry signature used to auto-invalidate cached
+/// per-server `ApiCompatibilitySummary` snapshots whenever PoolDeck updates
+/// its expected TrueNAS RPC contracts.
+String computePoolDeckContractFingerprint([
+  List<ExpectedRpcContract> contracts = kPoolDeckExpectedContracts,
+]) {
+  final buf = StringBuffer('v1|${contracts.length}|');
+  for (final c in contracts) {
+    buf
+      ..write(c.method)
+      ..write(':')
+      ..write(c.isWrite ? 'W' : 'R')
+      ..write(':')
+      ..write(c.sentPayloadKeys.keys.join(','))
+      ..write(';');
+  }
+  // Compact FNV-1a 64-bit style hex digest (deterministic across platforms).
+  var hash = 0x811c9dc5;
+  for (final code in buf.toString().codeUnits) {
+    hash ^= code;
+    hash = (hash * 0x01000193) & 0xffffffff;
+  }
+  return '${contracts.length}-${hash.toRadixString(16).padLeft(8, '0')}';
 }
 
 /// Core built-in expected contract registry covering PoolDeck's key read & write
@@ -633,5 +724,119 @@ const List<ExpectedRpcContract> kPoolDeckExpectedContracts = [
     domain: 'vault',
     isWrite: true,
     nativeWebUiPath: '/system/general',
+  ),
+  // v1.2.1 Expanded Destructive & Critical Write RPC Guardrail Contracts
+  ExpectedRpcContract(
+    method: 'pool.replace',
+    domain: 'storage',
+    isWrite: true,
+    payloadArgIndex: 1,
+    sentPayloadKeys: {'label': 'string', 'disk': 'string', 'force': 'boolean'},
+    nativeWebUiPath: '/storage',
+  ),
+  ExpectedRpcContract(
+    method: 'pool.attach',
+    domain: 'storage',
+    isWrite: true,
+    payloadArgIndex: 1,
+    sentPayloadKeys: {'target_vdev': 'string', 'new_disk': 'string'},
+    nativeWebUiPath: '/storage',
+  ),
+  ExpectedRpcContract(
+    method: 'pool.expand',
+    domain: 'storage',
+    isWrite: true,
+    nativeWebUiPath: '/storage',
+  ),
+  ExpectedRpcContract(
+    method: 'pool.dataset.delete',
+    domain: 'storage',
+    isWrite: true,
+    payloadArgIndex: 1,
+    sentPayloadKeys: {'recursive': 'boolean', 'force': 'boolean'},
+    nativeWebUiPath: '/datasets',
+  ),
+  ExpectedRpcContract(
+    method: 'pool.snapshot.rollback',
+    domain: 'storage',
+    isWrite: true,
+    payloadArgIndex: 1,
+    sentPayloadKeys: {'recursive': 'boolean', 'force': 'boolean'},
+    nativeWebUiPath: '/datasets/snapshots',
+  ),
+  ExpectedRpcContract(
+    method: 'disk.wipe',
+    domain: 'storage',
+    isWrite: true,
+    nativeWebUiPath: '/storage/disks',
+  ),
+  ExpectedRpcContract(
+    method: 'filesystem.setacl',
+    domain: 'storage',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {'path': 'string', 'dacl': 'array', 'options': 'object'},
+    nativeWebUiPath: '/datasets',
+  ),
+  ExpectedRpcContract(
+    method: 'app.delete',
+    domain: 'apps',
+    isWrite: true,
+    payloadArgIndex: 1,
+    sentPayloadKeys: {
+      'remove_images': 'boolean',
+      'remove_ix_volumes': 'boolean',
+    },
+    nativeWebUiPath: '/apps',
+  ),
+  ExpectedRpcContract(
+    method: 'user.delete',
+    domain: 'accounts',
+    isWrite: true,
+    payloadArgIndex: 1,
+    sentPayloadKeys: {'delete_group': 'boolean'},
+    nativeWebUiPath: '/credentials/users',
+  ),
+  ExpectedRpcContract(
+    method: 'system.reboot',
+    domain: 'general',
+    isWrite: true,
+    nativeWebUiPath: '/system/general',
+  ),
+  ExpectedRpcContract(
+    method: 'system.shutdown',
+    domain: 'general',
+    isWrite: true,
+    nativeWebUiPath: '/system/general',
+  ),
+  ExpectedRpcContract(
+    method: 'ups.update',
+    domain: 'services',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {
+      'mode': 'string',
+      'identifier': 'string',
+      'driver': 'string',
+      'port': 'string',
+      'powerdown': 'boolean',
+    },
+    sentEnumValues: {
+      'mode': {'MASTER', 'SLAVE'},
+    },
+    nativeWebUiPath: '/services',
+  ),
+  ExpectedRpcContract(
+    method: 'ftp.update',
+    domain: 'services',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {
+      'port': 'integer',
+      'clients': 'integer',
+      'tls': 'boolean',
+      'ssltls_certificate': 'integer',
+    },
+    nativeWebUiPath: '/services',
   ),
 ];

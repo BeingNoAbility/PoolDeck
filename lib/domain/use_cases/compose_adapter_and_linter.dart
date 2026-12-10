@@ -1,4 +1,5 @@
 import 'package:pooldeck/domain/models/execution_plan.dart';
+import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
 import 'package:yaml/yaml.dart';
 
 /// Severity tier for Docker Compose security inspection findings.
@@ -860,7 +861,7 @@ class ComposeAdapterAndLinter {
               topVolumes.putIfAbsent(volName, () => null);
             case ComposeVolumeStrategy.managedSpace:
               final mp = (choice.managedSpacePath ?? '').trim();
-              if (!mp.startsWith('/mnt/') || mp.contains('..')) {
+              if (!DatasetWritePolicy.isSafeMntPath(mp)) {
                 return AdaptedComposeResult(
                   isValid: false,
                   errorReason:

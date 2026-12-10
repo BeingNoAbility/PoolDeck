@@ -3,7 +3,77 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
 import 'package:pooldeck/domain/models/api_compatibility_models.dart';
+
+/// Internal peer channel abstraction allowing [EmbeddedDemoTrueNasServer] to
+/// serve both real TCP WebSockets (for loopback TLS/integration tests) and pure
+/// in-memory Dart streams (for zero-port macOS App Sandbox Demo mode).
+abstract interface class _DemoPeerChannel {
+  void send(String frame);
+  Future<void> close();
+}
+
+class _WebSocketDemoPeer implements _DemoPeerChannel {
+  _WebSocketDemoPeer(this.socket);
+  final WebSocket socket;
+
+  @override
+  void send(String frame) => socket.add(frame);
+
+  @override
+  Future<void> close() => socket.close();
+}
+
+/// Handle returned by [EmbeddedDemoTrueNasServer.attachInMemoryClient] for
+/// zero-socket bidirectional JSON-RPC 2.0 messaging.
+class DemoInMemorySession {
+  DemoInMemorySession._({
+    required this.serverToClientFrames,
+    required void Function(String frame) onClientFrame,
+    required Future<void> Function() onClose,
+  })  : _clientFrameHandler = onClientFrame,
+        _closeHandler = onClose;
+
+  final Stream<String> serverToClientFrames;
+  final void Function(String frame) _clientFrameHandler;
+  final Future<void> Function() _closeHandler;
+
+  void sendFromClient(String frame) => _clientFrameHandler(frame);
+
+  Future<void> close() => _closeHandler();
+}
+
+class _InMemoryDemoPeer implements _DemoPeerChannel {
+  _InMemoryDemoPeer(this._controller, this._onClose);
+
+  final StreamController<String> _controller;
+  final void Function() _onClose;
+  bool _closed = false;
+
+  @override
+  void send(String frame) {
+    if (!_closed && !_controller.isClosed) {
+      // Deliver asynchronously on a microtask so callers see realistic async
+      // JSON-RPC frame ordering matching WebSocket behavior.
+      scheduleMicrotask(() {
+        if (!_closed && !_controller.isClosed) {
+          _controller.add(frame);
+        }
+      });
+    }
+  }
+
+  @override
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    _onClose();
+    if (!_controller.isClosed) {
+      await _controller.close();
+    }
+  }
+}
 
 /// Real in-process JSON-RPC 2.0 WebSocket server emulating TrueNAS 25.10
 /// (Goldeye) or 26.04 with full M1 + M2 stateful persistence in memory.
@@ -129,8 +199,8 @@ class EmbeddedDemoTrueNasServer {
   int _nextNfsId = 10;
   int _nextGroupId = 50;
   int _nextGid = 3100;
-  final Set<WebSocket> _clients = {};
-  final Map<WebSocket, Set<String>> _subscriptions = {};
+  final Set<_DemoPeerChannel> _clients = {};
+  final Map<_DemoPeerChannel, Set<String>> _subscriptions = {};
   final Map<String, String> _subIdToCollection = {};
   int _nextSubId = 1;
   int _nextJobId = 100;
@@ -1391,9 +1461,12 @@ class EmbeddedDemoTrueNasServer {
     _server!.listen((HttpRequest request) async {
       if (request.uri.path == '/api/current' &&
           WebSocketTransformer.isUpgradeRequest(request)) {
+        // Closed via `_clients` in `stop()` / `disconnectAllClients()`.
+        // ignore: close_sinks
         final socket = await WebSocketTransformer.upgrade(request);
-        _clients.add(socket);
-        _subscriptions[socket] = {};
+        final peer = _WebSocketDemoPeer(socket);
+        _clients.add(peer);
+        _subscriptions[peer] = {};
         var isAuthenticated = false;
         var awaitingOtp = false;
 
@@ -1401,7 +1474,7 @@ class EmbeddedDemoTrueNasServer {
           (dynamic raw) {
             if (raw is! String) return;
             _handleFrame(
-              socket,
+              peer,
               raw,
               isAuthenticated: () => isAuthenticated,
               markAuthenticated: () {
@@ -1413,25 +1486,16 @@ class EmbeddedDemoTrueNasServer {
             );
           },
           onDone: () {
-            _clients.remove(socket);
-            _subscriptions.remove(socket);
+            _clients.remove(peer);
+            _subscriptions.remove(peer);
           },
           onError: (_) {
-            _clients.remove(socket);
-            _subscriptions.remove(socket);
+            _clients.remove(peer);
+            _subscriptions.remove(peer);
           },
         );
       } else if (request.uri.path.startsWith('/_download/')) {
-        // Serve job-specific downloaded file bytes if registered via
-        // `core.download('filesystem.get', ...)`, else default config archive.
-        final seg = request.uri.path.substring('/_download/'.length);
-        final jobId = int.tryParse(seg.split('/').first);
-        final customPayload =
-            jobId != null ? _downloadPayloadsByJobId[jobId] : null;
-        final payload = customPayload ??
-            utf8.encode(
-              'POOLDECK-DEMO-TRUENAS-CONFIG-ARCHIVE|version=$versionString|host=$hostname',
-            );
+        final payload = handleInMemoryDownload(request.uri.path);
         request.response
           ..statusCode = HttpStatus.ok
           ..headers.contentType = ContentType.binary
@@ -1447,6 +1511,106 @@ class EmbeddedDemoTrueNasServer {
         await request.response.close();
       }
     });
+  }
+
+  /// Attaches a pure in-memory JSON-RPC client directly to this server's state
+  /// machine WITHOUT binding any TCP port or starting an [HttpServer].
+  DemoInMemorySession attachInMemoryClient() {
+    // Closed via `_InMemoryDemoPeer.close()` and `stop()`.
+    // ignore: close_sinks
+    final controller = StreamController<String>();
+    var isAuthenticated = false;
+    var awaitingOtp = false;
+    late final _InMemoryDemoPeer peer;
+    peer = _InMemoryDemoPeer(controller, () {
+      _clients.remove(peer);
+      _subscriptions.remove(peer);
+    });
+    _clients.add(peer);
+    _subscriptions[peer] = {};
+
+    return DemoInMemorySession._(
+      serverToClientFrames: controller.stream,
+      onClientFrame: (raw) {
+        _handleFrame(
+          peer,
+          raw,
+          isAuthenticated: () => isAuthenticated,
+          markAuthenticated: () {
+            isAuthenticated = true;
+            awaitingOtp = false;
+          },
+          isAwaitingOtp: () => awaitingOtp,
+          markAwaitingOtp: () => awaitingOtp = true,
+        );
+      },
+      onClose: () => peer.close(),
+    );
+  }
+
+  /// Serves a `core.download` archive/file directly in memory for
+  /// `InMemoryDemoRpcTransport` (zero HTTP sockets).
+  List<int> handleInMemoryDownload(String relativePath) {
+    final pathOnly = Uri.tryParse(relativePath)?.path ?? relativePath;
+    final normalized = pathOnly.startsWith('/_download/')
+        ? pathOnly.substring('/_download/'.length)
+        : pathOnly;
+    final jobId = int.tryParse(normalized.split('/').first);
+    final customPayload =
+        jobId != null ? _downloadPayloadsByJobId[jobId] : null;
+    return customPayload ??
+        utf8.encode(
+          'POOLDECK-DEMO-TRUENAS-CONFIG-ARCHIVE|version=$versionString|host=$hostname',
+        );
+  }
+
+  /// Handles `filesystem.put` / `config.upload` directly in memory for
+  /// `InMemoryDemoRpcTransport` (zero HTTP sockets).
+  Map<String, dynamic> handleInMemoryUpload({
+    required String rpcMethod,
+    required List<dynamic> rpcParams,
+    required String filename,
+    required List<int> bytes,
+  }) {
+    if (simulateReadOnlyUser) {
+      throw StateError('[EACCES] Read-only account cannot upload');
+    }
+    final fileBytes = Uint8List.fromList(bytes);
+    if (rpcMethod == 'config.upload') {
+      _configUploadCount++;
+      final jobId = _nextJobId++;
+      _jobs[jobId] = {
+        'id': jobId,
+        'method': 'config.upload',
+        'state': 'SUCCESS',
+        'progress': {
+          'percent': 100,
+          'description':
+              'Uploaded TrueNAS config archive (${fileBytes.length} bytes, count=$_configUploadCount).',
+        },
+        'result': null,
+        'error': null,
+      };
+      return {'job_id': jobId};
+    }
+    if (rpcMethod != 'filesystem.put' || rpcParams.isEmpty) {
+      throw ArgumentError('Unsupported upload method: $rpcMethod');
+    }
+    final targetPath = rpcParams.first.toString().trim();
+    if (!DatasetWritePolicy.isSafeMntPath(targetPath)) {
+      throw ArgumentError('Path must stay inside /mnt/');
+    }
+    _demoFiles[targetPath] = fileBytes;
+    final jobId = _nextJobId++;
+    _jobs[jobId] = {
+      'id': jobId,
+      'method': 'filesystem.put',
+      'state': 'SUCCESS',
+      'progress': {'percent': 100, 'description': 'Uploaded $targetPath'},
+      'result': true,
+      'error': null,
+    };
+    return {'job_id': jobId};
   }
 
   Future<void> _handleHttpUpload(HttpRequest request) async {
@@ -1549,7 +1713,7 @@ class EmbeddedDemoTrueNasServer {
       return;
     }
     final targetPath = rpcParams.first.toString().trim();
-    if (!targetPath.startsWith('/mnt/') || targetPath.contains('..')) {
+    if (!DatasetWritePolicy.isSafeMntPath(targetPath)) {
       request.response
         ..statusCode = HttpStatus.badRequest
         ..write('Path must stay inside /mnt/');
@@ -1647,9 +1811,9 @@ class EmbeddedDemoTrueNasServer {
     _demoFiles[filePath] = Uint8List.fromList(bytes);
   }
 
-  void _send(WebSocket socket, Map<String, dynamic> payload) {
+  void _send(_DemoPeerChannel socket, Map<String, dynamic> payload) {
     try {
-      socket.add(jsonEncode(payload));
+      socket.send(jsonEncode(payload));
     } catch (_) {}
   }
 
@@ -1674,7 +1838,7 @@ class EmbeddedDemoTrueNasServer {
   }
 
   void _handleFrame(
-    WebSocket socket,
+    _DemoPeerChannel socket,
     String raw, {
     required bool Function() isAuthenticated,
     required void Function() markAuthenticated,
@@ -3357,7 +3521,26 @@ class EmbeddedDemoTrueNasServer {
       case 'core.get_methods':
         replyOk(_buildSimulatedMethodsSchema());
       case 'certificate.query':
-        replyOk(_cloneListOfMaps(_certificates));
+        final opts = params.length >= 2 && params[1] is Map
+            ? Map<String, dynamic>.from(params[1] as Map)
+            : const <String, dynamic>{};
+        final select = opts['select'] is List
+            ? (opts['select'] as List).map((e) => e.toString()).toSet()
+            : null;
+        final cloned = _cloneListOfMaps(_certificates);
+        if (select != null && select.isNotEmpty) {
+          replyOk(
+            cloned
+                .map(
+                  (m) => Map<String, dynamic>.fromEntries(
+                    m.entries.where((e) => select.contains(e.key)),
+                  ),
+                )
+                .toList(),
+          );
+        } else {
+          replyOk(cloned);
+        }
       case 'certificate.get_instance':
         final cid = (params.first as num).toInt();
         final found = _certificates.where((c) => c['id'] == cid).firstOrNull;
@@ -4623,7 +4806,7 @@ class EmbeddedDemoTrueNasServer {
         }
         final arg = Map<String, dynamic>.from(params.first as Map);
         final dirPath = arg['path']?.toString().trim() ?? '';
-        if (!dirPath.startsWith('/mnt/') || dirPath.contains('..')) {
+        if (!DatasetWritePolicy.isSafeMntPath(dirPath)) {
           replyErr(-32602, '[EINVAL] Directory must stay inside /mnt/');
           return;
         }
@@ -4775,7 +4958,7 @@ class EmbeddedDemoTrueNasServer {
     }
   }
 
-  void _emitSimulatedContainerLogs(WebSocket socket, String eventName) {
+  void _emitSimulatedContainerLogs(_DemoPeerChannel socket, String eventName) {
     final samples = [
       '[INFO] Container runtime started (TrueNAS official app stream)',
       '[INFO] Listening on configured HTTP port — healthcheck OK',

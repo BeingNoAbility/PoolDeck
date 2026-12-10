@@ -145,20 +145,25 @@ class PoolDeckSheetScaffold extends StatefulWidget {
     this.icon,
     this.iconColor,
     this.iconBg,
-    required this.body,
+    this.body,
+    this.bodySlivers,
     required this.actions,
     this.headerTrailing,
     this.footerHint,
     this.showCloseButton = true,
     this.onClose,
-  });
+  }) : assert(
+          body != null || bodySlivers != null,
+          'Either body or bodySlivers must be provided.',
+        );
 
   final String title;
   final String? subtitle;
   final IconData? icon;
   final Color? iconColor;
   final Color? iconBg;
-  final Widget body;
+  final Widget? body;
+  final List<Widget>? bodySlivers;
   final List<Widget> actions;
   final Widget? headerTrailing;
   final Widget? footerHint;
@@ -218,8 +223,9 @@ class _PoolDeckSheetScaffoldState extends State<PoolDeckSheetScaffold> {
     final isDesktop = MediaQuery.sizeOf(context).width >= 760;
     final horizontalPad = isDesktop ? 24.0 : 20.0;
 
+    final hasSlivers = widget.bodySlivers != null;
     return Column(
-      mainAxisSize: isDesktop ? MainAxisSize.max : MainAxisSize.min,
+      mainAxisSize: (isDesktop || hasSlivers) ? MainAxisSize.max : MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
@@ -282,7 +288,7 @@ class _PoolDeckSheetScaffoldState extends State<PoolDeckSheetScaffold> {
         ),
         const Divider(height: 1),
         Flexible(
-          fit: isDesktop ? FlexFit.tight : FlexFit.loose,
+          fit: (isDesktop || hasSlivers) ? FlexFit.tight : FlexFit.loose,
           child: Stack(
             children: [
               NotificationListener<ScrollMetricsNotification>(
@@ -293,14 +299,39 @@ class _PoolDeckSheetScaffoldState extends State<PoolDeckSheetScaffold> {
                 child: Scrollbar(
                   controller: _scrollCtrl,
                   thumbVisibility: true,
-                  child: SingleChildScrollView(
-                    controller: _scrollCtrl,
-                    padding: EdgeInsets.symmetric(
-                      horizontal: horizontalPad,
-                      vertical: 18,
-                    ),
-                    child: widget.body,
-                  ),
+                  child: hasSlivers
+                      ? CustomScrollView(
+                          controller: _scrollCtrl,
+                          slivers: [
+                            SliverPadding(
+                              padding: EdgeInsets.fromLTRB(
+                                horizontalPad,
+                                18,
+                                horizontalPad,
+                                0,
+                              ),
+                              sliver: widget.bodySlivers!.first,
+                            ),
+                            for (final sliver in widget.bodySlivers!.skip(1))
+                              SliverPadding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: horizontalPad,
+                                ),
+                                sliver: sliver,
+                              ),
+                            const SliverToBoxAdapter(
+                              child: SizedBox(height: 18),
+                            ),
+                          ],
+                        )
+                      : SingleChildScrollView(
+                          controller: _scrollCtrl,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: horizontalPad,
+                            vertical: 18,
+                          ),
+                          child: widget.body,
+                        ),
                 ),
               ),
               if (_canScrollDown)

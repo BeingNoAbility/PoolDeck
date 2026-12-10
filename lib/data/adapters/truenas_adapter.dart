@@ -274,8 +274,11 @@ abstract interface class TrueNasAdapter {
 
   /// Fetches recent CPU, Memory/ZFS ARC, and Network interface telemetry via
   /// `reporting.get_data` (gracefully degrades to `loadAvg`-only when unsupported).
+  /// When [incremental] is `true` and a rolling baseline already exists, uses
+  /// a compact 2-minute `[start, end]` window (~15 KB vs ~369 KB).
   Future<SystemMetricsPulseDto?> fetchSystemPulse({
     SystemInfoDto? systemInfo,
+    bool incremental = false,
   });
 
   /// Lists directory contents in strict read-only mode via `filesystem.listdir`.

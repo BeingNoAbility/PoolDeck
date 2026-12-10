@@ -25,6 +25,7 @@ import 'package:pooldeck/domain/use_cases/share_space_use_case.dart';
 import 'package:pooldeck/domain/use_cases/snapshot_time_machine_use_case.dart';
 import 'package:pooldeck/domain/use_cases/syncthing_peer_backup_use_case.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/pulse_metrics_view_model.dart';
 
 /// Summary shown right after installing an audited Custom Compose app so users
 /// immediately get a clickable URL and 1-click copy for generated credentials.
@@ -55,6 +56,7 @@ class DashboardViewModel extends ChangeNotifier {
     this.catalogSchemaExtractor = const CatalogSchemaExtractor(),
     this.composeAdapter = const ComposeAdapterAndLinter(),
     ExternalAppStoreService? externalStoreService,
+    this.pulseMetricsViewModel,
     DashboardRefreshPreset initialRefreshPreset =
         DashboardRefreshPreset.balanced,
     bool? enableDemoPeriodicTimers,
@@ -62,6 +64,8 @@ class DashboardViewModel extends ChangeNotifier {
         _refreshPreset = initialRefreshPreset,
         _enableDemoPeriodicTimers = enableDemoPeriodicTimers ??
             !Platform.environment.containsKey('FLUTTER_TEST');
+
+  final PulseMetricsViewModel? pulseMetricsViewModel;
 
   final NasRepository repository;
   final OsBridgeService osBridge;
@@ -267,17 +271,21 @@ class DashboardViewModel extends ChangeNotifier {
         includeOfficialUpdate: false,
       );
       if (gen != _sessionGeneration || _disposed) return;
-      _snapshot = fetched;
-      final now = DateTime.now();
-      _lastFullRefreshedAt = now;
-      _lastPulseUpdatedAt = now;
       try {
-        await reloadConfigVault();
+        await reloadConfigVault(
+          serverIdOverride: fetched.serverProfile.id,
+          notify: false,
+        );
       } catch (_) {
         // Keep local vault I/O failures non-fatal to live NAS telemetry,
         // realtime subscriptions, and update polling.
       }
       if (gen != _sessionGeneration || _disposed) return;
+      _snapshot = fetched;
+      final now = DateTime.now();
+      _lastFullRefreshedAt = now;
+      _lastPulseUpdatedAt = now;
+      pulseMetricsViewModel?.updatePulse(fetched.systemPulse, updatedAt: now);
       _ensureRealtimeListeners();
       unawaited(_refreshOfficialUpdateAsync(forceRefresh: forceUpdateCheck));
     } catch (e) {
@@ -660,8 +668,13 @@ class DashboardViewModel extends ChangeNotifier {
 
   // --- v0.2 Official Config Vault, Declarative Diff & Local Notes ---
 
-  Future<void> reloadConfigVault() async {
-    final serverId = _snapshot?.serverProfile.id ?? repository.activeProfile?.id;
+  Future<void> reloadConfigVault({
+    String? serverIdOverride,
+    bool notify = true,
+  }) async {
+    final serverId = serverIdOverride ??
+        _snapshot?.serverProfile.id ??
+        repository.activeProfile?.id;
     if (serverId == null) return;
     final results = await Future.wait<dynamic>([
       repository.configVaultService.loadBackups(serverId),
@@ -685,7 +698,9 @@ class DashboardViewModel extends ChangeNotifier {
     } else {
       _ignoredAuditKeys = const {};
     }
-    notifyListeners();
+    if (notify) {
+      notifyListeners();
+    }
   }
 
   /// Lazily loads extended read-only deep security & custom-config telemetry
@@ -1271,12 +1286,22 @@ class DashboardViewModel extends ChangeNotifier {
       try {
         final nextPulse = await repository.fetchLiveSystemPulse(
           fallbackSystemInfo: snap.systemInfo,
+          incremental: true,
         );
         if (gen != _sessionGeneration || _disposed) return;
         if (nextPulse != null && _snapshot != null) {
+          final now = DateTime.now();
           _snapshot = _snapshot!.copyWith(systemPulse: nextPulse);
-          _lastPulseUpdatedAt = DateTime.now();
-          notifyListeners();
+          _lastPulseUpdatedAt = now;
+          final pulseVm = pulseMetricsViewModel;
+          if (pulseVm != null) {
+            // Isolate high-frequency 5s/15s telemetry repaints strictly to
+            // PulseMetricsViewModel listeners (SystemPulseCard) without
+            // triggering full rebuilds across all 6 navigation tabs.
+            pulseVm.updatePulse(nextPulse, updatedAt: now);
+          } else {
+            notifyListeners();
+          }
         }
       } catch (_) {
         // Transient pulse telemetry failure should never break the dashboard.
@@ -1417,6 +1442,7 @@ class DashboardViewModel extends ChangeNotifier {
     _isCheckingUpdate = false;
     _lastPulseUpdatedAt = null;
     _lastFullRefreshedAt = null;
+    pulseMetricsViewModel?.clear();
     _configBackups = const [];
     _auditSnapshots = const [];
     _deepAuditContext = null;

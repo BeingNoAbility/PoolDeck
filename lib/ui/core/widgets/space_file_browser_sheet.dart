@@ -337,7 +337,8 @@ class _SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
     }
 
     String? chosenPath;
-    var usedNativePicker = !Platform.environment.containsKey('FLUTTER_TEST');
+    var usedNativePicker = !Platform.environment.containsKey('FLUTTER_TEST') &&
+        !WidgetsBinding.instance.runtimeType.toString().contains('Test');
     if (usedNativePicker) {
       try {
         final location = await getSaveLocation(suggestedName: filename);
@@ -458,7 +459,8 @@ class _SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
       }
     } else {
       XFile? pickedXFile;
-      var usedNativePicker = !Platform.environment.containsKey('FLUTTER_TEST');
+      var usedNativePicker = !Platform.environment.containsKey('FLUTTER_TEST') &&
+          !WidgetsBinding.instance.runtimeType.toString().contains('Test');
       if (usedNativePicker) {
         try {
           pickedXFile = await openFile();
@@ -699,11 +701,13 @@ class _SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
           child: Text(isZh ? '关闭' : 'Close'),
         ),
       ],
-      body: Column(
-        key: const Key('space_file_browser_sheet'),
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+      bodySlivers: [
+        SliverToBoxAdapter(
+          child: Column(
+            key: const Key('space_file_browser_sheet'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
           Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -895,71 +899,74 @@ class _SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
                   ),
                 ),
               ),
-            )
-          else
-            Column(
-              children: [
-                for (final entry in filtered)
-                  ListTile(
-                    key: Key('file_browser_entry_${entry.name}'),
-                    dense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                    leading: SquircleIconBadge(
-                      icon: _iconForEntry(entry),
-                      color: entry.isDirectory
-                          ? theme.colorScheme.primary
-                          : theme.colorScheme.onSurfaceVariant,
-                      size: 34,
-                      iconSize: 18,
-                    ),
-                    title: Text(
-                      entry.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontWeight: entry.isDirectory
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                      ),
-                    ),
-                    subtitle: Text(
-                      [
-                        if (!entry.isDirectory)
-                          PoolDeckFormatters.formatBytes(entry.sizeBytes)
-                        else
-                          (isZh ? '文件夹' : 'Folder'),
-                        if (!entry.isDirectory &&
-                            (_isPreviewableImage(entry.name) ||
-                                _isPreviewableText(entry.name)))
-                          (isZh ? '点击在线预览' : 'Tap to preview'),
-                        if (entry.mtime != null) _fmtTime(entry.mtime),
-                      ].join('  •  '),
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                    trailing: entry.isDirectory
-                        ? const Icon(Icons.chevron_right_rounded, size: 18)
-                        : IconButton(
-                            key: Key('file_download_btn_${entry.name}'),
-                            tooltip: isZh ? '下载到本机' : 'Download file',
-                            icon: const Icon(Icons.download_rounded, size: 18),
-                            onPressed: _busyTransfer
-                                ? null
-                                : () => _downloadFile(entry),
-                          ),
-                    onTap: entry.isDirectory
-                        ? () {
-                            _filterCtrl.clear();
-                            _loadDir(entry.path);
-                          }
-                        : (_busyTransfer ? null : () => _previewFile(entry)),
-                  ),
-              ],
             ),
-        ],
-      ),
+            ],
+          ),
+        ),
+        if (!_loading && _error == null && filtered.isNotEmpty)
+          SliverList.builder(
+            itemCount: filtered.length,
+            itemBuilder: (context, index) {
+              final entry = filtered[index];
+              return ListTile(
+                key: Key('file_browser_entry_${entry.name}'),
+                dense: true,
+                contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                leading: SquircleIconBadge(
+                  icon: _iconForEntry(entry),
+                  color: entry.isDirectory
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.onSurfaceVariant,
+                  size: 34,
+                  iconSize: 18,
+                ),
+                title: Text(
+                  entry.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: entry.isDirectory
+                        ? FontWeight.w700
+                        : FontWeight.w500,
+                  ),
+                ),
+                subtitle: Text(
+                  [
+                    if (!entry.isDirectory)
+                      PoolDeckFormatters.formatBytes(entry.sizeBytes)
+                    else
+                      (isZh ? '文件夹' : 'Folder'),
+                    if (!entry.isDirectory &&
+                        (_isPreviewableImage(entry.name) ||
+                            _isPreviewableText(entry.name)))
+                      (isZh ? '点击在线预览' : 'Tap to preview'),
+                    if (entry.mtime != null) _fmtTime(entry.mtime),
+                  ].join('  •  '),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                trailing: entry.isDirectory
+                    ? const Icon(Icons.chevron_right_rounded, size: 18)
+                    : IconButton(
+                        key: Key('file_download_btn_${entry.name}'),
+                        tooltip: isZh ? '下载到本机' : 'Download file',
+                        icon: const Icon(Icons.download_rounded, size: 18),
+                        onPressed: _busyTransfer
+                            ? null
+                            : () => _downloadFile(entry),
+                      ),
+                onTap: entry.isDirectory
+                    ? () {
+                        _filterCtrl.clear();
+                        _loadDir(entry.path);
+                      }
+                    : (_busyTransfer ? null : () => _previewFile(entry)),
+              );
+            },
+          ),
+      ],
     );
   }
 }

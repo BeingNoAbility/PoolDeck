@@ -1672,6 +1672,37 @@ class SystemMetricsPulseDto {
     );
   }
 
+  /// Merges a lightweight 2-minute incremental `reporting.get_data` pulse
+  /// onto the cached rolling sparkline buffer without re-fetching an entire
+  /// 1-hour (~369 KB) dataset on every 5s/15s refresh tick.
+  SystemMetricsPulseDto mergeIncremental(
+    SystemMetricsPulseDto delta, {
+    int maxHistoryPoints = 60,
+  }) {
+    final mergedCpu = <double>[...cpuHistory];
+    if (delta.cpuHistory.isNotEmpty) {
+      // Append the newest incremental points (typically 1-6 new ticks).
+      final takeCount = delta.cpuHistory.length > 6 ? 6 : delta.cpuHistory.length;
+      final tail = delta.cpuHistory.sublist(delta.cpuHistory.length - takeCount);
+      mergedCpu.addAll(tail);
+      if (mergedCpu.length > maxHistoryPoints) {
+        mergedCpu.removeRange(0, mergedCpu.length - maxHistoryPoints);
+      }
+    }
+    return SystemMetricsPulseDto(
+      cpuHistory: List<double>.unmodifiable(mergedCpu),
+      currentCpuPercent: delta.currentCpuPercent ?? currentCpuPercent,
+      memTotalBytes: delta.memTotalBytes > 0 ? delta.memTotalBytes : memTotalBytes,
+      memUsedBytes: delta.memUsedBytes ?? memUsedBytes,
+      memAvailableBytes: delta.memAvailableBytes ?? memAvailableBytes,
+      memArcBytes: delta.memArcBytes ?? memArcBytes,
+      netRxBytesPerSec: delta.netRxBytesPerSec ?? netRxBytesPerSec,
+      netTxBytesPerSec: delta.netTxBytesPerSec ?? netTxBytesPerSec,
+      interfaceName: delta.interfaceName ?? interfaceName,
+      loadAvg: delta.loadAvg.isNotEmpty ? delta.loadAvg : loadAvg,
+    );
+  }
+
   /// Parses TrueNAS 25.x Netdata/RRD `reporting.get_data` list payload using
   /// authoritative [graphUnits] from `reporting.graphs` (`vertical_label`)
   /// because TrueNAS 25.x omits inline `units` on `reporting.get_data`.

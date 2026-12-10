@@ -14,6 +14,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.50.1'
           channel: stable
           cache: true
       - name: Install dependencies
@@ -22,8 +23,8 @@ jobs:
         run: flutter analyze
       - name: Full test suite (security, parity, l10n, multi-viewport UI)
         run: flutter test
-      - name: TrueNAS 25.10 API contract verification
-        run: dart run tool/api_contract_test/check_contracts.dart --fixture test/fixtures/truenas_25_10_live_schema.json
+      - name: TrueNAS 25.10.7 API contract & parameter schema verification
+        run: dart run tool/api_contract_test/check_contracts.dart --fixture test/fixtures/truenas_25_10_7_contracts_schema.json
 
   build_linux:
     name: Build Linux Desktop (Release)
@@ -33,6 +34,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.50.1'
           channel: stable
           cache: true
       - name: Install Linux desktop build deps
@@ -51,9 +53,10 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
       - uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.50.1'
           channel: stable
           cache: true
       - run: flutter pub get
@@ -70,6 +73,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.50.1'
           channel: stable
           cache: true
       - run: flutter pub get
@@ -83,6 +87,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.50.1'
           channel: stable
           cache: true
       - run: flutter pub get

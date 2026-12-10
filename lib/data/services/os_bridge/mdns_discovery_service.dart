@@ -10,6 +10,7 @@ class DiscoveredNas {
     required this.port,
     required this.serviceType,
     this.isLikelyTrueNas = false,
+    this.recommendedUseTls = true,
   });
 
   final String name;
@@ -17,6 +18,7 @@ class DiscoveredNas {
   final int port;
   final String serviceType;
   final bool isLikelyTrueNas;
+  final bool recommendedUseTls;
 }
 
 abstract interface class LanDiscoveryService {
@@ -79,6 +81,7 @@ class MdnsDiscoveryService implements LanDiscoveryService {
 
             // Normalize management HTTPS port to 443 when discovered via SMB.
             final mgmtPort = type == '_smb._tcp' ? 443 : (svc.port > 0 ? svc.port : 443);
+            final useTls = !(type == '_http._tcp' && mgmtPort == 80);
 
             found[address] = DiscoveredNas(
               name: svc.name,
@@ -86,6 +89,7 @@ class MdnsDiscoveryService implements LanDiscoveryService {
               port: mgmtPort,
               serviceType: type,
               isLikelyTrueNas: likely,
+              recommendedUseTls: useTls,
             );
             emitSorted();
           }

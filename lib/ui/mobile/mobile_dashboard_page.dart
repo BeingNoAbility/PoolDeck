@@ -14,6 +14,7 @@ import 'package:pooldeck/ui/ops/recommended_care_pack_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/pulse_metrics_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
@@ -527,17 +528,25 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
             ),
           ),
           const SizedBox(height: 8),
-          SystemPulseCard(
-            snapshot: snapshot,
-            compact: true,
-            showTechnicalDetails: prefs.showTechnicalDetails,
-            refreshPreset: prefs.refreshPreset,
-            lastUpdatedAt: vm.lastPulseUpdatedAt,
-            onRefreshPresetChanged: (p) {
-              prefs.setRefreshPreset(p);
-              vm.setRefreshPreset(p);
+          Consumer<PulseMetricsViewModel?>(
+            builder: (_, pulseVm, _) {
+              final livePulse = pulseVm?.pulse ?? snapshot.systemPulse;
+              final liveSnapshot = livePulse == snapshot.systemPulse
+                  ? snapshot
+                  : snapshot.copyWith(systemPulse: livePulse);
+              return SystemPulseCard(
+                snapshot: liveSnapshot,
+                compact: true,
+                showTechnicalDetails: prefs.showTechnicalDetails,
+                refreshPreset: prefs.refreshPreset,
+                lastUpdatedAt: pulseVm?.lastUpdatedAt ?? vm.lastPulseUpdatedAt,
+                onRefreshPresetChanged: (p) {
+                  prefs.setRefreshPreset(p);
+                  vm.setRefreshPreset(p);
+                },
+                onManualRefresh: () => vm.refresh(forceRefresh: true),
+              );
             },
-            onManualRefresh: () => vm.refresh(forceRefresh: true),
           ),
         ],
         ),

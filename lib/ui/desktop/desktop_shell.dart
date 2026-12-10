@@ -60,7 +60,9 @@ class _DesktopShellState extends State<DesktopShell> {
     final l10n = AppLocalizations.of(context);
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final conn = context.watch<ConnectionViewModel>();
-    final dash = context.watch<DashboardViewModel>();
+    final dashLoading = context.select<DashboardViewModel, bool>(
+      (vm) => vm.isLoading,
+    );
     final prefs = context.watch<AppPreferencesViewModel>();
     final isPro = prefs.isProMode;
     final theme = Theme.of(context);
@@ -106,10 +108,12 @@ class _DesktopShellState extends State<DesktopShell> {
       const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
           _openCommandPalette,
       const SingleActivator(LogicalKeyboardKey.keyR, control: true): () {
-        if (!dash.isLoading) dash.refresh();
+        final d = context.read<DashboardViewModel>();
+        if (!d.isLoading) d.refresh();
       },
       const SingleActivator(LogicalKeyboardKey.keyR, meta: true): () {
-        if (!dash.isLoading) dash.refresh();
+        final d = context.read<DashboardViewModel>();
+        if (!d.isLoading) d.refresh();
       },
       const SingleActivator(LogicalKeyboardKey.digit1, control: true): () =>
           _selectBranch(0),
@@ -505,7 +509,7 @@ class _DesktopShellState extends State<DesktopShell> {
                                           onPressed: () => runDisconnectFlow(
                                             context,
                                             conn,
-                                            dash,
+                                            context.read<DashboardViewModel>(),
                                           ),
                                           icon: const Icon(
                                             Icons.logout_rounded,
@@ -532,7 +536,7 @@ class _DesktopShellState extends State<DesktopShell> {
                                           onPressed: () => runDisconnectFlow(
                                             context,
                                             conn,
-                                            dash,
+                                            context.read<DashboardViewModel>(),
                                           ),
                                           icon: const Icon(
                                             Icons.logout_rounded,
@@ -598,7 +602,8 @@ class _DesktopShellState extends State<DesktopShell> {
                           const ReadOnlyModePill(),
                           const SizedBox(width: 10),
                           OutlinedButton.icon(
-                            onPressed: dash.openNativeWebUi,
+                            onPressed: () =>
+                                context.read<DashboardViewModel>().openNativeWebUi(),
                             icon: const Icon(
                               Icons.open_in_new_rounded,
                               size: 16,
@@ -607,8 +612,10 @@ class _DesktopShellState extends State<DesktopShell> {
                           ),
                           const SizedBox(width: 10),
                           FilledButton.tonalIcon(
-                            onPressed: dash.isLoading ? null : dash.refresh,
-                            icon: dash.isLoading
+                            onPressed: dashLoading
+                                ? null
+                                : () => context.read<DashboardViewModel>().refresh(),
+                            icon: dashLoading
                                 ? const SizedBox(
                                     width: 14,
                                     height: 14,

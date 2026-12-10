@@ -12,6 +12,7 @@ import 'package:pooldeck/ui/ops/recommended_care_pack_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/pulse_metrics_view_model.dart';
 import 'package:provider/provider.dart';
 
 /// Desktop Bento Health Overview uniting the warm Gradient Health Hero,
@@ -404,16 +405,25 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    SystemPulseCard(
-                      snapshot: snapshot,
-                      showTechnicalDetails: prefs.showTechnicalDetails,
-                      refreshPreset: prefs.refreshPreset,
-                      lastUpdatedAt: vm.lastPulseUpdatedAt,
-                      onRefreshPresetChanged: (p) {
-                        prefs.setRefreshPreset(p);
-                        vm.setRefreshPreset(p);
+                    Consumer<PulseMetricsViewModel?>(
+                      builder: (_, pulseVm, _) {
+                        final livePulse = pulseVm?.pulse ?? snapshot.systemPulse;
+                        final liveSnapshot = livePulse == snapshot.systemPulse
+                            ? snapshot
+                            : snapshot.copyWith(systemPulse: livePulse);
+                        return SystemPulseCard(
+                          snapshot: liveSnapshot,
+                          showTechnicalDetails: prefs.showTechnicalDetails,
+                          refreshPreset: prefs.refreshPreset,
+                          lastUpdatedAt:
+                              pulseVm?.lastUpdatedAt ?? vm.lastPulseUpdatedAt,
+                          onRefreshPresetChanged: (p) {
+                            prefs.setRefreshPreset(p);
+                            vm.setRefreshPreset(p);
+                          },
+                          onManualRefresh: () => vm.refresh(forceRefresh: true),
+                        );
                       },
-                      onManualRefresh: () => vm.refresh(forceRefresh: true),
                     ),
                     const SizedBox(height: 22),
                     Text(

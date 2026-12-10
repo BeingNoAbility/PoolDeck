@@ -1395,8 +1395,30 @@ class SystemOpsRepository {
   // 5. v1.1.0 TLS Certificates & ACME DNS Authenticators (`certificate.*`, `acme.*`)
   // ═══════════════════════════════════════════════════════════════════════════
 
+  /// Safe projection fields for `certificate.query` that explicitly exclude
+  /// `privatekey` and `CSR` so private key material is never transmitted over WS.
+  static const List<String> kSafeCertificateSelectFields = [
+    'id',
+    'name',
+    'common',
+    'SAN',
+    'san',
+    'from',
+    'until',
+    'issuer',
+    'organization',
+    'DN',
+    'acme',
+    'key_type',
+    'key_length',
+    'expired',
+  ];
+
   Future<List<TlsCertificateDto>> fetchCertificates() async {
-    final raw = await rpcClient.call('certificate.query');
+    final raw = await rpcClient.call('certificate.query', const [
+      <dynamic>[],
+      {'select': kSafeCertificateSelectFields},
+    ]);
     if (raw is! List) return const [];
     return raw
         .whereType<Map>()

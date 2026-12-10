@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -51,6 +52,23 @@ class X509SelfSignedGenerator {
   static const List<int> _oidServerAuth = [1, 3, 6, 1, 5, 5, 7, 3, 1];
   static const List<int> _oidSubjectAltName = [2, 5, 29, 17];
 
+  /// Strict RFC 1035 / RFC 5280 ASCII DNS SAN pattern (supports optional
+  /// single leading wildcard `*.example.com`, rejects non-ASCII IDN / control
+  /// characters that would crash IA5String `ascii.encode`).
+  static final RegExp _validAsciiDnsSan = RegExp(
+    r'^(\*\.)?[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?'
+    r'(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$',
+  );
+
+  /// Validates that [entry] is either a valid IPv4/IPv6 literal or a strictly
+  /// ASCII RFC 1035 DNS name suitable for X.509 `dNSName` (IA5String).
+  static bool isValidSanEntry(String entry) {
+    final clean = entry.trim();
+    if (clean.isEmpty || clean.length > 253) return false;
+    if (InternetAddress.tryParse(clean) != null) return true;
+    return _validAsciiDnsSan.hasMatch(clean);
+  }
+
   Future<GeneratedSelfSignedCertificate> generate({
     required String commonName,
     List<String> sanList = const [],
@@ -61,6 +79,34 @@ class X509SelfSignedGenerator {
     final cleanCn = commonName.trim().isEmpty ? 'truenas.local' : commonName.trim();
     final effectiveDays = lifetimeDays.clamp(1, 3650);
     final issuedAt = (now ?? DateTime.now()).toUtc();
+    final normalizedSans = _normalizeSans(cleanCn, sanList);
+    for (final san in normalizedSans) {
+      if (!isValidSanEntry(san)) {
+        throw FormatException(
+          'Invalid Subject Alternative Name "$san": X.509 dNSName entries must '
+          'be ASCII hostnames (use Punycode xn-- for internationalized domains) '
+          'or valid IPv4/IPv6 addresses.',
+        );
+      }
+    }
+    return Isolate.run(
+      () => _generateSync(
+        cleanCn: cleanCn,
+        normalizedSans: normalizedSans,
+        organization: organization,
+        effectiveDays: effectiveDays,
+        issuedAt: issuedAt,
+      ),
+    );
+  }
+
+  static GeneratedSelfSignedCertificate _generateSync({
+    required String cleanCn,
+    required List<String> normalizedSans,
+    required String organization,
+    required int effectiveDays,
+    required DateTime issuedAt,
+  }) {
     // Backdate NotBefore by 5 minutes to prevent immediate clock-skew rejection.
     final notBefore = issuedAt.subtract(const Duration(minutes: 5));
     final notAfter = issuedAt.add(Duration(days: effectiveDays));
@@ -118,7 +164,6 @@ class X509SelfSignedGenerator {
       _derBitString(ecPoint),
     ]);
 
-    final normalizedSans = _normalizeSans(cleanCn, sanList);
     final extensions = _derSequence([
       // BasicConstraints (critical, CA:FALSE)
       _derSequence([

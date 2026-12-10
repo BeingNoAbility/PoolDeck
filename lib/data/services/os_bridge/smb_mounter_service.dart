@@ -33,9 +33,7 @@ class OsBridgeService {
     if (trimmedShare.isEmpty || trimmedShare.length > 80) return false;
     if (trimmedShare.startsWith('-')) return false;
     if (_forbiddenShareCharsRe.hasMatch(trimmedShare)) return false;
-    if (trimmedShare == '.' ||
-        trimmedShare == '..' ||
-        trimmedShare.contains('..')) {
+    if (trimmedShare == '.' || trimmedShare == '..') {
       return false;
     }
     return true;

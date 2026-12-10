@@ -211,7 +211,7 @@ void main() {
 
     tearDown(() async {
       await rpc.disconnect();
-      rpc.dispose();
+      await rpc.dispose();
       await demo.stop();
     });
 

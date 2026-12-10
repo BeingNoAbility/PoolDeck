@@ -33,7 +33,7 @@ void main() {
       );
       addTearDown(() async {
         await repo.disconnect();
-        rpc.dispose();
+        await rpc.dispose();
       });
 
       final profile = NasServerProfile(
@@ -80,7 +80,7 @@ void main() {
       );
       addTearDown(() async {
         await repo.disconnect();
-        rpc.dispose();
+        await rpc.dispose();
       });
 
       final profile = NasServerProfile(
@@ -178,7 +178,7 @@ void main() {
       );
       addTearDown(() async {
         await repo.disconnect();
-        rpc.dispose();
+        await rpc.dispose();
       });
 
       await repo.connect(

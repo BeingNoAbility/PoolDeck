@@ -227,6 +227,7 @@ void main() {
         addTearDown(() => server.close(force: true));
         server.listen((req) async {
           final ws = await WebSocketTransformer.upgrade(req);
+          addTearDown(() => ws.close());
           ws.listen((raw) {
             final msg = jsonDecode(raw as String) as Map<String, dynamic>;
             final id = msg['id'];

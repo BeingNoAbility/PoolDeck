@@ -509,6 +509,7 @@ void main() {
       server.listen((req) async {
         if (!WebSocketTransformer.isUpgradeRequest(req)) return;
         final ws = await WebSocketTransformer.upgrade(req);
+        addTearDown(() => ws.close());
         ws.listen((raw) async {
           final msg = jsonDecode(raw as String) as Map<String, dynamic>;
           final id = msg['id'];

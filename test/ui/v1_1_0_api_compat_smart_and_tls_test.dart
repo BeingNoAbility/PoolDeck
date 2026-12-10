@@ -293,8 +293,9 @@ void main() {
         scope: SmartTestTargetScope.allHddOnly,
       );
       expect(convCmd, contains('smartctl -t conveyance'));
-      expect(convCmd, contains(r'$3=="1"'));
-      expect(convCmd, contains('!="nvme"'));
+      expect(convCmd, contains('lsblk -dnPo'));
+      expect(convCmd, contains(r'ROTA=\"1\"'));
+      expect(convCmd, contains(r'TRAN=\"nvme\"'));
 
       final pinnedCmd = smartUc.buildSmartctlCommand(
         mode: SmartTestMode.long,

@@ -12,6 +12,7 @@ import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
+import 'package:pooldeck/data/services/transport/rpc_transport.dart';
 import 'package:pooldeck/data/services/transport/tofu_cert_verifier.dart';
 import 'package:pooldeck/data/services/transport/truenas_job_runner.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
@@ -113,25 +114,43 @@ class NasRepository {
     String deviceLabel = 'PoolDeck',
     bool readOnlyMode = false,
     CredentialPersistenceMode? credentialMode,
+    RpcTransport? customTransport,
   }) async {
     // Atomically drop any previous server session before starting a new
     // connection so a failed Server A -> Server B switch NEVER leaves orphaned
     // Server A metadata behind.
     _clearActiveSessionState();
 
-    final resolved = await endpointResolver.resolve(profile);
-    final serverKey = TofuCertVerifier.serverKeyFor(resolved.wsUri);
-    final pinnedFingerprint =
-        profile.useTls ? await vaultService.getPinnedFingerprint(serverKey) : null;
-
     // Enforce transport-level Read-Only whitelist BEFORE login when requested,
     // guaranteeing zero writes (not even `api_key.create`) touch TrueNAS!
     rpcClient.readOnlyEnforced = readOnlyMode;
 
-    await rpcClient.connect(
-      resolved.wsUri,
-      pinnedCertFingerprint: pinnedFingerprint,
-    );
+    final ResolvedEndpoint resolved;
+    if (customTransport != null) {
+      final host = profile.lanHost.trim().isEmpty
+          ? 'demo.pooldeck.local'
+          : profile.lanHost.trim();
+      resolved = ResolvedEndpoint(
+        wsUri: Uri(scheme: 'memory', host: host, path: '/api/current'),
+        nativeWebUiUri: Uri(scheme: 'https', host: host),
+        type: profile.isDemo ? ActiveEndpointType.demo : ActiveEndpointType.lan,
+        displayHost: host,
+      );
+      await rpcClient.connectWithTransport(
+        customTransport,
+        displayUri: resolved.wsUri,
+      );
+    } else {
+      resolved = await endpointResolver.resolve(profile);
+      final serverKey = TofuCertVerifier.serverKeyFor(resolved.wsUri);
+      final pinnedFingerprint =
+          profile.useTls ? await vaultService.getPinnedFingerprint(serverKey) : null;
+
+      await rpcClient.connect(
+        resolved.wsUri,
+        pinnedCertFingerprint: pinnedFingerprint,
+      );
+    }
 
     // TrueNAS 25.10+ requires authentication BEFORE `system.version` can be
     // called (`[ENOTAUTHENTICATED]`), so authenticate using a bootstrap V25
@@ -670,10 +689,11 @@ class NasRepository {
   /// datasets, ACLs, shares, apps, or VMs.
   Future<SystemMetricsPulseDto?> fetchLiveSystemPulse({
     SystemInfoDto? fallbackSystemInfo,
+    bool incremental = true,
   }) async {
     final adapter = _adapter;
     if (adapter == null || !rpcClient.isConnected) return null;
-    final rawPulse = await adapter.fetchSystemPulse();
+    final rawPulse = await adapter.fetchSystemPulse(incremental: incremental);
     if (rawPulse == null) return null;
     return fallbackSystemInfo != null
         ? rawPulse.withSystemInfo(fallbackSystemInfo)
@@ -1604,6 +1624,27 @@ class NasRepository {
       timeout: const Duration(seconds: 90),
     );
 
+    final inMemoryDownload =
+        rpcClient.activeTransport?.tryDownloadPath(ticket.downloadPath);
+    if (inMemoryDownload != null) {
+      final bytes = await inMemoryDownload;
+      if (bytes.isEmpty) {
+        throw const TrueNasConnectionException(
+          'Downloaded TrueNAS config backup was empty.',
+        );
+      }
+      return configVaultService.saveOfficialBackupBytes(
+        serverId: profile.id,
+        hostname: currentSnapshot.systemInfo.hostname,
+        truenasVersion: currentSnapshot.systemInfo.version,
+        filename: filename,
+        bytes: bytes,
+        includesSecretSeed: includeSecretSeed,
+        includesPoolKeys: includePoolKeys,
+        note: note,
+      );
+    }
+
     final downloadUri = endpoint.nativeWebUiUri.resolve(ticket.downloadPath);
     final serverKey = TofuCertVerifier.serverKeyFor(endpoint.wsUri);
     final pinnedFp =
@@ -1692,14 +1733,13 @@ class NasRepository {
     required String targetPath,
     required String rootBoundary,
   }) {
-    var root = rootBoundary.trim();
-    if (root.endsWith('/') && root.length > 1) {
-      root = root.substring(0, root.length - 1);
+    final root = DatasetWritePolicy.normalizeMountPath(rootBoundary);
+    final target = DatasetWritePolicy.normalizeMountPath(targetPath);
+    if (!DatasetWritePolicy.isSafeMntPath(root) ||
+        !DatasetWritePolicy.isSafeMntPath(target)) {
+      return false;
     }
-    final target = targetPath.trim();
-    if (!root.startsWith('/mnt/') || !target.startsWith('/mnt/')) return false;
-    if (target.contains('..') || target.contains('\x00')) return false;
-    return target == root || target.startsWith('$root/');
+    return DatasetWritePolicy.isSameOrDescendantPath(target, root);
   }
 
   /// Downloads a single file under `/mnt/` via `core.download('filesystem.get')`
@@ -1729,6 +1769,18 @@ class NasRepository {
       path: remotePath,
       filename: filename,
     );
+
+    final inMemoryDownload =
+        rpcClient.activeTransport?.tryDownloadPath(ticket.downloadPath);
+    if (inMemoryDownload != null) {
+      final raw = await inMemoryDownload;
+      if (raw.length > maxBytes) {
+        throw TrueNasConnectionException(
+          'File exceeds the ${(maxBytes / (1024 * 1024)).round()} MB inline limit.',
+        );
+      }
+      return Uint8List.fromList(raw);
+    }
 
     final downloadUri = endpoint.nativeWebUiUri.resolve(ticket.downloadPath);
     final serverKey = TofuCertVerifier.serverKeyFor(endpoint.wsUri);
@@ -2048,6 +2100,36 @@ class NasRepository {
     }
     if (isReadOnlySession) {
       throw ReadOnlySessionException(rpcMethod);
+    }
+
+    final transport = rpcClient.activeTransport;
+    if (transport != null && transport.supportsInMemoryHttp) {
+      final List<int> memBytes = bytes ??
+          await fileStream!
+              .fold<BytesBuilder>(
+                BytesBuilder(copy: false),
+                (b, chunk) => b..add(chunk),
+              )
+              .then((b) => b.takeBytes());
+      final memUpload = transport.tryUploadMultipart(
+        rpcMethod: rpcMethod,
+        rpcParams: rpcParams,
+        filename: filename,
+        bytes: memBytes,
+      );
+      if (memUpload != null) {
+        final result = await memUpload;
+        final rawJobId = result['job_id'];
+        if (rawJobId is num) {
+          await TrueNasJobRunner(rpcClient).awaitJobById(
+            rawJobId.toInt(),
+            methodLabel: rpcMethod,
+            timeout: const Duration(seconds: 90),
+            allowDisconnectAsReboot: rpcMethod == 'config.upload',
+          );
+        }
+        return;
+      }
     }
 
     // Tiered upload auth:

@@ -2,9 +2,12 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
+import 'package:pooldeck/data/services/transport/rpc_transport.dart';
 import 'package:pooldeck/data/services/transport/tofu_cert_verifier.dart';
+import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
 
 class _PendingCall {
   _PendingCall({required this.method, required this.completer});
@@ -26,7 +29,10 @@ class TrueNasRpcClient {
     this.defaultTimeout = const Duration(seconds: 20),
     this.pingInterval = const Duration(seconds: 10),
     this.maxInFlight = 10,
-  }) : assert(maxInFlight > 0 && maxInFlight < 20);
+    bool? enableIsolateDecode,
+  })  : assert(maxInFlight > 0 && maxInFlight < 20),
+        enableIsolateDecode = enableIsolateDecode ??
+            !Platform.environment.containsKey('FLUTTER_TEST');
 
   final TofuCertVerifier certVerifier;
   final Duration defaultTimeout;
@@ -37,6 +43,18 @@ class TrueNasRpcClient {
   /// guarantee zero `-32000: Maximum number of concurrent calls (20) exceeded`.
   final int maxInFlight;
 
+  /// Offloads JSON decoding of frames larger than [kIsolateDecodeThresholdBytes]
+  /// onto a worker isolate via `Isolate.run`. Defaults to `true` in production
+  /// and integration runs, and `false` under `flutter test` FakeAsync unless
+  /// explicitly opted in.
+  final bool enableIsolateDecode;
+
+  /// Threshold above which incoming JSON-RPC frames (e.g. 4.6 MB
+  /// `core.get_methods` or 573-item `app.available`) are decoded on a
+  /// background isolate via `Isolate.run` to keep UI frame times under 16ms.
+  static const int kIsolateDecodeThresholdBytes = 65536;
+
+  RpcTransport? _transport;
   WebSocket? _socket;
   HttpClient? _httpClient;
   StreamSubscription<dynamic>? _socketSub;
@@ -44,6 +62,8 @@ class TrueNasRpcClient {
   int _consecutivePingFailures = 0;
   int _transportEpoch = 0;
   bool _intentionalDisconnect = false;
+
+  RpcTransport? get activeTransport => _transport;
 
   int _nextId = 1;
   int _inFlight = 0;
@@ -103,7 +123,7 @@ class TrueNasRpcClient {
   RpcConnectionState get state => _state;
   Stream<RpcConnectionState> get stateStream => _stateController.stream;
   bool get isConnected =>
-      _state == RpcConnectionState.connected && _socket != null;
+      _state == RpcConnectionState.connected && _transport != null;
 
   Uri? _connectedUri;
   Uri? get connectedUri => _connectedUri;
@@ -288,7 +308,7 @@ class TrueNasRpcClient {
           params[1] is List &&
           (params[1] as List).isNotEmpty) {
         final target = (params[1] as List).first?.toString().trim() ?? '';
-        if (target.startsWith('/mnt/') && !target.contains('..')) {
+        if (DatasetWritePolicy.isSafeMntPath(target)) {
           return;
         }
       }
@@ -334,6 +354,8 @@ class TrueNasRpcClient {
     _httpClient = client;
 
     try {
+      // Lifecycle owned by WebSocketRpcTransport & closed in _cleanupTransport().
+      // ignore: close_sinks
       final socket = await WebSocket.connect(
         wsUri.toString(),
         customClient: client,
@@ -341,8 +363,9 @@ class TrueNasRpcClient {
 
       socket.pingInterval = pingInterval;
       _socket = socket;
+      _transport = WebSocketRpcTransport(socket: socket, httpClient: client);
       _connectedUri = wsUri;
-      _socketSub = socket.listen(
+      _socketSub = _transport!.incomingFrames.listen(
         _handleMessage,
         onError: _handleSocketError,
         onDone: _handleSocketClosed,
@@ -388,6 +411,27 @@ class TrueNasRpcClient {
     }
   }
 
+  /// Connects directly to an injected [RpcTransport] (such as
+  /// `InMemoryDemoRpcTransport`) without opening any TCP/TLS socket.
+  Future<void> connectWithTransport(
+    RpcTransport transport, {
+    required Uri displayUri,
+  }) async {
+    await disconnect();
+    _intentionalDisconnect = false;
+    _consecutivePingFailures = 0;
+    _setState(RpcConnectionState.connecting);
+    _transport = transport;
+    _connectedUri = displayUri;
+    _socketSub = transport.incomingFrames.listen(
+      _handleMessage,
+      onError: _handleSocketError,
+      onDone: _handleSocketClosed,
+      cancelOnError: false,
+    );
+    _setState(RpcConnectionState.connected);
+  }
+
   /// Sends a JSON-RPC 2.0 request through the bounded concurrency semaphore
   /// ([maxInFlight]) and awaits the correlated response.
   ///
@@ -407,8 +451,8 @@ class TrueNasRpcClient {
         ? null
         : await _acquireSlot(timeout: effectiveTimeout);
     try {
-      final socket = _socket;
-      if (socket == null || _state != RpcConnectionState.connected) {
+      final transport = _transport;
+      if (transport == null || _state != RpcConnectionState.connected) {
         throw const TrueNasConnectionException(
           'Cannot send RPC while disconnected from TrueNAS.',
         );
@@ -420,7 +464,7 @@ class TrueNasRpcClient {
       _pending[id] = _PendingCall(method: method, completer: completer);
 
       try {
-        socket.add(jsonEncode(request.toJson()));
+        transport.sendFrame(jsonEncode(request.toJson()));
       } catch (e) {
         _pending.remove(id);
         throw TrueNasConnectionException(
@@ -911,16 +955,48 @@ class TrueNasRpcClient {
     await _cleanupTransport(nextState: RpcConnectionState.reconnecting);
   }
 
+  /// Top-level/static helper with ZERO `this` closure capture so `Isolate.run`
+  /// never attempts to send `WebSocket` / `StreamController` fields across
+  /// isolate boundaries.
+  static Future<dynamic> _decodeJsonInIsolate(String raw) {
+    return Isolate.run<dynamic>(() => jsonDecode(raw));
+  }
+
   void _handleMessage(dynamic raw) {
     if (raw is! String) return;
-    Map<String, dynamic> payload;
+    if (enableIsolateDecode && raw.length > kIsolateDecodeThresholdBytes) {
+      final epoch = _transportEpoch;
+      unawaited(
+        _decodeJsonInIsolate(raw).then(
+          (decoded) {
+            if (epoch != _transportEpoch) return;
+            if (decoded is Map<String, dynamic>) {
+              _dispatchDecodedPayload(decoded);
+            }
+          },
+          onError: (Object _) {
+            if (epoch != _transportEpoch) return;
+            try {
+              final fallback = jsonDecode(raw);
+              if (fallback is Map<String, dynamic>) {
+                _dispatchDecodedPayload(fallback);
+              }
+            } catch (_) {}
+          },
+        ),
+      );
+      return;
+    }
     try {
       final decoded = jsonDecode(raw);
       if (decoded is! Map<String, dynamic>) return;
-      payload = decoded;
+      _dispatchDecodedPayload(decoded);
     } catch (_) {
       return;
     }
+  }
+
+  void _dispatchDecodedPayload(Map<String, dynamic> payload) {
 
     // Response correlated by numeric id
     if (payload.containsKey('id') && payload['id'] != null) {
@@ -979,6 +1055,7 @@ class TrueNasRpcClient {
       TrueNasConnectionException('WebSocket stream error: $error', cause: error),
     );
     _pingTimer?.cancel();
+    _transport = null;
     _socket = null;
     _setState(
       _intentionalDisconnect
@@ -993,6 +1070,7 @@ class TrueNasRpcClient {
       const TrueNasConnectionException('WebSocket connection closed by TrueNAS.'),
     );
     _pingTimer?.cancel();
+    _transport = null;
     _socket = null;
     _setState(
       _intentionalDisconnect
@@ -1028,11 +1106,12 @@ class TrueNasRpcClient {
     _socketSub = null;
     try {
       _socket?.pingInterval = null;
-      await _socket?.close().timeout(
+      await _transport?.close().timeout(
             const Duration(milliseconds: 500),
             onTimeout: () => null,
           );
     } catch (_) {}
+    _transport = null;
     _socket = null;
     _httpClient?.close(force: true);
     _httpClient = null;

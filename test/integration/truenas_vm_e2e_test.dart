@@ -4,9 +4,14 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pooldeck/data/models/data_protection_dtos.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/data/repositories/data_protection_repository.dart';
 import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/network_and_automation_repository.dart';
+import 'package:pooldeck/data/repositories/sharing_and_pool_repository.dart';
+import 'package:pooldeck/data/repositories/system_ops_repository.dart';
 import 'package:pooldeck/data/services/apps/syncthing_rest_client.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
@@ -17,15 +22,18 @@ import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/guardrails/guardrail_evaluator.dart';
 import 'package:pooldeck/domain/models/config_backup_models.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
+import 'package:pooldeck/domain/models/smart_test_models.dart';
 import 'package:pooldeck/domain/use_cases/app_fingerprint_detector.dart';
 import 'package:pooldeck/domain/use_cases/catalog_schema_extractor.dart';
 import 'package:pooldeck/domain/use_cases/compose_adapter_and_linter.dart';
 import 'package:pooldeck/domain/use_cases/curated_apps_use_case.dart';
 import 'package:pooldeck/domain/use_cases/pool_wizard_use_case.dart';
 import 'package:pooldeck/domain/use_cases/share_space_use_case.dart';
+import 'package:pooldeck/domain/use_cases/smart_test_schedule_use_case.dart';
 import 'package:pooldeck/domain/use_cases/snapshot_time_machine_use_case.dart';
 import 'package:pooldeck/domain/use_cases/syncthing_peer_backup_use_case.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
+import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 
 /// Live end-to-end tests against a real TrueNAS 25.10.7 KVM virtual machine.
@@ -2406,6 +2414,467 @@ services:
       },
       skip: !liveEnabled || scenario != 'v0_6_app_center_and_files',
       timeout: const Timeout(Duration(seconds: 300)),
+    );
+  });
+
+  group('Live TrueNAS 25.10.7 VM - v0.7 to v1.2.1 Full Write & Read-Only Closure', () {
+    test(
+      'Verifies all fixed 25.10.7 write paths (ZFS Push replication, Rsync SSH, UPS composite driver, FTP TLS cert, SMB update, P-256 cert import, SMART lsblk -dnPo, incremental 2-min reporting, zero privatekey, version compat cache & READONLY_ADMIN)',
+      () async {
+        final tempVaultDir = await Directory.systemTemp.createTemp('pooldeck_v121_live_');
+        final configVault = LocalFileConfigVaultService(rootDirectory: tempVaultDir);
+        final rpc = TrueNasRpcClient();
+        final vault = InMemorySecureVaultService();
+        final repo = NasRepository(
+          rpcClient: rpc,
+          vaultService: vault,
+          endpointResolver: EndpointResolver(),
+          configVaultService: configVault,
+        );
+        final opsRepo = SystemOpsRepository(rpcClient: rpc, nasRepository: repo);
+        final protRepo = DataProtectionRepository(rpcClient: rpc, nasRepository: repo);
+        final shareRepo = SharingAndPoolRepository(rpcClient: rpc, nasRepository: repo);
+        final netRepo = NetworkAndAutomationRepository(rpcClient: rpc, nasRepository: repo);
+        final profile = makeProfile();
+
+        int? createdSnapTaskId;
+        int? createdReplBoundId;
+        int? createdReplUnboundId;
+        int? createdSshKeypairId;
+        int? createdSshCredId;
+        int? createdRsyncId;
+        int? createdAlertSvcId;
+        int? createdAcmeId;
+        int? createdCertId;
+        int? createdCronId;
+        int? createdRoUserId;
+
+        try {
+          await trustAndConnectWithPassword(repo, profile);
+
+          // 1. Live core.get_methods compatibility check (0 incompatible) + <50 KB cache hit!
+          final compat1 = ApiCompatibilityViewModel(rpcClient: rpc, nasRepository: repo);
+          addTearDown(compat1.dispose);
+          await compat1.inspectConnectedServer();
+          expect(compat1.summary.isInspected, isTrue);
+          expect(compat1.summary.fromCache, isFalse);
+          expect(compat1.summary.incompatibleWriteLocks, isEmpty);
+
+          final compat2 = ApiCompatibilityViewModel(rpcClient: rpc, nasRepository: repo);
+          addTearDown(compat2.dispose);
+          await compat2.inspectConnectedServer();
+          expect(compat2.summary.isInspected, isTrue);
+          expect(compat2.summary.fromCache, isTrue);
+
+          // 2. certificate.query select filter: ZERO privatekey over the wire!
+          final rawCerts = await rpc.call('certificate.query', const [
+            <dynamic>[],
+            {'select': SystemOpsRepository.kSafeCertificateSelectFields},
+          ]) as List;
+          expect(rawCerts, isNotEmpty);
+          for (final c in rawCerts.cast<Map>()) {
+            expect(c.containsKey('privatekey'), isFalse);
+          }
+          final certs = await opsRepo.fetchCertificates();
+          expect(certs, isNotEmpty);
+          final defaultCertId = certs.first.id;
+
+          // 3. Pure-Dart ECDSA P-256 X.509 cert (in Isolate) -> real certificate.create -> delete
+          final certName = 'pooldeck_v121_live_${DateTime.now().millisecondsSinceEpoch}';
+          await opsRepo.executeCreateSelfSignedCertificate(
+            name: certName,
+            commonName: 'pooldeck-v121-live.home.arpa',
+            sanList: const ['pooldeck-v121-live.home.arpa', '127.0.0.1'],
+            lifetimeDays: 365,
+          );
+          final afterCerts = await opsRepo.fetchCertificates();
+          final importedCert = afterCerts.firstWhere((c) => c.name == certName);
+          createdCertId = importedCert.id;
+          expect(importedCert.id, greaterThan(0));
+
+          // 4. UPS Master composite driver$model key (from live ups.driver_choices)
+          final origUps = await opsRepo.fetchUpsConfig();
+          final drivers = await opsRepo.fetchUpsDriverChoices();
+          expect(drivers, isNotEmpty);
+          final validDriverKey = drivers.keys.firstWhere(
+            (k) => k.contains(r'$'),
+            orElse: () => drivers.keys.first,
+          );
+          await opsRepo.executeUpdateUpsConfig(
+            payload: {
+              'mode': 'MASTER',
+              'identifier': origUps.identifier.isEmpty ? 'ups' : origUps.identifier,
+              'driver': validDriverKey,
+              'port': origUps.port.isEmpty ? 'auto' : origUps.port,
+            },
+            enableAndStartService: false,
+          );
+          final updatedUps = await opsRepo.fetchUpsConfig();
+          expect(updatedUps.driver, validDriverKey);
+
+          // 5. FTP TLS with real ssltls_certificate ID -> restore
+          final origFtp = await opsRepo.fetchFtpGlobalConfig();
+          await opsRepo.executeUpdateFtpGlobalConfig({
+            'port': origFtp.port,
+            'tls': true,
+            'ssltls_certificate': defaultCertId,
+          });
+          final updatedFtp = await opsRepo.fetchFtpGlobalConfig();
+          expect(updatedFtp.tls, isTrue);
+          expect(updatedFtp.sslTlsCertificateId, defaultCertId);
+          await opsRepo.executeUpdateFtpGlobalConfig({
+            'port': origFtp.port,
+            'tls': origFtp.tls,
+            'ssltls_certificate': origFtp.tls ? origFtp.sslTlsCertificateId : null,
+          });
+
+          // 6. SSH update (rootlogin stripped)
+          final origSsh = await opsRepo.fetchSshConfig();
+          await opsRepo.executeUpdateSshConfig({
+            'tcpport': origSsh.tcpPort,
+            'passwordauth': origSsh.passwordAuth,
+            'rootlogin': false,
+            'sftp_log_level': origSsh.sftpLogLevel,
+          });
+
+          // 7. Alert service create (nested attributes.type) -> delete
+          await opsRepo.executeSaveAlertService(
+            payload: {
+              'name': 'pooldeck_v121_mail_alert',
+              'type': 'Mail',
+              'level': 'WARNING',
+              'enabled': true,
+              'attributes': {'email': ''},
+            },
+          );
+          final alertSvcs = await opsRepo.fetchAlertServices();
+          final createdAlert = alertSvcs
+              .where((a) => a.name == 'pooldeck_v121_mail_alert')
+              .firstOrNull;
+          expect(createdAlert, isNotNull);
+          createdAlertSvcId = createdAlert!.id;
+
+          // 8. ACME DNS Authenticator create (nested attributes.authenticator) -> delete
+          final acmeName = 'pooldeck_v121_cf_${DateTime.now().millisecondsSinceEpoch}';
+          await opsRepo.executeSaveAcmeAuthenticator(
+            payload: {
+              'name': acmeName,
+              'authenticator': 'cloudflare',
+              'attributes': {'api_token': 'dummy-live-schema-check-token'},
+            },
+          );
+          final acmeList = await opsRepo.fetchAcmeAuthenticators();
+          final createdAcme = acmeList.firstWhere((a) => a.name == acmeName);
+          createdAcmeId = createdAcme.id;
+          expect(createdAcme.id, greaterThan(0));
+
+          // 9. ZFS Push Replication: (A) bound to periodic snapshot task (schedule omitted)
+          //    and (B) unbound with also_include_naming_schema
+          await protRepo.saveSnapshotTask(
+            payload: {
+              'dataset': 'tank/photos',
+              'recursive': true,
+              'lifetime_value': 7,
+              'lifetime_unit': 'DAY',
+              'naming_schema': 'auto-%Y-%m-%d_%H-%M',
+              'schedule': const CronScheduleDto(minute: '0', hour: '3').toJson(),
+              'enabled': true,
+            },
+          );
+          final snapTasks = await protRepo.fetchSnapshotTasks();
+          final createdSnapTask = snapTasks.last;
+          createdSnapTaskId = createdSnapTask.id;
+
+          await protRepo.saveReplicationTask(
+            payload: {
+              'name': 'pooldeck_v121_push_bound',
+              'direction': 'PUSH',
+              'transport': 'LOCAL',
+              'source_datasets': ['tank/photos'],
+              'target_dataset': 'backup/v121_bound_dest',
+              'recursive': true,
+              'auto': true,
+              'enabled': true,
+              'periodic_snapshot_tasks': [createdSnapTaskId],
+              // Intentionally pass schedule to verify normalizer strips it!
+              'schedule': const CronScheduleDto(minute: '0', hour: '4').toJson(),
+            },
+          );
+          await protRepo.saveReplicationTask(
+            payload: {
+              'name': 'pooldeck_v121_push_unbound',
+              'direction': 'PUSH',
+              'transport': 'LOCAL',
+              'source_datasets': ['tank/photos'],
+              'target_dataset': 'backup/v121_unbound_dest',
+              'recursive': true,
+              'auto': true,
+              'enabled': true,
+              'schedule': const CronScheduleDto(minute: '15', hour: '4').toJson(),
+            },
+          );
+          final repls = await protRepo.fetchReplicationTasks();
+          createdReplBoundId = repls
+              .firstWhere((r) => r.name == 'pooldeck_v121_push_bound')
+              .id;
+          createdReplUnboundId = repls
+              .firstWhere((r) => r.name == 'pooldeck_v121_push_unbound')
+              .id;
+
+          // 10. Rsync over SSH using TrueNAS Keychain SSH_CREDENTIALS (zero ssh_connect_mode)
+          final generatedKeypair = Map<String, dynamic>.from(
+            await rpc.call('keychaincredential.generate_ssh_key_pair') as Map,
+          );
+          final createdKeypair = Map<String, dynamic>.from(
+            await rpc.call('keychaincredential.create', [
+              {
+                'name': 'pooldeck_v121_keypair_${DateTime.now().millisecondsSinceEpoch}',
+                'type': 'SSH_KEY_PAIR',
+                'attributes': {
+                  'private_key': generatedKeypair['private_key'],
+                  'public_key': generatedKeypair['public_key'],
+                },
+              },
+            ]) as Map,
+          );
+          createdSshKeypairId = (createdKeypair['id'] as num).toInt();
+          final createdSshCred = Map<String, dynamic>.from(
+            await rpc.call('keychaincredential.create', [
+              {
+                'name': 'pooldeck_v121_sshcred_${DateTime.now().millisecondsSinceEpoch}',
+                'type': 'SSH_CREDENTIALS',
+                'attributes': {
+                  'host': '198.51.100.99',
+                  'port': 22,
+                  'username': 'root',
+                  'private_key': createdSshKeypairId,
+                  'remote_host_key':
+                      '198.51.100.99 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockTestHostKeyForSchemaValidation00000000',
+                },
+              },
+            ]) as Map,
+          );
+          createdSshCredId = (createdSshCred['id'] as num).toInt();
+
+          await protRepo.saveRsyncTask(
+            payload: {
+              'path': '/mnt/tank/photos',
+              'user': 'root',
+              'mode': 'SSH',
+              'direction': 'PUSH',
+              'ssh_credentials': createdSshCredId,
+              'remotepath': '/mnt/offsite/photos',
+              'schedule': const CronScheduleDto(minute: '30', hour: '4').toJson(),
+              'enabled': false,
+            },
+          );
+          final rsyncs = await protRepo.fetchRsyncTasks();
+          createdRsyncId = rsyncs
+              .where((r) => r.sshCredentialsId == createdSshCredId)
+              .last
+              .id;
+
+          // 11. SMB Share update (modern DEFAULT_SHARE payload, zero legacy abe/guestok)
+          final snap = await repo.fetchDashboardSnapshot();
+          final existingShare = snap.allSmbShares.firstOrNull;
+          if (existingShare != null) {
+            await shareRepo.updateSmbShare(
+              shareId: existingShare.id,
+              payload: {
+                'name': existingShare.name,
+                'path': existingShare.path,
+                'comment': existingShare.comment,
+                'enabled': existingShare.enabled,
+                'purpose': existingShare.purpose.isEmpty
+                    ? 'DEFAULT_SHARE'
+                    : existingShare.purpose,
+                'abe': existingShare.accessBasedShareEnumeration,
+                'browsable': existingShare.browsable,
+                'ro': existingShare.options['ro'] == true,
+              },
+            );
+          }
+
+          // 12. SMART `lsblk -dnPo` Cron Job create -> execute -> delete
+          const smartUc = SmartTestScheduleUseCase();
+          final smartPayload = smartUc.buildCronPayload(
+            mode: SmartTestMode.short,
+            scope: SmartTestTargetScope.allDisks,
+            schedule: smartUc.recommendSchedule(SmartTestMode.short),
+            customLabel: 'v121-live-check',
+            enabled: false,
+          );
+          await netRepo.saveCronJob(payload: smartPayload);
+          final crons = await netRepo.fetchCronJobs();
+          final smartCron = crons.firstWhere(
+            (c) => c.description.contains('v121-live-check'),
+          );
+          createdCronId = smartCron.id;
+          expect(smartCron.command, contains('lsblk -dnPo'));
+
+          // 13. Incremental 2-minute `reporting.get_data` payload MUST be < 40 KB!
+          final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+          final rawInc = await rpc.call('reporting.get_data', [
+            [
+              {'name': 'cpu'},
+              {'name': 'memory'},
+              {'name': 'arcsize'},
+            ],
+            {'start': nowSec - 120, 'end': nowSec, 'aggregate': false},
+          ]);
+          final incBytes = utf8.encode(jsonEncode(rawInc)).length;
+          expect(
+            incBytes,
+            lessThan(40 * 1024),
+            reason: '2-minute incremental reporting.get_data was $incBytes bytes',
+          );
+
+          // 14. Live incremental pulse fetch via NasRepository
+          final pulse = await repo.fetchLiveSystemPulse(
+            fallbackSystemInfo: snap.systemInfo,
+            incremental: true,
+          );
+          expect(pulse, isNotNull);
+
+          // 15. TrueNAS native READONLY_ADMIN end-to-end session verification
+          final roUsername = 'pd_ro_${DateTime.now().millisecondsSinceEpoch % 10000}';
+          const roPass = 'RoAuditPass2026!';
+          final groups = await rpc.call('group.query', [
+            [
+              ['name', '=', 'builtin_administrators'],
+            ],
+          ]) as List;
+          final roGroups = await rpc.call('group.query', [
+            [
+              ['roles', 'rin', 'READONLY_ADMIN'],
+            ],
+          ]) as List;
+          if (roGroups.isNotEmpty || groups.isNotEmpty) {
+            final primaryGid = ((roGroups.isNotEmpty ? roGroups.first : groups.first)
+                as Map)['id'];
+            final rawCreatedUser = await rpc.call('user.create', [
+              {
+                'username': roUsername,
+                'full_name': 'PoolDeck Live RO Audit',
+                'password': roPass,
+                'group': primaryGid,
+                'smb': false,
+                if (roGroups.isNotEmpty) 'groups': [primaryGid],
+              },
+            ]);
+            createdRoUserId = rawCreatedUser is Map
+                ? (rawCreatedUser['id'] as num).toInt()
+                : (rawCreatedUser as num).toInt();
+
+            if (roGroups.isNotEmpty) {
+              final roRpc = TrueNasRpcClient();
+              final roVault = InMemorySecureVaultService();
+              final roRepo = NasRepository(
+                rpcClient: roRpc,
+                vaultService: roVault,
+                endpointResolver: EndpointResolver(),
+              );
+              try {
+                final serverKey = TofuCertVerifier.serverKeyFor(
+                  profile.buildWebSocketUri(useRemote: false),
+                );
+                final fp = await vault.getPinnedFingerprint(serverKey);
+                if (fp != null) {
+                  await roRepo.trustCertificateFingerprint(
+                    wsUri: profile.buildWebSocketUri(useRemote: false),
+                    sha256Fingerprint: fp,
+                  );
+                }
+                await roRepo.connect(
+                  profile: profile.copyWith(id: 'live-ro-test'),
+                  username: roUsername,
+                  password: roPass,
+                  credentialMode: CredentialPersistenceMode.sessionOnly,
+                );
+                expect(roRepo.accessMode, SessionAccessMode.serverReadOnly);
+                final roSnap = await roRepo.fetchDashboardSnapshot();
+                expect(roSnap.pools, isNotEmpty);
+                final roOps = SystemOpsRepository(
+                  rpcClient: roRpc,
+                  nasRepository: roRepo,
+                );
+                final roCerts = await roOps.fetchCertificates();
+                expect(roCerts, isNotEmpty);
+              } finally {
+                await roRepo.disconnect();
+                await roRpc.dispose();
+              }
+            }
+          }
+        } finally {
+          // Best-effort cleanup of all temporary live-VM objects
+          if (createdReplBoundId != null) {
+            try {
+              await protRepo.deleteReplicationTask(createdReplBoundId);
+            } catch (_) {}
+          }
+          if (createdReplUnboundId != null) {
+            try {
+              await protRepo.deleteReplicationTask(createdReplUnboundId);
+            } catch (_) {}
+          }
+          if (createdSnapTaskId != null) {
+            try {
+              await protRepo.deleteSnapshotTask(createdSnapTaskId);
+            } catch (_) {}
+          }
+          if (createdRsyncId != null) {
+            try {
+              await protRepo.deleteRsyncTask(createdRsyncId);
+            } catch (_) {}
+          }
+          if (createdSshCredId != null) {
+            try {
+              await rpc.call('keychaincredential.delete', [createdSshCredId]);
+            } catch (_) {}
+          }
+          if (createdSshKeypairId != null) {
+            try {
+              await rpc.call('keychaincredential.delete', [createdSshKeypairId]);
+            } catch (_) {}
+          }
+          if (createdAlertSvcId != null) {
+            try {
+              await opsRepo.executeDeleteAlertService(createdAlertSvcId);
+            } catch (_) {}
+          }
+          if (createdAcmeId != null) {
+            try {
+              await opsRepo.executeDeleteAcmeAuthenticator(createdAcmeId);
+            } catch (_) {}
+          }
+          if (createdCertId != null) {
+            try {
+              await opsRepo.executeDeleteCertificate(certId: createdCertId);
+            } catch (_) {}
+          }
+          if (createdCronId != null) {
+            try {
+              await netRepo.deleteCronJob(createdCronId);
+            } catch (_) {}
+          }
+          if (createdRoUserId != null) {
+            try {
+              await rpc.call('user.delete', [
+                createdRoUserId,
+                {'delete_group': false},
+              ]);
+            } catch (_) {}
+          }
+          await repo.disconnect();
+          await rpc.dispose();
+          if (tempVaultDir.existsSync()) {
+            await tempVaultDir.delete(recursive: true);
+          }
+        }
+      },
+      skip: !liveEnabled || (scenario != 'all' && scenario != 'v1_2_1'),
+      timeout: const Timeout(Duration(seconds: 240)),
     );
   });
 }

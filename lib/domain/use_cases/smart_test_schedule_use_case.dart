@@ -57,29 +57,34 @@ class SmartTestScheduleUseCase {
       }
       final serialList = cleanSerials.join(' ');
       if (mode == SmartTestMode.conveyance) {
-        // Conveyance is ATA/SATA HDD-only; double-guard ROTA==1 && TRAN!=nvme.
-        // Column order NAME,ROTA,SERIAL,TRAN keeps $3==SERIAL stable even when
-        // TRAN is empty on VirtIO/HBA/SAS controllers.
+        // Conveyance is ATA/SATA HDD-only; use `lsblk -dnPo` key="value" pairs
+        // so empty SERIAL or empty TRAN columns NEVER cause awk field shifting.
         return 'for s in $serialList; do '
-            "d=\$(lsblk -dnpo NAME,ROTA,SERIAL,TRAN | awk -v s=\"\$s\" "
-            "'\$3==s && \$2==\"1\" && \$4!=\"nvme\"{print \$1; exit}'); "
+            'd=\$(lsblk -dnPo NAME,TYPE,ROTA,SERIAL,TRAN | awk -v s="\$s" '
+            '\'index(\$0,"SERIAL=\\"" s "\\"") && index(\$0,"ROTA=\\"1\\"") && '
+            '!index(\$0,"TRAN=\\"nvme\\"") && !index(\$0,"TRAN=\\"usb\\"") '
+            '{if (match(\$0,/NAME="[^"]+"/)) {print substr(\$0,RSTART+6,RLENGTH-7); exit}}\'); '
             '[ -n "\$d" ] && smartctl -t $cliMode "\$d" || true; done';
       }
       return 'for s in $serialList; do '
-          "d=\$(lsblk -dnpo NAME,SERIAL | awk -v s=\"\$s\" "
-          "'\$2==s{print \$1; exit}'); "
+          'd=\$(lsblk -dnPo NAME,SERIAL | awk -v s="\$s" '
+          '\'index(\$0,"SERIAL=\\"" s "\\"") '
+          '{if (match(\$0,/NAME="[^"]+"/)) {print substr(\$0,RSTART+6,RLENGTH-7); exit}}\'); '
           '[ -n "\$d" ] && smartctl -t $cliMode "\$d" || true; done';
     }
 
     if (scope == SmartTestTargetScope.allHddOnly ||
         mode == SmartTestMode.conveyance) {
-      return 'for d in \$(lsblk -dnpo NAME,TYPE,ROTA,TRAN | '
-          'awk \'\$2=="disk" && \$3=="1" && \$4!="nvme" && \$4!="usb"{print \$1}\'); '
+      return 'for d in \$(lsblk -dnPo NAME,TYPE,ROTA,TRAN | '
+          'awk \'index(\$0,"TYPE=\\"disk\\"") && index(\$0,"ROTA=\\"1\\"") && '
+          '!index(\$0,"TRAN=\\"nvme\\"") && !index(\$0,"TRAN=\\"usb\\"") '
+          '{if (match(\$0,/NAME="[^"]+"/)) print substr(\$0,RSTART+6,RLENGTH-7)}\'); '
           'do smartctl -t $cliMode "\$d" || true; done';
     }
 
-    return 'for d in \$(lsblk -dnpo NAME,TYPE,TRAN | '
-        'awk \'\$2=="disk" && \$3!="usb"{print \$1}\'); '
+    return 'for d in \$(lsblk -dnPo NAME,TYPE,TRAN | '
+        'awk \'index(\$0,"TYPE=\\"disk\\"") && !index(\$0,"TRAN=\\"usb\\"") '
+        '{if (match(\$0,/NAME="[^"]+"/)) print substr(\$0,RSTART+6,RLENGTH-7)}\'); '
         'do smartctl -t $cliMode "\$d" || true; done';
   }
 
@@ -189,6 +194,8 @@ class SmartTestScheduleUseCase {
           .where((s) => s.isNotEmpty)
           .toList(growable: false);
     } else if (job.command.contains(r'$3=="1"') ||
+        job.command.contains('ROTA=\\"1\\"') ||
+        job.command.contains('ROTA="1"') ||
         mode == SmartTestMode.conveyance) {
       scope = SmartTestTargetScope.allHddOnly;
     }

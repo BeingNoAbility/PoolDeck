@@ -1,5 +1,8 @@
 # PoolDeck Android R8 / ProGuard keep rules
 
+# Flutter Play Store deferred components are unused by PoolDeck.
+-dontwarn com.google.android.play.core.**
+
 # Keep PoolDeck Activity and platform channels
 -keep class io.github.pooldeck.pooldeck.** { *; }
 

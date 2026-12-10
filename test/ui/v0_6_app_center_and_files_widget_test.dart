@@ -458,9 +458,37 @@ x-casaos:
           tmpFile.path,
         );
         await tester.tap(find.byKey(const Key('upload_confirm_btn')));
-        await pumpAcrossLoopback(
-          tester,
-          () => find.byKey(const Key('file_browser_entry_v06_widget_upload.txt')).evaluate().isNotEmpty,
+        // Wait across loopback I/O for upload SnackBar + post-upload `_loadDir`
+        // WITHOUT letting FakeAsync `pumpAndSettle` starve the in-flight socket.
+        var sawUploadSnackBar = false;
+        for (var i = 0; i < 60; i++) {
+          await tester.pump(const Duration(milliseconds: 25));
+          if (find.textContaining('已上传').evaluate().isNotEmpty) {
+            sawUploadSnackBar = true;
+          }
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+          if (sawUploadSnackBar &&
+              find.byType(CircularProgressIndicator).evaluate().isEmpty) {
+            // Give `_loadDir` one extra loopback round-trip to settle cleanly.
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 50)),
+            );
+            await tester.pump();
+            if (find.byType(CircularProgressIndicator).evaluate().isEmpty) {
+              break;
+            }
+          }
+        }
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          find.byKey(const Key('file_browser_entry_v06_widget_upload.txt')),
+          200,
+          scrollable: find.descendant(
+            of: find.byType(CustomScrollView).last,
+            matching: find.byType(Scrollable),
+          ).first,
         );
         expect(find.byKey(const Key('file_browser_entry_v06_widget_upload.txt')), findsOneWidget);
 

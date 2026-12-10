@@ -406,7 +406,8 @@ class _ConfigVaultPageState extends State<ConfigVaultPage> {
         : record.filename;
 
     String? confirmedPath;
-    var usedNativeSavePicker = !Platform.environment.containsKey('FLUTTER_TEST');
+    var usedNativeSavePicker = !Platform.environment.containsKey('FLUTTER_TEST') &&
+        !WidgetsBinding.instance.runtimeType.toString().contains('Test');
     if (usedNativeSavePicker) {
       try {
         final location = await getSaveLocation(
@@ -546,7 +547,8 @@ class _ConfigVaultPageState extends State<ConfigVaultPage> {
       }
     } else {
       String? localPath;
-      var usedNativeOpenPicker = !Platform.environment.containsKey('FLUTTER_TEST');
+      var usedNativeOpenPicker = !Platform.environment.containsKey('FLUTTER_TEST') &&
+          !WidgetsBinding.instance.runtimeType.toString().contains('Test');
       if (usedNativeOpenPicker) {
         try {
           final pickedFile = await openFile(

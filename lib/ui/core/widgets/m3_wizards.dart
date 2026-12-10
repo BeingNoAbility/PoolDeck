@@ -390,15 +390,21 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
       title: l10n.timeMachineTitle(displayTitle),
       icon: Icons.history_rounded,
       onClose: _busy ? null : () => Navigator.of(context).pop(),
-      body: _loading
-          ? const Padding(
-              padding: EdgeInsets.symmetric(vertical: 36),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          : Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
+      bodySlivers: _loading
+          ? const [
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: 36),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              ),
+            ]
+          : [
+              SliverToBoxAdapter(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                 if (datasetProtected) ...[
                   Container(
                     key: const Key('tm_protected_readonly_notice'),
@@ -646,117 +652,124 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
                           l10n.timeMachineNoSnapshots,
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
-                      )
-                    else
-                      for (final snap in state.snapshots)
-                        Card(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          child: Padding(
-                            padding: const EdgeInsets.all(12),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                      ),
+                  ],
+                ),
+              ),
+              if (state != null && state.snapshots.isNotEmpty)
+                SliverList.builder(
+                  itemCount: state.snapshots.length,
+                  itemBuilder: (context, index) {
+                    final snap = state.snapshots[index];
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
                               children: [
-                                Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.bookmark_border_rounded,
-                                      size: 18,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Text(
-                                        snap.snapshotName,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                          fontFamily: 'monospace',
-                                          fontFamilyFallback:
-                                              kPoolDeckMonoFontFallback,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
+                                const Icon(
+                                  Icons.bookmark_border_rounded,
+                                  size: 18,
                                 ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  Localizations.localeOf(context).languageCode ==
-                                          'zh'
-                                      ? '${_formatCreatedAt(snap.createdAt)}  •  增量占用: ${PoolDeckFormatters.formatBytes(snap.usedBytes)}'
-                                      : '${_formatCreatedAt(snap.createdAt)}  •  Delta: ${PoolDeckFormatters.formatBytes(snap.usedBytes)}',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .labelSmall
-                                      ?.copyWith(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .onSurfaceVariant,
-                                      ),
-                                ),
-                                const SizedBox(height: 10),
-                                Wrap(
-                                  spacing: 8,
-                                  runSpacing: 8,
-                                  children: [
-                                    FilledButton.tonalIcon(
-                                      key: Key(
-                                        'tm_clone_btn_${snap.snapshotName}',
-                                      ),
-                                      onPressed: (_busy || !canSafeClone)
-                                          ? null
-                                          : () => _safeClone(snap),
-                                      icon: const Icon(
-                                        Icons.copy_all_rounded,
-                                        size: 16,
-                                      ),
-                                      label:
-                                          Text(l10n.timeMachineSafeCloneAction),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    snap.snapshotName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontFamily: 'monospace',
+                                      fontFamilyFallback:
+                                          kPoolDeckMonoFontFallback,
                                     ),
-                                    OutlinedButton.icon(
-                                      key: Key(
-                                        'tm_rollback_btn_${snap.snapshotName}',
-                                      ),
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor:
-                                            context.semanticColors.critical,
-                                      ),
-                                      onPressed: (_busy ||
-                                              !canMutatePolicyOrRollback)
-                                          ? null
-                                          : () => _rollback(snap),
-                                      icon: const Icon(
-                                        Icons.restore_rounded,
-                                        size: 16,
-                                      ),
-                                      label:
-                                          Text(l10n.timeMachineRollbackAction),
-                                    ),
-                                    OutlinedButton.icon(
-                                      key: Key(
-                                        'tm_delete_btn_${snap.snapshotName}',
-                                      ),
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor:
-                                            context.semanticColors.critical,
-                                      ),
-                                      onPressed: (_busy ||
-                                              !canMutatePolicyOrRollback)
-                                          ? null
-                                          : () => _deleteSnapshot(snap),
-                                      icon: const Icon(
-                                        Icons.delete_outline_rounded,
-                                        size: 16,
-                                      ),
-                                      label: Text(isZh ? '删除快照' : 'Delete'),
-                                    ),
-                                  ],
+                                  ),
                                 ),
                               ],
                             ),
-                          ),
+                            const SizedBox(height: 4),
+                            Text(
+                              Localizations.localeOf(context).languageCode ==
+                                      'zh'
+                                  ? '${_formatCreatedAt(snap.createdAt)}  •  增量占用: ${PoolDeckFormatters.formatBytes(snap.usedBytes)}'
+                                  : '${_formatCreatedAt(snap.createdAt)}  •  Delta: ${PoolDeckFormatters.formatBytes(snap.usedBytes)}',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .labelSmall
+                                  ?.copyWith(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                  ),
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                FilledButton.tonalIcon(
+                                  key: Key(
+                                    'tm_clone_btn_${snap.snapshotName}',
+                                  ),
+                                  onPressed: (_busy || !canSafeClone)
+                                      ? null
+                                      : () => _safeClone(snap),
+                                  icon: const Icon(
+                                    Icons.copy_all_rounded,
+                                    size: 16,
+                                  ),
+                                  label:
+                                      Text(l10n.timeMachineSafeCloneAction),
+                                ),
+                                OutlinedButton.icon(
+                                  key: Key(
+                                    'tm_rollback_btn_${snap.snapshotName}',
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor:
+                                        context.semanticColors.critical,
+                                  ),
+                                  onPressed: (_busy ||
+                                          !canMutatePolicyOrRollback)
+                                      ? null
+                                      : () => _rollback(snap),
+                                  icon: const Icon(
+                                    Icons.restore_rounded,
+                                    size: 16,
+                                  ),
+                                  label:
+                                      Text(l10n.timeMachineRollbackAction),
+                                ),
+                                OutlinedButton.icon(
+                                  key: Key(
+                                    'tm_delete_btn_${snap.snapshotName}',
+                                  ),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor:
+                                        context.semanticColors.critical,
+                                  ),
+                                  onPressed: (_busy ||
+                                          !canMutatePolicyOrRollback)
+                                      ? null
+                                      : () => _deleteSnapshot(snap),
+                                  icon: const Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: 16,
+                                  ),
+                                  label: Text(isZh ? '删除快照' : 'Delete'),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
-                  ],
+                      ),
+                    );
+                  },
                 ),
+            ],
       actions: [
         TextButton(
           onPressed: _busy ? null : () => Navigator.of(context).pop(),

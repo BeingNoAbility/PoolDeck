@@ -1,14 +1,18 @@
 import 'dart:convert';
 import 'dart:io';
 
-/// CLI contract checker that compares PoolDeck's required TrueNAS JSON-RPC 2.0
-/// method manifest against a captured TrueNAS release schema fixture.
+import 'package:pooldeck/domain/models/api_compatibility_models.dart';
+import 'package:pooldeck/domain/use_cases/api_compatibility_diff_use_case.dart';
+
+/// CLI contract & parameter-schema verifier that validates PoolDeck's required
+/// TrueNAS JSON-RPC 2.0 manifest AND every [kPoolDeckExpectedContracts]
+/// parameter/enum/type schema against a captured TrueNAS release fixture.
 ///
 /// Usage:
 ///   dart run tool/api_contract_test/check_contracts.dart \
-///     --fixture test/fixtures/truenas_25_10_live_schema.json
+///     --fixture test/fixtures/truenas_25_10_7_contracts_schema.json
 void main(List<String> args) {
-  String fixturePath = 'test/fixtures/truenas_25_10_live_schema.json';
+  String fixturePath = 'test/fixtures/truenas_25_10_7_contracts_schema.json';
   String manifestPath = 'tool/api_contract_test/required_methods.json';
 
   for (var i = 0; i < args.length; i++) {
@@ -38,6 +42,7 @@ void main(List<String> args) {
 
   final serverVersion = fixture['truenas_version']?.toString() ?? 'unknown';
   final availableMethods = <String>{};
+  Map<String, dynamic>? liveMethodSchemas;
   final rawMethods = fixture['methods'];
   if (rawMethods is List) {
     for (final entry in rawMethods) {
@@ -48,7 +53,8 @@ void main(List<String> args) {
       }
     }
   } else if (rawMethods is Map) {
-    availableMethods.addAll(rawMethods.keys.map((k) => k.toString()));
+    liveMethodSchemas = rawMethods.map((k, v) => MapEntry(k.toString(), v));
+    availableMethods.addAll(liveMethodSchemas.keys);
   }
 
   final requiredList = (manifest['required_methods'] as List<dynamic>)
@@ -71,8 +77,9 @@ void main(List<String> args) {
   }
 
   stdout.writeln(
-    'PoolDeck API Contract Check vs TrueNAS $serverVersion '
-    '(${requiredList.length} tracked methods)',
+    'PoolDeck API Contract & Schema Check vs TrueNAS $serverVersion '
+    '(${requiredList.length} manifest methods, '
+    '${kPoolDeckExpectedContracts.length} parameter contracts)',
   );
 
   if (missingOptional.isNotEmpty) {
@@ -88,6 +95,32 @@ void main(List<String> args) {
       '${missingRequired.join('\n  - ')}',
     );
     exit(1);
+  }
+
+  // Deep parameter / enum / type schema check when the fixture carries
+  // `core.get_methods` metadata objects (e.g. truenas_25_10_7_contracts_schema.json).
+  if (liveMethodSchemas != null && liveMethodSchemas.isNotEmpty) {
+    const diff = ApiCompatibilityDiffUseCase();
+    final summary = diff.evaluate(
+      serverVersion: serverVersion,
+      liveMethods: liveMethodSchemas,
+    );
+    final incompatible = summary.reports
+        .where((r) => r.severity == ApiCompatSeverity.incompatible)
+        .toList();
+    if (incompatible.isNotEmpty) {
+      stderr.writeln(
+        'FAIL: Breaking TrueNAS JSON-RPC parameter/schema incompatibilities detected:',
+      );
+      for (final report in incompatible) {
+        stderr.writeln('  - ${report.method}: ${report.reasons.join('; ')}');
+      }
+      exit(1);
+    }
+    stdout.writeln(
+      'PASS (Schema Diff): ${summary.compatibleCount}/${summary.totalTracked} '
+      'contracts compatible (${summary.noticeCount} optional notices, 0 incompatible).',
+    );
   }
 
   stdout.writeln('PASS: All required TrueNAS JSON-RPC 2.0 contracts satisfied.');

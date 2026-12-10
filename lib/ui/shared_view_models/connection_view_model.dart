@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/repositories/nas_repository.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
+import 'package:pooldeck/data/services/demo/in_memory_demo_rpc_transport.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
@@ -440,12 +441,14 @@ class ConnectionViewModel extends ChangeNotifier {
 
     try {
       _demoServer ??= EmbeddedDemoTrueNasServer();
-      await _demoServer!.start();
+      // Pure in-memory JSON-RPC transport: zero TCP port binding, 100%
+      // compliant with macOS Release App Sandbox and firewall restrictions.
+      final demoTransport = InMemoryDemoRpcTransport(_demoServer!);
       final demoProfile = NasServerProfile(
         id: 'pooldeck-demo-nas',
         name: 'Home TrueNAS (Demo)',
-        lanHost: '127.0.0.1',
-        lanPort: _demoServer!.port,
+        lanHost: 'demo.pooldeck.local',
+        lanPort: 443,
         useTls: false,
         isDemo: true,
         defaultReadOnly: readOnlyMode,
@@ -457,6 +460,7 @@ class ConnectionViewModel extends ChangeNotifier {
         password: _demoServer!.validPassword,
         deviceLabel: 'DemoSandbox',
         readOnlyMode: readOnlyMode,
+        customTransport: demoTransport,
       );
       _hasEstablishedSession = true;
       _isConnecting = false;

@@ -90,6 +90,22 @@ abstract interface class ConfigVaultService {
     required String serverId,
     required String appName,
   });
+
+  /// Loads a compact (<50 KB) cached `ApiCompatibilitySummary` JSON snapshot
+  /// keyed by `(serverId, serverVersion, contractFingerprint)` so subsequent
+  /// reconnects skip downloading the 4.6 MB `core.get_methods` schema.
+  Future<Map<String, dynamic>?> loadApiCompatCache({
+    required String serverId,
+    required String serverVersion,
+    required String contractFingerprint,
+  });
+
+  Future<void> saveApiCompatCache({
+    required String serverId,
+    required String serverVersion,
+    required String contractFingerprint,
+    required Map<String, dynamic> summaryJson,
+  });
 }
 
 /// File-backed Config Vault using pure `dart:io` + AES-256-GCM at-rest
@@ -368,6 +384,10 @@ class LocalFileConfigVaultService implements ConfigVaultService {
 
   Future<File> _customAppUrlsFile(String serverId) async => File(
         '${(await _serverDir(serverId)).path}${Platform.pathSeparator}custom_app_urls.json',
+      );
+
+  Future<File> _apiCompatCacheFile(String serverId) async => File(
+        '${(await _serverDir(serverId)).path}${Platform.pathSeparator}api_compat_cache.json',
       );
 
   Future<String> _computeBackupsIndexHmac(
@@ -741,6 +761,48 @@ class LocalFileConfigVaultService implements ConfigVaultService {
       const JsonEncoder.withIndent('  ').convert(map),
     );
   }
+
+  @override
+  Future<Map<String, dynamic>?> loadApiCompatCache({
+    required String serverId,
+    required String serverVersion,
+    required String contractFingerprint,
+  }) async {
+    final file = await _apiCompatCacheFile(serverId);
+    if (!file.existsSync()) return null;
+    try {
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is! Map) return null;
+      if (decoded['serverVersion']?.toString() != serverVersion) return null;
+      if (decoded['contractFingerprint']?.toString() != contractFingerprint) {
+        return null;
+      }
+      final summary = decoded['summary'];
+      if (summary is! Map) return null;
+      return Map<String, dynamic>.from(summary);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> saveApiCompatCache({
+    required String serverId,
+    required String serverVersion,
+    required String contractFingerprint,
+    required Map<String, dynamic> summaryJson,
+  }) async {
+    final payload = {
+      'serverVersion': serverVersion,
+      'contractFingerprint': contractFingerprint,
+      'cachedAt': DateTime.now().toIso8601String(),
+      'summary': summaryJson,
+    };
+    await _writePrivateString(
+      await _apiCompatCacheFile(serverId),
+      jsonEncode(payload),
+    );
+  }
 }
 
 /// Deterministic in-memory Config Vault for automated unit & widget tests.
@@ -750,6 +812,7 @@ class InMemoryConfigVaultService implements ConfigVaultService {
   final Map<String, List<ConfigAuditSnapshot>> _snapshots = {};
   final Map<String, Map<String, ConfigNoteEntry>> _notes = {};
   final Map<String, Map<String, String>> _customAppUrls = {};
+  final Map<String, Map<String, dynamic>> _apiCompatCaches = {};
 
   List<int>? readSavedBytes(String backupId) => _backupBytes[backupId];
 
@@ -891,5 +954,26 @@ class InMemoryConfigVaultService implements ConfigVaultService {
     required String appName,
   }) async {
     _customAppUrls[serverId]?.remove(appName);
+  }
+
+  @override
+  Future<Map<String, dynamic>?> loadApiCompatCache({
+    required String serverId,
+    required String serverVersion,
+    required String contractFingerprint,
+  }) async {
+    final cached = _apiCompatCaches['$serverId|$serverVersion|$contractFingerprint'];
+    return cached != null ? Map<String, dynamic>.from(cached) : null;
+  }
+
+  @override
+  Future<void> saveApiCompatCache({
+    required String serverId,
+    required String serverVersion,
+    required String contractFingerprint,
+    required Map<String, dynamic> summaryJson,
+  }) async {
+    _apiCompatCaches['$serverId|$serverVersion|$contractFingerprint'] =
+        Map<String, dynamic>.from(summaryJson);
   }
 }

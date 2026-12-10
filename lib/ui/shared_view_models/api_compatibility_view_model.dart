@@ -66,6 +66,10 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
 
   /// Lazily queries `core.get_methods` from the connected TrueNAS server and
   /// updates both UI compatibility badges and transport-layer write locks.
+  ///
+  /// Uses a lightweight (<50 KB) version-keyed cache stored in
+  /// [ConfigVaultService] so reconnects to the same TrueNAS version skip
+  /// re-downloading the 4.6 MB `core.get_methods` payload (0 B / 0 ms).
   Future<void> inspectConnectedServer({bool force = false}) async {
     if (!nasRepository.isConnected) return;
     if (_inspecting && !force) return;
@@ -82,6 +86,37 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
           version = v.toString().trim();
         }
       } catch (_) {}
+      if (gen != _sessionGeneration || _disposed) return;
+
+      final profile = nasRepository.activeProfile;
+      final contractFp =
+          computePoolDeckContractFingerprint(kPoolDeckExpectedContracts);
+      final canUseCache = !force && profile != null && !profile.isDemo;
+      if (canUseCache) {
+        try {
+          final cachedJson = await nasRepository.configVaultService
+              .loadApiCompatCache(
+            serverId: profile.id,
+            serverVersion: version,
+            contractFingerprint: contractFp,
+          );
+          if (gen != _sessionGeneration || _disposed) return;
+          if (cachedJson != null) {
+            final restored = ApiCompatibilitySummary.fromJson(
+              cachedJson,
+              fromCache: true,
+            );
+            if (restored.isInspected && restored.reports.isNotEmpty) {
+              _summary = restored;
+              rpcClient.setIncompatibleLocks(_summary.incompatibleWriteLocks);
+              return;
+            }
+          }
+        } catch (_) {
+          // Cache read failure falls through cleanly to live schema inspection.
+        }
+      }
+
       final raw = await rpcClient.call(
         'core.get_methods',
         const [null, 'WS'],
@@ -91,6 +126,18 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
       if (raw is Map) {
         final liveMap = raw.map((k, v) => MapEntry(k.toString(), v));
         _applyEvaluation(serverVersion: version, liveMethods: liveMap);
+        if (profile != null && !profile.isDemo && _summary.isInspected) {
+          try {
+            await nasRepository.configVaultService.saveApiCompatCache(
+              serverId: profile.id,
+              serverVersion: version,
+              contractFingerprint: contractFp,
+              summaryJson: _summary.toJson(),
+            );
+          } catch (_) {
+            // Best-effort cache persistence.
+          }
+        }
       } else {
         _summary = ApiCompatibilitySummary(
           serverVersion: version,

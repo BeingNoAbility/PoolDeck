@@ -5,6 +5,7 @@ import 'package:pooldeck/data/adapters/truenas_adapter.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
+import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
 import 'package:pooldeck/domain/models/domain_messages.dart';
 
 /// Adapter for TrueNAS 25.04 (Fangtooth) and 25.10 (Goldeye).
@@ -25,6 +26,8 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
   /// physical NIC identifiers) so 60s refreshes avoid repeating an extra RTT.
   Map<String, String>? _cachedGraphUnits;
   List<String>? _cachedPhysicalIfaces;
+  SystemMetricsPulseDto? _cachedPulseBaseline;
+  DateTime? _lastFullPulseAt;
 
   @override
   ServerCapabilities get capabilities => _capabilities;
@@ -1243,9 +1246,12 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
       return null;
     }
 
-    Future<List<Map<String, dynamic>>?> safeList(String method) async {
+    Future<List<Map<String, dynamic>>?> safeList(
+      String method, [
+      List<dynamic> params = const [],
+    ]) async {
       try {
-        final res = await rpcClient.call(method);
+        final res = await rpcClient.call(method, params);
         if (res is List) {
           return res
               .whereType<Map<dynamic, dynamic>>()
@@ -1258,7 +1264,27 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
 
     final results = await Future.wait<dynamic>([
       safeMap('system.general.config'),
-      safeList('certificate.query'),
+      safeList('certificate.query', const [
+        <dynamic>[],
+        {
+          'select': [
+            'id',
+            'name',
+            'common',
+            'SAN',
+            'san',
+            'from',
+            'until',
+            'issuer',
+            'organization',
+            'DN',
+            'acme',
+            'key_type',
+            'key_length',
+            'expired',
+          ],
+        },
+      ]),
       safeList('alertservice.query'),
       safeList('interface.query'),
       safeList('cronjob.query'),
@@ -1449,6 +1475,7 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
   @override
   Future<SystemMetricsPulseDto?> fetchSystemPulse({
     SystemInfoDto? systemInfo,
+    bool incremental = false,
   }) async {
     try {
       if (_cachedGraphUnits == null || _cachedPhysicalIfaces == null) {
@@ -1475,17 +1502,62 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
           {'name': 'interface', 'identifier': iface},
       ];
 
-      final raw = await rpcClient.call('reporting.get_data', [
+      final now = DateTime.now();
+      final useIncrementalWindow = incremental &&
+          _cachedPulseBaseline != null &&
+          _lastFullPulseAt != null &&
+          now.difference(_lastFullPulseAt!) < const Duration(minutes: 30);
+
+      Map<String, dynamic> queryOpts;
+      if (useIncrementalWindow) {
+        final nowSec = now.millisecondsSinceEpoch ~/ 1000;
+        queryOpts = {
+          'start': nowSec - 120,
+          'end': nowSec,
+          'aggregate': false,
+        };
+      } else {
+        queryOpts = const {'unit': 'HOUR', 'page': 1, 'aggregate': false};
+      }
+
+      dynamic raw = await rpcClient.call('reporting.get_data', [
         requestedGraphs,
-        {'unit': 'HOUR', 'page': 1, 'aggregate': false},
+        queryOpts,
       ]);
+
       if (raw is List) {
-        return SystemMetricsPulseDto.fromReportingData(
+        final parsed = SystemMetricsPulseDto.fromReportingData(
           raw,
           loadAvg: systemInfo?.loadAvg ?? const [],
           physMemBytes: systemInfo?.physMemBytes ?? 0,
           graphUnits: _cachedGraphUnits ?? const {},
         );
+        if (useIncrementalWindow && parsed.hasLiveCharts) {
+          final merged = _cachedPulseBaseline!.mergeIncremental(parsed);
+          _cachedPulseBaseline = merged;
+          return merged;
+        }
+        if (useIncrementalWindow && !parsed.hasLiveCharts) {
+          // Fallback to standard 1-hour query if a server's clock drifted outside [now-120, now].
+          raw = await rpcClient.call('reporting.get_data', [
+            requestedGraphs,
+            const {'unit': 'HOUR', 'page': 1, 'aggregate': false},
+          ]);
+          if (raw is List) {
+            final full = SystemMetricsPulseDto.fromReportingData(
+              raw,
+              loadAvg: systemInfo?.loadAvg ?? const [],
+              physMemBytes: systemInfo?.physMemBytes ?? 0,
+              graphUnits: _cachedGraphUnits ?? const {},
+            );
+            _cachedPulseBaseline = full;
+            _lastFullPulseAt = now;
+            return full;
+          }
+        }
+        _cachedPulseBaseline = parsed;
+        _lastFullPulseAt = now;
+        return parsed;
       }
     } catch (_) {
       // Graceful fallback to loadAvg-only pulse if reporting is unavailable.
@@ -1536,7 +1608,7 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
     int limit = 250,
   }) async {
     final normalized = path.trim();
-    if (!normalized.startsWith('/mnt/') || normalized.contains('..')) {
+    if (!DatasetWritePolicy.isSafeMntPath(normalized)) {
       throw TrueNasRpcException(
         method: 'filesystem.listdir',
         error: const JsonRpcError(
@@ -1839,7 +1911,7 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
   @override
   Future<FileStatDto> statPath(String path) async {
     final normalized = path.trim();
-    if (!normalized.startsWith('/mnt/') || normalized.contains('..')) {
+    if (!DatasetWritePolicy.isSafeMntPath(normalized)) {
       throw TrueNasRpcException(
         method: 'filesystem.stat',
         error: const JsonRpcError(
@@ -1860,7 +1932,7 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
   @override
   Future<void> mkdirPath(String path) async {
     final normalized = path.trim();
-    if (!normalized.startsWith('/mnt/') || normalized.contains('..')) {
+    if (!DatasetWritePolicy.isSafeMntPath(normalized)) {
       throw TrueNasRpcException(
         method: 'filesystem.mkdir',
         error: const JsonRpcError(
@@ -1885,7 +1957,7 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
     required String filename,
   }) async {
     final normalized = path.trim();
-    if (!normalized.startsWith('/mnt/') || normalized.contains('..')) {
+    if (!DatasetWritePolicy.isSafeMntPath(normalized)) {
       throw TrueNasRpcException(
         method: 'core.download',
         error: const JsonRpcError(

@@ -827,57 +827,70 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                 ),
               ),
               Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
-                  children: [
+                child: CustomScrollView(
+                  slivers: [
                     if (isTreeMode) ...[
-                      for (final root in datasetTree.userRoots)
-                        buildDesktopTreeNode(root),
-                      if (datasetTree.systemRoots.isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        PoolDeckCollapsibleCard(
-                          headerKey: const Key('dataset_tree_system_group'),
-                          title: isZh
-                              ? '系统内部数据集 (${datasetTree.systemRoots.fold<int>(datasetTree.systemRoots.length, (s, n) => s + n.totalDescendantCount)})'
-                              : 'System Internal Datasets (${datasetTree.systemRoots.fold<int>(datasetTree.systemRoots.length, (s, n) => s + n.totalDescendantCount)})',
-                          summaryText: isZh
-                              ? 'ix-apps / .system（只读保护，防误操作）'
-                              : 'ix-apps / .system (read-only protected)',
-                          leadingIcon: Icons.shield_outlined,
-                          accentColor: colors.protected,
-                          expanded: _expandSystemGroup,
-                          onExpansionChanged: (v) =>
-                              setState(() => _expandSystemGroup = v),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              for (final sys in datasetTree.systemRoots)
-                                buildDesktopTreeNode(sys, depth: 1),
-                            ],
-                          ),
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
+                        sliver: SliverList.builder(
+                          itemCount: datasetTree.userRoots.length,
+                          itemBuilder: (_, index) =>
+                              buildDesktopTreeNode(datasetTree.userRoots[index]),
                         ),
-                      ],
-                    ] else
-                      for (final item in items) ...[
-                      Builder(
-                        builder: (context) {
-                          final space = item.backingDataset;
-                          final share = item.focusedShare ?? space.smbShare;
-                          final isSelected =
-                              selectedItem?.itemKey == item.itemKey;
-                          return Padding(
-                            padding: EdgeInsets.only(
-                              left: _showAllTree
-                                  ? ((space.dataset.nestingDepth - 1)
-                                          .clamp(0, 4) *
-                                      12.0)
-                                  : 0,
-                              bottom: 10,
+                      ),
+                      if (datasetTree.systemRoots.isNotEmpty)
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
+                          sliver: SliverToBoxAdapter(
+                            child: PoolDeckCollapsibleCard(
+                              headerKey: const Key('dataset_tree_system_group'),
+                              title: isZh
+                                  ? '系统内部数据集 (${datasetTree.systemRoots.fold<int>(datasetTree.systemRoots.length, (s, n) => s + n.totalDescendantCount)})'
+                                  : 'System Internal Datasets (${datasetTree.systemRoots.fold<int>(datasetTree.systemRoots.length, (s, n) => s + n.totalDescendantCount)})',
+                              summaryText: isZh
+                                  ? 'ix-apps / .system（只读保护，防误操作）'
+                                  : 'ix-apps / .system (read-only protected)',
+                              leadingIcon: Icons.shield_outlined,
+                              accentColor: colors.protected,
+                              expanded: _expandSystemGroup,
+                              onExpansionChanged: (v) =>
+                                  setState(() => _expandSystemGroup = v),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  for (final sys in datasetTree.systemRoots)
+                                    buildDesktopTreeNode(sys, depth: 1),
+                                ],
+                              ),
                             ),
-                            child: Card(
-                              key: item.isSubdirectoryShare
-                                  ? Key(
-                                      'desktop_subdir_space_tile_${item.focusedShare!.name}',
+                          ),
+                        )
+                      else
+                        const SliverToBoxAdapter(child: SizedBox(height: 20)),
+                    ] else
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
+                        sliver: SliverList.builder(
+                          itemCount: items.length,
+                          itemBuilder: (context, index) {
+                            final item = items[index];
+                            final space = item.backingDataset;
+                            final share = item.focusedShare ?? space.smbShare;
+                            final isSelected =
+                                selectedItem?.itemKey == item.itemKey;
+                            return Padding(
+                              padding: EdgeInsets.only(
+                                left: _showAllTree
+                                    ? ((space.dataset.nestingDepth - 1)
+                                            .clamp(0, 4) *
+                                        12.0)
+                                    : 0,
+                                bottom: 10,
+                              ),
+                              child: Card(
+                                key: item.isSubdirectoryShare
+                                    ? Key(
+                                        'desktop_subdir_space_tile_${item.focusedShare!.name}',
                                     )
                                   : null,
                               margin: EdgeInsets.zero,
@@ -1004,9 +1017,9 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                               ),
                             ),
                           );
-                        },
+                          },
+                        ),
                       ),
-                    ],
                   ],
                 ),
               ),
