@@ -12,6 +12,11 @@ enum ApiCompatSeverity {
   /// newer TrueNAS releases such as `virt.instance.query` on 27+).
   notice,
 
+  /// Omitted from `core.get_methods` solely because the connected TrueNAS
+  /// account lacks RBAC write roles (e.g., `READONLY_ADMIN`), NOT because the
+  /// server version dropped or broke the method. Never triggers API-drift locks.
+  rbacRestricted,
+
   /// Breaking incompatibility (method removed, new required input parameter
   /// without default not supplied by PoolDeck, sent parameter removed, or
   /// incompatible parameter type / enum removal). Write methods are locked!
@@ -113,6 +118,7 @@ class ApiCompatibilitySummary {
     this.totalServerMethods = 0,
     this.reports = const [],
     this.isInspected = false,
+    this.isRbacFiltered = false,
     this.fromCache = false,
     this.inspectionError,
   });
@@ -122,6 +128,10 @@ class ApiCompatibilitySummary {
   final int totalServerMethods;
   final List<ApiMethodCompatReport> reports;
   final bool isInspected;
+
+  /// True when `core.get_methods` was queried under a non-`FULL_ADMIN` account
+  /// (e.g. `READONLY_ADMIN`), so TrueNAS intentionally omitted write methods.
+  final bool isRbacFiltered;
   final bool fromCache;
   final String? inspectionError;
 
@@ -130,6 +140,7 @@ class ApiCompatibilitySummary {
         if (inspectedAt != null) 'inspectedAt': inspectedAt!.toIso8601String(),
         'totalServerMethods': totalServerMethods,
         'isInspected': isInspected,
+        'isRbacFiltered': isRbacFiltered,
         'reports': reports.map((r) => r.toJson()).toList(),
       };
 
@@ -144,6 +155,7 @@ class ApiCompatibilitySummary {
           : null,
       totalServerMethods: (json['totalServerMethods'] as num?)?.toInt() ?? 0,
       isInspected: json['isInspected'] == true,
+      isRbacFiltered: json['isRbacFiltered'] == true,
       fromCache: fromCache,
       reports: (json['reports'] is List)
           ? (json['reports'] as List)
@@ -163,6 +175,9 @@ class ApiCompatibilitySummary {
       reports.where((r) => r.severity == ApiCompatSeverity.compatible).length;
   int get noticeCount =>
       reports.where((r) => r.severity == ApiCompatSeverity.notice).length;
+  int get rbacRestrictedCount => reports
+      .where((r) => r.severity == ApiCompatSeverity.rbacRestricted)
+      .length;
   int get incompatibleCount =>
       reports.where((r) => r.severity == ApiCompatSeverity.incompatible).length;
 
@@ -199,11 +214,13 @@ class ApiCompatibilitySummary {
 
 /// Deterministic contract registry signature used to auto-invalidate cached
 /// per-server `ApiCompatibilitySummary` snapshots whenever PoolDeck updates
-/// its expected TrueNAS RPC contracts.
+/// its expected TrueNAS RPC contracts or when switching between `FULL_ADMIN`
+/// and RBAC-restricted (`READONLY_ADMIN`) accounts.
 String computePoolDeckContractFingerprint([
   List<ExpectedRpcContract> contracts = kPoolDeckExpectedContracts,
+  String rbacScope = 'full_admin',
 ]) {
-  final buf = StringBuffer('v1|${contracts.length}|');
+  final buf = StringBuffer('v2|$rbacScope|${contracts.length}|');
   for (final c in contracts) {
     buf
       ..write(c.method)
@@ -213,13 +230,13 @@ String computePoolDeckContractFingerprint([
       ..write(c.sentPayloadKeys.keys.join(','))
       ..write(';');
   }
-  // Compact FNV-1a 64-bit style hex digest (deterministic across platforms).
+  // Compact FNV-1a style hex digest (deterministic across platforms).
   var hash = 0x811c9dc5;
   for (final code in buf.toString().codeUnits) {
     hash ^= code;
     hash = (hash * 0x01000193) & 0xffffffff;
   }
-  return '${contracts.length}-${hash.toRadixString(16).padLeft(8, '0')}';
+  return 'v2-$rbacScope-${contracts.length}-${hash.toRadixString(16).padLeft(8, '0')}';
 }
 
 /// Core built-in expected contract registry covering PoolDeck's key read & write

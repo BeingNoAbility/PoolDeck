@@ -200,12 +200,27 @@ class ReadOnlyModePill extends StatelessWidget {
     }
 
     final isServerRo = mode == SessionAccessMode.serverReadOnly;
-    final badgeText =
-        isServerRo ? l10n.readOnlyBadgeServer : l10n.readOnlyBadgeClient;
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final badgeText = compact
+        ? (isZh
+            ? (isServerRo ? '只读账号' : '只读')
+            : 'Read-Only')
+        : (isServerRo ? l10n.readOnlyBadgeServer : l10n.readOnlyBadgeClient);
 
     return ActionChip(
       key: const Key('readonly_status_pill'),
-      avatar: Icon(Icons.lock_outline_rounded, size: 16, color: protectedColor),
+      visualDensity: compact ? VisualDensity.compact : VisualDensity.standard,
+      padding: compact
+          ? const EdgeInsets.symmetric(horizontal: 4, vertical: 0)
+          : null,
+      labelPadding: compact
+          ? const EdgeInsets.only(left: 2, right: 4)
+          : null,
+      avatar: Icon(
+        Icons.lock_outline_rounded,
+        size: compact ? 14 : 16,
+        color: protectedColor,
+      ),
       backgroundColor: protectedColor.withValues(alpha: 0.12),
       side: BorderSide(color: protectedColor.withValues(alpha: 0.45)),
       label: Text(
@@ -213,7 +228,7 @@ class ReadOnlyModePill extends StatelessWidget {
         style: TextStyle(
           color: protectedColor,
           fontWeight: FontWeight.w700,
-          fontSize: 12,
+          fontSize: compact ? 11.5 : 12,
         ),
       ),
       onPressed: isServerRo ? null : () => _confirmToggle(context, conn),

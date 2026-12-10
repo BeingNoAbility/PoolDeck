@@ -173,12 +173,16 @@ class _ApiCompatibilityMatrixCardState
                 ? (isZh
                     ? '已锁定 ${summary.incompatibleCount} 项'
                     : '${summary.incompatibleCount} Locked')
-                : (isZh ? '全部兼容' : 'Compatible')));
+                : (summary.isRbacFiltered && summary.rbacRestrictedCount > 0
+                    ? (isZh ? '可读接口兼容' : 'RO Scope OK')
+                    : (isZh ? '全部兼容' : 'Compatible'))));
 
     final filtered = summary.reports.where((r) {
       switch (_filter) {
         case 'locked':
           return r.severity == ApiCompatSeverity.incompatible;
+        case 'rbac':
+          return r.severity == ApiCompatSeverity.rbacRestricted;
         case 'notice':
           return r.severity == ApiCompatSeverity.notice;
         case 'compatible':
@@ -188,25 +192,66 @@ class _ApiCompatibilityMatrixCardState
       }
     }).toList(growable: false);
 
+    final summaryLine = summary.isInspected
+        ? (summary.isRbacFiltered && summary.rbacRestrictedCount > 0
+            ? (isZh
+                ? '${summary.serverVersion} · 可读接口兼容 ${summary.compatibleCount} / 权限未开放 ${summary.rbacRestrictedCount} / 不兼容 ${summary.incompatibleCount}（受只读账号权限限制，非 API 不兼容）'
+                : '${summary.serverVersion} · ${summary.compatibleCount} OK / ${summary.rbacRestrictedCount} RBAC-hidden / ${summary.incompatibleCount} Locked (read-only account scope)')
+            : (isZh
+                ? '${summary.serverVersion} · 兼容 ${summary.compatibleCount} / 提醒 ${summary.noticeCount} / 已加锁 ${summary.incompatibleCount}（纯本地零外网）'
+                : '${summary.serverVersion} · ${summary.compatibleCount} OK / ${summary.noticeCount} Notice / ${summary.incompatibleCount} Locked (100% local)'))
+        : (isZh
+            ? '连接后自动对比本机实时 JSON Schema，遇破坏性变更自动置灰加锁防误写'
+            : 'Introspects your connected TrueNAS JSON Schema locally and auto-locks breaking write RPCs');
+
     return PoolDeckCollapsibleCard(
       headerKey: const Key('api_compat_matrix_card_header'),
       leadingIcon: Icons.rule_folder_outlined,
       title: isZh
           ? '本机 API 版本兼容性自检 (core.get_methods)'
           : 'Live TrueNAS API Compatibility Matrix',
-      summaryText: summary.isInspected
-          ? (isZh
-              ? '${summary.serverVersion} · 兼容 ${summary.compatibleCount} / 提醒 ${summary.noticeCount} / 已加锁 ${summary.incompatibleCount}（纯本地零外网）'
-              : '${summary.serverVersion} · ${summary.compatibleCount} OK / ${summary.noticeCount} Notice / ${summary.incompatibleCount} Locked (100% local)')
-          : (isZh
-              ? '连接后自动对比本机实时 JSON Schema，遇破坏性变更自动置灰加锁防误写'
-              : 'Introspects your connected TrueNAS JSON Schema locally and auto-locks breaking write RPCs'),
+      summaryText: summaryLine,
       accentColor: badgeColor,
       initiallyExpanded: summary.incompatibleCount > 0,
       trailingBadge: SoftBadgePill(label: badgeText, color: badgeColor),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (summary.isInspected &&
+              summary.isRbacFiltered &&
+              summary.rbacRestrictedCount > 0) ...[
+            Container(
+              key: const Key('api_compat_rbac_notice_banner'),
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: colors.protected.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: colors.protected.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.admin_panel_settings_outlined,
+                    size: 18,
+                    color: colors.protected,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      isZh
+                          ? '当前使用的是只读/受限权限账号，TrueNAS 的 core.get_methods 会按权限隐藏写接口。下方标为「权限未开放」的接口并非与 ${summary.serverVersion} 不兼容，仅受当前账号只读权限限制；切换完整管理员登录即可校验全部写接口。'
+                          : 'Connected with a read-only / restricted TrueNAS account: core.get_methods omits write RPCs by RBAC policy. Items marked "RBAC" are NOT incompatible with ${summary.serverVersion}; sign in as Full Admin to audit write schemas.',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -237,6 +282,17 @@ class _ApiCompatibilityMatrixCardState
                     selected: _filter == 'locked',
                     onSelected: (_) => setState(() => _filter = 'locked'),
                   ),
+                  if (summary.rbacRestrictedCount > 0)
+                    ChoiceChip(
+                      key: const Key('api_compat_filter_rbac'),
+                      label: Text(
+                        isZh
+                            ? '权限未开放 (${summary.rbacRestrictedCount})'
+                            : 'RBAC (${summary.rbacRestrictedCount})',
+                      ),
+                      selected: _filter == 'rbac',
+                      onSelected: (_) => setState(() => _filter = 'rbac'),
+                    ),
                   ChoiceChip(
                     label: Text(
                       isZh
@@ -291,11 +347,14 @@ class _ApiCompatibilityMatrixCardState
               final c = switch (r.severity) {
                 ApiCompatSeverity.compatible => colors.healthy,
                 ApiCompatSeverity.notice => colors.attention,
+                ApiCompatSeverity.rbacRestricted => colors.protected,
                 ApiCompatSeverity.incompatible => colors.critical,
               };
               final icon = switch (r.severity) {
                 ApiCompatSeverity.compatible => Icons.check_circle_outline_rounded,
                 ApiCompatSeverity.notice => Icons.info_outline_rounded,
+                ApiCompatSeverity.rbacRestricted =>
+                  Icons.admin_panel_settings_outlined,
                 ApiCompatSeverity.incompatible => Icons.lock_rounded,
               };
               return Container(
@@ -335,7 +394,9 @@ class _ApiCompatibilityMatrixCardState
                     if (r.reasons.isNotEmpty) ...[
                       const SizedBox(height: 4),
                       Text(
-                        r.reasons.join(' · '),
+                        (r.severity == ApiCompatSeverity.rbacRestricted && isZh)
+                            ? '受当前只读/受限账号权限隐藏（非 ${summary.serverVersion} 版本 API 不兼容）'
+                            : r.reasons.join(' · '),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: c,
                           fontSize: 11.5,

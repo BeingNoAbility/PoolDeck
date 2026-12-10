@@ -35,59 +35,66 @@ class MobileShell extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        titleSpacing: 16,
+        titleSpacing: 12,
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Container(height: 1, color: colors.cardBorder),
         ),
-        title: Row(
-          children: [
-            Flexible(
-              child: InkWell(
-                key: const Key('mobile_server_switcher_btn'),
-                borderRadius: BorderRadius.circular(10),
-                onTap: () => ServerSwitcherSheet.show(context),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 4,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const PoolDeckLogo(size: 30),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          conn.activeProfile?.name ?? l10n.appTitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 15.5,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.2,
+        title: LayoutBuilder(
+          builder: (ctx, constraints) {
+            final showEndpointBadge =
+                conn.activeEndpoint != null && constraints.maxWidth >= 156;
+            return Row(
+              children: [
+                Flexible(
+                  child: InkWell(
+                    key: const Key('mobile_server_switcher_btn'),
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () => ServerSwitcherSheet.show(ctx),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 4,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const PoolDeckLogo(size: 30),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              conn.activeProfile?.name ?? l10n.appTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.2,
+                              ),
+                            ),
                           ),
-                        ),
+                          const SizedBox(width: 2),
+                          Icon(
+                            Icons.keyboard_arrow_down_rounded,
+                            size: 18,
+                            color:
+                                Theme.of(ctx).colorScheme.onSurfaceVariant,
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 2),
-                      Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        size: 18,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-            ),
-            if (conn.activeEndpoint != null) ...[
-              const SizedBox(width: 6),
-              ConnectionBadgePill(
-                endpointType: conn.activeEndpoint!.type,
-                compact: true,
-              ),
-            ],
-          ],
+                if (showEndpointBadge) ...[
+                  const SizedBox(width: 6),
+                  ConnectionBadgePill(
+                    endpointType: conn.activeEndpoint!.type,
+                    compact: true,
+                  ),
+                ],
+              ],
+            );
+          },
         ),
         actions: [
           const Padding(

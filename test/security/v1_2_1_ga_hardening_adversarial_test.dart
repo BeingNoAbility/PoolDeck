@@ -13,6 +13,7 @@ import 'package:pooldeck/data/repositories/data_protection_repository.dart';
 import 'package:pooldeck/data/repositories/nas_repository.dart';
 import 'package:pooldeck/data/repositories/network_and_automation_repository.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
+import 'package:pooldeck/data/repositories/virtualization_repository.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/data/services/demo/in_memory_demo_rpc_transport.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
@@ -24,11 +25,17 @@ import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
 import 'package:pooldeck/data/services/transport/truenas_job_runner.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
+import 'package:pooldeck/domain/models/api_compatibility_models.dart';
 import 'package:pooldeck/domain/models/smart_test_models.dart';
 import 'package:pooldeck/domain/security/x509_self_signed_generator.dart';
+import 'package:pooldeck/domain/use_cases/api_compatibility_diff_use_case.dart';
 import 'package:pooldeck/domain/use_cases/compose_adapter_and_linter.dart';
 import 'package:pooldeck/domain/use_cases/smart_test_schedule_use_case.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
+import 'package:provider/provider.dart';
 
 class _LoopbackHttpOverrides extends HttpOverrides {}
 
@@ -1068,6 +1075,213 @@ services:
         isLikelyTrueNas: true,
       );
       expect(smb443.recommendedUseTls, isTrue);
+    });
+  });
+
+  group('v1.2.2 Live TrueNAS READONLY_ADMIN & UX Regression Gates', () {
+    test('RBAC-filtered core.get_methods (READONLY_ADMIN) marks omitted write RPCs rbacRestricted with ZERO false incompatible locks', () {
+      const diff = ApiCompatibilityDiffUseCase();
+      // Simulate TrueNAS 25.10.8 READONLY_ADMIN core.get_methods: ONLY read RPCs exposed.
+      final roLiveMethods = <String, dynamic>{
+        'pool.query': {'roles': ['POOL_READ', 'READONLY_ADMIN'], 'accepts': []},
+        'disk.query': {'roles': ['DISK_READ', 'READONLY_ADMIN'], 'accepts': []},
+        'certificate.query': {'roles': ['CERTIFICATE_READ', 'READONLY_ADMIN'], 'accepts': []},
+        'virt.instance.query': {'roles': ['VIRT_INSTANCE_READ', 'READONLY_ADMIN'], 'accepts': []},
+      };
+
+      final summary = diff.evaluate(
+        serverVersion: 'TrueNAS-25.10.8',
+        liveMethods: roLiveMethods,
+        callerIsFullAdmin: false,
+      );
+
+      expect(summary.isInspected, isTrue);
+      expect(summary.isRbacFiltered, isTrue);
+      expect(summary.incompatibleCount, 0);
+      expect(summary.hasIncompatibleLocks, isFalse);
+      expect(summary.incompatibleWriteLocks, isEmpty);
+      expect(summary.compatibleCount, 4);
+      expect(
+        summary.rbacRestrictedCount,
+        kPoolDeckExpectedContracts.where((c) => c.isWrite).length,
+      );
+    });
+
+    test('RBAC-restricted session STILL flags genuine breaking drift on exposed methods or missing required read methods', () {
+      const diff = ApiCompatibilityDiffUseCase();
+      // pool.query is missing (required read!) AND sharing.smb.create is exposed
+      // (e.g. SHARING_ADMIN) with a brand-new required param without default.
+      final partialLiveMethods = <String, dynamic>{
+        'disk.query': {'roles': ['DISK_READ'], 'accepts': []},
+        'vm.query': {'roles': ['VM_READ'], 'accepts': []},
+        'sharing.smb.create': {
+          'roles': ['SHARING_SMB_WRITE'],
+          'accepts': [
+            {
+              'type': 'object',
+              'required': ['name', 'path', 'mandatory_v28_token'],
+              'properties': {
+                'name': {'type': 'string'},
+                'path': {'type': 'string'},
+                'mandatory_v28_token': {'type': 'string'},
+              },
+            },
+          ],
+        },
+      };
+
+      final summary = diff.evaluate(
+        serverVersion: 'TrueNAS-28.0',
+        liveMethods: partialLiveMethods,
+        callerIsFullAdmin: false,
+      );
+
+      expect(summary.isRbacFiltered, isTrue);
+      expect(summary.reportFor('pool.query')?.severity, ApiCompatSeverity.incompatible);
+      expect(summary.reportFor('sharing.smb.create')?.severity, ApiCompatSeverity.incompatible);
+      expect(summary.isMethodLocked('sharing.smb.create'), isTrue);
+      // Unexposed write RPCs remain rbacRestricted, NOT incompatible!
+      expect(summary.reportFor('pool.create')?.severity, ApiCompatSeverity.rbacRestricted);
+      expect(summary.isMethodLocked('pool.create'), isFalse);
+    });
+
+    test('API compat cache fingerprint strictly isolates full_admin vs rbac_restricted scopes', () {
+      final fpFull = computePoolDeckContractFingerprint(
+        kPoolDeckExpectedContracts,
+        'full_admin',
+      );
+      final fpRo = computePoolDeckContractFingerprint(
+        kPoolDeckExpectedContracts,
+        'rbac_restricted',
+      );
+      expect(fpFull, isNot(equals(fpRo)));
+      expect(fpFull, startsWith('v2-full_admin-'));
+      expect(fpRo, startsWith('v2-rbac_restricted-'));
+    });
+
+    test('VirtualizationRepository.fetchDisplayWebUriResult surfaces flat TrueNAS 25.10 error & uri cleanly', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+
+      server.listen((req) async {
+        final ws = await WebSocketTransformer.upgrade(req);
+        addTearDown(() => ws.close());
+        ws.listen((raw) {
+          final msg = jsonDecode(raw.toString()) as Map<String, dynamic>;
+          final id = msg['id'];
+          final method = msg['method'];
+          if (method == 'vm.get_display_web_uri') {
+            final vmId = (msg['params'] as List).first;
+            if (vmId == 6) {
+              ws.add(jsonEncode({
+                'jsonrpc': '2.0',
+                'id': id,
+                'result': {
+                  'error': 'Web display is not configured',
+                  'uri': null,
+                },
+              }));
+            } else {
+              ws.add(jsonEncode({
+                'jsonrpc': '2.0',
+                'id': id,
+                'result': {
+                  'error': null,
+                  'uri': 'https://198.51.100.10:5901/vnc.html',
+                },
+              }));
+            }
+          }
+        });
+      });
+
+      final rpc = TrueNasRpcClient(enableIsolateDecode: false);
+      addTearDown(rpc.dispose);
+      await rpc.connect(Uri.parse('ws://127.0.0.1:${server.port}/api/current'));
+
+      final repo = NasRepository(
+        rpcClient: rpc,
+        vaultService: InMemorySecureVaultService(),
+        endpointResolver: EndpointResolver(),
+        configVaultService: InMemoryConfigVaultService(),
+      );
+      final virtRepo = VirtualizationRepository(
+        rpcClient: rpc,
+        nasRepository: repo,
+      );
+
+      final missing = await virtRepo.fetchDisplayWebUriResult(6, host: '198.51.100.10');
+      expect(missing.uri, isNull);
+      expect(missing.error, 'Web display is not configured');
+
+      final ok = await virtRepo.fetchDisplayWebUriResult(7, host: '198.51.100.10');
+      expect(ok.uri, 'https://198.51.100.10:5901/vnc.html');
+      expect(ok.error, isNull);
+    });
+
+    testWidgets('ApiCompatibilityMatrixCard & ApiCompatLockBanner render calm RO scope without false red lock banners', (tester) async {
+      final rpc = TrueNasRpcClient(enableIsolateDecode: false);
+      addTearDown(rpc.dispose);
+      final repo = NasRepository(
+        rpcClient: rpc,
+        vaultService: InMemorySecureVaultService(),
+        endpointResolver: EndpointResolver(),
+        configVaultService: InMemoryConfigVaultService(),
+      );
+      final compatVm = ApiCompatibilityViewModel(
+        rpcClient: rpc,
+        nasRepository: repo,
+      );
+      addTearDown(compatVm.dispose);
+
+      compatVm.applyLiveSchemaSnapshot(
+        serverVersion: 'TrueNAS-25.10.8',
+        liveMethods: const {
+          'pool.query': {'roles': ['READONLY_ADMIN'], 'accepts': []},
+          'disk.query': {'roles': ['READONLY_ADMIN'], 'accepts': []},
+          'certificate.query': {'roles': ['READONLY_ADMIN'], 'accepts': []},
+          'virt.instance.query': {'roles': ['READONLY_ADMIN'], 'accepts': []},
+        },
+        callerIsFullAdmin: false,
+      );
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<ApiCompatibilityViewModel>.value(
+          value: compatVm,
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              ...GlobalMaterialLocalizations.delegates,
+            ],
+            theme: PoolDeckTheme.light(),
+            home: const Scaffold(
+              body: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    ApiCompatLockBanner(domain: 'network'),
+                    ApiCompatLockBanner(domain: 'vms'),
+                    ApiCompatibilityMatrixCard(),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Zero scary red API-incompatibility banners!
+      expect(find.byKey(const Key('api_compat_lock_banner')), findsNothing);
+      // Calm green badge indicating RO scope is compatible.
+      expect(find.text('可读接口兼容'), findsOneWidget);
+
+      // Expand matrix card and confirm RBAC notice & RBAC filter chip appear.
+      await tester.tap(find.byKey(const Key('api_compat_matrix_card_header')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('api_compat_rbac_notice_banner')), findsOneWidget);
+      expect(find.byKey(const Key('api_compat_filter_rbac')), findsOneWidget);
     });
   });
 }

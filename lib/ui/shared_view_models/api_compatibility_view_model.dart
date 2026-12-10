@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/repositories/nas_repository.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/models/api_compatibility_models.dart';
@@ -89,8 +90,13 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
       if (gen != _sessionGeneration || _disposed) return;
 
       final profile = nasRepository.activeProfile;
-      final contractFp =
-          computePoolDeckContractFingerprint(kPoolDeckExpectedContracts);
+      final callerIsFullAdmin = nasRepository.currentUser?.isFullAdmin ??
+          (nasRepository.accessMode != SessionAccessMode.serverReadOnly);
+      final rbacScope = callerIsFullAdmin ? 'full_admin' : 'rbac_restricted';
+      final contractFp = computePoolDeckContractFingerprint(
+        kPoolDeckExpectedContracts,
+        rbacScope,
+      );
       final canUseCache = !force && profile != null && !profile.isDemo;
       if (canUseCache) {
         try {
@@ -125,7 +131,11 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
       if (gen != _sessionGeneration || _disposed) return;
       if (raw is Map) {
         final liveMap = raw.map((k, v) => MapEntry(k.toString(), v));
-        _applyEvaluation(serverVersion: version, liveMethods: liveMap);
+        _applyEvaluation(
+          serverVersion: version,
+          liveMethods: liveMap,
+          callerIsFullAdmin: callerIsFullAdmin,
+        );
         if (profile != null && !profile.isDemo && _summary.isInspected) {
           try {
             await nasRepository.configVaultService.saveApiCompatCache(
@@ -168,18 +178,25 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
   void applyLiveSchemaSnapshot({
     required String serverVersion,
     required Map<String, dynamic> liveMethods,
+    bool callerIsFullAdmin = true,
   }) {
-    _applyEvaluation(serverVersion: serverVersion, liveMethods: liveMethods);
+    _applyEvaluation(
+      serverVersion: serverVersion,
+      liveMethods: liveMethods,
+      callerIsFullAdmin: callerIsFullAdmin,
+    );
     _safeNotify();
   }
 
   void _applyEvaluation({
     required String serverVersion,
     required Map<String, dynamic> liveMethods,
+    bool callerIsFullAdmin = true,
   }) {
     _summary = diffUseCase.evaluate(
       serverVersion: serverVersion,
       liveMethods: liveMethods,
+      callerIsFullAdmin: callerIsFullAdmin,
     );
     rpcClient.setIncompatibleLocks(_summary.incompatibleWriteLocks);
   }

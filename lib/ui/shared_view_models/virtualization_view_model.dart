@@ -120,6 +120,9 @@ class VirtualizationViewModel extends ChangeNotifier {
     }
   }
 
+  Future<({String? uri, String? error})> fetchDisplayWebUriResult(int vmId) =>
+      repository.fetchDisplayWebUriResult(vmId);
+
   Future<String?> fetchDisplayWebUri(int vmId) =>
       repository.fetchDisplayWebUri(vmId);
 

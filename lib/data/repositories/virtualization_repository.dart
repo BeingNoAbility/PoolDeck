@@ -99,30 +99,63 @@ class VirtualizationRepository {
   }
 
   /// Resolves the live noVNC / SPICE web console URL via `vm.get_display_web_uri`.
-  Future<String?> fetchDisplayWebUri(int vmId, {String host = ''}) async {
+  /// Returns `(uri, serverError)` so UI can show TrueNAS's actual error (e.g.
+  /// `"Web display is not configured"`) when no web console is available.
+  Future<({String? uri, String? error})> fetchDisplayWebUriResult(
+    int vmId, {
+    String host = '',
+  }) async {
     try {
       final raw = await rpcClient.call(
         'vm.get_display_web_uri',
         [
           vmId,
-          host.isNotEmpty ? host : (nasRepository.activeEndpoint?.wsUri.host ?? '127.0.0.1'),
+          host.isNotEmpty
+              ? host
+              : (nasRepository.activeEndpoint?.wsUri.host ?? '127.0.0.1'),
           const <String, dynamic>{},
         ],
       );
       if (raw is Map) {
+        // TrueNAS 25.10 flat response: {"error": null|"...", "uri": "http..."|null}
+        final directUri = raw['uri']?.toString();
+        if (directUri != null && directUri.startsWith('http')) {
+          return (uri: directUri, error: null);
+        }
+        String? serverErr = raw['error']?.toString().trim();
         for (final v in raw.values) {
-          if (v is Map && v['uri'] != null && v['uri'].toString().isNotEmpty) {
-            return v['uri'].toString();
-          }
-          if (v is String && v.startsWith('http')) {
-            return v;
+          if (v is Map) {
+            final nestedUri = v['uri']?.toString();
+            if (nestedUri != null && nestedUri.startsWith('http')) {
+              return (uri: nestedUri, error: null);
+            }
+            final nestedErr = v['error']?.toString().trim();
+            if ((serverErr == null || serverErr.isEmpty) &&
+                nestedErr != null &&
+                nestedErr.isNotEmpty) {
+              serverErr = nestedErr;
+            }
+          } else if (v is String && v.startsWith('http')) {
+            return (uri: v, error: null);
           }
         }
+        return (
+          uri: null,
+          error: (serverErr != null && serverErr.isNotEmpty) ? serverErr : null,
+        );
       }
-      if (raw is String && raw.startsWith('http')) return raw;
-    } catch (_) {}
-    return null;
+      if (raw is String && raw.startsWith('http')) {
+        return (uri: raw, error: null);
+      }
+    } catch (e) {
+      return (uri: null, error: e.toString());
+    }
+    return (uri: null, error: null);
   }
+
+  /// Convenience wrapper returning only the live web console URL.
+  Future<String?> fetchDisplayWebUri(int vmId, {String host = ''}) async =>
+      (await fetchDisplayWebUriResult(vmId, host: host)).uri;
 
   /// Strictly read-only observation of TrueNAS 25.10 experimental Incus Instances.
   Future<List<VirtInstanceReadOnlyDto>> fetchExperimentalIncusInstances() async {

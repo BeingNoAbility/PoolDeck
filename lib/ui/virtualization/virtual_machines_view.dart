@@ -65,15 +65,21 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
   Future<void> _openWebConsole(VirtualMachineDto vm) async {
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final virtVm = context.read<VirtualizationViewModel>();
-    final url = await virtVm.fetchDisplayWebUri(vm.id);
+    final result = await virtVm.fetchDisplayWebUriResult(vm.id);
     if (!mounted) return;
+    final url = result.uri;
     if (url == null || url.isEmpty) {
+      final reason = result.error;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            isZh
-                ? '未获取到「${vm.name}」的 noVNC 网页控制台地址（请确认已开机并挂载 DISPLAY 设备）。'
-                : 'No live noVNC web console URL available for "${vm.name}".',
+            reason != null && reason.isNotEmpty
+                ? (isZh
+                    ? '无法打开「${vm.name}」的网页控制台：$reason（请在虚拟机 DISPLAY 设备中开启 Web 接口）'
+                    : 'Web console unavailable for "${vm.name}": $reason')
+                : (isZh
+                    ? '未获取到「${vm.name}」的 noVNC 网页控制台地址（请确认已开机并挂载已启用 Web 的 DISPLAY 设备）。'
+                    : 'No live noVNC web console URL available for "${vm.name}".'),
           ),
           behavior: SnackBarBehavior.floating,
         ),

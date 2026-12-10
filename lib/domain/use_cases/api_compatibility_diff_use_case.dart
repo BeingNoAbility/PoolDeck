@@ -19,6 +19,7 @@ class ApiCompatibilityDiffUseCase {
     required String serverVersion,
     required Map<String, dynamic> liveMethods,
     List<ExpectedRpcContract> contracts = kPoolDeckExpectedContracts,
+    bool callerIsFullAdmin = true,
     DateTime? now,
   }) {
     final reports = <ApiMethodCompatReport>[];
@@ -26,18 +27,48 @@ class ApiCompatibilityDiffUseCase {
     for (final contract in contracts) {
       final rawMeta = liveMethods[contract.method];
       if (rawMeta == null) {
+        if (contract.optional) {
+          reports.add(
+            ApiMethodCompatReport(
+              method: contract.method,
+              domain: contract.domain,
+              isWrite: contract.isWrite,
+              severity: ApiCompatSeverity.notice,
+              reasons: [
+                'Optional method "${contract.method}" is not exposed on $serverVersion (gracefully hidden).',
+              ],
+              nativeWebUiPath: contract.nativeWebUiPath,
+            ),
+          );
+          continue;
+        }
+        // TrueNAS filters `core.get_methods` by the authenticated account's
+        // RBAC roles: a READONLY_ADMIN or partial-role account does not receive
+        // unauthorized write methods. Classify those as `rbacRestricted` rather
+        // than falsely claiming a TrueNAS version incompatibility!
+        if (!callerIsFullAdmin && contract.isWrite) {
+          reports.add(
+            ApiMethodCompatReport(
+              method: contract.method,
+              domain: contract.domain,
+              isWrite: contract.isWrite,
+              severity: ApiCompatSeverity.rbacRestricted,
+              reasons: [
+                'Hidden from core.get_methods by current account RBAC permissions (not a $serverVersion API incompatibility).',
+              ],
+              nativeWebUiPath: contract.nativeWebUiPath,
+            ),
+          );
+          continue;
+        }
         reports.add(
           ApiMethodCompatReport(
             method: contract.method,
             domain: contract.domain,
             isWrite: contract.isWrite,
-            severity: contract.optional
-                ? ApiCompatSeverity.notice
-                : ApiCompatSeverity.incompatible,
+            severity: ApiCompatSeverity.incompatible,
             reasons: [
-              contract.optional
-                  ? 'Optional method "${contract.method}" is not exposed on $serverVersion (gracefully hidden).'
-                  : 'Method "${contract.method}" is unavailable on $serverVersion.',
+              'Method "${contract.method}" is unavailable on $serverVersion.',
             ],
             nativeWebUiPath: contract.nativeWebUiPath,
           ),
@@ -120,6 +151,7 @@ class ApiCompatibilityDiffUseCase {
       totalServerMethods: liveMethods.length,
       reports: List.unmodifiable(reports),
       isInspected: true,
+      isRbacFiltered: !callerIsFullAdmin,
     );
   }
 
