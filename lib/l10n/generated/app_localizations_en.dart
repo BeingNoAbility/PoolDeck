@@ -1155,4 +1155,22 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get opsTabGeneral => 'General & Keys';
+
+  @override
+  String get storageTabPools => 'Pools & Drives';
+
+  @override
+  String get storageTabProtection => 'Data Protection (3-2-1)';
+
+  @override
+  String get spacesTabSmb => 'SMB Shares';
+
+  @override
+  String get spacesTabTree => 'All Datasets';
+
+  @override
+  String get spacesTabNfs => 'NFS & Block';
+
+  @override
+  String get spacesTabAccounts => 'Users & Groups';
 }

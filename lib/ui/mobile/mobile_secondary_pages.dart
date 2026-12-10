@@ -7,6 +7,7 @@ import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/domain/models/domain_messages.dart';
 import 'package:pooldeck/domain/use_cases/share_space_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/accounts/users_and_groups_view.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/app_center_hub.dart';
@@ -21,23 +22,58 @@ import 'package:pooldeck/ui/ops/dataset_edit_and_unlock_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
+import 'package:pooldeck/ui/sharing/nfs_and_block_shares_view.dart';
+import 'package:pooldeck/ui/sharing/smb_share_edit_sheet.dart';
+import 'package:pooldeck/ui/storage/pool_lifecycle_sheets.dart';
 import 'package:provider/provider.dart';
 
 /// Dedicated Mobile Spaces view with quick Create Space, Family Member add,
-/// Shared-First / Tree toggle, Family Connection Cards, and BottomSheet Permissions.
+/// Shared-First / Tree / NFS & Block / Users & Groups tabs, Family Connection
+/// Cards, and BottomSheet Permissions.
 class MobileSpacesPage extends StatefulWidget {
-  const MobileSpacesPage({super.key});
+  const MobileSpacesPage({super.key, this.initialTab});
+
+  final String? initialTab;
 
   @override
   State<MobileSpacesPage> createState() => _MobileSpacesPageState();
 }
 
 class _MobileSpacesPageState extends State<MobileSpacesPage> {
-  bool _showAllTree = false;
+  late String _activeTab; // smb, tree, nfs, accounts
+  bool get _showAllTree => _activeTab == 'tree';
+  set _showAllTree(bool v) => _activeTab = v ? 'tree' : 'smb';
   final Set<String> _expandedTreeIds = {};
   bool _expandSystemGroup = false;
   final Set<String> _requestedAclIds = {};
+
+  String _normalizeSpacesTab(String? raw) {
+    switch (raw) {
+      case 'tree':
+      case 'nfs':
+      case 'accounts':
+        return raw!;
+      default:
+        return 'smb';
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _activeTab = _normalizeSpacesTab(widget.initialTab);
+  }
+
+  @override
+  void didUpdateWidget(covariant MobileSpacesPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialTab != oldWidget.initialTab &&
+        widget.initialTab != null) {
+      _activeTab = _normalizeSpacesTab(widget.initialTab);
+    }
+  }
 
   void _collectExpandableIds(List<DatasetTreeNode> nodes, Set<String> out) {
     for (final n in nodes) {
@@ -453,7 +489,17 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
       );
     }
 
-    return ListView(
+    final hasSharingPoolVm =
+        Provider.of<SharingAndPoolViewModel?>(context, listen: false) != null;
+
+    Widget buildMobileSpacesContent() {
+      if (_activeTab == 'nfs' && hasSharingPoolVm) {
+        return const NfsAndBlockSharesView();
+      }
+      if (_activeTab == 'accounts' && hasSharingPoolVm) {
+        return const UsersAndGroupsView();
+      }
+      return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
       children: [
         Wrap(
@@ -493,7 +539,7 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
               ),
           ],
         ),
-        if (showViewToggle) ...[
+        if (showViewToggle && !hasSharingPoolVm) ...[
           const SizedBox(height: 10),
           SegmentedButton<bool>(
             key: const Key('mobile_spaces_view_toggle'),
@@ -802,6 +848,20 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
                                 ),
                                 label: Text(isZh ? '浏览文件' : 'Browse Files'),
                               ),
+                            if (share != null && hasSharingPoolVm)
+                              OutlinedButton.icon(
+                                key: Key('smb_edit_btn_${share.id}'),
+                                onPressed: () => showDialog<bool>(
+                                  context: context,
+                                  builder: (_) => SmbShareEditSheet(
+                                    share: share,
+                                    isProtectedDataset:
+                                        space.guardrail.isReadOnly,
+                                  ),
+                                ),
+                                icon: const Icon(Icons.edit_note_rounded, size: 16),
+                                label: Text(isZh ? '编辑共享' : 'Edit Share'),
+                              ),
                             if (share != null)
                               OutlinedButton.icon(
                                 onPressed: () => _openFamilyCard(
@@ -1071,6 +1131,20 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
                                   ),
                                   label: Text(isZh ? '属性' : 'Properties'),
                                 ),
+                            if (share != null && hasSharingPoolVm)
+                              OutlinedButton.icon(
+                                key: Key('smb_edit_btn_${share.id}'),
+                                onPressed: () => showDialog<bool>(
+                                  context: context,
+                                  builder: (_) => SmbShareEditSheet(
+                                    share: share,
+                                    isProtectedDataset:
+                                        space.guardrail.isReadOnly,
+                                  ),
+                                ),
+                                icon: const Icon(Icons.edit_note_rounded, size: 16),
+                                label: Text(isZh ? '编辑共享' : 'Edit Share'),
+                              ),
                             if (share != null)
                               OutlinedButton.icon(
                                 onPressed: () => _openFamilyCard(
@@ -1116,6 +1190,55 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
           ),
           const SizedBox(height: 10),
         ],
+      ],
+    );
+    }
+
+    return Column(
+      children: [
+        if (hasSharingPoolVm)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Wrap(
+                key: const Key('mobile_spaces_tab_selector'),
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  ChoiceChip(
+                    key: const Key('mobile_spaces_tab_smb'),
+                    visualDensity: VisualDensity.compact,
+                    label: Text(l10n.spacesTabSmb),
+                    selected: _activeTab == 'smb',
+                    onSelected: (_) => setState(() => _activeTab = 'smb'),
+                  ),
+                  ChoiceChip(
+                    key: const Key('mobile_spaces_tab_tree'),
+                    visualDensity: VisualDensity.compact,
+                    label: Text(l10n.spacesTabTree),
+                    selected: _activeTab == 'tree',
+                    onSelected: (_) => setState(() => _activeTab = 'tree'),
+                  ),
+                  ChoiceChip(
+                    key: const Key('mobile_spaces_tab_nfs'),
+                    visualDensity: VisualDensity.compact,
+                    label: Text(l10n.spacesTabNfs),
+                    selected: _activeTab == 'nfs',
+                    onSelected: (_) => setState(() => _activeTab = 'nfs'),
+                  ),
+                  ChoiceChip(
+                    key: const Key('mobile_spaces_tab_accounts'),
+                    visualDensity: VisualDensity.compact,
+                    label: Text(l10n.spacesTabAccounts),
+                    selected: _activeTab == 'accounts',
+                    onSelected: (_) => setState(() => _activeTab = 'accounts'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        Expanded(child: buildMobileSpacesContent()),
       ],
     );
   }
@@ -1228,6 +1351,54 @@ class MobileDevicePage extends StatelessWidget {
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => context.push('/device/ops/general'),
               ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          key: const Key('mobile_protection_and_pool_card'),
+          child: Column(
+            children: [
+              ListTile(
+                key: const Key('mobile_open_protection_hub_btn'),
+                leading: SquircleIconBadge(
+                  icon: Icons.verified_user_rounded,
+                  color: context.semanticColors.healthy,
+                  size: 36,
+                ),
+                title: Text(
+                  l10n.storageTabProtection,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  Localizations.localeOf(context).languageCode == 'zh'
+                      ? '定期快照、云同步、Restic 加密备份、ZFS 复制与 Rsync'
+                      : 'Snapshots, Cloud Sync, Restic Backup, ZFS Replication & Rsync',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => context.push('/device/protection'),
+              ),
+              if (Provider.of<SharingAndPoolViewModel?>(context, listen: false) !=
+                  null) ...[
+                const Divider(height: 1),
+                ListTile(
+                  key: const Key('mobile_import_pool_btn'),
+                  leading: const Icon(Icons.drive_folder_upload_rounded),
+                  title: Text(
+                    Localizations.localeOf(context).languageCode == 'zh'
+                        ? '导入已有 ZFS 存储池'
+                        : 'Import Existing ZFS Pool',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    Localizations.localeOf(context).languageCode == 'zh'
+                        ? '扫描离线盘位中的存量 ZFS 池并安全上线'
+                        : 'Scan attached drives for importable ZFS pools',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => PoolImportWizardSheet.show(context),
+                ),
+              ],
             ],
           ),
         ),

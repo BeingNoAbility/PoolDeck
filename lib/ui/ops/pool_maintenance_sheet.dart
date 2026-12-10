@@ -8,6 +8,7 @@ import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
+import 'package:pooldeck/ui/storage/pool_lifecycle_sheets.dart';
 import 'package:provider/provider.dart';
 
 /// Pool Maintenance Sheet (Phase 3.1):
@@ -499,6 +500,13 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
                 ),
               ],
             ),
+          ),
+          const SizedBox(height: 12),
+
+          // 3. v0.9.0 Storage Pool Lifecycle Operations (Expand / Attach / ZFS Upgrade / Export)
+          PoolLifecycleSectionCard(
+            pool: widget.pool.dto,
+            allDisks: widget.allDisks,
           ),
         ],
       ),

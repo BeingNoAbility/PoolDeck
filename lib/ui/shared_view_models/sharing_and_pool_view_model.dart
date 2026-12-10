@@ -1,0 +1,419 @@
+import 'package:flutter/foundation.dart';
+import 'package:pooldeck/data/models/sharing_and_accounts_dtos.dart';
+import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/data/repositories/sharing_and_pool_repository.dart';
+import 'package:pooldeck/domain/models/execution_plan.dart';
+import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+
+/// Lazy-loaded ViewModel for v0.9.0:
+/// - SMB Share Edit / Presets / Share ACL
+/// - NFS Share CRUD + iSCSI/NVMe-oF Read-Only Monitoring
+/// - Full Local Users & Groups CRUD
+/// - Storage Pool Lifecycle (Import / Expand / Attach Mirror / Upgrade / Export)
+class SharingAndPoolViewModel extends ChangeNotifier {
+  SharingAndPoolViewModel({
+    required this.repository,
+    required this.dashboardViewModel,
+  });
+
+  final SharingAndPoolRepository repository;
+  final DashboardViewModel dashboardViewModel;
+
+  bool _disposed = false;
+  bool _busy = false;
+  String? _lastActionError;
+
+  // SMB presets
+  List<SmbPresetDto> _smbPresets = const [];
+  bool _smbPresetsLoaded = false;
+
+  // NFS & Block Storage
+  bool _loadingNfsAndBlock = false;
+  bool _nfsAndBlockLoaded = false;
+  String? _nfsError;
+  List<NfsShareDto> _nfsShares = const [];
+  BlockStorageMonitorDto _blockMonitor = const BlockStorageMonitorDto();
+
+  // Accounts & Groups
+  bool _loadingAccounts = false;
+  bool _accountsLoaded = false;
+  String? _accountsError;
+  Map<String, String> _shellChoices = const {};
+  List<NasGroupDto> _groups = const [];
+
+  // Pool lifecycle helpers
+  bool _loadingImportablePools = false;
+  List<ImportablePoolDto> _importablePools = const [];
+  final Map<int, bool> _poolUpgradedCache = {};
+
+  void _safeNotify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+
+  // --- Getters ---
+  bool get isReadOnlySession => repository.isReadOnlySession;
+  bool get isBusy => _busy;
+  String? get lastActionError => _lastActionError;
+
+  List<SmbPresetDto> get smbPresets => _smbPresets;
+  bool get loadingNfsAndBlock => _loadingNfsAndBlock;
+  bool get nfsAndBlockLoaded => _nfsAndBlockLoaded;
+  String? get nfsError => _nfsError;
+  List<NfsShareDto> get nfsShares => _nfsShares;
+  BlockStorageMonitorDto get blockMonitor => _blockMonitor;
+
+  bool get loadingAccounts => _loadingAccounts;
+  bool get accountsLoaded => _accountsLoaded;
+  String? get accountsError => _accountsError;
+  Map<String, String> get shellChoices => _shellChoices;
+  List<NasGroupDto> get groups => _groups;
+
+  bool get loadingImportablePools => _loadingImportablePools;
+  List<ImportablePoolDto> get importablePools => _importablePools;
+  bool? isPoolUpgraded(int poolId) => _poolUpgradedCache[poolId];
+
+  void clear() {
+    _busy = false;
+    _lastActionError = null;
+    _smbPresets = const [];
+    _smbPresetsLoaded = false;
+    _loadingNfsAndBlock = false;
+    _nfsAndBlockLoaded = false;
+    _nfsError = null;
+    _nfsShares = const [];
+    _blockMonitor = const BlockStorageMonitorDto();
+    _loadingAccounts = false;
+    _accountsLoaded = false;
+    _accountsError = null;
+    _shellChoices = const {};
+    _groups = const [];
+    _loadingImportablePools = false;
+    _importablePools = const [];
+    _poolUpgradedCache.clear();
+    _safeNotify();
+  }
+
+  Future<bool> _runMutation(
+    Future<void> Function() action, {
+    bool reloadNfs = false,
+    bool reloadAccounts = false,
+    bool refreshDashboard = true,
+  }) async {
+    _busy = true;
+    _lastActionError = null;
+    _safeNotify();
+    try {
+      await action();
+      if (reloadNfs) await loadNfsAndBlock(force: true);
+      if (reloadAccounts) await loadAccounts(force: true);
+      if (refreshDashboard) await dashboardViewModel.refresh();
+      return true;
+    } catch (e) {
+      _lastActionError = e.toString();
+      return false;
+    } finally {
+      _busy = false;
+      _safeNotify();
+    }
+  }
+
+  // --- SMB Presets & Share ACL ---
+  Future<void> loadSmbPresets({bool force = false}) async {
+    if (!repository.isConnected) return;
+    if (_smbPresetsLoaded && !force) return;
+    _smbPresets = await repository.fetchSmbPresets();
+    _smbPresetsLoaded = true;
+    _safeNotify();
+  }
+
+  Future<List<SmbShareAclEntryDto>> fetchSmbShareAcl(String shareName) =>
+      repository.fetchSmbShareAcl(shareName);
+
+  ExecutionPlan planUpdateSmbShare({
+    required SmbShareDto share,
+    required Map<String, dynamic> payload,
+    required bool isProtectedDataset,
+    required bool isZh,
+  }) =>
+      repository.planUpdateSmbShare(
+        share: share,
+        payload: payload,
+        isProtectedDataset: isProtectedDataset,
+        isZh: isZh,
+      );
+
+  Future<bool> updateSmbShare({
+    required int shareId,
+    required Map<String, dynamic> payload,
+  }) =>
+      _runMutation(
+        () => repository.updateSmbShare(shareId: shareId, payload: payload),
+      );
+
+  ExecutionPlan planSetSmbShareAcl({
+    required String shareName,
+    required List<SmbShareAclEntryDto> entries,
+    required bool isZh,
+  }) =>
+      repository.planSetSmbShareAcl(
+        shareName: shareName,
+        entries: entries,
+        isZh: isZh,
+      );
+
+  Future<bool> setSmbShareAcl({
+    required String shareName,
+    required List<SmbShareAclEntryDto> entries,
+  }) =>
+      _runMutation(
+        () => repository.setSmbShareAcl(shareName: shareName, entries: entries),
+        refreshDashboard: false,
+      );
+
+  // --- NFS & Block Storage ---
+  Future<void> loadNfsAndBlock({bool force = false}) async {
+    if (!repository.isConnected) return;
+    if (_loadingNfsAndBlock) return;
+    if (_nfsAndBlockLoaded && !force) return;
+
+    _loadingNfsAndBlock = true;
+    _nfsError = null;
+    _safeNotify();
+    try {
+      final results = await Future.wait<dynamic>([
+        repository.fetchNfsShares(),
+        repository.fetchBlockStorageMonitor(),
+      ]);
+      _nfsShares = results[0] as List<NfsShareDto>;
+      _blockMonitor = results[1] as BlockStorageMonitorDto;
+      _nfsAndBlockLoaded = true;
+    } catch (e) {
+      _nfsError = e.toString();
+    } finally {
+      _loadingNfsAndBlock = false;
+      _safeNotify();
+    }
+  }
+
+  ExecutionPlan planSaveNfsShare({
+    int? shareId,
+    required Map<String, dynamic> payload,
+    required bool isZh,
+  }) =>
+      repository.planSaveNfsShare(
+        shareId: shareId,
+        payload: payload,
+        isZh: isZh,
+      );
+
+  Future<bool> saveNfsShare({
+    int? shareId,
+    required Map<String, dynamic> payload,
+  }) =>
+      _runMutation(
+        () => repository.saveNfsShare(shareId: shareId, payload: payload),
+        reloadNfs: true,
+      );
+
+  ExecutionPlan planDeleteNfsShare({
+    required NfsShareDto share,
+    required bool isZh,
+  }) =>
+      repository.planDeleteNfsShare(share: share, isZh: isZh);
+
+  Future<bool> deleteNfsShare(int shareId) => _runMutation(
+        () => repository.deleteNfsShare(shareId),
+        reloadNfs: true,
+      );
+
+  // --- Users & Groups ---
+  Future<void> loadAccounts({bool force = false}) async {
+    if (!repository.isConnected) return;
+    if (_loadingAccounts) return;
+    if (_accountsLoaded && !force) return;
+
+    _loadingAccounts = true;
+    _accountsError = null;
+    _safeNotify();
+    try {
+      final results = await Future.wait<dynamic>([
+        repository.fetchShellChoices(),
+        repository.fetchGroups(),
+      ]);
+      _shellChoices = results[0] as Map<String, String>;
+      _groups = results[1] as List<NasGroupDto>;
+      _accountsLoaded = true;
+    } catch (e) {
+      _accountsError = e.toString();
+    } finally {
+      _loadingAccounts = false;
+      _safeNotify();
+    }
+  }
+
+  ExecutionPlan planUpdateUserFull({
+    required NasUserDto user,
+    required Map<String, dynamic> payload,
+    required bool isZh,
+  }) =>
+      repository.planUpdateUserFull(user: user, payload: payload, isZh: isZh);
+
+  Future<bool> updateUserFull({
+    required int userId,
+    required Map<String, dynamic> payload,
+  }) =>
+      _runMutation(
+        () => repository.updateUserFull(userId: userId, payload: payload),
+        reloadAccounts: true,
+      );
+
+  ExecutionPlan planSaveGroup({
+    int? groupId,
+    required Map<String, dynamic> payload,
+    required bool isZh,
+  }) =>
+      repository.planSaveGroup(groupId: groupId, payload: payload, isZh: isZh);
+
+  Future<bool> saveGroup({
+    int? groupId,
+    required Map<String, dynamic> payload,
+  }) =>
+      _runMutation(
+        () => repository.saveGroup(groupId: groupId, payload: payload),
+        reloadAccounts: true,
+        refreshDashboard: false,
+      );
+
+  ExecutionPlan planDeleteGroup({
+    required NasGroupDto group,
+    required bool isZh,
+  }) =>
+      repository.planDeleteGroup(group: group, isZh: isZh);
+
+  Future<bool> deleteGroup(NasGroupDto group) => _runMutation(
+        () => repository.deleteGroup(group),
+        reloadAccounts: true,
+        refreshDashboard: false,
+      );
+
+  // --- Pool Lifecycle ---
+  Future<void> scanImportablePools() async {
+    if (!repository.isConnected) return;
+    _loadingImportablePools = true;
+    _lastActionError = null;
+    _safeNotify();
+    try {
+      _importablePools = await repository.fetchImportablePools();
+    } catch (e) {
+      _lastActionError = e.toString();
+    } finally {
+      _loadingImportablePools = false;
+      _safeNotify();
+    }
+  }
+
+  Future<bool> checkPoolIsUpgraded(int poolId) async {
+    if (!repository.isConnected) return true;
+    final upgraded = await repository.checkPoolIsUpgraded(poolId);
+    _poolUpgradedCache[poolId] = upgraded;
+    _safeNotify();
+    return upgraded;
+  }
+
+  ExecutionPlan planImportPool({
+    required ImportablePoolDto pool,
+    required bool isZh,
+  }) =>
+      repository.planImportPool(pool: pool, isZh: isZh);
+
+  Future<bool> importPool(String guid) => _runMutation(() async {
+        await repository.importPool(guid);
+        _importablePools =
+            _importablePools.where((p) => p.guid != guid).toList(growable: false);
+      });
+
+  ExecutionPlan planExpandPool({
+    required PoolDto pool,
+    required bool isZh,
+  }) =>
+      repository.planExpandPool(pool: pool, isZh: isZh);
+
+  Future<bool> expandPool(int poolId) =>
+      _runMutation(() => repository.expandPool(poolId));
+
+  ExecutionPlan planAttachDiskToVdev({
+    required PoolDto pool,
+    required VdevTopologyDto vdev,
+    required DiskDto newDisk,
+    required bool isZh,
+  }) =>
+      repository.planAttachDiskToVdev(
+        pool: pool,
+        vdev: vdev,
+        newDisk: newDisk,
+        isZh: isZh,
+      );
+
+  Future<bool> attachDiskToVdev({
+    required int poolId,
+    required String targetVdevGuid,
+    required String newDiskName,
+  }) =>
+      _runMutation(
+        () => repository.attachDiskToVdev(
+          poolId: poolId,
+          targetVdevGuid: targetVdevGuid,
+          newDiskName: newDiskName,
+        ),
+      );
+
+  ExecutionPlan planUpgradePool({
+    required PoolDto pool,
+    required bool isZh,
+  }) =>
+      repository.planUpgradePool(pool: pool, isZh: isZh);
+
+  Future<bool> upgradePool(int poolId) => _runMutation(() async {
+        await repository.upgradePool(poolId);
+        _poolUpgradedCache[poolId] = true;
+      });
+
+  ExecutionPlan planExportPool({
+    required PoolDto pool,
+    required bool cascade,
+    required bool restartServices,
+    required bool destroy,
+    required bool isZh,
+  }) =>
+      repository.planExportPool(
+        pool: pool,
+        cascade: cascade,
+        restartServices: restartServices,
+        destroy: destroy,
+        isZh: isZh,
+      );
+
+  Future<bool> exportPool({
+    required int poolId,
+    required bool cascade,
+    required bool restartServices,
+    required bool destroy,
+  }) =>
+      _runMutation(() async {
+        await repository.exportPool(
+          poolId: poolId,
+          cascade: cascade,
+          restartServices: restartServices,
+          destroy: destroy,
+        );
+        _poolUpgradedCache.remove(poolId);
+      });
+}

@@ -355,12 +355,14 @@ class VdevTopologyDto {
     required this.type,
     required this.status,
     required this.diskNames,
+    this.guid = '',
     this.members = const [],
   });
 
   final String type; // MIRROR, RAIDZ1, RAIDZ2, STRIPE, DRAID, DISK
   final String status;
   final List<String> diskNames;
+  final String guid;
   final List<VdevDiskMemberDto> members;
 
   factory VdevTopologyDto.fromJson(Map<String, dynamic> json) {
@@ -387,6 +389,8 @@ class VdevTopologyDto {
       type: (json['type']?.toString() ?? 'UNKNOWN').toUpperCase(),
       status: (json['status']?.toString() ?? 'ONLINE').toUpperCase(),
       diskNames: disks,
+      guid: json['guid']?.toString() ??
+          (members.isNotEmpty ? members.first.guid : ''),
       members: members,
     );
   }
@@ -800,6 +804,10 @@ class NasUserDto {
     this.email = '',
     this.sshPubKey = '',
     this.twoFactorConfigured = false,
+    this.shell = '/usr/sbin/nologin',
+    this.home = '',
+    this.primaryGroupId,
+    this.auxiliaryGroupIds = const [],
   });
 
   final int id;
@@ -813,6 +821,10 @@ class NasUserDto {
   final String email;
   final String sshPubKey;
   final bool twoFactorConfigured;
+  final String shell;
+  final String home;
+  final int? primaryGroupId;
+  final List<int> auxiliaryGroupIds;
 
   bool get hasSshPubKey => sshPubKey.trim().isNotEmpty;
 
@@ -836,6 +848,14 @@ class NasUserDto {
     final roles = rawRoles is List
         ? rawRoles.map((e) => e.toString()).toList()
         : const <String>[];
+    final grp = json['group'];
+    final primaryGrp = grp is Map
+        ? (grp['id'] as num?)?.toInt()
+        : (grp as num?)?.toInt();
+    final rawGroups = json['groups'];
+    final auxGroups = rawGroups is List
+        ? rawGroups.whereType<num>().map((e) => e.toInt()).toList(growable: false)
+        : const <int>[];
     return NasUserDto(
       id: (json['id'] as num?)?.toInt() ?? 0,
       uid: (json['uid'] as num?)?.toInt() ?? 0,
@@ -848,6 +868,10 @@ class NasUserDto {
       email: json['email']?.toString() ?? '',
       sshPubKey: json['sshpubkey']?.toString() ?? '',
       twoFactorConfigured: json['twofactor_auth_configured'] as bool? ?? false,
+      shell: json['shell']?.toString() ?? '/usr/sbin/nologin',
+      home: json['home']?.toString() ?? '',
+      primaryGroupId: primaryGrp,
+      auxiliaryGroupIds: auxGroups,
     );
   }
 }
@@ -924,6 +948,11 @@ class SnapshotTaskDto {
     required this.enabled,
     this.namingSchema = '',
     this.exclude = const [],
+    this.scheduleMinute = '00',
+    this.scheduleHour = '03',
+    this.scheduleDom = '*',
+    this.scheduleMonth = '*',
+    this.scheduleDow = '*',
     this.scheduleSummary = '',
   });
 
@@ -935,6 +964,11 @@ class SnapshotTaskDto {
   final bool enabled;
   final String namingSchema;
   final List<String> exclude;
+  final String scheduleMinute;
+  final String scheduleHour;
+  final String scheduleDom;
+  final String scheduleMonth;
+  final String scheduleDow;
   final String scheduleSummary;
 
   static String _summarizeSchedule(dynamic raw) {
@@ -960,6 +994,7 @@ class SnapshotTaskDto {
     final exclude = rawExclude is List
         ? rawExclude.map((e) => e.toString()).where((e) => e.isNotEmpty).toList()
         : const <String>[];
+    final sched = json['schedule'] is Map ? json['schedule'] as Map : const {};
     return SnapshotTaskDto(
       id: (json['id'] as num?)?.toInt() ?? 0,
       dataset: json['dataset']?.toString() ?? '',
@@ -969,6 +1004,11 @@ class SnapshotTaskDto {
       enabled: json['enabled'] as bool? ?? true,
       namingSchema: json['naming_schema']?.toString() ?? '',
       exclude: exclude,
+      scheduleMinute: sched['minute']?.toString() ?? '00',
+      scheduleHour: sched['hour']?.toString() ?? '03',
+      scheduleDom: sched['dom']?.toString() ?? '*',
+      scheduleMonth: sched['month']?.toString() ?? '*',
+      scheduleDow: sched['dow']?.toString() ?? '*',
       scheduleSummary: _summarizeSchedule(json['schedule']),
     );
   }

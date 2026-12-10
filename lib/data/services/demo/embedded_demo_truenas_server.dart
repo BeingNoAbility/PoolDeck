@@ -63,6 +63,18 @@ class EmbeddedDemoTrueNasServer {
   final List<Map<String, dynamic>> _alertServices = [];
   final List<Map<String, dynamic>> _ntpServers = [];
   final List<Map<String, dynamic>> _apiKeyRecords = [];
+  // v0.9.0 stateful collections (Data Protection, Sharing, Accounts, Pool Lifecycle)
+  final List<Map<String, dynamic>> _cloudCredentials = [];
+  final List<Map<String, dynamic>> _cloudSyncTasks = [];
+  final List<Map<String, dynamic>> _cloudBackupTasks = [];
+  final List<Map<String, dynamic>> _keychainCredentials = [];
+  final List<Map<String, dynamic>> _replicationTasks = [];
+  final List<Map<String, dynamic>> _rsyncTasks = [];
+  final Map<String, List<Map<String, dynamic>>> _smbShareAcls = {};
+  final List<Map<String, dynamic>> _nfsShares = [];
+  final List<Map<String, dynamic>> _groups = [];
+  final List<Map<String, dynamic>> _importablePools = [];
+  final Map<int, bool> _poolUpgradedState = {};
   Map<String, dynamic> _mailConfig = {};
   Map<String, dynamic> _alertClasses = {};
   Map<String, dynamic> _upsConfig = {};
@@ -76,6 +88,15 @@ class EmbeddedDemoTrueNasServer {
   int _nextAlertServiceId = 10;
   int _nextNtpId = 10;
   int _nextApiKeyId = 10;
+  int _nextCloudCredId = 10;
+  int _nextCloudSyncId = 10;
+  int _nextCloudBackupId = 10;
+  int _nextKeychainId = 10;
+  int _nextReplicationId = 10;
+  int _nextRsyncId = 10;
+  int _nextNfsId = 10;
+  int _nextGroupId = 50;
+  int _nextGid = 3100;
   final Set<WebSocket> _clients = {};
   final Map<WebSocket, Set<String>> _subscriptions = {};
   final Map<String, String> _subIdToCollection = {};
@@ -145,6 +166,7 @@ class EmbeddedDemoTrueNasServer {
           'topology': {
             'data': [
               {
+                'guid': 'vdev-tank-raidz1-1',
                 'type': 'RAIDZ1',
                 'status': simulateDegradedTank ? 'DEGRADED' : 'ONLINE',
                 'children': [
@@ -217,11 +239,12 @@ class EmbeddedDemoTrueNasServer {
           'topology': {
             'data': [
               {
+                'guid': 'vdev-pro-vault-mirror-1',
                 'type': 'MIRROR',
                 'status': 'ONLINE',
                 'children': [
-                  {'disk': 'nvme0n1'},
-                  {'disk': 'nvme1n1'},
+                  {'guid': 'guid-nvme0n1-2001', 'name': 'nvme0n1p1', 'status': 'ONLINE', 'disk': 'nvme0n1'},
+                  {'guid': 'guid-nvme1n1-2002', 'name': 'nvme1n1p1', 'status': 'ONLINE', 'disk': 'nvme1n1'},
                 ],
               },
             ],
@@ -880,6 +903,192 @@ class EmbeddedDemoTrueNasServer {
           'local': true,
         },
       ]);
+
+    // v0.9.0 fixtures
+    _cloudCredentials
+      ..clear()
+      ..addAll([
+        {
+          'id': 1,
+          'name': 'Backblaze B2 Offsite',
+          'provider': {
+            'type': 'B2',
+            'account': 'demo-b2-account-id',
+            'key': 'demo-b2-secret-key',
+          },
+        },
+        {
+          'id': 2,
+          'name': 'S3 Compatible Vault',
+          'provider': {
+            'type': 'S3',
+            'access_key_id': 'AKIA-DEMO-KEY',
+            'secret_access_key': 'demo-s3-secret',
+            'endpoint': 'https://s3.example.invalid',
+          },
+        },
+      ]);
+    _cloudSyncTasks.clear();
+    _cloudBackupTasks
+      ..clear()
+      ..addAll([
+        {
+          'id': 1,
+          'description': 'Encrypted Photos Restic Offsite',
+          'path': '/mnt/tank/photos',
+          'credentials': _cloudCredentials.first,
+          'attributes': {'bucket': 'family-restic-vault', 'folder': 'photos'},
+          'keep_last': 14,
+          'schedule': {'minute': '30', 'hour': '02', 'dom': '*', 'month': '*', 'dow': '*'},
+          'enabled': true,
+          'state': {'state': 'FINISHED'},
+        },
+      ]);
+    _keychainCredentials
+      ..clear()
+      ..addAll([
+        {
+          'id': 1,
+          'name': 'Offsite Backup NAS Keypair',
+          'type': 'SSH_KEY_PAIR',
+          'attributes': {
+            'public_key': 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoPoolDeckReplicationKey',
+            'private_key': '-----BEGIN OPENSSH PRIVATE KEY-----\nDEMO-REDACTED\n-----END OPENSSH PRIVATE KEY-----',
+          },
+        },
+      ]);
+    _replicationTasks
+      ..clear()
+      ..addAll([
+        {
+          'id': 1,
+          'name': 'pro-vault -> tank local backup',
+          'direction': 'PUSH',
+          'transport': 'LOCAL',
+          'source_datasets': ['pro-vault/corp-ad'],
+          'target_dataset': 'tank/backups/pro-vault',
+          'recursive': true,
+          'auto': true,
+          'retention_policy': 'SOURCE',
+          'schedule': {'minute': '00', 'hour': '04', 'dom': '*', 'month': '*', 'dow': '*'},
+          'enabled': true,
+          'state': {'state': 'FINISHED'},
+        },
+      ]);
+    _rsyncTasks
+      ..clear()
+      ..addAll([
+        {
+          'id': 1,
+          'path': '/mnt/tank/photos',
+          'user': 'root',
+          'mode': 'SSH',
+          'direction': 'PUSH',
+          'remotehost': '192.168.1.99',
+          'remotepath': '/backup/photos',
+          'recursive': true,
+          'compress': true,
+          'delete': false,
+          'desc': 'Nightly Photos Rsync Mirror',
+          'schedule': {'minute': '15', 'hour': '03', 'dom': '*', 'month': '*', 'dow': '*'},
+          'enabled': false,
+          'job': {'state': 'PENDING'},
+        },
+      ]);
+    _smbShareAcls
+      ..clear()
+      ..addAll({
+        'FamilyPhotos': [
+          {
+            'ae_who_sid': 'S-1-1-0',
+            'ae_who_str': 'Everyone',
+            'ae_perm': 'FULL',
+            'ae_type': 'ALLOWED',
+          },
+        ],
+        'CorpAD': [
+          {
+            'ae_who_sid': 'S-1-1-0',
+            'ae_who_str': 'Everyone',
+            'ae_perm': 'READ',
+            'ae_type': 'ALLOWED',
+          },
+        ],
+      });
+    _nfsShares
+      ..clear()
+      ..addAll([
+        {
+          'id': 1,
+          'path': '/mnt/tank/photos',
+          'comment': 'LAN Media Players (Read-Only)',
+          'networks': ['192.168.1.0/24'],
+          'hosts': <String>[],
+          'ro': true,
+          'maproot_user': '',
+          'maproot_group': '',
+          'mapall_user': '',
+          'mapall_group': '',
+          'enabled': true,
+        },
+      ]);
+    _groups
+      ..clear()
+      ..addAll([
+        {
+          'id': 1,
+          'gid': 544,
+          'group': 'builtin_administrators',
+          'builtin': true,
+          'smb': true,
+          'users': [1],
+          'roles': ['FULL_ADMIN'],
+        },
+        {
+          'id': 2,
+          'gid': 568,
+          'group': 'apps',
+          'builtin': true,
+          'smb': false,
+          'users': <int>[],
+          'roles': <String>[],
+        },
+        {
+          'id': 10,
+          'gid': 3000,
+          'group': 'family',
+          'builtin': false,
+          'smb': true,
+          'users': [2, 3],
+          'roles': <String>[],
+        },
+        {
+          'id': 11,
+          'gid': 3001,
+          'group': 'media',
+          'builtin': false,
+          'smb': true,
+          'users': [2],
+          'roles': <String>[],
+        },
+      ]);
+    _importablePools
+      ..clear()
+      ..addAll([
+        {
+          'guid': '11442288990011223344',
+          'name': 'legacy-archive',
+          'status': 'ONLINE',
+          'hostname': 'truenas-old',
+          'vdev_summary': 'MIRROR (2x 4TB HDD)',
+        },
+      ]);
+    _poolUpgradedState
+      ..clear()
+      ..addAll({
+        1: false, // tank has pending ZFS feature flag upgrades for demo
+        2: true,
+      });
   }
 
   Future<void> start({int port = 0}) async {
@@ -1580,10 +1789,20 @@ class EmbeddedDemoTrueNasServer {
                 u['full_name'] = patch['full_name'];
               }
               if (patch.containsKey('locked')) u['locked'] = patch['locked'];
+              if (patch.containsKey('shell')) u['shell'] = patch['shell'];
+              if (patch.containsKey('smb')) u['smb'] = patch['smb'];
+              if (patch.containsKey('groups')) u['groups'] = patch['groups'];
             }
           }
         }
         replyOk(params.isNotEmpty ? params.first : true);
+      case 'user.shell_choices':
+        replyOk({
+          '/usr/sbin/nologin': 'nologin',
+          '/usr/bin/bash': 'bash',
+          '/usr/bin/zsh': 'zsh',
+          '/usr/bin/sh': 'sh',
+        });
       case 'user.renew_2fa_secret':
         final uname = params.isNotEmpty ? params.first.toString() : validUsername;
         // Standard RFC 4648 Base32 demo secret (160-bit) compatible with RFC 6238 TOTP.
@@ -1699,6 +1918,57 @@ class EmbeddedDemoTrueNasServer {
         final shareId = params.isNotEmpty ? params.first : null;
         _smbShares.removeWhere((s) => s['id'] == shareId);
         replyOk(true);
+      case 'sharing.smb.update':
+        final shareId = (params.first as num).toInt();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        Map<String, dynamic>? updatedShare;
+        for (final s in _smbShares) {
+          if (s['id'] == shareId) {
+            s.addAll(patch);
+            updatedShare = s;
+            break;
+          }
+        }
+        replyOk(updatedShare ?? true);
+      case 'sharing.smb.presets':
+        replyOk({
+          'DEFAULT_SHARE': {'verbose_name': 'Default share parameters'},
+          'TIMEMACHINE_SHARE': {'verbose_name': 'Multi-user time machine'},
+          'MULTIPROTOCOL_SHARE': {
+            'verbose_name': 'Multi-protocol (NFSv3/SMB) shares',
+          },
+          'PRIVATE_DATASETS': {
+            'verbose_name': 'Private SMB Datasets and Shares',
+          },
+        });
+      case 'sharing.smb.getacl':
+        final arg = params.isNotEmpty && params.first is Map
+            ? Map<String, dynamic>.from(params.first as Map)
+            : const <String, dynamic>{};
+        final name = arg['share_name']?.toString() ?? '';
+        replyOk({
+          'share_name': name,
+          'share_acl': List<Map<String, dynamic>>.from(
+            _smbShareAcls[name] ??
+                [
+                  {
+                    'ae_who_sid': 'S-1-1-0',
+                    'ae_who_str': 'Everyone',
+                    'ae_perm': 'FULL',
+                    'ae_type': 'ALLOWED',
+                  },
+                ],
+          ),
+        });
+      case 'sharing.smb.setacl':
+        final arg = Map<String, dynamic>.from(params.first as Map);
+        final name = arg['share_name']?.toString() ?? '';
+        final rawAcl = arg['share_acl'] is List ? arg['share_acl'] as List : const [];
+        _smbShareAcls[name] = rawAcl
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        replyOk({'share_name': name, 'share_acl': _smbShareAcls[name]});
       case 'filesystem.getacl':
         final path = params.isNotEmpty ? params.first.toString() : '';
         replyOk(
@@ -1816,6 +2086,48 @@ class EmbeddedDemoTrueNasServer {
         final task = {'id': _snapshotTasks.length + 10, ...payload};
         _snapshotTasks.add(task);
         replyOk(task);
+      case 'pool.snapshottask.update':
+        final tid = (params.first as num).toInt();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        Map<String, dynamic>? updatedSnapTask;
+        for (final t in _snapshotTasks) {
+          if (t['id'] == tid) {
+            t.addAll(patch);
+            updatedSnapTask = t;
+            break;
+          }
+        }
+        replyOk(updatedSnapTask ?? true);
+      case 'pool.snapshottask.run':
+        final tid = (params.first as num).toInt();
+        final target = _snapshotTasks.cast<Map<String, dynamic>?>().firstWhere(
+              (t) => t != null && t['id'] == tid,
+              orElse: () => null,
+            );
+        final ds = target?['dataset']?.toString() ?? 'tank/photos';
+        final stamp = 'auto-${DateTime.now().millisecondsSinceEpoch}';
+        _snapshots.insert(0, {
+          'id': '$ds@$stamp',
+          'dataset': ds,
+          'snapshot_name': stamp,
+          'properties': {
+            'used': {'parsed': 0},
+            'referenced': {'parsed': 2400000000000},
+            'creation': {
+              'parsed': {r'$date': DateTime.now().millisecondsSinceEpoch},
+            },
+          },
+        });
+        final snapJobId = _nextJobId++;
+        _jobs[snapJobId] = {
+          'id': snapJobId,
+          'method': 'pool.snapshottask.run',
+          'state': 'SUCCESS',
+          'progress': {'percent': 100, 'description': 'Snapshot task #$tid completed.'},
+          'result': true,
+          'error': null,
+        };
+        replyOk(snapJobId);
       case 'pool.snapshottask.delete':
         final tid = params.isNotEmpty ? (params.first as num).toInt() : -1;
         _snapshotTasks.removeWhere((t) => t['id'] == tid);
@@ -2104,18 +2416,268 @@ class EmbeddedDemoTrueNasServer {
         _upsConfig.addAll(patch);
         replyOk(Map<String, dynamic>.from(_upsConfig));
       case 'replication.query':
+        replyOk(List<Map<String, dynamic>>.from(_replicationTasks));
+      case 'replication.create':
+        final payload = Map<String, dynamic>.from(params.first as Map);
+        final created = {
+          'id': _nextReplicationId++,
+          'state': {'state': 'PENDING'},
+          ...payload,
+        };
+        _replicationTasks.add(created);
+        replyOk(created);
+      case 'replication.update':
+        final rid = (params.first as num).toInt();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        Map<String, dynamic>? updatedRepl;
+        for (final r in _replicationTasks) {
+          if (r['id'] == rid) {
+            r.addAll(patch);
+            updatedRepl = r;
+            break;
+          }
+        }
+        replyOk(updatedRepl ?? true);
+      case 'replication.delete':
+        final rid = (params.first as num).toInt();
+        _replicationTasks.removeWhere((r) => r['id'] == rid);
+        replyOk(true);
+      case 'replication.run':
+        final rid = (params.first as num).toInt();
+        for (final r in _replicationTasks) {
+          if (r['id'] == rid) r['state'] = {'state': 'FINISHED'};
+        }
+        final rJob = _nextJobId++;
+        _jobs[rJob] = {
+          'id': rJob,
+          'method': 'replication.run',
+          'state': 'SUCCESS',
+          'progress': {'percent': 100, 'description': 'Replication #$rid finished.'},
+          'result': true,
+          'error': null,
+        };
+        replyOk(rJob);
+      case 'cloudsync.providers':
         replyOk([
-          {
-            'id': 1,
-            'name': 'pro-vault -> tank local backup',
-            'direction': 'PUSH',
-            'transport': 'LOCAL',
-            'enabled': true,
-            'state': {'state': 'FINISHED'},
-          },
+          {'name': 'S3', 'title': 'Amazon S3 / S3-Compatible (Aliyun OSS, MinIO, R2)', 'buckets': true},
+          {'name': 'B2', 'title': 'Backblaze B2', 'buckets': true},
+          {'name': 'WEBDAV', 'title': 'WebDAV (Nextcloud / Jianguoyun)', 'buckets': false},
+          {'name': 'SFTP', 'title': 'SFTP / SSH Remote Server', 'buckets': false},
+          {'name': 'ONEDRIVE', 'title': 'Microsoft OneDrive', 'buckets': false},
+          {'name': 'GCS', 'title': 'Google Cloud Storage', 'buckets': true},
         ]);
+      case 'cloudsync.credentials.query':
+        replyOk(List<Map<String, dynamic>>.from(_cloudCredentials));
+      case 'cloudsync.credentials.create':
+        final payload = Map<String, dynamic>.from(params.first as Map);
+        final created = {'id': _nextCloudCredId++, ...payload};
+        _cloudCredentials.add(created);
+        replyOk(created);
+      case 'cloudsync.credentials.update':
+        final cid = (params.first as num).toInt();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        Map<String, dynamic>? updatedCred;
+        for (final c in _cloudCredentials) {
+          if (c['id'] == cid) {
+            c.addAll(patch);
+            updatedCred = c;
+            break;
+          }
+        }
+        replyOk(updatedCred ?? true);
+      case 'cloudsync.credentials.delete':
+        final cid = (params.first as num).toInt();
+        _cloudCredentials.removeWhere((c) => c['id'] == cid);
+        replyOk(true);
+      case 'cloudsync.credentials.verify':
+        replyOk({'valid': true, 'excerpt': 'Connection verified OK (Demo).'});
       case 'cloudsync.query':
-        replyOk(const <Map<String, dynamic>>[]);
+        replyOk(List<Map<String, dynamic>>.from(_cloudSyncTasks));
+      case 'cloudsync.create':
+        final payload = Map<String, dynamic>.from(params.first as Map);
+        final credId = (payload['credentials'] as num?)?.toInt();
+        final matchedCred = _cloudCredentials.cast<Map<String, dynamic>?>().firstWhere(
+              (c) => c != null && c['id'] == credId,
+              orElse: () => null,
+            );
+        final created = {
+          'id': _nextCloudSyncId++,
+          'state': {'state': 'PENDING'},
+          ...payload,
+          'credentials': ?matchedCred,
+        };
+        _cloudSyncTasks.add(created);
+        replyOk(created);
+      case 'cloudsync.update':
+        final tid = (params.first as num).toInt();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        Map<String, dynamic>? updatedSync;
+        for (final t in _cloudSyncTasks) {
+          if (t['id'] == tid) {
+            t.addAll(patch);
+            updatedSync = t;
+            break;
+          }
+        }
+        replyOk(updatedSync ?? true);
+      case 'cloudsync.delete':
+        final tid = (params.first as num).toInt();
+        _cloudSyncTasks.removeWhere((t) => t['id'] == tid);
+        replyOk(true);
+      case 'cloudsync.sync':
+        final tid = (params.first as num).toInt();
+        for (final t in _cloudSyncTasks) {
+          if (t['id'] == tid) t['state'] = {'state': 'FINISHED'};
+        }
+        final cJob = _nextJobId++;
+        _jobs[cJob] = {
+          'id': cJob,
+          'method': 'cloudsync.sync',
+          'state': 'SUCCESS',
+          'progress': {'percent': 100, 'description': 'Cloud Sync #$tid completed.'},
+          'result': true,
+          'error': null,
+        };
+        replyOk(cJob);
+      case 'cloudsync.abort':
+        final tid = (params.first as num).toInt();
+        for (final t in _cloudSyncTasks) {
+          if (t['id'] == tid) t['state'] = {'state': 'ABORTED'};
+        }
+        replyOk(true);
+      case 'cloud_backup.query':
+        replyOk(List<Map<String, dynamic>>.from(_cloudBackupTasks));
+      case 'cloud_backup.create':
+        final payload = Map<String, dynamic>.from(params.first as Map);
+        final credId = (payload['credentials'] as num?)?.toInt();
+        final matchedCred = _cloudCredentials.cast<Map<String, dynamic>?>().firstWhere(
+              (c) => c != null && c['id'] == credId,
+              orElse: () => null,
+            );
+        final created = {
+          'id': _nextCloudBackupId++,
+          'state': {'state': 'PENDING'},
+          ...payload,
+          'credentials': ?matchedCred,
+        };
+        _cloudBackupTasks.add(created);
+        replyOk(created);
+      case 'cloud_backup.update':
+        final tid = (params.first as num).toInt();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        Map<String, dynamic>? updatedCb;
+        for (final t in _cloudBackupTasks) {
+          if (t['id'] == tid) {
+            t.addAll(patch);
+            updatedCb = t;
+            break;
+          }
+        }
+        replyOk(updatedCb ?? true);
+      case 'cloud_backup.delete':
+        final tid = (params.first as num).toInt();
+        _cloudBackupTasks.removeWhere((t) => t['id'] == tid);
+        replyOk(true);
+      case 'cloud_backup.sync':
+        final tid = (params.first as num).toInt();
+        for (final t in _cloudBackupTasks) {
+          if (t['id'] == tid) t['state'] = {'state': 'FINISHED'};
+        }
+        final cbJob = _nextJobId++;
+        _jobs[cbJob] = {
+          'id': cbJob,
+          'method': 'cloud_backup.sync',
+          'state': 'SUCCESS',
+          'progress': {'percent': 100, 'description': 'Encrypted Cloud Backup #$tid finished.'},
+          'result': true,
+          'error': null,
+        };
+        replyOk(cbJob);
+      case 'cloud_backup.abort':
+        final tid = (params.first as num).toInt();
+        for (final t in _cloudBackupTasks) {
+          if (t['id'] == tid) t['state'] = {'state': 'ABORTED'};
+        }
+        replyOk(true);
+      case 'keychaincredential.query':
+        replyOk(List<Map<String, dynamic>>.from(_keychainCredentials));
+      case 'keychaincredential.create':
+      case 'keychaincredential.setup_ssh_connection':
+        final payload = Map<String, dynamic>.from(params.first as Map);
+        final created = {'id': _nextKeychainId++, ...payload};
+        _keychainCredentials.add(created);
+        replyOk(created);
+      case 'keychaincredential.update':
+        final kid = (params.first as num).toInt();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        Map<String, dynamic>? updatedKc;
+        for (final k in _keychainCredentials) {
+          if (k['id'] == kid) {
+            k.addAll(patch);
+            updatedKc = k;
+            break;
+          }
+        }
+        replyOk(updatedKc ?? true);
+      case 'keychaincredential.delete':
+        final kid = (params.first as num).toInt();
+        _keychainCredentials.removeWhere((k) => k['id'] == kid);
+        replyOk(true);
+      case 'keychaincredential.generate_ssh_key_pair':
+        replyOk({
+          'private_key':
+              '-----BEGIN OPENSSH PRIVATE KEY-----\nDEMO-GENERATED-ED25519-PRIVATE-KEY\n-----END OPENSSH PRIVATE KEY-----',
+          'public_key':
+              'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGeneratedByPoolDeckDemoKeyPair pooldeck@demo',
+        });
+      case 'keychaincredential.remote_ssh_host_key_scan':
+        final arg = params.isNotEmpty && params.first is Map
+            ? Map<String, dynamic>.from(params.first as Map)
+            : const <String, dynamic>{};
+        final host = arg['host']?.toString() ?? '192.168.1.99';
+        replyOk('$host ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoScannedHostKey');
+      case 'rsynctask.query':
+        replyOk(List<Map<String, dynamic>>.from(_rsyncTasks));
+      case 'rsynctask.create':
+        final payload = Map<String, dynamic>.from(params.first as Map);
+        final created = {
+          'id': _nextRsyncId++,
+          'job': {'state': 'PENDING'},
+          ...payload,
+        };
+        _rsyncTasks.add(created);
+        replyOk(created);
+      case 'rsynctask.update':
+        final tid = (params.first as num).toInt();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        Map<String, dynamic>? updatedRsync;
+        for (final r in _rsyncTasks) {
+          if (r['id'] == tid) {
+            r.addAll(patch);
+            updatedRsync = r;
+            break;
+          }
+        }
+        replyOk(updatedRsync ?? true);
+      case 'rsynctask.delete':
+        final tid = (params.first as num).toInt();
+        _rsyncTasks.removeWhere((r) => r['id'] == tid);
+        replyOk(true);
+      case 'rsynctask.run':
+        final tid = (params.first as num).toInt();
+        for (final r in _rsyncTasks) {
+          if (r['id'] == tid) r['job'] = {'state': 'FINISHED'};
+        }
+        final rsJob = _nextJobId++;
+        _jobs[rsJob] = {
+          'id': rsJob,
+          'method': 'rsynctask.run',
+          'state': 'SUCCESS',
+          'progress': {'percent': 100, 'description': 'Rsync task #$tid completed.'},
+          'result': true,
+          'error': null,
+        };
+        replyOk(rsJob);
       case 'vm.query':
         replyOk([
           {
@@ -2249,7 +2811,239 @@ class EmbeddedDemoTrueNasServer {
           },
         ]);
       case 'sharing.nfs.query':
+        replyOk(List<Map<String, dynamic>>.from(_nfsShares));
+      case 'sharing.nfs.create':
+        final payload = Map<String, dynamic>.from(params.first as Map);
+        final created = {'id': _nextNfsId++, ...payload};
+        _nfsShares.add(created);
+        replyOk(created);
+      case 'sharing.nfs.update':
+        final nid = (params.first as num).toInt();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        Map<String, dynamic>? updatedNfs;
+        for (final n in _nfsShares) {
+          if (n['id'] == nid) {
+            n.addAll(patch);
+            updatedNfs = n;
+            break;
+          }
+        }
+        replyOk(updatedNfs ?? true);
+      case 'sharing.nfs.delete':
+        final nid = (params.first as num).toInt();
+        _nfsShares.removeWhere((n) => n['id'] == nid);
+        replyOk(true);
+      case 'iscsi.target.query':
+        replyOk([
+          {'id': 1, 'name': 'iqn.2026-01.org.truenas.ctl:pve-vmstore'},
+        ]);
+      case 'iscsi.extent.query':
+        replyOk([
+          {'id': 1, 'name': 'vm-zvol-extent-01', 'type': 'DISK'},
+        ]);
+      case 'iscsi.global.sessions':
+        replyOk([
+          {
+            'initiator': 'iqn.1993-08.org.debian:01:proxmox-node01',
+            'initiator_addr': '192.168.1.20',
+            'target': 'iqn.2026-01.org.truenas.ctl:pve-vmstore',
+          },
+        ]);
+      case 'nvmet.subsys.query':
+        replyOk([
+          {'id': 1, 'name': 'nvme-fast-scratch', 'subnqn': 'nqn.2026-01.org.truenas:nvme-fast'},
+        ]);
+      case 'nvmet.namespace.query':
+        replyOk([
+          {'id': 1, 'device_path': 'zvol/pro-vault/nvme-scratch'},
+        ]);
+      case 'nvmet.global.sessions':
         replyOk(const <Map<String, dynamic>>[]);
+      case 'group.query':
+        replyOk(List<Map<String, dynamic>>.from(_groups));
+      case 'group.create':
+        final payload = Map<String, dynamic>.from(params.first as Map);
+        final gid = (payload['gid'] as num?)?.toInt() ?? _nextGid++;
+        final created = {
+          'id': _nextGroupId++,
+          'gid': gid,
+          'group': payload['name']?.toString() ?? 'group',
+          'builtin': false,
+          'smb': payload['smb'] as bool? ?? false,
+          'users': payload['users'] is List ? payload['users'] : <int>[],
+          'roles': <String>[],
+        };
+        _groups.add(created);
+        replyOk(created['id']);
+      case 'group.update':
+        final grpId = (params.first as num).toInt();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        for (final g in _groups) {
+          if (g['id'] == grpId) {
+            if (patch.containsKey('name')) g['group'] = patch['name'];
+            if (patch.containsKey('smb')) g['smb'] = patch['smb'];
+            if (patch.containsKey('users')) g['users'] = patch['users'];
+          }
+        }
+        replyOk(grpId);
+      case 'group.delete':
+        final grpId = (params.first as num).toInt();
+        _groups.removeWhere((g) => g['id'] == grpId && g['builtin'] != true);
+        replyOk(true);
+      case 'pool.import_find':
+        final findJob = _nextJobId++;
+        _jobs[findJob] = {
+          'id': findJob,
+          'method': 'pool.import_find',
+          'state': 'SUCCESS',
+          'progress': {'percent': 100, 'description': 'Scanned importable pools'},
+          'result': List<Map<String, dynamic>>.from(_importablePools),
+          'error': null,
+        };
+        replyOk(findJob);
+      case 'pool.import_pool':
+        final arg = Map<String, dynamic>.from(params.first as Map);
+        final guid = arg['guid']?.toString() ?? '';
+        final found = _importablePools.cast<Map<String, dynamic>?>().firstWhere(
+              (p) => p != null && p['guid'] == guid,
+              orElse: () => null,
+            );
+        if (found != null) {
+          _importablePools.removeWhere((p) => p['guid'] == guid);
+          final importedId = _nextPoolId++;
+          _pools.add({
+            'id': importedId,
+            'name': found['name'],
+            'status': 'ONLINE',
+            'healthy': true,
+            'size': 4000000000000,
+            'allocated': 1200000000000,
+            'free': 2800000000000,
+            'topology': {
+              'data': [
+                {
+                  'guid': 'vdev-imported-$importedId',
+                  'type': 'MIRROR',
+                  'status': 'ONLINE',
+                  'children': [
+                    {'guid': 'guid-imp-1', 'name': 'sdi1', 'status': 'ONLINE', 'disk': 'sdi'},
+                    {'guid': 'guid-imp-2', 'name': 'sdj1', 'status': 'ONLINE', 'disk': 'sdj'},
+                  ],
+                },
+              ],
+              'special': [],
+              'dedup': [],
+              'cache': [],
+              'log': [],
+              'spare': [],
+            },
+            'autotrim': {'value': 'off'},
+          });
+          _poolUpgradedState[importedId] = false;
+        }
+        final impJob = _nextJobId++;
+        _jobs[impJob] = {
+          'id': impJob,
+          'method': 'pool.import_pool',
+          'state': 'SUCCESS',
+          'progress': {'percent': 100, 'description': 'Imported pool cleanly.'},
+          'result': true,
+          'error': null,
+        };
+        replyOk(impJob);
+      case 'pool.expand':
+        final pid = (params.first as num).toInt();
+        for (final p in _pools) {
+          if (p['id'] == pid) {
+            p['size'] = ((p['size'] as num?)?.toInt() ?? 0) + 2000000000000;
+            p['free'] = ((p['free'] as num?)?.toInt() ?? 0) + 2000000000000;
+          }
+        }
+        final expJob = _nextJobId++;
+        _jobs[expJob] = {
+          'id': expJob,
+          'method': 'pool.expand',
+          'state': 'SUCCESS',
+          'progress': {'percent': 100, 'description': 'Expanded pool #$pid capacity.'},
+          'result': true,
+          'error': null,
+        };
+        replyOk(expJob);
+      case 'pool.attach':
+        final pid = (params.first as num).toInt();
+        final opts = Map<String, dynamic>.from(params[1] as Map);
+        final vdevGuid = opts['target_vdev']?.toString() ?? '';
+        final newDisk = opts['new_disk']?.toString() ?? '';
+        for (final p in _pools) {
+          if (p['id'] == pid) {
+            final dataVdevs = ((p['topology'] as Map)['data'] as List);
+            for (final v in dataVdevs) {
+              if (v['guid'] == vdevGuid || dataVdevs.length == 1) {
+                v['type'] = 'MIRROR';
+                final ch = (v['children'] as List);
+                ch.add({
+                  'guid': 'guid-attached-$newDisk',
+                  'name': '${newDisk}p1',
+                  'status': 'ONLINE',
+                  'disk': newDisk,
+                });
+                break;
+              }
+            }
+            for (final d in _disks) {
+              if (d['name'] == newDisk) d['pool'] = p['name'];
+            }
+          }
+        }
+        final attJob = _nextJobId++;
+        _jobs[attJob] = {
+          'id': attJob,
+          'method': 'pool.attach',
+          'state': 'SUCCESS',
+          'progress': {'percent': 100, 'description': 'Attached $newDisk to pool #$pid.'},
+          'result': true,
+          'error': null,
+        };
+        replyOk(attJob);
+      case 'pool.export':
+        final pid = (params.first as num).toInt();
+        final opts = params.length > 1 && params[1] is Map
+            ? Map<String, dynamic>.from(params[1] as Map)
+            : const <String, dynamic>{};
+        final destroy = opts['destroy'] == true;
+        final exported = _pools.cast<Map<String, dynamic>?>().firstWhere(
+              (p) => p != null && p['id'] == pid,
+              orElse: () => null,
+            );
+        if (exported != null) {
+          _pools.removeWhere((p) => p['id'] == pid);
+          if (!destroy) {
+            _importablePools.add({
+              'guid': 'exported-pool-$pid',
+              'name': exported['name'],
+              'status': 'ONLINE',
+              'hostname': hostname,
+              'vdev_summary': 'Exported ZFS Pool',
+            });
+          }
+        }
+        final expOutJob = _nextJobId++;
+        _jobs[expOutJob] = {
+          'id': expOutJob,
+          'method': 'pool.export',
+          'state': 'SUCCESS',
+          'progress': {'percent': 100, 'description': 'Exported pool #$pid.'},
+          'result': true,
+          'error': null,
+        };
+        replyOk(expOutJob);
+      case 'pool.is_upgraded':
+        final pid = (params.first as num).toInt();
+        replyOk(_poolUpgradedState[pid] ?? true);
+      case 'pool.upgrade':
+        final pid = (params.first as num).toInt();
+        _poolUpgradedState[pid] = true;
+        replyOk(true);
       case 'pool.snapshot.create':
         final payload = Map<String, dynamic>.from(params.first as Map);
         final ds = payload['dataset'].toString();

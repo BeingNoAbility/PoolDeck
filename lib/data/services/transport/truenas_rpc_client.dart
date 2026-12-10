@@ -179,6 +179,24 @@ class TrueNasRpcClient {
     'api_key.my_keys',
     'pool.dataset.compression_choices',
     'pool.dataset.recordsize_choices',
+    // v0.9 Data Protection, Sharing, Accounts & Pool Lifecycle (strictly read-only)
+    'cloudsync.providers',
+    'cloudsync.credentials.query',
+    'cloud_backup.query',
+    'keychaincredential.query',
+    'rsynctask.query',
+    'sharing.smb.presets',
+    'sharing.smb.getacl',
+    'iscsi.global.sessions',
+    'iscsi.target.query',
+    'iscsi.extent.query',
+    'nvmet.global.sessions',
+    'nvmet.subsys.query',
+    'nvmet.namespace.query',
+    'user.shell_choices',
+    'group.query',
+    'pool.import_find',
+    'pool.is_upgraded',
   };
 
   /// Verifies [method] (and optional [params]) is allowed under the current

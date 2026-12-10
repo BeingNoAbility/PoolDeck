@@ -45,12 +45,18 @@ class SystemOpsRepository {
         final isSensitive = lower == 'pass' ||
             lower == 'password' ||
             lower == 'passphrase' ||
+            lower == 'pass_phrase' ||
             lower == 'monpwd' ||
             lower == 'bot_token' ||
             lower == 'api_key' ||
             lower == 'secret' ||
             lower == 'secret_key' ||
+            lower == 'secret_access_key' ||
             lower == 'aws_secret_access_key' ||
+            lower == 'application_key' ||
+            lower == 'encryption_password' ||
+            lower == 'encryption_salt' ||
+            lower == 'private_key' ||
             lower == 'key' ||
             lower == 'token' ||
             lower == 'routing_key' ||

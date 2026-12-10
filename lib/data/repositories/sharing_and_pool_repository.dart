@@ -1,0 +1,683 @@
+import 'package:pooldeck/data/models/sharing_and_accounts_dtos.dart';
+import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/system_ops_repository.dart';
+import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
+import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
+import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
+import 'package:pooldeck/domain/models/execution_plan.dart';
+
+/// Dedicated modular repository for v0.9.0:
+/// - SMB Share Lifecycle Edit, Presets & Share ACL (`sharing.smb.*`)
+/// - NFS Share Full CRUD (`sharing.nfs.*`)
+/// - iSCSI & NVMe-oF Read-Only Monitoring (`iscsi.*`, `nvmet.*`)
+/// - Full Local Users (`user.shell_choices`, `user.update`) & Groups (`group.*`)
+/// - Storage Pool Lifecycle (`pool.import_find/import_pool/expand/attach/export/is_upgraded/upgrade`)
+class SharingAndPoolRepository {
+  SharingAndPoolRepository({
+    required this.rpcClient,
+    required this.nasRepository,
+  });
+
+  final TrueNasRpcClient rpcClient;
+  final NasRepository nasRepository;
+
+  bool get isReadOnlySession => nasRepository.isReadOnlySession;
+  bool get isConnected => nasRepository.isConnected;
+
+  void _requireWritable(String action) {
+    if (isReadOnlySession) {
+      throw ReadOnlySessionException(action);
+    }
+  }
+
+  Future<dynamic> _callPossiblyAsyncJob(
+    String method,
+    List<dynamic> params,
+  ) async {
+    final raw = await rpcClient.call(method, params);
+    if (raw is num) {
+      final jobId = raw.toInt();
+      for (var i = 0; i < 120; i++) {
+        final jobs = await rpcClient.call('core.get_jobs', [
+          [
+            ['id', '=', jobId],
+          ],
+        ]);
+        if (jobs is List && jobs.isNotEmpty && jobs.first is Map) {
+          final progress = TrueNasJobProgress.fromJson(
+            Map<String, dynamic>.from(jobs.first as Map),
+          );
+          if (progress.isSuccess) return progress.result;
+          if (progress.isFailed) {
+            throw TrueNasConnectionException(
+              progress.error ?? 'Job $method (#$jobId) ${progress.state}',
+            );
+          }
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+      throw TrueNasConnectionException('Job $method (#$jobId) timed out.');
+    }
+    return raw;
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 1. SMB Edit, Presets & Share ACL (`sharing.smb.*`)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  Future<List<SmbPresetDto>> fetchSmbPresets() async {
+    try {
+      final raw = await rpcClient.call('sharing.smb.presets');
+      if (raw is Map) {
+        final out = <SmbPresetDto>[];
+        for (final entry in raw.entries) {
+          final key = entry.key.toString();
+          final val = entry.value;
+          final verbose = val is Map
+              ? (val['verbose_name']?.toString() ?? key)
+              : key;
+          out.add(SmbPresetDto(key: key, verboseName: verbose));
+        }
+        if (out.isNotEmpty) return out;
+      }
+    } catch (_) {}
+    return const [
+      SmbPresetDto(key: 'DEFAULT_SHARE', verboseName: 'Default share parameters'),
+      SmbPresetDto(key: 'TIMEMACHINE_SHARE', verboseName: 'Multi-user time machine'),
+      SmbPresetDto(key: 'MULTIPROTOCOL_SHARE', verboseName: 'Multi-protocol (NFSv3/SMB) shares'),
+      SmbPresetDto(key: 'PRIVATE_DATASETS', verboseName: 'Private SMB Datasets and Shares'),
+    ];
+  }
+
+  Future<List<SmbShareAclEntryDto>> fetchSmbShareAcl(String shareName) async {
+    try {
+      final raw = await rpcClient.call('sharing.smb.getacl', [
+        {'share_name': shareName},
+      ]);
+      if (raw is Map && raw['share_acl'] is List) {
+        return (raw['share_acl'] as List)
+            .whereType<Map>()
+            .map((e) => SmbShareAclEntryDto.fromJson(Map<String, dynamic>.from(e)))
+            .toList(growable: false);
+      }
+    } catch (_) {}
+    return const [
+      SmbShareAclEntryDto(
+        aeWhoSid: 'S-1-1-0',
+        aeWhoStr: 'Everyone',
+        aePerm: 'FULL',
+        aeType: 'ALLOWED',
+      ),
+    ];
+  }
+
+  ExecutionPlan planUpdateSmbShare({
+    required SmbShareDto share,
+    required Map<String, dynamic> payload,
+    required bool isProtectedDataset,
+    required bool isZh,
+  }) {
+    final warnings = <String>[
+      if (isProtectedDataset)
+        isZh
+            ? '底层数据集受复杂 ACL 保护：本次仅更新 SMB 共享层参数，严禁且不会修改底层文件系统 ACL。'
+            : 'Underlying dataset has complex ACL protection: only SMB share parameters are updated; filesystem ACLs stay untouched.',
+      if (payload['guestok'] == true)
+        isZh
+            ? '注意：开启匿名访客访问（guestok）会允许局域网免密读写，建议仅用于只读公共目录。'
+            : 'Warning: enabling guest access (guestok) allows unauthenticated LAN access.',
+    ];
+    return ExecutionPlan(
+      title: isZh ? '更新 SMB 共享「${share.name}」' : 'Update SMB Share "${share.name}"',
+      summary: isZh
+          ? '调整 SMB 共享启停、用途预设、匿名访问与浏览可见性参数。'
+          : 'Updates SMB share status, purpose preset, guest access, and browsing options.',
+      warnings: warnings,
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '更新 SMB 共享 #${share.id}' : 'Update SMB share #${share.id}',
+          rpcMethod: 'sharing.smb.update',
+          rpcParamsPreview: [share.id, payload],
+        ),
+      ],
+    );
+  }
+
+  Future<void> updateSmbShare({
+    required int shareId,
+    required Map<String, dynamic> payload,
+  }) async {
+    _requireWritable('sharing.smb.update');
+    await rpcClient.call('sharing.smb.update', [shareId, payload]);
+  }
+
+  ExecutionPlan planSetSmbShareAcl({
+    required String shareName,
+    required List<SmbShareAclEntryDto> entries,
+    required bool isZh,
+  }) {
+    final payload = {
+      'share_name': shareName,
+      'share_acl': entries.map((e) => e.toSetPayload()).toList(growable: false),
+    };
+    return ExecutionPlan(
+      title: isZh ? '更新 SMB 共享级权限 (Share ACL)' : 'Update SMB Share ACL',
+      summary: isZh
+          ? '更新共享「$shareName」的 SMB 入口访问控制列表（不改动底层 ZFS 文件系统 ACL）。'
+          : 'Updates Share-level SMB ACL for "$shareName" without altering underlying filesystem ACLs.',
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '保存「$shareName」Share ACL' : 'Save "$shareName" Share ACL',
+          rpcMethod: 'sharing.smb.setacl',
+          rpcParamsPreview: [payload],
+        ),
+      ],
+    );
+  }
+
+  Future<void> setSmbShareAcl({
+    required String shareName,
+    required List<SmbShareAclEntryDto> entries,
+  }) async {
+    _requireWritable('sharing.smb.setacl');
+    await rpcClient.call('sharing.smb.setacl', [
+      {
+        'share_name': shareName,
+        'share_acl': entries.map((e) => e.toSetPayload()).toList(growable: false),
+      },
+    ]);
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 2. NFS Share CRUD (`sharing.nfs.*`)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  Future<List<NfsShareDto>> fetchNfsShares() async {
+    final raw = await rpcClient.call('sharing.nfs.query');
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((e) => NfsShareDto.fromJson(Map<String, dynamic>.from(e)))
+        .toList(growable: false);
+  }
+
+  ExecutionPlan planSaveNfsShare({
+    int? shareId,
+    required Map<String, dynamic> payload,
+    required bool isZh,
+  }) {
+    final isEdit = shareId != null;
+    final path = payload['path']?.toString() ?? '';
+    final nets = payload['networks'] is List ? (payload['networks'] as List) : const [];
+    final hosts = payload['hosts'] is List ? (payload['hosts'] as List) : const [];
+    final unrestricted = (payload['enabled'] as bool? ?? true) && nets.isEmpty && hosts.isEmpty;
+    return ExecutionPlan(
+      title: isZh
+          ? (isEdit ? '更新 NFS 共享导出' : '新建 NFS 共享导出')
+          : (isEdit ? 'Update NFS Share Export' : 'Create NFS Share Export'),
+      summary: isZh
+          ? '配置路径 $path 的 NFS 网络导出与访问白名单。'
+          : 'Configures NFS export and client allowlist for $path.',
+      warnings: [
+        if (unrestricted)
+          isZh
+              ? '当前未设置允许网段或主机白名单，同一网络内的所有设备均可挂载此 NFS 目录！强烈建议限定局域网网段（如 192.168.1.0/24）。'
+              : 'No authorized networks or hosts configured — any host on the network can mount this NFS share! Restricting to a LAN CIDR is strongly recommended.',
+      ],
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh
+              ? (isEdit ? '更新 NFS 共享 #$shareId' : '新建 NFS 共享 $path')
+              : (isEdit ? 'Update NFS share #$shareId' : 'Create NFS share $path'),
+          rpcMethod: isEdit ? 'sharing.nfs.update' : 'sharing.nfs.create',
+          rpcParamsPreview: isEdit ? [shareId, payload] : [payload],
+        ),
+      ],
+    );
+  }
+
+  Future<void> saveNfsShare({
+    int? shareId,
+    required Map<String, dynamic> payload,
+  }) async {
+    final path = payload['path']?.toString() ?? '';
+    if (path.isNotEmpty && !DatasetWritePolicy.isSafeMntPath(path)) {
+      throw ArgumentError('Unsafe NFS export path: $path');
+    }
+    if (shareId != null) {
+      _requireWritable('sharing.nfs.update');
+      await rpcClient.call('sharing.nfs.update', [shareId, payload]);
+    } else {
+      _requireWritable('sharing.nfs.create');
+      await rpcClient.call('sharing.nfs.create', [payload]);
+    }
+  }
+
+  ExecutionPlan planDeleteNfsShare({
+    required NfsShareDto share,
+    required bool isZh,
+  }) {
+    return ExecutionPlan(
+      title: isZh ? '删除 NFS 共享' : 'Delete NFS Share',
+      summary: isZh
+          ? '停止导出 ${share.path}（底层数据集和文件不受影响）。'
+          : 'Stops exporting ${share.path} (underlying dataset and files remain intact).',
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '删除 NFS 导出 #${share.id}' : 'Delete NFS export #${share.id}',
+          rpcMethod: 'sharing.nfs.delete',
+          rpcParamsPreview: [share.id],
+          isDestructive: true,
+        ),
+      ],
+    );
+  }
+
+  Future<void> deleteNfsShare(int shareId) async {
+    _requireWritable('sharing.nfs.delete');
+    await rpcClient.call('sharing.nfs.delete', [shareId]);
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 3. iSCSI & NVMe-oF Read-Only Monitor (`iscsi.*`, `nvmet.*`)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  Future<BlockStorageMonitorDto> fetchBlockStorageMonitor() async {
+    Future<List<Map<String, dynamic>>> safeQuery(String method) async {
+      try {
+        final raw = await rpcClient.call(method);
+        if (raw is List) {
+          return raw
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList(growable: false);
+        }
+      } catch (_) {}
+      return const [];
+    }
+
+    final results = await Future.wait([
+      safeQuery('iscsi.target.query'),
+      safeQuery('iscsi.extent.query'),
+      safeQuery('iscsi.global.sessions'),
+      safeQuery('nvmet.subsys.query'),
+      safeQuery('nvmet.namespace.query'),
+      safeQuery('nvmet.global.sessions'),
+    ]);
+
+    final iscsiTargets = results[0]
+        .map((e) => e['name']?.toString() ?? 'target-${e['id']}')
+        .toList(growable: false);
+    final iscsiExtents = results[1].length;
+    final iscsiSessions = results[2]
+        .map(
+          (e) => BlockStorageSessionDto(
+            protocol: 'iSCSI',
+            initiator: e['initiator']?.toString() ?? 'unknown-initiator',
+            target: e['target']?.toString() ?? '',
+            clientAddress: e['initiator_addr']?.toString() ?? '',
+          ),
+        )
+        .toList(growable: false);
+
+    final nvmetSubsys = results[3]
+        .map((e) => e['name']?.toString() ?? e['subnqn']?.toString() ?? 'subsys-${e['id']}')
+        .toList(growable: false);
+    final nvmetNamespaces = results[4].length;
+    final nvmetSessions = results[5]
+        .map(
+          (e) => BlockStorageSessionDto(
+            protocol: 'NVMe-oF',
+            initiator: e['hostnqn']?.toString() ?? e['host']?.toString() ?? 'host',
+            target: e['subnqn']?.toString() ?? e['subsys']?.toString() ?? '',
+            clientAddress: e['address']?.toString() ?? '',
+          ),
+        )
+        .toList(growable: false);
+
+    return BlockStorageMonitorDto(
+      iscsiTargetNames: iscsiTargets,
+      iscsiExtentCount: iscsiExtents,
+      iscsiSessions: iscsiSessions,
+      nvmetSubsysNames: nvmetSubsys,
+      nvmetNamespaceCount: nvmetNamespaces,
+      nvmetSessions: nvmetSessions,
+    );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 4. Full Local Users (`user.shell_choices`, `user.update`) & Groups (`group.*`)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  Future<Map<String, String>> fetchShellChoices() async {
+    try {
+      final raw = await rpcClient.call('user.shell_choices');
+      if (raw is Map) {
+        return raw.map((k, v) => MapEntry(k.toString(), v.toString()));
+      }
+    } catch (_) {}
+    return const {
+      '/usr/sbin/nologin': 'nologin',
+      '/usr/bin/bash': 'bash',
+      '/usr/bin/zsh': 'zsh',
+      '/usr/bin/sh': 'sh',
+    };
+  }
+
+  Future<List<NasGroupDto>> fetchGroups() async {
+    final raw = await rpcClient.call('group.query');
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((e) => NasGroupDto.fromJson(Map<String, dynamic>.from(e)))
+        .toList(growable: false);
+  }
+
+  ExecutionPlan planUpdateUserFull({
+    required NasUserDto user,
+    required Map<String, dynamic> payload,
+    required bool isZh,
+  }) {
+    final redacted = SystemOpsRepository.redactSensitivePreview(payload);
+    final hasPubKey = (payload['sshpubkey']?.toString().trim().isNotEmpty ?? false);
+    return ExecutionPlan(
+      title: isZh ? '更新用户「${user.username}」配置' : 'Update User "${user.username}"',
+      summary: isZh
+          ? '更新账号资料、邮箱、SSH 公钥、Shell、SMB 开关及所属用户组。${hasPubKey ? '（保存 SSH 公钥后可直接满足 SSH 免密登录与防锁死要求）' : ''}'
+          : 'Updates profile, email, SSH public key, shell, SMB access, and group memberships.',
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '更新用户「${user.username}」' : 'Update user "${user.username}"',
+          rpcMethod: 'user.update',
+          rpcParamsPreview: [user.id, redacted],
+        ),
+      ],
+    );
+  }
+
+  Future<void> updateUserFull({
+    required int userId,
+    required Map<String, dynamic> payload,
+  }) async {
+    _requireWritable('user.update');
+    await rpcClient.call('user.update', [userId, payload]);
+  }
+
+  ExecutionPlan planSaveGroup({
+    int? groupId,
+    required Map<String, dynamic> payload,
+    required bool isZh,
+  }) {
+    final isEdit = groupId != null;
+    final name = payload['name']?.toString() ?? 'group';
+    return ExecutionPlan(
+      title: isZh
+          ? (isEdit ? '更新用户组「$name」' : '新建用户组「$name」')
+          : (isEdit ? 'Update Group "$name"' : 'Create Group "$name"'),
+      summary: isZh
+          ? '配置用户组 GID、SMB 权限开关及成员归属（支持自定义 GID 对齐 Docker PGID）。'
+          : 'Configures group GID, SMB support, and member assignments.',
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh
+              ? (isEdit ? '更新用户组 #$groupId' : '新建用户组「$name」')
+              : (isEdit ? 'Update group #$groupId' : 'Create group "$name"'),
+          rpcMethod: isEdit ? 'group.update' : 'group.create',
+          rpcParamsPreview: isEdit ? [groupId, payload] : [payload],
+        ),
+      ],
+    );
+  }
+
+  Future<void> saveGroup({
+    int? groupId,
+    required Map<String, dynamic> payload,
+  }) async {
+    if (groupId != null) {
+      _requireWritable('group.update');
+      await rpcClient.call('group.update', [groupId, payload]);
+    } else {
+      _requireWritable('group.create');
+      await rpcClient.call('group.create', [payload]);
+    }
+  }
+
+  ExecutionPlan planDeleteGroup({
+    required NasGroupDto group,
+    required bool isZh,
+  }) {
+    return ExecutionPlan(
+      title: isZh ? '删除用户组「${group.name}」' : 'Delete Group "${group.name}"',
+      summary: isZh
+          ? '删除本地用户组「${group.name}」(GID ${group.gid})，成员账号本身不会被删除。'
+          : 'Deletes local group "${group.name}" (GID ${group.gid}); member user accounts remain.',
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '删除用户组 #${group.id}' : 'Delete group #${group.id}',
+          rpcMethod: 'group.delete',
+          rpcParamsPreview: [group.id],
+          isDestructive: true,
+        ),
+      ],
+    );
+  }
+
+  Future<void> deleteGroup(NasGroupDto group) async {
+    if (group.builtin) {
+      throw StateError('Built-in system group "${group.name}" cannot be deleted.');
+    }
+    _requireWritable('group.delete');
+    await rpcClient.call('group.delete', [group.id]);
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 5. Storage Pool Lifecycle (`pool.import_find/import_pool/expand/attach/export/is_upgraded/upgrade`)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  Future<List<ImportablePoolDto>> fetchImportablePools() async {
+    final raw = await _callPossiblyAsyncJob('pool.import_find', const []);
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((e) => ImportablePoolDto.fromJson(Map<String, dynamic>.from(e)))
+        .toList(growable: false);
+  }
+
+  Future<bool> checkPoolIsUpgraded(int poolId) async {
+    try {
+      final raw = await rpcClient.call('pool.is_upgraded', [poolId]);
+      if (raw is bool) return raw;
+    } catch (_) {}
+    return true;
+  }
+
+  ExecutionPlan planImportPool({
+    required ImportablePoolDto pool,
+    required bool isZh,
+  }) {
+    return ExecutionPlan(
+      title: isZh ? '导入已有 ZFS 存储池「${pool.name}」' : 'Import Existing Pool "${pool.name}"',
+      summary: isZh
+          ? '将机箱内检测到的存量 ZFS 池「${pool.name}」(GUID: ${pool.guid}) 挂载上线，不格式化任何已有数据。'
+          : 'Imports existing ZFS pool "${pool.name}" (GUID: ${pool.guid}) online without erasing data.',
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '执行池导入任务「${pool.name}」' : 'Import pool "${pool.name}"',
+          rpcMethod: 'pool.import_pool',
+          rpcParamsPreview: [
+            {'guid': pool.guid},
+          ],
+        ),
+      ],
+    );
+  }
+
+  Future<void> importPool(String guid) async {
+    _requireWritable('pool.import_pool');
+    await _callPossiblyAsyncJob('pool.import_pool', [
+      {'guid': guid},
+    ]);
+  }
+
+  ExecutionPlan planExpandPool({
+    required PoolDto pool,
+    required bool isZh,
+  }) {
+    return ExecutionPlan(
+      title: isZh ? '在线扩展存储池「${pool.name}」容量' : 'Expand Pool "${pool.name}"',
+      summary: isZh
+          ? '当您已将存储池中的所有成员盘替换为更大容量硬盘后，触发 ZFS 在线释放新增空间（不中断共享服务）。'
+          : 'Expands ZFS pool "${pool.name}" online to claim full capacity after upgrading member drives.',
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '在线扩容池「${pool.name}」' : 'Expand pool "${pool.name}"',
+          rpcMethod: 'pool.expand',
+          rpcParamsPreview: [pool.id],
+        ),
+      ],
+    );
+  }
+
+  Future<void> expandPool(int poolId) async {
+    _requireWritable('pool.expand');
+    await _callPossiblyAsyncJob('pool.expand', [poolId]);
+  }
+
+  ExecutionPlan planAttachDiskToVdev({
+    required PoolDto pool,
+    required VdevTopologyDto vdev,
+    required DiskDto newDisk,
+    required bool isZh,
+  }) {
+    return ExecutionPlan(
+      title: isZh
+          ? '为「${pool.name}」加盘构建/扩展镜像'
+          : 'Attach Mirror Disk to "${pool.name}"',
+      summary: isZh
+          ? '将空闲硬盘 ${newDisk.name} (${newDisk.model}) 附加至 ${vdev.type} Vdev (${vdev.diskNames.join(", ")})，升级为冗余镜像保护。'
+          : 'Attaches unused drive ${newDisk.name} (${newDisk.model}) to ${vdev.type} vdev for mirror redundancy.',
+      warnings: [
+        isZh
+            ? '高危提示：新选中的硬盘 ${newDisk.name} 上的所有旧数据将被彻底清空并开始同步（Resilver）。'
+            : 'Destructive warning: all existing data on ${newDisk.name} will be permanently erased during resilver.',
+      ],
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh
+              ? '附加 ${newDisk.name} 至 Vdev ${vdev.guid}'
+              : 'Attach ${newDisk.name} to vdev ${vdev.guid}',
+          rpcMethod: 'pool.attach',
+          rpcParamsPreview: [
+            pool.id,
+            {'target_vdev': vdev.guid, 'new_disk': newDisk.name},
+          ],
+          isDestructive: true,
+        ),
+      ],
+    );
+  }
+
+  Future<void> attachDiskToVdev({
+    required int poolId,
+    required String targetVdevGuid,
+    required String newDiskName,
+  }) async {
+    _requireWritable('pool.attach');
+    await _callPossiblyAsyncJob('pool.attach', [
+      poolId,
+      {'target_vdev': targetVdevGuid, 'new_disk': newDiskName},
+    ]);
+  }
+
+  ExecutionPlan planUpgradePool({
+    required PoolDto pool,
+    required bool isZh,
+  }) {
+    return ExecutionPlan(
+      title: isZh ? '升级存储池「${pool.name}」ZFS 特性版本' : 'Upgrade ZFS Feature Flags on "${pool.name}"',
+      summary: isZh
+          ? '启用当前 TrueNAS 版本支持的最新 OpenZFS 特性标志。'
+          : 'Enables the latest OpenZFS feature flags supported by this TrueNAS release.',
+      warnings: [
+        isZh
+            ? '单向不可逆警示：升级后存储池无法回退，旧版本 TrueNAS 或其他较老 ZFS 系统将无法导入该池！'
+            : 'Irreversible one-way operation: after upgrading, older TrueNAS / OpenZFS versions will NOT be able to import this pool!',
+      ],
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '执行 ZFS 特性升级「${pool.name}」' : 'Upgrade ZFS flags on "${pool.name}"',
+          rpcMethod: 'pool.upgrade',
+          rpcParamsPreview: [pool.id],
+          isDestructive: true,
+        ),
+      ],
+    );
+  }
+
+  Future<void> upgradePool(int poolId) async {
+    _requireWritable('pool.upgrade');
+    await rpcClient.call('pool.upgrade', [poolId]);
+  }
+
+  ExecutionPlan planExportPool({
+    required PoolDto pool,
+    required bool cascade,
+    required bool restartServices,
+    required bool destroy,
+    required bool isZh,
+  }) {
+    final opts = {
+      'cascade': cascade,
+      'restart_services': restartServices,
+      'destroy': destroy,
+    };
+    return ExecutionPlan(
+      title: isZh
+          ? (destroy ? '销毁并导出存储池「${pool.name}」' : '安全导出 / 断开存储池「${pool.name}」')
+          : (destroy ? 'Destroy & Export Pool "${pool.name}"' : 'Export / Disconnect Pool "${pool.name}"'),
+      summary: isZh
+          ? (destroy
+              ? '警告：将永久抹除存储池「${pool.name}」上的全部数据并解除挂载！'
+              : '安全卸载存储池「${pool.name}」并保留盘上数据（可随时在当前或新主机重新导入）。')
+          : (destroy
+              ? 'WARNING: Permanently wipes all data on "${pool.name}" and disconnects it!'
+              : 'Safely unmounts "${pool.name}" while preserving on-disk data for later import.'),
+      warnings: [
+        if (destroy)
+          isZh
+              ? '极高危：已勾选 destroy=true，所有数据集、快照与共享文件将被永久摧毁且无法找回！'
+              : 'CRITICAL: destroy=true is checked — all datasets, snapshots, and files will be permanently destroyed!',
+        if (!destroy)
+          isZh
+              ? '盘上数据将被保留（destroy=false），但在重新导入前依赖该池的共享与应用将暂时不可用。'
+              : 'On-disk data is preserved (destroy=false), though shares/apps on this pool will stop until re-imported.',
+      ],
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '导出存储池「${pool.name}」' : 'Export pool "${pool.name}"',
+          rpcMethod: 'pool.export',
+          rpcParamsPreview: [pool.id, opts],
+          isDestructive: true,
+        ),
+      ],
+    );
+  }
+
+  Future<void> exportPool({
+    required int poolId,
+    required bool cascade,
+    required bool restartServices,
+    required bool destroy,
+  }) async {
+    _requireWritable('pool.export');
+    await _callPossiblyAsyncJob('pool.export', [
+      poolId,
+      {
+        'cascade': cascade,
+        'restart_services': restartServices,
+        'destroy': destroy,
+      },
+    ]);
+  }
+}

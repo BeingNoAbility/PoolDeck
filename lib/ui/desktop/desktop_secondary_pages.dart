@@ -5,6 +5,7 @@ import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/domain/models/domain_messages.dart';
 import 'package:pooldeck/domain/use_cases/share_space_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/accounts/users_and_groups_view.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/app_center_hub.dart';
@@ -17,13 +18,45 @@ import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/space_file_browser_sheet.dart';
 import 'package:pooldeck/ui/ops/dataset_edit_and_unlock_sheet.dart';
+import 'package:pooldeck/ui/protection/data_protection_hub_view.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
+import 'package:pooldeck/ui/sharing/nfs_and_block_shares_view.dart';
+import 'package:pooldeck/ui/sharing/smb_share_edit_sheet.dart';
+import 'package:pooldeck/ui/storage/pool_lifecycle_sheets.dart';
 import 'package:provider/provider.dart';
 
-class DesktopStoragePage extends StatelessWidget {
-  const DesktopStoragePage({super.key});
+class DesktopStoragePage extends StatefulWidget {
+  const DesktopStoragePage({super.key, this.initialTab});
+
+  final String? initialTab;
+
+  @override
+  State<DesktopStoragePage> createState() => _DesktopStoragePageState();
+}
+
+class _DesktopStoragePageState extends State<DesktopStoragePage> {
+  late String _activeTab;
+
+  String _normalizeTab(String? raw) =>
+      raw == 'protection' ? 'protection' : 'pools';
+
+  @override
+  void initState() {
+    super.initState();
+    _activeTab = _normalizeTab(widget.initialTab);
+  }
+
+  @override
+  void didUpdateWidget(covariant DesktopStoragePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialTab != oldWidget.initialTab &&
+        widget.initialTab != null) {
+      _activeTab = _normalizeTab(widget.initialTab);
+    }
+  }
 
   void _openCreatePoolSheet(BuildContext context) {
     PoolCreationWizardDialog.show(context);
@@ -32,38 +65,90 @@ class DesktopStoragePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.watch<DashboardViewModel>();
     final prefs = context.watch<AppPreferencesViewModel>();
     final snapshot = vm.snapshot;
     if (snapshot == null) return const SizedBox.shrink();
     final theme = Theme.of(context);
+    final hasSharingPoolVm =
+        Provider.of<SharingAndPoolViewModel?>(context, listen: false) != null;
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(26),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                l10n.dashboardPoolsTitle,
-                style: theme.textTheme.titleMedium
-                    ?.copyWith(fontWeight: FontWeight.w800),
-              ),
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(26, 18, 26, 10),
+          child: SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 10,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                SegmentedButton<String>(
+                  key: const Key('desktop_storage_tab_selector'),
+                  segments: [
+                    ButtonSegment(
+                      value: 'pools',
+                      icon: const Icon(Icons.storage_rounded, size: 16),
+                      label: Text(l10n.storageTabPools),
+                    ),
+                    ButtonSegment(
+                      value: 'protection',
+                      icon: const Icon(Icons.verified_user_outlined, size: 16),
+                      label: Text(l10n.storageTabProtection),
+                    ),
+                  ],
+                  selected: {_activeTab},
+                  onSelectionChanged: (s) =>
+                      setState(() => _activeTab = s.first),
+                ),
+                if (_activeTab == 'pools')
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      if (hasSharingPoolVm)
+                        OutlinedButton.icon(
+                          key: const Key('desktop_storage_import_pool_btn'),
+                          onPressed: () => PoolImportWizardSheet.show(context),
+                          icon: const Icon(
+                            Icons.drive_folder_upload_rounded,
+                            size: 18,
+                          ),
+                          label: Text(isZh ? '导入已有池' : 'Import Pool'),
+                        ),
+                      if (snapshot.unusedDisks.isNotEmpty)
+                        FilledButton.icon(
+                          key: const Key('desktop_storage_create_pool_btn'),
+                          onPressed: vm.isReadOnlySession
+                              ? null
+                              : () => _openCreatePoolSheet(context),
+                          icon: const Icon(Icons.add_rounded, size: 18),
+                          label: Text(l10n.poolCreateAction),
+                        ),
+                    ],
+                  ),
+              ],
             ),
-            if (snapshot.unusedDisks.isNotEmpty)
-              FilledButton.icon(
-                key: const Key('desktop_storage_create_pool_btn'),
-                onPressed: vm.isReadOnlySession
-                    ? null
-                    : () => _openCreatePoolSheet(context),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: Text(l10n.poolCreateAction),
-              ),
-          ],
+          ),
         ),
-        const SizedBox(height: 14),
+        const Divider(height: 1),
+        Expanded(
+          child: _activeTab == 'protection'
+              ? const DataProtectionHubView()
+              : SingleChildScrollView(
+                  padding: const EdgeInsets.all(26),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        l10n.dashboardPoolsTitle,
+                        style: theme.textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 14),
         for (final pool in snapshot.pools) ...[
           PoolCapacityAndBaysCard(
             pool: pool,
@@ -162,14 +247,20 @@ class DesktopStoragePage extends StatelessWidget {
         ],
       ],
       ),
+    ),
+        ),
+      ],
     );
   }
 }
 
 /// Master-Detail Desktop Spaces view with 4-in-1 Creation, live Family
-/// Permission Matrix, Family Connection Cards, Guardrails, and 1-Click SMB Mount.
+/// Permission Matrix, Family Connection Cards, Guardrails, 1-Click SMB Mount,
+/// plus v0.9.0 NFS/Block Storage & Full Users/Groups tabs.
 class DesktopSpacesPage extends StatefulWidget {
-  const DesktopSpacesPage({super.key});
+  const DesktopSpacesPage({super.key, this.initialTab});
+
+  final String? initialTab;
 
   @override
   State<DesktopSpacesPage> createState() => _DesktopSpacesPageState();
@@ -177,10 +268,38 @@ class DesktopSpacesPage extends StatefulWidget {
 
 class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
   String? _selectedId;
-  bool _showAllTree = false;
+  late String _activeTab; // smb, tree, nfs, accounts
+  bool get _showAllTree => _activeTab == 'tree';
+  set _showAllTree(bool v) => _activeTab = v ? 'tree' : 'smb';
   final Set<String> _expandedTreeIds = {};
   bool _expandSystemGroup = false;
   final Map<String, Map<int, FamilyAccessLevel>> _draftAccessBySpace = {};
+
+  String _normalizeSpacesTab(String? raw) {
+    switch (raw) {
+      case 'tree':
+      case 'nfs':
+      case 'accounts':
+        return raw!;
+      default:
+        return 'smb';
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _activeTab = _normalizeSpacesTab(widget.initialTab);
+  }
+
+  @override
+  void didUpdateWidget(covariant DesktopSpacesPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialTab != oldWidget.initialTab &&
+        widget.initialTab != null) {
+      _activeTab = _normalizeSpacesTab(widget.initialTab);
+    }
+  }
 
   void _collectExpandableIds(List<DatasetTreeNode> nodes, Set<String> out) {
     for (final n in nodes) {
@@ -520,7 +639,17 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
       );
     }
 
-    return Row(
+    final hasSharingPoolVm =
+        Provider.of<SharingAndPoolViewModel?>(context, listen: false) != null;
+
+    Widget buildBody() {
+      if (_activeTab == 'nfs' && hasSharingPoolVm) {
+        return const NfsAndBlockSharesView();
+      }
+      if (_activeTab == 'accounts' && hasSharingPoolVm) {
+        return const UsersAndGroupsView();
+      }
+      return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Left Master List + Create Space & Add Family Member Toolbar
@@ -583,7 +712,7 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                           ),
                       ],
                     ),
-                    if (showViewToggle) ...[
+                    if (showViewToggle && !hasSharingPoolVm) ...[
                       const SizedBox(height: 10),
                       SizedBox(
                         width: double.infinity,
@@ -1003,6 +1132,20 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                                   isZh ? '数据集属性' : 'Dataset Properties',
                                 ),
                               ),
+                          if (selectedShare != null && hasSharingPoolVm)
+                            OutlinedButton.icon(
+                              key: Key('smb_edit_btn_${selectedShare.id}'),
+                              onPressed: () => showDialog<bool>(
+                                context: context,
+                                builder: (_) => SmbShareEditSheet(
+                                  share: selectedShare,
+                                  isProtectedDataset:
+                                      selected.guardrail.isReadOnly,
+                                ),
+                              ),
+                              icon: const Icon(Icons.edit_note_rounded, size: 16),
+                              label: Text(isZh ? '编辑共享' : 'Edit Share'),
+                            ),
                           if (selectedShare != null)
                             OutlinedButton.icon(
                               key: const Key('desktop_family_card_btn'),
@@ -1357,6 +1500,49 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                   ),
                 ),
         ),
+      ],
+    );
+    }
+
+    return Column(
+      children: [
+        if (hasSharingPoolVm) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: SegmentedButton<String>(
+                key: const Key('desktop_spaces_tab_selector'),
+                segments: [
+                  ButtonSegment(
+                    value: 'smb',
+                    icon: const Icon(Icons.folder_shared_outlined, size: 16),
+                    label: Text(l10n.spacesTabSmb),
+                  ),
+                  ButtonSegment(
+                    value: 'tree',
+                    icon: const Icon(Icons.account_tree_outlined, size: 16),
+                    label: Text(l10n.spacesTabTree),
+                  ),
+                  ButtonSegment(
+                    value: 'nfs',
+                    icon: const Icon(Icons.lan_outlined, size: 16),
+                    label: Text(l10n.spacesTabNfs),
+                  ),
+                  ButtonSegment(
+                    value: 'accounts',
+                    icon: const Icon(Icons.people_outline_rounded, size: 16),
+                    label: Text(l10n.spacesTabAccounts),
+                  ),
+                ],
+                selected: {_activeTab},
+                onSelectionChanged: (s) => setState(() => _activeTab = s.first),
+              ),
+            ),
+          ),
+          const Divider(height: 1),
+        ],
+        Expanded(child: buildBody()),
       ],
     );
   }

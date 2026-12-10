@@ -261,6 +261,28 @@ void main() {
             '03_desktop_tab_$idx',
           );
 
+          // v0.9.0: On Storage tab (idx == 1), switch to Data Protection Hub & capture
+          if (idx == 1) {
+            final protTab = find.textContaining('Data Protection');
+            final protTabZh = find.textContaining('数据保护');
+            final targetProt =
+                protTab.evaluate().isNotEmpty ? protTab : protTabZh;
+            if (targetProt.evaluate().isNotEmpty) {
+              await tester.tap(targetProt.first);
+              await _pumpUntilFound(
+                tester,
+                find.byKey(const Key('protection_321_posture_strip')),
+              );
+              await tester.pumpAndSettle(const Duration(milliseconds: 400));
+              await _captureBoundaryPng(
+                tester,
+                binding,
+                boundaryKey,
+                'v090_desktop_data_protection',
+              );
+            }
+          }
+
           // On Spaces tab (idx == 2), open File Browser + verify v0.6 inline Image Preview!
           if (idx == 2) {
             final browseBtn = find.byKey(const Key('space_browse_files_btn'));
@@ -302,6 +324,42 @@ void main() {
                 tester.element(find.byKey(const Key('space_file_browser_sheet'))),
               ).pop();
               await tester.pumpAndSettle(const Duration(milliseconds: 400));
+            }
+            // v0.9.0: Capture NFS & Block Storage + Users & Groups tabs on real desktop
+            final nfsTab = find.text('NFS & Block');
+            final nfsTabZh = find.text('NFS 与块存储');
+            final targetNfs = nfsTab.evaluate().isNotEmpty ? nfsTab : nfsTabZh;
+            if (targetNfs.evaluate().isNotEmpty) {
+              await tester.tap(targetNfs.first);
+              await _pumpUntilFound(
+                tester,
+                find.byKey(const Key('nfs_shares_card')),
+              );
+              await tester.pumpAndSettle(const Duration(milliseconds: 400));
+              await _captureBoundaryPng(
+                tester,
+                binding,
+                boundaryKey,
+                'v090_desktop_nfs_block',
+              );
+            }
+            final acctTab = find.text('Users & Groups');
+            final acctTabZh = find.text('用户与用户组');
+            final targetAcct =
+                acctTab.evaluate().isNotEmpty ? acctTab : acctTabZh;
+            if (targetAcct.evaluate().isNotEmpty) {
+              await tester.tap(targetAcct.first);
+              await _pumpUntilFound(
+                tester,
+                find.byKey(const Key('accounts_users_card')),
+              );
+              await tester.pumpAndSettle(const Duration(milliseconds: 400));
+              await _captureBoundaryPng(
+                tester,
+                binding,
+                boundaryKey,
+                'v090_desktop_users_groups',
+              );
             }
           }
 

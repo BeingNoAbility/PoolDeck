@@ -328,5 +328,11 @@
   "opsTabNotifications": "通知与警报",
   "opsTabServices": "系统服务",
   "opsTabSecurity": "安全与 2FA",
-  "opsTabGeneral": "常规与密钥"
+  "opsTabGeneral": "常规与密钥",
+  "storageTabPools": "存储池与盘位",
+  "storageTabProtection": "数据保护 (3-2-1)",
+  "spacesTabSmb": "SMB 共享",
+  "spacesTabTree": "全部数据集",
+  "spacesTabNfs": "NFS 与块存储",
+  "spacesTabAccounts": "用户与用户组"
 }

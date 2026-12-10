@@ -412,7 +412,7 @@ class ConfigAuditUseCase {
       keyPrefix: 'nfs:',
       prev: previous.nfsShareSummaries,
       curr: current.nfsShareSummaries,
-      nativePath: '/sharing/nfs',
+      route: '/spaces?tab=nfs',
     );
     _diffMap(
       diffs: diffs,
@@ -639,7 +639,7 @@ class ConfigAuditUseCase {
               ? '建议：定期核对 3-2-1 异地同步任务日志，确保灾备链路可用'
               : 'Recommended: Keep offsite replication & cloud sync tasks passing',
           afterValue: failed.join('；'),
-          nativeWebUiPath: '/data-protection',
+          recommendedRoute: '/storage?tab=protection',
         ),
       );
     }
@@ -782,7 +782,7 @@ class ConfigAuditUseCase {
                   ? '检测到允许匿名访客的 SMB 共享：${current.guestOkShares.join('、')}'
                   : 'Guest-accessible SMB shares: ${current.guestOkShares.join(', ')}')
               : (isChinese ? '所有 SMB 共享均需账号认证访问' : 'All SMB shares require authentication'),
-          nativeWebUiPath: '/sharing/smb',
+          recommendedRoute: '/spaces',
         ),
       );
     }
@@ -805,7 +805,7 @@ class ConfigAuditUseCase {
           afterValue: isChinese
               ? '以下 NFS 共享未限制客户端网段/主机：${current.unrestrictedNfsShares.join('、')}'
               : 'NFS exports with no network/host restriction: ${current.unrestrictedNfsShares.join(', ')}',
-          nativeWebUiPath: '/sharing/nfs',
+          recommendedRoute: '/spaces?tab=nfs',
         ),
       );
     }

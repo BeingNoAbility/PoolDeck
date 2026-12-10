@@ -12,6 +12,7 @@ import 'package:pooldeck/ui/mobile/mobile_onboarding_page.dart';
 import 'package:pooldeck/ui/mobile/mobile_secondary_pages.dart';
 import 'package:pooldeck/ui/mobile/mobile_shell.dart';
 import 'package:pooldeck/ui/ops/system_ops_hub_page.dart';
+import 'package:pooldeck/ui/protection/data_protection_hub_view.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 
 /// Shared width breakpoint separating wide multi-column desktop/tablet shells
@@ -70,10 +71,14 @@ GoRouter createPoolDeckRouter({
       if (connectionViewModel.isConnected && isOnboarding) {
         return '/overview';
       }
-      // Mobile shell merges storage pools into `/overview`; map `/storage` &
+      // Mobile shell merges storage pools into `/overview`, while routing
+      // `/storage?tab=protection` straight to `/device/protection`, and
       // `/system?tab=...` cleanly so deep links from Config Vault baseline
       // fixes work identically across Desktop and Mobile with zero 404s.
-      if (isMobile && state.matchedLocation == '/storage') {
+      if (isMobile && state.uri.path == '/storage') {
+        if (state.uri.queryParameters['tab'] == 'protection') {
+          return '/device/protection';
+        }
         return '/overview';
       }
       if (isMobile && state.uri.path == '/system') {
@@ -95,7 +100,10 @@ GoRouter createPoolDeckRouter({
       if (isMobile) ...[
         GoRoute(
           path: '/storage',
-          redirect: (_, _) => '/overview',
+          redirect: (_, state) =>
+              state.uri.queryParameters['tab'] == 'protection'
+                  ? '/device/protection'
+                  : '/overview',
         ),
         GoRoute(
           path: '/system',
@@ -124,7 +132,9 @@ GoRouter createPoolDeckRouter({
               routes: [
                 GoRoute(
                   path: '/spaces',
-                  builder: (_, _) => const MobileSpacesPage(),
+                  builder: (_, state) => MobileSpacesPage(
+                    initialTab: state.uri.queryParameters['tab'],
+                  ),
                 ),
               ],
             ),
@@ -162,6 +172,28 @@ GoRouter createPoolDeckRouter({
                           title: Text(AppLocalizations.of(ctx).navConfigVault),
                         ),
                         body: const ConfigVaultPage(),
+                      ),
+                    ),
+                    GoRoute(
+                      path: 'protection',
+                      parentNavigatorKey: rootNavigatorKey,
+                      builder: (ctx, _) => Scaffold(
+                        appBar: AppBar(
+                          leading: BackButton(
+                            key: const Key('mobile_protection_back_btn'),
+                            onPressed: () {
+                              if (ctx.canPop()) {
+                                ctx.pop();
+                              } else {
+                                ctx.go('/device');
+                              }
+                            },
+                          ),
+                          title: Text(
+                            AppLocalizations.of(ctx).storageTabProtection,
+                          ),
+                        ),
+                        body: const DataProtectionHubView(),
                       ),
                     ),
                     GoRoute(
@@ -213,7 +245,9 @@ GoRouter createPoolDeckRouter({
               routes: [
                 GoRoute(
                   path: '/storage',
-                  builder: (_, _) => const DesktopStoragePage(),
+                  builder: (_, state) => DesktopStoragePage(
+                    initialTab: state.uri.queryParameters['tab'],
+                  ),
                 ),
               ],
             ),
@@ -221,7 +255,9 @@ GoRouter createPoolDeckRouter({
               routes: [
                 GoRoute(
                   path: '/spaces',
-                  builder: (_, _) => const DesktopSpacesPage(),
+                  builder: (_, state) => DesktopSpacesPage(
+                    initialTab: state.uri.queryParameters['tab'],
+                  ),
                 ),
               ],
             ),

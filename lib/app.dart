@@ -1,6 +1,8 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/data/repositories/data_protection_repository.dart';
 import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/sharing_and_pool_repository.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
@@ -13,6 +15,8 @@ import 'package:pooldeck/ui/router/app_router.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/data_protection_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
 
@@ -46,10 +50,14 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   late final SecureVaultService _vaultService;
   late final NasRepository _repository;
   late final SystemOpsRepository _opsRepository;
+  late final DataProtectionRepository _protectionRepository;
+  late final SharingAndPoolRepository _sharingAndPoolRepository;
   late final AppPreferencesViewModel _prefsVm;
   late final ConnectionViewModel _connectionVm;
   late final DashboardViewModel _dashboardVm;
   late final SystemOpsViewModel _opsVm;
+  late final DataProtectionViewModel _protectionVm;
+  late final SharingAndPoolViewModel _sharingAndPoolVm;
   late UiFormFactor _activeFormFactor;
   late GoRouter _router;
 
@@ -137,9 +145,13 @@ class _PoolDeckAppState extends State<PoolDeckApp>
       // Explicit logout / return to onboarding: clear cached dashboard & ops state.
       _dashboardVm.clear();
       _opsVm.clear();
+      _protectionVm.clear();
+      _sharingAndPoolVm.clear();
     } else if (nowConnected && nowReadOnly != _wasReadOnly) {
       _dashboardVm.notifySessionChanged();
       _opsVm.clear();
+      _protectionVm.clear();
+      _sharingAndPoolVm.clear();
     }
     _wasConnected = nowConnected;
     _wasActiveSession = nowActiveSession;
@@ -163,6 +175,14 @@ class _PoolDeckAppState extends State<PoolDeckApp>
       rpcClient: _rpcClient,
       nasRepository: _repository,
     );
+    _protectionRepository = DataProtectionRepository(
+      rpcClient: _rpcClient,
+      nasRepository: _repository,
+    );
+    _sharingAndPoolRepository = SharingAndPoolRepository(
+      rpcClient: _rpcClient,
+      nasRepository: _repository,
+    );
     _prefsVm = AppPreferencesViewModel(
       vaultService: _vaultService,
       initialLocale: widget.initialLocale,
@@ -174,6 +194,14 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     );
     _opsVm = SystemOpsViewModel(
       repository: _opsRepository,
+      dashboardViewModel: _dashboardVm,
+    );
+    _protectionVm = DataProtectionViewModel(
+      repository: _protectionRepository,
+      dashboardViewModel: _dashboardVm,
+    );
+    _sharingAndPoolVm = SharingAndPoolViewModel(
+      repository: _sharingAndPoolRepository,
       dashboardViewModel: _dashboardVm,
     );
     _initBiometricGate();
@@ -192,17 +220,25 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   }
 
   String _mapLocationAcrossFormFactors(String current, UiFormFactor target) {
+    final uri = Uri.tryParse(current);
+    final path = uri?.path ?? current;
+    final tab = uri?.queryParameters['tab'];
     if (target == UiFormFactor.mobile) {
-      if (current == '/storage') return '/overview';
-      if (current == '/settings') return '/device';
-      if (current == '/config-vault') return '/device/config-vault';
-      if (current == '/system') return '/device/ops/notifications';
+      if (path == '/storage') {
+        return tab == 'protection' ? '/device/protection' : '/overview';
+      }
+      if (path == '/settings') return '/device';
+      if (path == '/config-vault') return '/device/config-vault';
+      if (path == '/system') {
+        return '/device/ops/${tab ?? 'notifications'}';
+      }
     } else {
-      if (current == '/device') return '/settings';
-      if (current == '/device/config-vault') return '/config-vault';
-      if (current.startsWith('/device/ops/')) {
-        final tab = current.substring('/device/ops/'.length);
-        return '/system?tab=$tab';
+      if (path == '/device') return '/settings';
+      if (path == '/device/config-vault') return '/config-vault';
+      if (path == '/device/protection') return '/storage?tab=protection';
+      if (path.startsWith('/device/ops/')) {
+        final opsTab = path.substring('/device/ops/'.length);
+        return '/system?tab=$opsTab';
       }
     }
     return current;
@@ -215,7 +251,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     final detected = detectDefaultFormFactor();
     if (detected == _activeFormFactor) return;
     final currentLocation =
-        _router.routeInformationProvider.value.uri.path;
+        _router.routeInformationProvider.value.uri.toString();
     final nextLocation = _mapLocationAcrossFormFactors(
       currentLocation.isEmpty ? '/onboarding' : currentLocation,
       detected,
@@ -238,6 +274,8 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     _prefsVm.removeListener(_onPrefsChanged);
     _connectionVm.removeListener(_onConnectionChanged);
     _router.dispose();
+    _protectionVm.dispose();
+    _sharingAndPoolVm.dispose();
     _opsVm.dispose();
     _dashboardVm.dispose();
     _connectionVm.dispose();
@@ -254,6 +292,8 @@ class _PoolDeckAppState extends State<PoolDeckApp>
         ChangeNotifierProvider.value(value: _connectionVm),
         ChangeNotifierProvider.value(value: _dashboardVm),
         ChangeNotifierProvider.value(value: _opsVm),
+        ChangeNotifierProvider.value(value: _protectionVm),
+        ChangeNotifierProvider.value(value: _sharingAndPoolVm),
       ],
       child: Consumer<AppPreferencesViewModel>(
         builder: (context, prefs, _) {

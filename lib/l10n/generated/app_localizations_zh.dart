@@ -1102,4 +1102,22 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get opsTabGeneral => '常规与密钥';
+
+  @override
+  String get storageTabPools => '存储池与盘位';
+
+  @override
+  String get storageTabProtection => '数据保护 (3-2-1)';
+
+  @override
+  String get spacesTabSmb => 'SMB 共享';
+
+  @override
+  String get spacesTabTree => '全部数据集';
+
+  @override
+  String get spacesTabNfs => 'NFS 与块存储';
+
+  @override
+  String get spacesTabAccounts => '用户与用户组';
 }

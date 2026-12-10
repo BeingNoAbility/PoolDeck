@@ -637,5 +637,91 @@ void main() {
       expect(((redacted['datasets'] as List)[1] as Map)['key'], '••••••');
       expect(redacted['monpwd'], '••••••');
     });
+
+    test(
+        '16. v0.9.0 Read-Only whitelist strictly excludes ALL 42 new mutating/trigger/verify/keygen RPCs & masks Cloud/SSH secrets',
+        () {
+      const v090MutatingOrTriggerMethods = <String>[
+        'pool.snapshottask.update',
+        'pool.snapshottask.run',
+        'cloudsync.credentials.create',
+        'cloudsync.credentials.update',
+        'cloudsync.credentials.delete',
+        'cloudsync.credentials.verify',
+        'cloudsync.create',
+        'cloudsync.update',
+        'cloudsync.delete',
+        'cloudsync.sync',
+        'cloudsync.abort',
+        'cloud_backup.create',
+        'cloud_backup.update',
+        'cloud_backup.delete',
+        'cloud_backup.sync',
+        'cloud_backup.abort',
+        'replication.create',
+        'replication.update',
+        'replication.delete',
+        'replication.run',
+        'keychaincredential.create',
+        'keychaincredential.update',
+        'keychaincredential.delete',
+        'keychaincredential.generate_ssh_key_pair',
+        'keychaincredential.remote_ssh_host_key_scan',
+        'keychaincredential.setup_ssh_connection',
+        'rsynctask.create',
+        'rsynctask.update',
+        'rsynctask.delete',
+        'rsynctask.run',
+        'sharing.smb.update',
+        'sharing.smb.setacl',
+        'sharing.nfs.create',
+        'sharing.nfs.update',
+        'sharing.nfs.delete',
+        'group.create',
+        'group.update',
+        'group.delete',
+        'pool.expand',
+        'pool.import_pool',
+        'pool.export',
+        'pool.attach',
+        'pool.upgrade',
+      ];
+      for (final m in v090MutatingOrTriggerMethods) {
+        expect(
+          TrueNasRpcClient.kReadOnlyAllowedMethods.contains(m),
+          isFalse,
+          reason: 'v0.9.0 write/trigger RPC "$m" must NOT be in kReadOnlyAllowedMethods!',
+        );
+      }
+
+      final redacted = SystemOpsRepository.redactSensitivePreview({
+        'provider': {
+          'type': 'S3',
+          'access_key_id': 'AKIA-PUBLIC-ID',
+          'secret_access_key': 'super-secret-s3-key',
+          'aws_secret_access_key': 'super-secret-aws-key',
+          'application_key': 'b2-app-secret',
+        },
+        'encryption_password': 'rclone-enc-password',
+        'encryption_salt': 'rclone-enc-salt',
+        'attributes': {
+          'public_key': 'ssh-ed25519 AAAA...',
+          'private_key': '-----BEGIN OPENSSH PRIVATE KEY-----',
+          'pass_phrase': 'ssh-passphrase',
+        },
+      }) as Map<String, dynamic>;
+
+      final prov = redacted['provider'] as Map<String, dynamic>;
+      expect(prov['access_key_id'], 'AKIA-PUBLIC-ID');
+      expect(prov['secret_access_key'], '••••••');
+      expect(prov['aws_secret_access_key'], '••••••');
+      expect(prov['application_key'], '••••••');
+      expect(redacted['encryption_password'], '••••••');
+      expect(redacted['encryption_salt'], '••••••');
+      final attrs = redacted['attributes'] as Map<String, dynamic>;
+      expect(attrs['public_key'], 'ssh-ed25519 AAAA...');
+      expect(attrs['private_key'], '••••••');
+      expect(attrs['pass_phrase'], '••••••');
+    });
   });
 }

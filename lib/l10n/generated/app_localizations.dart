@@ -2071,6 +2071,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'General & Keys'**
   String get opsTabGeneral;
+
+  /// No description provided for @storageTabPools.
+  ///
+  /// In en, this message translates to:
+  /// **'Pools & Drives'**
+  String get storageTabPools;
+
+  /// No description provided for @storageTabProtection.
+  ///
+  /// In en, this message translates to:
+  /// **'Data Protection (3-2-1)'**
+  String get storageTabProtection;
+
+  /// No description provided for @spacesTabSmb.
+  ///
+  /// In en, this message translates to:
+  /// **'SMB Shares'**
+  String get spacesTabSmb;
+
+  /// No description provided for @spacesTabTree.
+  ///
+  /// In en, this message translates to:
+  /// **'All Datasets'**
+  String get spacesTabTree;
+
+  /// No description provided for @spacesTabNfs.
+  ///
+  /// In en, this message translates to:
+  /// **'NFS & Block'**
+  String get spacesTabNfs;
+
+  /// No description provided for @spacesTabAccounts.
+  ///
+  /// In en, this message translates to:
+  /// **'Users & Groups'**
+  String get spacesTabAccounts;
 }
 
 class _AppLocalizationsDelegate
