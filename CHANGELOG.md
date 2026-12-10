@@ -5,6 +5,22 @@ Every GitHub Release automatically extracts its corresponding version section fr
 
 ---
 
+## [v1.2.3] - 2026-12-10
+
+### English
+
+#### Fixed
+- **Accurate 3-Way Memory Distribution Bar (System/Apps · ZFS ARC · Free)**: Fixed ZFS ARC double-counting in `SystemPulseCard` where TrueNAS SCALE's `total - available` already includes ZFS ARC cache, which previously inflated System/Apps and squeezed Free RAM to 0%. `SystemMetricsPulseDto.resolveMemoryBreakdown` now splits RAM into three mutually-exclusive slices matching TrueNAS SCALE's official dashboard (`System/Apps = total - free - arc`, `ZFS ARC`, and `Free`, always summing to 100%) with safe clamping against minor RRD timestamp skew.
+- **Complete 3-Category Memory Legend & Consistent Incremental Pulse Updates**: Added the `Free` (`空闲`) legend entry alongside `System/Apps` (`系统/应用`) and `ZFS ARC` with consistent 1-decimal GiB formatting, and ensured `hasLiveCharts`, `withSystemInfo`, and `mergeIncremental` keep `memAvailableBytes` and `memUsedBytes` synchronized across 2-minute incremental pulse refreshes.
+
+### 简体中文
+
+#### 修复与改进
+- **修复内存分布条比例失真（系统/应用 · ZFS ARC · 空闲三段精准拆分）**：修复 TrueNAS SCALE 上 `总内存 - 可用内存` 已包含 ZFS ARC 导致的重复计算问题（此前会把 ZFS ARC 叠算进「系统/应用」，并将「空闲」挤压为 0%）。现通过 `SystemMetricsPulseDto.resolveMemoryBreakdown` 按 TrueNAS 官方仪表盘公式互斥拆分为「系统/应用（`总内存 - 空闲 - ZFS ARC`）」、「ZFS ARC」与「空闲」三段，比例总和恒为 100%，并对 RRD 采样微小时间差做安全钳位。
+- **补全「空闲」图例与增量刷新一致性**：图例完整展示三类内存（统一保留 1 位小数 GiB），并同步修复并行加载与 2 分钟增量刷新（`withSystemInfo` / `mergeIncremental`）期间可用内存与已用内存字段的一致性。
+
+---
+
 ## [v1.2.2] - 2026-12-10
 
 ### English
