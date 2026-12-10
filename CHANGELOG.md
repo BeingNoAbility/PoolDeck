@@ -5,6 +5,18 @@ Every GitHub Release automatically extracts its corresponding version section fr
 
 ---
 
+## [v1.2.4] - 2026-12-10
+
+### English
+- Fixed CasaOS AppStore archive-size errors and replaced the offline BigBearCasaOS source with 4 fast, verified community presets (CasaOS, LinuxServer.io, AppStore Play, Coolstore) and smoother background syncing ([`b52184d`](https://github.com/BeingNoAbility/PoolDeck/commit/b52184d64d01e5e21061c643712c95cb0bd7b3b3)).
+- Strengthened Config Vault backup encryption and signature checks while removing internal legacy compatibility code ([`3f416c5`](https://github.com/BeingNoAbility/PoolDeck/commit/3f416c542e69ada102148c497de506388b228af8)).
+
+### 简体中文
+- 修复社区应用商店下载超限与失效源 404 问题，内置 4 个活跃轻量社区源（CasaOS、LinuxServer.io、AppStore Play、Coolstore）并优化后台解析流畅度（[`b52184d`](https://github.com/BeingNoAbility/PoolDeck/commit/b52184d64d01e5e21061c643712c95cb0bd7b3b3)）。
+- 强化配置保险箱加密备份与完整性校验，并清理内部历史兼容冗余代码（[`3f416c5`](https://github.com/BeingNoAbility/PoolDeck/commit/3f416c542e69ada102148c497de506388b228af8)）。
+
+---
+
 ## [v1.2.3] - 2026-12-10
 
 ### English
