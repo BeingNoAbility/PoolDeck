@@ -10,7 +10,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT_DIR"
 
-VERSION="${1:-v1.2.1}"
+VERSION="${1:-v1.2.2}"
 OUT_DIR="$ROOT_DIR/dist/$VERSION"
 mkdir -p "$OUT_DIR"
 
