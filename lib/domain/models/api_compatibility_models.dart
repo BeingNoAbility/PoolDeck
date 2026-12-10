@@ -216,7 +216,11 @@ const List<ExpectedRpcContract> kPoolDeckExpectedContracts = [
     domain: 'sharing',
     isWrite: true,
     payloadArgIndex: 1,
-    sentPayloadKeys: {'enabled': 'boolean', 'guestok': 'boolean'},
+    sentPayloadKeys: {
+      'enabled': 'boolean',
+      'browsable': 'boolean',
+      'access_based_share_enumeration': 'boolean',
+    },
     nativeWebUiPath: '/sharing/smb',
   ),
   ExpectedRpcContract(
@@ -269,9 +273,21 @@ const List<ExpectedRpcContract> kPoolDeckExpectedContracts = [
       'transfer_mode': 'string',
       'path': 'string',
       'credentials': 'integer',
+      'attributes': 'object',
       'schedule': 'object',
     },
     nativeWebUiPath: '/data-protection',
+  ),
+  ExpectedRpcContract(
+    method: 'cloudsync.credentials.create',
+    domain: 'protection',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {
+      'name': 'string',
+      'provider': 'object',
+    },
+    nativeWebUiPath: '/credentials/backup-credentials',
   ),
   ExpectedRpcContract(
     method: 'cloud_backup.create',
@@ -282,6 +298,9 @@ const List<ExpectedRpcContract> kPoolDeckExpectedContracts = [
       'description': 'string',
       'path': 'string',
       'credentials': 'integer',
+      'attributes': 'object',
+      'password': 'string',
+      'keep_last': 'integer',
       'schedule': 'object',
     },
     nativeWebUiPath: '/data-protection',
@@ -297,6 +316,9 @@ const List<ExpectedRpcContract> kPoolDeckExpectedContracts = [
       'transport': 'string',
       'source_datasets': 'array',
       'target_dataset': 'string',
+      'recursive': 'boolean',
+      'auto': 'boolean',
+      'retention_policy': 'string',
     },
     nativeWebUiPath: '/data-protection',
   ),
@@ -380,7 +402,7 @@ const List<ExpectedRpcContract> kPoolDeckExpectedContracts = [
     domain: 'vms',
     isWrite: true,
     payloadArgIndex: 0,
-    sentPayloadKeys: {'vm': 'integer', 'dtype': 'string', 'attributes': 'object'},
+    sentPayloadKeys: {'vm': 'integer', 'attributes': 'object'},
     nativeWebUiPath: '/vm',
   ),
   ExpectedRpcContract(
@@ -519,6 +541,31 @@ const List<ExpectedRpcContract> kPoolDeckExpectedContracts = [
     nativeWebUiPath: '/system/email',
   ),
   ExpectedRpcContract(
+    method: 'alertservice.create',
+    domain: 'alerts',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {
+      'name': 'string',
+      'level': 'string',
+      'enabled': 'boolean',
+      'attributes': 'object',
+    },
+    nativeWebUiPath: '/system/alert-settings',
+  ),
+  ExpectedRpcContract(
+    method: 'ssh.update',
+    domain: 'services',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {
+      'tcpport': 'integer',
+      'passwordauth': 'boolean',
+      'tcpfwd': 'boolean',
+    },
+    nativeWebUiPath: '/services',
+  ),
+  ExpectedRpcContract(
     method: 'service.update',
     domain: 'services',
     isWrite: true,
@@ -553,6 +600,9 @@ const List<ExpectedRpcContract> kPoolDeckExpectedContracts = [
     isWrite: true,
     payloadArgIndex: 0,
     sentPayloadKeys: {'name': 'string', 'create_type': 'string'},
+    sentEnumValues: {
+      'create_type': {'CERTIFICATE_CREATE_IMPORTED'},
+    },
     nativeWebUiPath: '/credentials/certificates',
   ),
   ExpectedRpcContract(
@@ -568,7 +618,6 @@ const List<ExpectedRpcContract> kPoolDeckExpectedContracts = [
     payloadArgIndex: 0,
     sentPayloadKeys: {
       'name': 'string',
-      'authenticator': 'string',
       'attributes': 'object',
     },
     nativeWebUiPath: '/credentials/certificates',

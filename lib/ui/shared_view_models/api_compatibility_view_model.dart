@@ -23,6 +23,7 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
 
   bool _inspecting = false;
   bool _disposed = false;
+  int _sessionGeneration = 0;
   ApiCompatibilitySummary _summary = const ApiCompatibilitySummary();
 
   void _safeNotify() {
@@ -56,6 +57,7 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
       _summary.lockedReportsForDomain(domain);
 
   void clear() {
+    _sessionGeneration++;
     _inspecting = false;
     _summary = const ApiCompatibilitySummary();
     rpcClient.clearIncompatibleLocks();
@@ -66,9 +68,10 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
   /// updates both UI compatibility badges and transport-layer write locks.
   Future<void> inspectConnectedServer({bool force = false}) async {
     if (!nasRepository.isConnected) return;
-    if (_inspecting) return;
+    if (_inspecting && !force) return;
     if (_summary.isInspected && !force) return;
 
+    final gen = _sessionGeneration;
     _inspecting = true;
     _safeNotify();
     try {
@@ -84,6 +87,7 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
         const [null, 'WS'],
         const Duration(seconds: 25),
       );
+      if (gen != _sessionGeneration || _disposed) return;
       if (raw is Map) {
         final liveMap = raw.map((k, v) => MapEntry(k.toString(), v));
         _applyEvaluation(serverVersion: version, liveMethods: liveMap);
@@ -97,6 +101,7 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
         );
       }
     } catch (e) {
+      if (gen != _sessionGeneration || _disposed) return;
       _summary = ApiCompatibilitySummary(
         serverVersion: _summary.serverVersion,
         inspectedAt: DateTime.now(),
@@ -104,8 +109,10 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
         inspectionError: e.toString(),
       );
     } finally {
-      _inspecting = false;
-      _safeNotify();
+      if (gen == _sessionGeneration && !_disposed) {
+        _inspecting = false;
+        _safeNotify();
+      }
     }
   }
 

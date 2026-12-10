@@ -6,9 +6,9 @@ import 'dart:io';
 ///
 /// Usage:
 ///   dart run tool/api_contract_test/check_contracts.dart \
-///     --fixture test/fixtures/truenas_25_10_schema.json
+///     --fixture test/fixtures/truenas_25_10_live_schema.json
 void main(List<String> args) {
-  String fixturePath = 'test/fixtures/truenas_25_10_schema.json';
+  String fixturePath = 'test/fixtures/truenas_25_10_live_schema.json';
   String manifestPath = 'tool/api_contract_test/required_methods.json';
 
   for (var i = 0; i < args.length; i++) {

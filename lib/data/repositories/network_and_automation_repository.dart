@@ -99,8 +99,16 @@ class NetworkAndAutomationRepository {
 
     final results = await Future.wait<dynamic>([
       safeCall<bool>('interface.has_pending_changes', false, (r) => r == true),
-      safeCall<double?>('interface.checkin_waiting', null, (r) => (r as num?)?.toDouble()),
-      safeCall<String>('interface.websocket_interface', '', (r) => r?.toString() ?? ''),
+      safeCall<double?>('interface.checkin_waiting', null, (r) => (r is num) ? r.toDouble() : null),
+      // TrueNAS 25.10 returns the full interface object Map from
+      // `interface.websocket_interface`; extract its `name` / `id` cleanly.
+      safeCall<String>(
+        'interface.websocket_interface',
+        '',
+        (r) => r is Map
+            ? (r['name'] ?? r['id'] ?? '').toString()
+            : (r?.toString() ?? ''),
+      ),
       safeCall<String>('interface.websocket_local_ip', '', (r) => r?.toString() ?? ''),
     ]);
 

@@ -346,12 +346,26 @@ class ConnectionViewModel extends ChangeNotifier {
       return false;
     } on PoolDeckException catch (e) {
       _clearRetryCredentials();
+      if (!repository.isConnected &&
+          _lastAutoReconnectProfile != null &&
+          _lastAutoReconnectProfile!.id != profile.id) {
+        // Failed while switching to a different server after tearing down the
+        // previous connection: drop stale session pointers cleanly.
+        _hasEstablishedSession = false;
+        _lastAutoReconnectProfile = null;
+      }
       _errorMessage = e.message;
       _isConnecting = false;
       notifyListeners();
       return false;
     } catch (e) {
       _clearRetryCredentials();
+      if (!repository.isConnected &&
+          _lastAutoReconnectProfile != null &&
+          _lastAutoReconnectProfile!.id != profile.id) {
+        _hasEstablishedSession = false;
+        _lastAutoReconnectProfile = null;
+      }
       _errorMessage = e.toString();
       _isConnecting = false;
       notifyListeners();
@@ -411,6 +425,9 @@ class ConnectionViewModel extends ChangeNotifier {
   /// Toggles client-side Read-Only Inspection Mode without reconnecting.
   void setClientReadOnly(bool enabled) {
     repository.setClientReadOnly(enabled);
+    // Keep auto-reconnect policy in sync so transient reconnects never silently
+    // escalate or revert the user's explicit Read-Only / Full-Admin choice.
+    _lastAutoReconnectReadOnly = repository.isReadOnlySession;
     notifyListeners();
   }
 

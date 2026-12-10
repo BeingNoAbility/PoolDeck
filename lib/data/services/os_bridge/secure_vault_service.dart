@@ -141,17 +141,28 @@ class KeychainSecureVaultService implements SecureVaultService {
     );
     await deleteApiKey(profileId);
     await deletePassword(profileId);
-    // Clean up associated Syncthing API key and TOFU certificate pins.
+    // Clean up associated Syncthing API key and TOFU certificate pins ONLY if
+    // no other remaining saved profile references the same host:port key.
     await deleteApiKey('syncthing_$profileId');
+    final stillReferencedKeys = <String>{};
+    for (final p in remaining) {
+      stillReferencedKeys.add(TofuCertVerifier.serverKeyFor(p.lanWsUri));
+      final rem = p.remoteWsUri;
+      if (rem != null) {
+        stillReferencedKeys.add(TofuCertVerifier.serverKeyFor(rem));
+      }
+    }
     for (final profile in removed) {
-      await removePinnedFingerprint(
-        TofuCertVerifier.serverKeyFor(profile.lanWsUri),
-      );
+      final lanKey = TofuCertVerifier.serverKeyFor(profile.lanWsUri);
+      if (!stillReferencedKeys.contains(lanKey)) {
+        await removePinnedFingerprint(lanKey);
+      }
       final remoteUri = profile.remoteWsUri;
       if (remoteUri != null) {
-        await removePinnedFingerprint(
-          TofuCertVerifier.serverKeyFor(remoteUri),
-        );
+        final remoteKey = TofuCertVerifier.serverKeyFor(remoteUri);
+        if (!stillReferencedKeys.contains(remoteKey)) {
+          await removePinnedFingerprint(remoteKey);
+        }
       }
     }
   }
@@ -331,11 +342,25 @@ class InMemorySecureVaultService implements SecureVaultService {
     _apiKeys.remove(profileId);
     _passwords.remove(profileId);
     _apiKeys.remove('syncthing_$profileId');
+    final remainingKeys = <String>{};
+    for (final p in _profiles) {
+      remainingKeys.add(TofuCertVerifier.serverKeyFor(p.lanWsUri));
+      final r = p.remoteWsUri;
+      if (r != null) {
+        remainingKeys.add(TofuCertVerifier.serverKeyFor(r));
+      }
+    }
     for (final profile in removed) {
-      _pins.remove(TofuCertVerifier.serverKeyFor(profile.lanWsUri));
+      final lanKey = TofuCertVerifier.serverKeyFor(profile.lanWsUri);
+      if (!remainingKeys.contains(lanKey)) {
+        _pins.remove(lanKey);
+      }
       final remoteUri = profile.remoteWsUri;
       if (remoteUri != null) {
-        _pins.remove(TofuCertVerifier.serverKeyFor(remoteUri));
+        final remoteKey = TofuCertVerifier.serverKeyFor(remoteUri);
+        if (!remainingKeys.contains(remoteKey)) {
+          _pins.remove(remoteKey);
+        }
       }
     }
   }

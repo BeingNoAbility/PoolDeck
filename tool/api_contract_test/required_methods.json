@@ -274,6 +274,8 @@
     { "name": "acme.dns.authenticator.authenticator_schemas", "milestone": "v1.1" },
     { "name": "acme.dns.authenticator.create", "milestone": "v1.1" },
     { "name": "acme.dns.authenticator.update", "milestone": "v1.1" },
-    { "name": "acme.dns.authenticator.delete", "milestone": "v1.1" }
+    { "name": "acme.dns.authenticator.delete", "milestone": "v1.1" },
+    { "name": "keychaincredential.update", "milestone": "v0.9" },
+    { "name": "auth.generate_token", "milestone": "v1.2" }
   ]
 }

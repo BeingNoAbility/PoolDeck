@@ -58,7 +58,7 @@ class TrueNasRpcClient {
   int get inFlightCount => _inFlight;
   int get peakInFlightCount => _peakInFlight;
 
-  Future<void Function()> _acquireSlot() async {
+  Future<void Function()> _acquireSlot({Duration? timeout}) async {
     final epoch = _transportEpoch;
     if (_inFlight < maxInFlight) {
       _inFlight++;
@@ -66,18 +66,31 @@ class TrueNasRpcClient {
     } else {
       final waiter = Completer<void>();
       _slotQueue.addLast(waiter);
-      await waiter.future;
+      try {
+        if (timeout != null) {
+          await waiter.future.timeout(timeout);
+        } else {
+          await waiter.future;
+        }
+      } on TimeoutException {
+        _slotQueue.remove(waiter);
+        throw TrueNasConnectionException(
+          'Timed out waiting for an available RPC slot after ${timeout!.inSeconds}s.',
+        );
+      }
     }
     var released = false;
     return () {
       if (released || epoch != _transportEpoch) return;
       released = true;
-      if (_slotQueue.isNotEmpty) {
+      while (_slotQueue.isNotEmpty) {
         final next = _slotQueue.removeFirst();
         if (!next.isCompleted) {
           next.complete();
+          return;
         }
-      } else if (_inFlight > 0) {
+      }
+      if (_inFlight > 0) {
         _inFlight--;
       }
     };
@@ -118,6 +131,7 @@ class TrueNasRpcClient {
     'system.info',
     'alert.list',
     'update.available_versions',
+    'update.check_available',
     'update.status',
     'pool.query',
     'pool.scrub.query',
@@ -376,13 +390,22 @@ class TrueNasRpcClient {
 
   /// Sends a JSON-RPC 2.0 request through the bounded concurrency semaphore
   /// ([maxInFlight]) and awaits the correlated response.
+  ///
+  /// When [bypassQueue] is true (used exclusively by internal liveness probes
+  /// such as `core.ping`), bypasses the normal request queue so a dead/zombie
+  /// socket can be detected within seconds even if [maxInFlight] zombie calls
+  /// are currently stuck waiting for replies.
   Future<dynamic> call(
     String method, [
     List<dynamic> params = const [],
     Duration? timeout,
+    bool bypassQueue = false,
   ]) async {
     assertMethodAllowed(method, params);
-    final releaseSlot = await _acquireSlot();
+    final effectiveTimeout = timeout ?? defaultTimeout;
+    final releaseSlot = bypassQueue
+        ? null
+        : await _acquireSlot(timeout: effectiveTimeout);
     try {
       final socket = _socket;
       if (socket == null || _state != RpcConnectionState.connected) {
@@ -407,16 +430,16 @@ class TrueNasRpcClient {
       }
 
       return await completer.future.timeout(
-        timeout ?? defaultTimeout,
+        effectiveTimeout,
         onTimeout: () {
           _pending.remove(id);
           throw TrueNasConnectionException(
-            'RPC $method timed out after ${(timeout ?? defaultTimeout).inSeconds}s',
+            'RPC $method timed out after ${effectiveTimeout.inSeconds}s',
           );
         },
       );
     } finally {
-      releaseSlot();
+      releaseSlot?.call();
     }
   }
 
@@ -428,11 +451,26 @@ class TrueNasRpcClient {
         final set = _subscriptions.putIfAbsent(eventName, () => {});
         final isFirst = set.isEmpty;
         set.add(controller);
+        final epochAtListen = _transportEpoch;
         if (isFirst && isConnected) {
           try {
             final res = await call('core.subscribe', [eventName]);
-            if (res is String && res.isNotEmpty) {
-              _subscriptionServerIds[eventName] = res;
+            final subId = (res is String && res.isNotEmpty) ? res : null;
+            final currentSet = _subscriptions[eventName];
+            if (currentSet == null || currentSet.isEmpty) {
+              // Listener already cancelled before `core.subscribe` returned;
+              // clean up server-side subscription immediately to avoid leaks.
+              if (subId != null &&
+                  isConnected &&
+                  epochAtListen == _transportEpoch) {
+                try {
+                  await call('core.unsubscribe', [subId]);
+                } catch (_) {}
+              }
+              return;
+            }
+            if (subId != null && epochAtListen == _transportEpoch) {
+              _subscriptionServerIds[eventName] = subId;
             }
           } catch (e) {
             if (!controller.isClosed) {
@@ -600,7 +638,9 @@ class TrueNasRpcClient {
   }) async {
     if (!isConnected) return false;
     try {
-      await call('core.ping', const [], timeout);
+      // Bypass normal concurrency queue so a half-open socket with 10 stuck
+      // in-flight calls is detected in 3s rather than blocked for 20s+.
+      await call('core.ping', const [], timeout, true);
       _consecutivePingFailures = 0;
       return true;
     } catch (_) {
@@ -618,7 +658,7 @@ class TrueNasRpcClient {
     _pingTimer = Timer.periodic(pingInterval, (_) async {
       if (!isConnected || _appBackgrounded) return;
       try {
-        await call('core.ping', const [], const Duration(seconds: 5));
+        await call('core.ping', const [], const Duration(seconds: 5), true);
         _consecutivePingFailures = 0;
       } catch (_) {
         if (_appBackgrounded) return;
@@ -654,7 +694,9 @@ class TrueNasRpcClient {
 
     // Response correlated by numeric id
     if (payload.containsKey('id') && payload['id'] != null) {
-      final id = (payload['id'] as num).toInt();
+      final rawId = payload['id'];
+      final id = rawId is num ? rawId.toInt() : int.tryParse(rawId.toString());
+      if (id == null) return;
       final pending = _pending.remove(id);
       if (pending == null || pending.completer.isCompleted) return;
 
@@ -765,6 +807,7 @@ class TrueNasRpcClient {
     _httpClient?.close(force: true);
     _httpClient = null;
     _connectedUri = null;
+    _subscriptionServerIds.clear();
     _setState(nextState);
   }
 

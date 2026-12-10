@@ -74,7 +74,10 @@ class DataProtectionViewModel extends ChangeNotifier {
       _replicationTasks.where((t) => t.enabled).length +
       _rsyncTasks.where((t) => t.enabled).length;
 
+  int _sessionGeneration = 0;
+
   void clear() {
+    _sessionGeneration++;
     _loaded = false;
     _loading = false;
     _busy = false;
@@ -96,6 +99,7 @@ class DataProtectionViewModel extends ChangeNotifier {
     if (_loading) return;
     if (_loaded && !force) return;
 
+    final gen = _sessionGeneration;
     _loading = true;
     _loadError = null;
     _safeNotify();
@@ -110,6 +114,7 @@ class DataProtectionViewModel extends ChangeNotifier {
         repository.fetchReplicationTasks(),
         repository.fetchRsyncTasks(),
       ]);
+      if (gen != _sessionGeneration) return;
       _snapshotTasks = results[0] as List<SnapshotTaskDto>;
       _cloudProviders = results[1] as List<CloudSyncProviderDto>;
       _cloudCredentials = results[2] as List<CloudSyncCredentialDto>;
@@ -120,10 +125,13 @@ class DataProtectionViewModel extends ChangeNotifier {
       _rsyncTasks = results[7] as List<RsyncTaskDto>;
       _loaded = true;
     } catch (e) {
+      if (gen != _sessionGeneration) return;
       _loadError = e.toString();
     } finally {
-      _loading = false;
-      _safeNotify();
+      if (gen == _sessionGeneration) {
+        _loading = false;
+        _safeNotify();
+      }
     }
   }
 

@@ -85,6 +85,7 @@ class DashboardViewModel extends ChangeNotifier {
 
   Future<void>? _refreshInFlight;
   Future<void>? _pulseInFlight;
+  int _sessionGeneration = 0;
   StreamSubscription<Map<String, dynamic>>? _alertSub;
   Timer? _alertDebounceTimer;
   Timer? _pulseRefreshTimer;
@@ -254,6 +255,7 @@ class DashboardViewModel extends ChangeNotifier {
   }
 
   Future<void> _runRefresh({required bool forceUpdateCheck}) async {
+    final gen = _sessionGeneration;
     _isLoading = true;
     _error = null;
     notifyListeners();
@@ -261,9 +263,11 @@ class DashboardViewModel extends ChangeNotifier {
     try {
       // Load core NAS health immediately (~200ms) without blocking on the
       // external TrueNAS update check (~1.7s on production servers).
-      _snapshot = await repository.fetchDashboardSnapshot(
+      final fetched = await repository.fetchDashboardSnapshot(
         includeOfficialUpdate: false,
       );
+      if (gen != _sessionGeneration || _disposed) return;
+      _snapshot = fetched;
       final now = DateTime.now();
       _lastFullRefreshedAt = now;
       _lastPulseUpdatedAt = now;
@@ -273,13 +277,17 @@ class DashboardViewModel extends ChangeNotifier {
         // Keep local vault I/O failures non-fatal to live NAS telemetry,
         // realtime subscriptions, and update polling.
       }
+      if (gen != _sessionGeneration || _disposed) return;
       _ensureRealtimeListeners();
       unawaited(_refreshOfficialUpdateAsync(forceRefresh: forceUpdateCheck));
     } catch (e) {
+      if (gen != _sessionGeneration || _disposed) return;
       _error = e.toString();
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (gen == _sessionGeneration && !_disposed) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -1361,14 +1369,22 @@ class DashboardViewModel extends ChangeNotifier {
   }
 
   void clear() {
+    _sessionGeneration++;
     _stopRealtimeListeners();
+    _refreshInFlight = null;
+    _pulseInFlight = null;
     _snapshot = null;
     _error = null;
     _isLoading = false;
+    _isCheckingUpdate = false;
     _lastPulseUpdatedAt = null;
     _lastFullRefreshedAt = null;
     _configBackups = const [];
     _auditSnapshots = const [];
+    _deepAuditContext = null;
+    _deepAuditServerId = null;
+    _isLoadingDeepAudit = false;
+    _ignoredAuditKeys = const {};
     _configNotes = const {};
     _customAppUrls = const {};
     _recentInstallSuccess = null;

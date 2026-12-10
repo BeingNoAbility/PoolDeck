@@ -106,18 +106,28 @@ class _RecommendedCarePackSheetState extends State<RecommendedCarePackSheet> {
           }
           if (_selected.contains(CarePackItemId.smartSelfTests) &&
               assessment.needsSmartSchedules) {
-            await netAutoVm.saveCronJob(
+            final okShort = await netAutoVm.saveCronJob(
               payload: _useCase.buildRecommendedSmartPayload(
                 mode: SmartTestMode.short,
                 isZh: isZh,
               ),
             );
-            await netAutoVm.saveCronJob(
+            if (!okShort) {
+              throw Exception(
+                netAutoVm.lastActionError ?? 'Failed to save weekly SMART Short test schedule',
+              );
+            }
+            final okLong = await netAutoVm.saveCronJob(
               payload: _useCase.buildRecommendedSmartPayload(
                 mode: SmartTestMode.long,
                 isZh: isZh,
               ),
             );
+            if (!okLong) {
+              throw Exception(
+                netAutoVm.lastActionError ?? 'Failed to save monthly SMART Long test schedule',
+              );
+            }
           }
         } finally {
           if (mounted) setState(() => _applying = false);

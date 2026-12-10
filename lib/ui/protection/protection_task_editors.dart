@@ -377,6 +377,8 @@ class _CloudCredentialEditorSheetState extends State<CloudCredentialEditorSheet>
   late TextEditingController _secretCtrl;
   late TextEditingController _endpointCtrl;
   late TextEditingController _regionCtrl;
+  late TextEditingController _gcsJsonCtrl;
+  late String _webdavVendor;
   bool _verifying = false;
   String? _verifyResult;
   bool _verifyOk = false;
@@ -386,7 +388,8 @@ class _CloudCredentialEditorSheetState extends State<CloudCredentialEditorSheet>
     super.initState();
     final e = widget.existing;
     _nameCtrl = TextEditingController(text: e?.name ?? '');
-    _providerType = e?.providerType ?? 'S3';
+    final rawProv = e?.providerType ?? 'S3';
+    _providerType = rawProv == 'GCS' ? 'GOOGLE_CLOUD_STORAGE' : rawProv;
     final a = e?.attributes ?? const {};
     _keyIdCtrl = TextEditingController(
       text: (a['access_key_id'] ?? a['account'] ?? a['user'] ?? '').toString(),
@@ -398,6 +401,14 @@ class _CloudCredentialEditorSheetState extends State<CloudCredentialEditorSheet>
       text: (a['endpoint'] ?? a['url'] ?? a['host'] ?? '').toString(),
     );
     _regionCtrl = TextEditingController(text: (a['region'] ?? '').toString());
+    _gcsJsonCtrl = TextEditingController(
+      text: (a['service_account_credentials'] ?? '').toString(),
+    );
+    final rawVendor = a['vendor']?.toString().toUpperCase() ?? 'OTHER';
+    _webdavVendor = const {'NEXTCLOUD', 'OWNCLOUD', 'SHAREPOINT', 'OTHER'}
+            .contains(rawVendor)
+        ? rawVendor
+        : 'OTHER';
   }
 
   @override
@@ -407,10 +418,11 @@ class _CloudCredentialEditorSheetState extends State<CloudCredentialEditorSheet>
     _secretCtrl.dispose();
     _endpointCtrl.dispose();
     _regionCtrl.dispose();
+    _gcsJsonCtrl.dispose();
     super.dispose();
   }
 
-  Map<String, dynamic> _buildPayload() {
+  Map<String, dynamic> _buildProviderMap() {
     final providerMap = <String, dynamic>{'type': _providerType};
     switch (_providerType) {
       case 'B2':
@@ -418,13 +430,16 @@ class _CloudCredentialEditorSheetState extends State<CloudCredentialEditorSheet>
         providerMap['key'] = _secretCtrl.text.trim();
       case 'WEBDAV':
         providerMap['url'] = _endpointCtrl.text.trim();
+        providerMap['vendor'] = _webdavVendor;
         providerMap['user'] = _keyIdCtrl.text.trim();
         providerMap['pass'] = _secretCtrl.text.trim();
       case 'SFTP':
         providerMap['host'] = _endpointCtrl.text.trim();
         providerMap['user'] = _keyIdCtrl.text.trim();
         providerMap['pass'] = _secretCtrl.text.trim();
-      default: // S3 / OSS / MinIO / R2 / GCS
+      case 'GOOGLE_CLOUD_STORAGE':
+        providerMap['service_account_credentials'] = _gcsJsonCtrl.text.trim();
+      default: // S3 / OSS / MinIO / R2
         providerMap['access_key_id'] = _keyIdCtrl.text.trim();
         providerMap['secret_access_key'] = _secretCtrl.text.trim();
         if (_endpointCtrl.text.trim().isNotEmpty) {
@@ -434,11 +449,15 @@ class _CloudCredentialEditorSheetState extends State<CloudCredentialEditorSheet>
           providerMap['region'] = _regionCtrl.text.trim();
         }
     }
+    return providerMap;
+  }
+
+  Map<String, dynamic> _buildPayload() {
     return <String, dynamic>{
       'name': _nameCtrl.text.trim().isEmpty
           ? '$_providerType Cloud Vault'
           : _nameCtrl.text.trim(),
-      'provider': providerMap,
+      'provider': _buildProviderMap(),
     };
   }
 
@@ -450,7 +469,7 @@ class _CloudCredentialEditorSheetState extends State<CloudCredentialEditorSheet>
       _verifyResult = null;
     });
     try {
-      final res = await vm.verifyCloudCredential(_buildPayload());
+      final res = await vm.verifyCloudCredential(_buildProviderMap());
       if (!mounted) return;
       setState(() {
         _verifyOk = res.valid;
@@ -538,8 +557,13 @@ class _CloudCredentialEditorSheetState extends State<CloudCredentialEditorSheet>
               DropdownButtonFormField<String>(
                 isExpanded: true,
                 key: const Key('cloud_cred_provider_dropdown'),
-                initialValue: const {'S3', 'B2', 'WEBDAV', 'SFTP', 'GCS'}
-                        .contains(_providerType)
+                initialValue: const {
+                  'S3',
+                  'B2',
+                  'WEBDAV',
+                  'SFTP',
+                  'GOOGLE_CLOUD_STORAGE',
+                }.contains(_providerType)
                     ? _providerType
                     : 'S3',
                 decoration: InputDecoration(
@@ -556,31 +580,68 @@ class _CloudCredentialEditorSheetState extends State<CloudCredentialEditorSheet>
                     child: Text(isZh ? 'WebDAV (坚果云 / Nextcloud / Alist)' : 'WebDAV'),
                   ),
                   const DropdownMenuItem(value: 'SFTP', child: Text('SFTP / SSH')),
-                  const DropdownMenuItem(value: 'GCS', child: Text('Google Cloud Storage')),
+                  const DropdownMenuItem(
+                    value: 'GOOGLE_CLOUD_STORAGE',
+                    child: Text('Google Cloud Storage'),
+                  ),
                 ],
                 onChanged: (v) {
                   if (v != null) setState(() => _providerType = v);
                 },
               ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const Key('cloud_cred_key_id_field'),
-                controller: _keyIdCtrl,
-                decoration: InputDecoration(labelText: keyLabel),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const Key('cloud_cred_secret_field'),
-                controller: _secretCtrl,
-                obscureText: true,
-                decoration: InputDecoration(labelText: secretLabel),
-              ),
-              if (_providerType != 'B2') ...[
+              if (_providerType == 'GOOGLE_CLOUD_STORAGE') ...[
                 const SizedBox(height: 12),
                 TextField(
-                  controller: _endpointCtrl,
-                  decoration: InputDecoration(labelText: endpointLabel),
+                  key: const Key('cloud_cred_gcs_json_field'),
+                  controller: _gcsJsonCtrl,
+                  maxLines: 4,
+                  decoration: InputDecoration(
+                    labelText: isZh
+                        ? 'Service Account JSON 密钥内容'
+                        : 'Service Account Credentials JSON',
+                    hintText: '{"type": "service_account", ...}',
+                  ),
                 ),
+              ] else ...[
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('cloud_cred_key_id_field'),
+                  controller: _keyIdCtrl,
+                  decoration: InputDecoration(labelText: keyLabel),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('cloud_cred_secret_field'),
+                  controller: _secretCtrl,
+                  obscureText: true,
+                  decoration: InputDecoration(labelText: secretLabel),
+                ),
+                if (_providerType != 'B2') ...[
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _endpointCtrl,
+                    decoration: InputDecoration(labelText: endpointLabel),
+                  ),
+                ],
+                if (_providerType == 'WEBDAV') ...[
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    initialValue: _webdavVendor,
+                    decoration: InputDecoration(
+                      labelText: isZh ? 'WebDAV 服务端类型 (Vendor)' : 'WebDAV Vendor',
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'OTHER', child: Text('Other / Alist / 坚果云')),
+                      DropdownMenuItem(value: 'NEXTCLOUD', child: Text('Nextcloud')),
+                      DropdownMenuItem(value: 'OWNCLOUD', child: Text('ownCloud')),
+                      DropdownMenuItem(value: 'SHAREPOINT', child: Text('SharePoint')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _webdavVendor = v);
+                    },
+                  ),
+                ],
               ],
               if (_providerType == 'S3') ...[
                 const SizedBox(height: 12),

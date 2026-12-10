@@ -1609,17 +1609,27 @@ class NasRepository {
         : (HttpClient()..connectionTimeout = const Duration(seconds: 20));
 
     try {
+      const maxConfigBytes = 200 * 1024 * 1024;
       final req = await httpClient.getUrl(downloadUri);
+      req.followRedirects = false;
       final resp = await req.close();
       if (resp.statusCode != HttpStatus.ok) {
         throw TrueNasConnectionException(
           'Config backup download HTTP ${resp.statusCode} for $downloadUri',
         );
       }
-      final bytes = <int>[];
+      final builder = BytesBuilder(copy: false);
+      var total = 0;
       await for (final chunk in resp) {
-        bytes.addAll(chunk);
+        total += chunk.length;
+        if (total > maxConfigBytes) {
+          throw const TrueNasConnectionException(
+            'Downloaded TrueNAS config backup exceeded the 200 MB safety limit.',
+          );
+        }
+        builder.add(chunk);
       }
+      final bytes = builder.takeBytes();
       if (bytes.isEmpty) {
         throw const TrueNasConnectionException(
           'Downloaded TrueNAS config backup was empty.',
@@ -1724,6 +1734,7 @@ class NasRepository {
 
     try {
       final req = await httpClient.getUrl(downloadUri);
+      req.followRedirects = false;
       final resp = await req.close();
       if (resp.statusCode != HttpStatus.ok) {
         throw TrueNasConnectionException(
@@ -1936,29 +1947,47 @@ class NasRepository {
       throw ReadOnlySessionException(rpcMethod);
     }
 
-    var bearerKey = _activeSessionApiKey ?? await vaultService.getApiKey(profile.id);
-    if ((bearerKey == null || bearerKey.isEmpty) && profile.isDemo) {
-      bearerKey = '1-demo-pooldeck-key';
-    }
-    if (bearerKey == null || bearerKey.isEmpty) {
-      final created = await rpcClient.call('api_key.create', [
-        {
-          'name': 'PoolDeck-Upload-${DateTime.now().millisecondsSinceEpoch}',
-          'username': _currentUser?.username ?? profile.username ?? 'truenas_admin',
-        },
+    // Prefer an ephemeral single-use 60s auth token via `auth.generate_token`
+    // so password-authenticated sessions never secretly mint permanent orphaned
+    // API keys on TrueNAS just to upload a file or config archive.
+    String? ephemeralToken;
+    try {
+      final tokenResult = await rpcClient.call('auth.generate_token', [
+        60,
+        const <String, dynamic>{},
+        false,
+        true,
       ]);
-      if (created is Map && created['key'] != null) {
-        bearerKey = created['key'].toString();
-        _activeSessionApiKey = bearerKey;
+      if (tokenResult is String && tokenResult.trim().isNotEmpty) {
+        ephemeralToken = tokenResult.trim();
+      }
+    } catch (_) {
+      // Fall back to existing API key Bearer header if auth.generate_token is
+      // unavailable on an older or custom server.
+    }
+
+    String? bearerKey;
+    if (ephemeralToken == null) {
+      bearerKey = _activeSessionApiKey ?? await vaultService.getApiKey(profile.id);
+      if ((bearerKey == null || bearerKey.isEmpty) && profile.isDemo) {
+        bearerKey = '1-demo-pooldeck-key';
       }
     }
-    if (bearerKey == null || bearerKey.isEmpty) {
+    if (ephemeralToken == null && (bearerKey == null || bearerKey.isEmpty)) {
       throw const TrueNasAuthException(
-        'Uploading requires an authenticated Full Admin API key.',
+        'Uploading requires an authenticated Full Admin session token or API key.',
       );
     }
 
-    final uploadUri = endpoint.nativeWebUiUri.resolve('/_upload');
+    final baseUploadUri = endpoint.nativeWebUiUri.resolve('/_upload');
+    final uploadUri = ephemeralToken != null
+        ? baseUploadUri.replace(
+            queryParameters: <String, String>{
+              ...baseUploadUri.queryParameters,
+              'auth_token': ephemeralToken,
+            },
+          )
+        : baseUploadUri;
     final serverKey = TofuCertVerifier.serverKeyFor(endpoint.wsUri);
     final pinnedFp =
         profile.useTls ? await vaultService.getPinnedFingerprint(serverKey) : null;
@@ -1977,7 +2006,8 @@ class NasRepository {
       'method': rpcMethod,
       'params': rpcParams,
     });
-    final safeHeaderFile = filename.replaceAll('"', '_');
+    final safeHeaderFile =
+        filename.replaceAll(RegExp(r'[\r\n"\\]'), '_').trim();
     final bodyBuilder = BytesBuilder(copy: false)
       ..add(utf8.encode('--$boundary\r\n'))
       ..add(utf8.encode('Content-Disposition: form-data; name="data"\r\n\r\n'))
@@ -1985,7 +2015,7 @@ class NasRepository {
       ..add(utf8.encode('--$boundary\r\n'))
       ..add(
         utf8.encode(
-          'Content-Disposition: form-data; name="file"; filename="$safeHeaderFile"\r\n'
+          'Content-Disposition: form-data; name="file"; filename="${safeHeaderFile.isEmpty ? 'upload.bin' : safeHeaderFile}"\r\n'
           'Content-Type: application/octet-stream\r\n\r\n',
         ),
       )
@@ -1994,7 +2024,10 @@ class NasRepository {
 
     try {
       final req = await httpClient.postUrl(uploadUri);
-      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $bearerKey');
+      req.followRedirects = false;
+      if (bearerKey != null && bearerKey.isNotEmpty) {
+        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $bearerKey');
+      }
       req.headers.set(
         HttpHeaders.contentTypeHeader,
         'multipart/form-data; boundary=$boundary',

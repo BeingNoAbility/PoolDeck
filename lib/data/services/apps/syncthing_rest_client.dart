@@ -167,6 +167,7 @@ class HttpSyncthingRestClient implements SyncthingRestClient {
 
     try {
       final req = await client.openUrl(method, uri).timeout(timeout);
+      req.followRedirects = false;
       req.headers.set('X-API-Key', apiKey);
       if (body != null) {
         req.headers.contentType = ContentType.json;

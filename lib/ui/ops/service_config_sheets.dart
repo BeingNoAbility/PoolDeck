@@ -434,7 +434,6 @@ class SshConfigSheet extends StatefulWidget {
 class _SshConfigSheetState extends State<SshConfigSheet> {
   late final TextEditingController _portCtrl;
   late bool _passwordAuth;
-  late bool _rootLogin;
   late bool _tcpFwd;
   bool _ackLockoutRisk = false;
 
@@ -444,7 +443,6 @@ class _SshConfigSheetState extends State<SshConfigSheet> {
     final cfg = context.read<SystemOpsViewModel>().sshConfig;
     _portCtrl = TextEditingController(text: cfg.tcpPort.toString());
     _passwordAuth = cfg.passwordAuth;
-    _rootLogin = cfg.rootLogin;
     _tcpFwd = cfg.allowTcpForwarding;
   }
 
@@ -460,7 +458,6 @@ class _SshConfigSheetState extends State<SshConfigSheet> {
     final payload = <String, dynamic>{
       'tcpport': port,
       'passwordauth': _passwordAuth,
-      'rootlogin': _rootLogin,
       'tcpfwd': _tcpFwd,
     };
     final plan = vm.planUpdateSshConfig(payload: payload, isZh: isZh);
@@ -598,19 +595,15 @@ class _SshConfigSheetState extends State<SshConfigSheet> {
             ),
             const SizedBox(height: 8),
           ],
-          Material(
-            type: MaterialType.transparency,
-            child: SwitchListTile(
-              key: const Key('ssh_root_login_switch'),
-              contentPadding: EdgeInsets.zero,
-              title: Text(isZh ? '允许 root 直接登录' : 'Allow Direct Root Login'),
-              subtitle: Text(
-                isZh ? '安全基线建议关闭。' : 'Recommended OFF for security baseline.',
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Text(
+              isZh
+                  ? '安全说明：TrueNAS 25.10 已原生移除 root 密码直连开关，改由用户账号与密码登录组 (password_login_groups) 细粒度管控。'
+                  : 'Note: TrueNAS 25.10 removed the legacy rootlogin toggle; SSH access is governed per-user and via password_login_groups.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
               ),
-              value: _rootLogin,
-              onChanged: vm.isReadOnlySession
-                  ? null
-                  : (v) => setState(() => _rootLogin = v),
             ),
           ),
           Material(

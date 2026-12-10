@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:path_provider/path_provider.dart';
@@ -296,6 +297,11 @@ class ExternalAppStoreService {
       }
 
       final bytes = file.content;
+      if (bytes.length > kMaxSingleYamlBytes) {
+        throw UnsafeExternalStoreArchiveException(
+          'Decompressed compose entry "$entryName" exceeds the 512 KB limit (possible forged ZIP header).',
+        );
+      }
       totalDecompressed += bytes.length;
       if (totalDecompressed > kMaxDecompressedBytes) {
         throw const UnsafeExternalStoreArchiveException(
@@ -488,43 +494,78 @@ class ExternalAppStoreService {
     );
   }
 
+  static bool _isAllowedStoreUri(Uri uri) =>
+      uri.scheme == 'https' ||
+      (uri.scheme == 'http' &&
+          (uri.host == '127.0.0.1' || uri.host == 'localhost'));
+
   Future<List<int>> _downloadZipBytes(
     Uri uri, {
     required Duration timeout,
   }) async {
-    if (uri.scheme != 'https' &&
-        !(uri.scheme == 'http' &&
-            (uri.host == '127.0.0.1' || uri.host == 'localhost'))) {
+    if (!_isAllowedStoreUri(uri)) {
       throw const UnsafeExternalStoreArchiveException(
         'External app store URLs must use HTTPS.',
       );
     }
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
     try {
-      final req = await client.getUrl(uri).timeout(timeout);
-      final resp = await req.close().timeout(timeout);
-      if (resp.statusCode != HttpStatus.ok) {
-        throw HttpException(
-          'Store download failed with HTTP ${resp.statusCode}',
-          uri: uri,
+      var currentUri = uri;
+      HttpClientResponse? finalResp;
+      for (var hop = 0; hop <= 5; hop++) {
+        final req = await client.getUrl(currentUri).timeout(timeout);
+        req.followRedirects = false;
+        final resp = await req.close().timeout(timeout);
+        if (resp.isRedirect) {
+          final loc = resp.headers.value(HttpHeaders.locationHeader);
+          await resp.drain<void>().timeout(timeout);
+          if (loc == null || loc.trim().isEmpty) {
+            throw HttpException(
+              'Store redirect missing Location header (HTTP ${resp.statusCode})',
+              uri: currentUri,
+            );
+          }
+          final nextUri = currentUri.resolve(loc.trim());
+          if (!_isAllowedStoreUri(nextUri)) {
+            throw const UnsafeExternalStoreArchiveException(
+              'Blocked insecure redirect downgrade to non-HTTPS URL.',
+            );
+          }
+          currentUri = nextUri;
+          continue;
+        }
+        finalResp = resp;
+        break;
+      }
+      if (finalResp == null) {
+        throw const UnsafeExternalStoreArchiveException(
+          'Store download exceeded maximum redirect limit (5).',
         );
       }
-      final contentLength = resp.contentLength;
+      if (finalResp.statusCode != HttpStatus.ok) {
+        throw HttpException(
+          'Store download failed with HTTP ${finalResp.statusCode}',
+          uri: currentUri,
+        );
+      }
+      final contentLength = finalResp.contentLength;
       if (contentLength > kMaxDownloadBytes) {
         throw const UnsafeExternalStoreArchiveException(
           'Store archive exceeds the 30 MB download limit.',
         );
       }
-      final out = <int>[];
-      await for (final chunk in resp.timeout(timeout)) {
-        out.addAll(chunk);
-        if (out.length > kMaxDownloadBytes) {
+      final builder = BytesBuilder(copy: false);
+      var totalBytes = 0;
+      await for (final chunk in finalResp.timeout(timeout)) {
+        totalBytes += chunk.length;
+        if (totalBytes > kMaxDownloadBytes) {
           throw const UnsafeExternalStoreArchiveException(
             'Store archive exceeded the 30 MB streaming download limit.',
           );
         }
+        builder.add(chunk);
       }
-      return out;
+      return builder.takeBytes();
     } finally {
       client.close(force: true);
     }

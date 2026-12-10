@@ -46,6 +46,8 @@ class NetworkInterfaceFullDto {
     this.mtu = 1500,
     this.aliases = const [],
     this.bridgeMembers = const [],
+    this.vlanParentInterface = '',
+    this.vlanTag,
     this.linkState = 'LINK_STATE_UP',
     this.activeMedia = '',
     this.activeAliases = const [],
@@ -60,6 +62,8 @@ class NetworkInterfaceFullDto {
   final int mtu;
   final List<NetworkAliasDto> aliases;
   final List<String> bridgeMembers;
+  final String vlanParentInterface;
+  final int? vlanTag;
   final String linkState;
   final String activeMedia;
   final List<NetworkAliasDto> activeAliases;
@@ -109,6 +113,8 @@ class NetworkInterfaceFullDto {
       mtu: (json['mtu'] as num?)?.toInt() ?? 1500,
       aliases: aliases,
       bridgeMembers: members,
+      vlanParentInterface: json['vlan_parent_interface']?.toString() ?? '',
+      vlanTag: (json['vlan_tag'] as num?)?.toInt(),
       linkState: state['link_state']?.toString() ?? 'LINK_STATE_UNKNOWN',
       activeMedia: state['active_media_subtype']?.toString() ?? '',
       activeAliases: activeAliases,

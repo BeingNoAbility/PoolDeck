@@ -859,10 +859,12 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                                   : () async {
                                       final payload = <String, dynamic>{
                                         'name': svc.name,
-                                        'type': svc.type,
                                         'level': svc.level,
                                         'enabled': svc.enabled,
-                                        'attributes': svc.attributes,
+                                        'attributes': <String, dynamic>{
+                                          ...svc.attributes,
+                                          'type': svc.type,
+                                        },
                                       };
                                       final plan = vm.planTestAlertService(
                                         payload: payload,
@@ -1209,10 +1211,12 @@ class _AlertServiceEditorDialogState extends State<_AlertServiceEditorDialog> {
 
     final payload = <String, dynamic>{
       'name': name,
-      'type': _type,
       'level': _level,
       'enabled': _enabled,
-      'attributes': attrs,
+      'attributes': <String, dynamic>{
+        ...attrs,
+        'type': _type,
+      },
     };
 
     final vm = context.read<SystemOpsViewModel>();

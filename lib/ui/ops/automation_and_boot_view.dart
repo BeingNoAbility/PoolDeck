@@ -1133,8 +1133,8 @@ class _InitScriptEditorSheetState extends State<_InitScriptEditorSheet> {
     final payload = <String, dynamic>{
       'type': _type,
       'when': _when,
-      'command': _type == 'COMMAND' ? _cmdCtrl.text.trim() : '',
-      'script': _type == 'SCRIPT' ? _scriptCtrl.text.trim() : '',
+      if (_type == 'COMMAND') 'command': _cmdCtrl.text.trim(),
+      if (_type == 'SCRIPT') 'script': _scriptCtrl.text.trim(),
       'timeout': int.tryParse(_timeoutCtrl.text.trim()) ?? 10,
       'comment': _commentCtrl.text.trim(),
       'enabled': _enabled,

@@ -9,6 +9,8 @@ import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterFragmentActivity() {
     companion object {
@@ -18,10 +20,16 @@ class MainActivity : FlutterFragmentActivity() {
         private const val DEFAULT_MAX_PICK_BYTES = 50 * 1024 * 1024 // 50 MB
     }
 
+    private val safIoExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private var pendingSafResult: MethodChannel.Result? = null
     private var pendingSafBytes: ByteArray? = null
     private var pendingPickResult: MethodChannel.Result? = null
     private var pendingPickMaxBytes: Int = DEFAULT_MAX_PICK_BYTES
+
+    override fun onDestroy() {
+        safIoExecutor.shutdown()
+        super.onDestroy()
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -117,14 +125,16 @@ class MainActivity : FlutterFragmentActivity() {
                 return
             }
             val uri: Uri = data.data!!
-            try {
-                contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(bytes)
-                    out.flush()
-                } ?: throw IllegalStateException("Unable to open SAF output stream")
-                callback.success(uri.toString())
-            } catch (e: Exception) {
-                callback.error("SAF_WRITE_FAILED", e.message, null)
+            safIoExecutor.execute {
+                try {
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(bytes)
+                        out.flush()
+                    } ?: throw IllegalStateException("Unable to open SAF output stream")
+                    runOnUiThread { callback.success(uri.toString()) }
+                } catch (e: Exception) {
+                    runOnUiThread { callback.error("SAF_WRITE_FAILED", e.message, null) }
+                }
             }
             return
         }
@@ -142,44 +152,52 @@ class MainActivity : FlutterFragmentActivity() {
                 return
             }
             val uri: Uri = data.data!!
-            try {
-                var displayName = "upload.bin"
-                contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (cursor.moveToFirst() && nameIdx >= 0) {
-                        val candidate = cursor.getString(nameIdx)
-                        if (!candidate.isNullOrBlank()) {
-                            displayName = candidate
+            safIoExecutor.execute {
+                try {
+                    var displayName = "upload.bin"
+                    contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                        val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (cursor.moveToFirst() && nameIdx >= 0) {
+                            val candidate = cursor.getString(nameIdx)
+                            if (!candidate.isNullOrBlank()) {
+                                displayName = candidate
+                            }
                         }
                     }
-                }
-                val out = ByteArrayOutputStream()
-                val buf = ByteArray(65536)
-                var total = 0
-                contentResolver.openInputStream(uri)?.use { input ->
-                    while (true) {
-                        val read = input.read(buf)
-                        if (read <= 0) break
-                        total += read
-                        if (total > maxBytes) {
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(65536)
+                    var total = 0
+                    var tooLarge = false
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            total += read
+                            if (total > maxBytes) {
+                                tooLarge = true
+                                break
+                            }
+                            out.write(buf, 0, read)
+                        }
+                    } ?: throw IllegalStateException("Unable to open SAF input stream")
+                    if (tooLarge) {
+                        runOnUiThread {
                             callback.error(
                                 "FILE_TOO_LARGE",
                                 "Selected file exceeds maximum limit of $maxBytes bytes",
                                 null,
                             )
-                            return
                         }
-                        out.write(buf, 0, read)
+                    } else {
+                        val payload = mapOf(
+                            "name" to displayName,
+                            "bytes" to out.toByteArray(),
+                        )
+                        runOnUiThread { callback.success(payload) }
                     }
-                } ?: throw IllegalStateException("Unable to open SAF input stream")
-                callback.success(
-                    mapOf(
-                        "name" to displayName,
-                        "bytes" to out.toByteArray(),
-                    ),
-                )
-            } catch (e: Exception) {
-                callback.error("SAF_READ_FAILED", e.message, null)
+                } catch (e: Exception) {
+                    runOnUiThread { callback.error("SAF_READ_FAILED", e.message, null) }
+                }
             }
             return
         }

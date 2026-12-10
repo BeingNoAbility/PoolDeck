@@ -61,14 +61,39 @@ class ApiCompatibilityDiffUseCase {
               'Expected payload argument at index $idx, but $serverVersion accepts only ${accepts.length} argument(s).',
             );
           } else {
-            final argSchema = _unwrapObjectSchema(accepts[idx]);
-            if (argSchema != null) {
+            final objectBranches = _extractObjectSchemaBranches(accepts[idx]);
+            if (objectBranches.length == 1) {
               _diffPayloadObjectSchema(
                 contract: contract,
-                objectSchema: argSchema,
+                objectSchema: objectBranches.first,
                 serverVersion: serverVersion,
                 breakingReasons: breakingReasons,
               );
+            } else if (objectBranches.length > 1) {
+              // Multi-branch discriminated union (e.g. pool.dataset.create
+              // FILESYSTEM | VOLUME): compatible if ANY branch accepts the
+              // contract without breaking errors.
+              List<String>? bestReasons;
+              for (final branch in objectBranches) {
+                final candidateReasons = <String>[];
+                _diffPayloadObjectSchema(
+                  contract: contract,
+                  objectSchema: branch,
+                  serverVersion: serverVersion,
+                  breakingReasons: candidateReasons,
+                );
+                if (candidateReasons.isEmpty) {
+                  bestReasons = const [];
+                  break;
+                }
+                if (bestReasons == null ||
+                    candidateReasons.length < bestReasons.length) {
+                  bestReasons = candidateReasons;
+                }
+              }
+              if (bestReasons != null) {
+                breakingReasons.addAll(bestReasons);
+              }
             }
           }
         }
@@ -173,21 +198,22 @@ class ApiCompatibilityDiffUseCase {
     }
   }
 
-  Map<String, dynamic>? _unwrapObjectSchema(dynamic raw) {
-    if (raw is! Map) return null;
+  List<Map<String, dynamic>> _extractObjectSchemaBranches(dynamic raw) {
+    if (raw is! Map) return const [];
     final map = Map<String, dynamic>.from(raw);
-    if (map['properties'] is Map) return map;
+    if (map['properties'] is Map) return [map];
+    final out = <Map<String, dynamic>>[];
     for (final unionKey in const ['anyOf', 'oneOf']) {
       final branches = map[unionKey];
       if (branches is List) {
         for (final b in branches) {
           if (b is Map && b['properties'] is Map) {
-            return Map<String, dynamic>.from(b);
+            out.add(Map<String, dynamic>.from(b));
           }
         }
       }
     }
-    return null;
+    return out;
   }
 
   bool _schemaAcceptsType(Map<String, dynamic> schema, String expectedType) {

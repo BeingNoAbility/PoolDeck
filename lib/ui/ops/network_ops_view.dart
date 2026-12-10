@@ -1160,9 +1160,11 @@ class _NetworkInterfaceEditorSheetState
   late final TextEditingController _descCtrl;
   late final TextEditingController _mtuCtrl;
   late final TextEditingController _aliasesCtrl;
+  late final TextEditingController _vlanTagCtrl;
   late bool _ipv4Dhcp;
   late bool _ipv6Auto;
   late Set<String> _selectedBridgeMembers;
+  String? _vlanParentInterface;
 
   bool get _isEdit => widget.existing != null;
 
@@ -1174,6 +1176,9 @@ class _NetworkInterfaceEditorSheetState
     _nameCtrl = TextEditingController(text: e?.name ?? 'br0');
     _descCtrl = TextEditingController(text: e?.description ?? '');
     _mtuCtrl = TextEditingController(text: '${e?.mtu ?? 1500}');
+    _vlanTagCtrl = TextEditingController(
+      text: e?.vlanTag != null ? '${e!.vlanTag}' : '10',
+    );
     _ipv4Dhcp = e?.ipv4Dhcp ?? false;
     _ipv6Auto = e?.ipv6Auto ?? false;
     final initialAliases = e?.aliases.isNotEmpty == true
@@ -1183,6 +1188,14 @@ class _NetworkInterfaceEditorSheetState
       text: initialAliases.map((a) => a.cidr).join('\n'),
     );
     _selectedBridgeMembers = Set<String>.from(e?.bridgeMembers ?? const []);
+    final physicals = context
+        .read<NetworkAndAutomationViewModel>()
+        .interfaces
+        .where((i) => i.isPhysical)
+        .toList();
+    _vlanParentInterface = (e?.vlanParentInterface.isNotEmpty ?? false)
+        ? e!.vlanParentInterface
+        : (physicals.isNotEmpty ? physicals.first.name : null);
   }
 
   @override
@@ -1191,6 +1204,7 @@ class _NetworkInterfaceEditorSheetState
     _descCtrl.dispose();
     _mtuCtrl.dispose();
     _aliasesCtrl.dispose();
+    _vlanTagCtrl.dispose();
     super.dispose();
   }
 
@@ -1232,6 +1246,11 @@ class _NetworkInterfaceEditorSheetState
       'aliases': _ipv4Dhcp ? const <Map<String, dynamic>>[] : _parseAliases(),
       if (_type == 'BRIDGE')
         'bridge_members': _selectedBridgeMembers.toList(growable: false),
+      if (_type == 'VLAN') ...{
+        if (_vlanParentInterface != null && _vlanParentInterface!.isNotEmpty)
+          'vlan_parent_interface': _vlanParentInterface,
+        'vlan_tag': (int.tryParse(_vlanTagCtrl.text.trim()) ?? 10).clamp(1, 4094),
+      },
     };
     final isWsNic = vm.pendingState.websocketInterface.isNotEmpty &&
         vm.pendingState.websocketInterface == name;
@@ -1301,7 +1320,15 @@ class _NetworkInterfaceEditorSheetState
                     )
                     .toList(growable: false),
                 onChanged: (v) {
-                  if (v != null) setState(() => _type = v);
+                  if (v == null) return;
+                  setState(() {
+                    _type = v;
+                    if (v == 'VLAN' && _nameCtrl.text.startsWith('br')) {
+                      _nameCtrl.text = 'vlan${_vlanTagCtrl.text.trim()}';
+                    } else if (v == 'BRIDGE' && _nameCtrl.text.startsWith('vlan')) {
+                      _nameCtrl.text = 'br0';
+                    }
+                  });
                 },
               ),
               const SizedBox(height: 12),
@@ -1365,6 +1392,47 @@ class _NetworkInterfaceEditorSheetState
                 helperText: isZh ? '标准以太网 1500，巨型帧 9000' : 'Standard 1500, Jumbo 9000',
               ),
             ),
+            if (_type == 'VLAN') ...[
+              const SizedBox(height: 12),
+              if (vm.interfaces.where((i) => i.isPhysical).isNotEmpty)
+                DropdownButtonFormField<String>(
+                  key: const Key('iface_vlan_parent_dropdown'),
+                  initialValue: _vlanParentInterface,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: isZh ? 'VLAN 承载物理网卡 (Parent Interface)' : 'VLAN Parent Interface',
+                  ),
+                  items: vm.interfaces
+                      .where((i) => i.isPhysical)
+                      .map(
+                        (nic) => DropdownMenuItem<String>(
+                          value: nic.name,
+                          child: Text(nic.name, overflow: TextOverflow.ellipsis),
+                        ),
+                      )
+                      .toList(growable: false),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _vlanParentInterface = v);
+                  },
+                ),
+              const SizedBox(height: 12),
+              TextFormField(
+                key: const Key('iface_vlan_tag_field'),
+                controller: _vlanTagCtrl,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: isZh ? 'VLAN Tag (1–4094)' : 'VLAN Tag (1-4094)',
+                  hintText: '10',
+                ),
+                validator: (v) {
+                  final parsed = int.tryParse(v?.trim() ?? '');
+                  if (parsed == null || parsed < 1 || parsed > 4094) {
+                    return isZh ? '请输入 1–4094 的有效 VLAN ID' : 'Enter a valid VLAN tag (1-4094)';
+                  }
+                  return null;
+                },
+              ),
+            ],
             if (_type == 'BRIDGE' && memberOptions.isNotEmpty) ...[
               const SizedBox(height: 12),
               Text(

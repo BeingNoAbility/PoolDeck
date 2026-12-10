@@ -596,6 +596,8 @@ class _AcmeAuthenticatorSheetState extends State<_AcmeAuthenticatorSheet> {
   final _emailCtrl = TextEditingController();
   final _tokenCtrl = TextEditingController();
   final _accessIdCtrl = TextEditingController();
+  final _consumerKeyCtrl = TextEditingController();
+  String _ovhEndpoint = 'ovh-eu';
 
   @override
   void dispose() {
@@ -603,6 +605,7 @@ class _AcmeAuthenticatorSheetState extends State<_AcmeAuthenticatorSheet> {
     _emailCtrl.dispose();
     _tokenCtrl.dispose();
     _accessIdCtrl.dispose();
+    _consumerKeyCtrl.dispose();
     super.dispose();
   }
 
@@ -612,14 +615,19 @@ class _AcmeAuthenticatorSheetState extends State<_AcmeAuthenticatorSheet> {
     final vm = context.read<SystemOpsViewModel>();
     final attrs = switch (_provider) {
       'route53' => <String, dynamic>{
+          'authenticator': 'route53',
           'access_key_id': _accessIdCtrl.text.trim(),
           'secret_access_key': _tokenCtrl.text.trim(),
         },
-      'ovh' => <String, dynamic>{
+      'OVH' => <String, dynamic>{
+          'authenticator': 'OVH',
           'application_key': _accessIdCtrl.text.trim(),
           'application_secret': _tokenCtrl.text.trim(),
+          'consumer_key': _consumerKeyCtrl.text.trim(),
+          'endpoint': _ovhEndpoint,
         },
       _ => <String, dynamic>{
+          'authenticator': 'cloudflare',
           if (_emailCtrl.text.trim().isNotEmpty)
             'cloudflare_email': _emailCtrl.text.trim(),
           'api_token': _tokenCtrl.text.trim(),
@@ -627,7 +635,6 @@ class _AcmeAuthenticatorSheetState extends State<_AcmeAuthenticatorSheet> {
     };
     final payload = <String, dynamic>{
       'name': _nameCtrl.text.trim(),
-      'authenticator': _provider,
       'attributes': attrs,
     };
     final plan = vm.planSaveAcmeAuthenticator(payload: payload, isZh: isZh);
@@ -684,7 +691,7 @@ class _AcmeAuthenticatorSheetState extends State<_AcmeAuthenticatorSheet> {
                   child: Text('AWS Route53', overflow: TextOverflow.ellipsis),
                 ),
                 DropdownMenuItem(
-                  value: 'ovh',
+                  value: 'OVH',
                   child: Text('OVH', overflow: TextOverflow.ellipsis),
                 ),
               ],
@@ -726,6 +733,34 @@ class _AcmeAuthenticatorSheetState extends State<_AcmeAuthenticatorSheet> {
               validator: (v) =>
                   (v?.trim().isEmpty ?? true) ? (isZh ? '不能为空' : 'Required') : null,
             ),
+            if (_provider == 'OVH') ...[
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _consumerKeyCtrl,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'OVH Consumer Key',
+                ),
+                validator: (v) =>
+                    (v?.trim().isEmpty ?? true) ? (isZh ? '不能为空' : 'Required') : null,
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: _ovhEndpoint,
+                isExpanded: true,
+                decoration: InputDecoration(
+                  labelText: isZh ? 'OVH 区域节点 (Endpoint)' : 'OVH Endpoint',
+                ),
+                items: const [
+                  DropdownMenuItem(value: 'ovh-eu', child: Text('ovh-eu')),
+                  DropdownMenuItem(value: 'ovh-ca', child: Text('ovh-ca')),
+                  DropdownMenuItem(value: 'ovh-us', child: Text('ovh-us')),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _ovhEndpoint = v);
+                },
+              ),
+            ],
           ],
         ),
       ),

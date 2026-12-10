@@ -80,7 +80,10 @@ class SharingAndPoolViewModel extends ChangeNotifier {
   List<ImportablePoolDto> get importablePools => _importablePools;
   bool? isPoolUpgraded(int poolId) => _poolUpgradedCache[poolId];
 
+  int _sessionGeneration = 0;
+
   void clear() {
+    _sessionGeneration++;
     _busy = false;
     _lastActionError = null;
     _smbPresets = const [];
@@ -129,9 +132,16 @@ class SharingAndPoolViewModel extends ChangeNotifier {
   Future<void> loadSmbPresets({bool force = false}) async {
     if (!repository.isConnected) return;
     if (_smbPresetsLoaded && !force) return;
-    _smbPresets = await repository.fetchSmbPresets();
-    _smbPresetsLoaded = true;
-    _safeNotify();
+    final gen = _sessionGeneration;
+    try {
+      final presets = await repository.fetchSmbPresets();
+      if (gen != _sessionGeneration) return;
+      _smbPresets = presets;
+      _smbPresetsLoaded = true;
+      _safeNotify();
+    } catch (_) {
+      // Keep fallback presets without crashing callers if RPC fails transiently.
+    }
   }
 
   Future<List<SmbShareAclEntryDto>> fetchSmbShareAcl(String shareName) =>
@@ -184,6 +194,7 @@ class SharingAndPoolViewModel extends ChangeNotifier {
     if (_loadingNfsAndBlock) return;
     if (_nfsAndBlockLoaded && !force) return;
 
+    final gen = _sessionGeneration;
     _loadingNfsAndBlock = true;
     _nfsError = null;
     _safeNotify();
@@ -192,14 +203,18 @@ class SharingAndPoolViewModel extends ChangeNotifier {
         repository.fetchNfsShares(),
         repository.fetchBlockStorageMonitor(),
       ]);
+      if (gen != _sessionGeneration) return;
       _nfsShares = results[0] as List<NfsShareDto>;
       _blockMonitor = results[1] as BlockStorageMonitorDto;
       _nfsAndBlockLoaded = true;
     } catch (e) {
+      if (gen != _sessionGeneration) return;
       _nfsError = e.toString();
     } finally {
-      _loadingNfsAndBlock = false;
-      _safeNotify();
+      if (gen == _sessionGeneration) {
+        _loadingNfsAndBlock = false;
+        _safeNotify();
+      }
     }
   }
 
@@ -240,6 +255,7 @@ class SharingAndPoolViewModel extends ChangeNotifier {
     if (_loadingAccounts) return;
     if (_accountsLoaded && !force) return;
 
+    final gen = _sessionGeneration;
     _loadingAccounts = true;
     _accountsError = null;
     _safeNotify();
@@ -248,14 +264,18 @@ class SharingAndPoolViewModel extends ChangeNotifier {
         repository.fetchShellChoices(),
         repository.fetchGroups(),
       ]);
+      if (gen != _sessionGeneration) return;
       _shellChoices = results[0] as Map<String, String>;
       _groups = results[1] as List<NasGroupDto>;
       _accountsLoaded = true;
     } catch (e) {
+      if (gen != _sessionGeneration) return;
       _accountsError = e.toString();
     } finally {
-      _loadingAccounts = false;
-      _safeNotify();
+      if (gen == _sessionGeneration) {
+        _loadingAccounts = false;
+        _safeNotify();
+      }
     }
   }
 

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/virtualization_dtos.dart';
+import 'package:pooldeck/data/repositories/virtualization_repository.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
@@ -234,9 +235,9 @@ class _VmCreateWizardSheetState extends State<VmCreateWizardSheet> {
     final initialDevices = <Map<String, dynamic>>[];
     if (_selectedDiskPath.isNotEmpty) {
       initialDevices.add({
-        'dtype': 'DISK',
         'order': 1001,
         'attributes': {
+          'dtype': 'DISK',
           'path': _selectedDiskPath,
           'type': 'VIRTIO',
         },
@@ -244,9 +245,9 @@ class _VmCreateWizardSheetState extends State<VmCreateWizardSheet> {
     }
     if (_isoPathCtrl.text.trim().isNotEmpty) {
       initialDevices.add({
-        'dtype': 'CDROM',
         'order': 1000,
         'attributes': {
+          'dtype': 'CDROM',
           'path': _isoPathCtrl.text.trim(),
         },
       });
@@ -260,9 +261,9 @@ class _VmCreateWizardSheetState extends State<VmCreateWizardSheet> {
       }
       if (!mounted) return;
       initialDevices.add({
-        'dtype': 'NIC',
         'order': 1002,
         'attributes': {
+          'dtype': 'NIC',
           'type': 'VIRTIO',
           if (_selectedNicAttach.isNotEmpty) 'nic_attach': _selectedNicAttach,
           if (mac.isNotEmpty) 'mac': mac,
@@ -270,14 +271,16 @@ class _VmCreateWizardSheetState extends State<VmCreateWizardSheet> {
       });
     }
     if (_attachDisplay) {
+      // TrueNAS 25.10 requires SPICE for web display access and a non-empty password.
       initialDevices.add({
-        'dtype': 'DISPLAY',
         'order': 1003,
         'attributes': {
-          'type': 'VNC',
+          'dtype': 'DISPLAY',
+          'type': 'SPICE',
           'bind': '0.0.0.0',
           'web': true,
           'resolution': '1280x720',
+          'password': VirtualizationRepository.generateDisplayPassword(),
         },
       });
     }
@@ -951,7 +954,7 @@ class _VmDevicesSheetState extends State<VmDevicesSheet> {
           : _selectedNicAttach;
       _deviceSubtype = dev.deviceType.isNotEmpty
           ? dev.deviceType
-          : (dev.dtype == 'DISPLAY' ? 'VNC' : 'VIRTIO');
+          : (dev.dtype == 'DISPLAY' ? 'SPICE' : 'VIRTIO');
       _webDisplay = dev.webEnabled;
     });
   }
@@ -959,7 +962,7 @@ class _VmDevicesSheetState extends State<VmDevicesSheet> {
   Future<void> _saveDevice() async {
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final virtVm = context.read<VirtualizationViewModel>();
-    final attrs = <String, dynamic>{};
+    final attrs = <String, dynamic>{'dtype': _dtype};
     switch (_dtype) {
       case 'DISK':
       case 'RAW':
@@ -979,15 +982,17 @@ class _VmDevicesSheetState extends State<VmDevicesSheet> {
           attrs['mac'] = _macCtrl.text.trim();
         }
       case 'DISPLAY':
-        attrs['type'] = _deviceSubtype == 'SPICE' ? 'SPICE' : 'VNC';
+        final displayType =
+            _webDisplay ? 'SPICE' : (_deviceSubtype == 'VNC' ? 'VNC' : 'SPICE');
+        attrs['type'] = displayType;
         attrs['bind'] = '0.0.0.0';
-        attrs['web'] = _webDisplay;
+        attrs['web'] = displayType == 'SPICE' ? _webDisplay : false;
         attrs['resolution'] = '1280x720';
+        attrs['password'] = VirtualizationRepository.generateDisplayPassword();
     }
 
     final payload = <String, dynamic>{
       'vm': widget.vm.id,
-      'dtype': _dtype,
       'attributes': attrs,
     };
 

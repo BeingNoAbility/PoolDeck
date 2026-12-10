@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/repositories/data_protection_repository.dart';
@@ -74,6 +76,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   bool _wasConnected = false;
   bool _wasActiveSession = false;
   bool _wasReadOnly = false;
+  String? _lastConnectedServerId;
   bool _prefsReady = false;
   bool _biometricLocked = false;
   DateTime? _backgroundPausedAt;
@@ -106,17 +109,27 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     } else if (state == AppLifecycleState.resumed) {
       final pausedAt = _backgroundPausedAt;
       _backgroundPausedAt = null;
-      _connectionVm.onAppResumed();
-      _dashboardVm.onAppResumed();
-      if (pausedAt != null &&
+      final shouldLock = pausedAt != null &&
           _prefsVm.biometricLockEnabled &&
-          DateTime.now().difference(pausedAt) >= widget.biometricGracePeriod &&
-          mounted) {
+          DateTime.now().difference(pausedAt) >= widget.biometricGracePeriod;
+      if (shouldLock && mounted) {
         setState(() {
           _biometricLocked = true;
           _biometricError = null;
         });
       }
+      unawaited(_handleForegroundResume(locked: shouldLock || _biometricLocked));
+    }
+  }
+
+  /// Sequences foreground recovery so the WebSocket liveness probe and silent
+  /// reconnect complete BEFORE dashboard refresh fires, preventing a 15-RPC
+  /// zombie storm into a half-open Android backgrounded socket.
+  Future<void> _handleForegroundResume({required bool locked}) async {
+    await _connectionVm.onAppResumed();
+    if (!mounted || locked || _biometricLocked) return;
+    if (_connectionVm.isConnected) {
+      _dashboardVm.onAppResumed();
     }
   }
 
@@ -131,6 +144,9 @@ class _PoolDeckAppState extends State<PoolDeckApp>
         _biometricLocked = false;
         _biometricError = null;
       });
+      if (_connectionVm.isConnected) {
+        _dashboardVm.onAppResumed();
+      }
     } else {
       setState(() {
         _biometricError = isZh
@@ -140,27 +156,47 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     }
   }
 
+  void _clearAllDomainViewModels() {
+    _dashboardVm.clear();
+    _opsVm.clear();
+    _protectionVm.clear();
+    _sharingAndPoolVm.clear();
+    _virtualizationVm.clear();
+    _networkAndAutomationVm.clear();
+    _apiCompatVm.clear();
+  }
+
   void _onConnectionChanged() {
     final nowConnected = _connectionVm.isConnected;
     final nowActiveSession = _connectionVm.hasActiveSession;
     final nowReadOnly = _connectionVm.isReadOnlySession;
-    if (nowConnected && !_wasConnected) {
-      if (_wasActiveSession) {
-        // Reconnected after transient drop: re-register core.subscribe without wiping UI.
+    final nowServerId = _connectionVm.activeProfile?.id;
+    final switchedServer = nowConnected &&
+        nowServerId != null &&
+        _lastConnectedServerId != null &&
+        nowServerId != _lastConnectedServerId;
+
+    if (switchedServer) {
+      // Switching Server A -> Server B while staying inside the app: wipe ALL
+      // cached ViewModel state & API compat locks so Server A data never leaks
+      // into Server B.
+      _clearAllDomainViewModels();
+      _dashboardVm.refresh();
+      _apiCompatVm.inspectConnectedServer(force: true);
+    } else if (nowConnected && !_wasConnected) {
+      if (_wasActiveSession && nowServerId == _lastConnectedServerId) {
+        // Reconnected to the SAME server after transient drop: re-register
+        // core.subscribe without wiping UI.
         _dashboardVm.onSessionReconnected();
       } else {
+        _clearAllDomainViewModels();
         _dashboardVm.refresh();
       }
-      _apiCompatVm.inspectConnectedServer();
+      _apiCompatVm.inspectConnectedServer(force: !_wasActiveSession);
     } else if (!nowActiveSession && _wasActiveSession) {
       // Explicit logout / return to onboarding: clear cached dashboard & ops state.
-      _dashboardVm.clear();
-      _opsVm.clear();
-      _protectionVm.clear();
-      _sharingAndPoolVm.clear();
-      _virtualizationVm.clear();
-      _networkAndAutomationVm.clear();
-      _apiCompatVm.clear();
+      _clearAllDomainViewModels();
+      _lastConnectedServerId = null;
     } else if (nowConnected && nowReadOnly != _wasReadOnly) {
       _dashboardVm.notifySessionChanged();
       _opsVm.clear();
@@ -172,6 +208,9 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     _wasConnected = nowConnected;
     _wasActiveSession = nowActiveSession;
     _wasReadOnly = nowReadOnly;
+    if (nowConnected && nowServerId != null) {
+      _lastConnectedServerId = nowServerId;
+    }
   }
 
   @override

@@ -107,7 +107,10 @@ class NetworkAndAutomationViewModel extends ChangeNotifier {
   List<BootEnvironmentDto> get bootEnvs => _bootEnvs;
   BootPoolStateDto get bootPoolState => _bootPoolState;
 
+  int _sessionGeneration = 0;
+
   void clear() {
+    _sessionGeneration++;
     _countdownTimer?.cancel();
     _countdownTimer = null;
     _localCountdownSeconds = null;
@@ -136,6 +139,7 @@ class NetworkAndAutomationViewModel extends ChangeNotifier {
     if (_loadingNetwork) return;
     if (_networkLoaded && !force) return;
 
+    final gen = _sessionGeneration;
     _loadingNetwork = true;
     _networkError = null;
     _safeNotify();
@@ -147,6 +151,7 @@ class NetworkAndAutomationViewModel extends ChangeNotifier {
         repository.fetchPendingState(),
         repository.fetchBridgeMemberChoices(),
       ]);
+      if (gen != _sessionGeneration) return;
       _interfaces = results[0] as List<NetworkInterfaceFullDto>;
       _globalConfig = results[1] as NetworkGlobalConfigDto;
       _staticRoutes = results[2] as List<StaticRouteDto>;
@@ -155,10 +160,13 @@ class NetworkAndAutomationViewModel extends ChangeNotifier {
       _syncCountdownTimer(_pendingState.checkinWaitingSeconds);
       _networkLoaded = true;
     } catch (e) {
+      if (gen != _sessionGeneration) return;
       _networkError = e.toString();
     } finally {
-      _loadingNetwork = false;
-      _safeNotify();
+      if (gen == _sessionGeneration) {
+        _loadingNetwork = false;
+        _safeNotify();
+      }
     }
   }
 
@@ -167,6 +175,7 @@ class NetworkAndAutomationViewModel extends ChangeNotifier {
     if (_loadingAutomation) return;
     if (_automationLoaded && !force) return;
 
+    final gen = _sessionGeneration;
     _loadingAutomation = true;
     _automationError = null;
     _safeNotify();
@@ -177,16 +186,20 @@ class NetworkAndAutomationViewModel extends ChangeNotifier {
         repository.fetchBootEnvironments(),
         repository.fetchBootPoolState(),
       ]);
+      if (gen != _sessionGeneration) return;
       _cronJobs = results[0] as List<CronJobFullDto>;
       _initScripts = results[1] as List<InitShutdownScriptFullDto>;
       _bootEnvs = results[2] as List<BootEnvironmentDto>;
       _bootPoolState = results[3] as BootPoolStateDto;
       _automationLoaded = true;
     } catch (e) {
+      if (gen != _sessionGeneration) return;
       _automationError = e.toString();
     } finally {
-      _loadingAutomation = false;
-      _safeNotify();
+      if (gen == _sessionGeneration) {
+        _loadingAutomation = false;
+        _safeNotify();
+      }
     }
   }
 

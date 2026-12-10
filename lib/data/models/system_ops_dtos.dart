@@ -109,14 +109,15 @@ class MailConfigDto {
   factory MailConfigDto.fromJson(Map<String, dynamic> json) {
     final pass = json['pass']?.toString() ?? '';
     final oauth = json['oauth'];
-    final hasOauth = oauth is Map && oauth.isNotEmpty;
+    final hasOauth = (oauth is Map && oauth.isNotEmpty) ||
+        (oauth is String && oauth.trim().isNotEmpty && oauth != '********');
     return MailConfigDto(
       fromEmail: json['fromemail']?.toString() ?? '',
       fromName: json['fromname']?.toString() ?? 'TrueNAS',
       outgoingServer: json['outgoingserver']?.toString() ?? '',
-      port: (json['port'] as num?)?.toInt() ?? 587,
+      port: (json['port'] is num) ? (json['port'] as num).toInt() : 587,
       security: (json['security']?.toString() ?? 'TLS').toUpperCase(),
-      smtp: json['smtp'] as bool? ?? true,
+      smtp: json['smtp'] is bool ? json['smtp'] as bool : true,
       user: json['user']?.toString() ?? '',
       hasPassword: pass.isNotEmpty,
       oauthConfigured: hasOauth,
@@ -143,16 +144,23 @@ class AlertServiceDto {
   final Map<String, dynamic> attributes;
 
   factory AlertServiceDto.fromJson(Map<String, dynamic> json) {
-    final attrs = json['attributes'];
+    final attrsMap = json['attributes'] is Map
+        ? Map<String, dynamic>.from(json['attributes'] as Map)
+        : const <String, dynamic>{};
+    // TrueNAS 25.10 places the discriminated-union channel type inside
+    // `attributes['type']`; older fixtures / 25.04 may also emit top-level `type`.
+    final resolvedType = attrsMap['type']?.toString().trim().isNotEmpty == true
+        ? attrsMap['type'].toString().trim()
+        : (json['type']?.toString().trim().isNotEmpty == true
+            ? json['type'].toString().trim()
+            : 'Mail');
     return AlertServiceDto(
-      id: (json['id'] as num?)?.toInt() ?? 0,
+      id: (json['id'] is num) ? (json['id'] as num).toInt() : 0,
       name: json['name']?.toString() ?? '',
-      type: json['type']?.toString() ?? 'Mail',
+      type: resolvedType,
       level: (json['level']?.toString() ?? 'WARNING').toUpperCase(),
-      enabled: json['enabled'] as bool? ?? true,
-      attributes: attrs is Map
-          ? Map<String, dynamic>.from(attrs)
-          : const <String, dynamic>{},
+      enabled: json['enabled'] is bool ? json['enabled'] as bool : true,
+      attributes: attrsMap,
     );
   }
 }
@@ -418,20 +426,33 @@ class SystemGeneralConfigDto {
 
   factory SystemGeneralConfigDto.fromJson(Map<String, dynamic> json) {
     final cert = json['ui_certificate'];
-    final certId = cert is Map
-        ? (cert['id'] as num?)?.toInt()
-        : (cert as num?)?.toInt();
+    // TrueNAS 25.10 redacts `ui_certificate` to `"********"` for READONLY_ADMIN
+    // accounts; guard strictly against non-num/non-Map values so RO never crashes.
+    final int? certId;
+    if (cert is Map && cert['id'] is num) {
+      certId = (cert['id'] as num).toInt();
+    } else if (cert is num) {
+      certId = cert.toInt();
+    } else {
+      certId = null;
+    }
     final certName = cert is Map ? (cert['name']?.toString() ?? '') : '';
     return SystemGeneralConfigDto(
       timezone: json['timezone']?.toString() ?? 'UTC',
       language: json['language']?.toString() ?? 'en',
       kbdmap: json['kbdmap']?.toString() ?? 'us',
-      uiPort: (json['ui_port'] as num?)?.toInt() ?? 80,
-      uiHttpsPort: (json['ui_httpsport'] as num?)?.toInt() ?? 443,
-      uiHttpsRedirect: json['ui_httpsredirect'] as bool? ?? false,
+      uiPort: (json['ui_port'] is num) ? (json['ui_port'] as num).toInt() : 80,
+      uiHttpsPort: (json['ui_httpsport'] is num)
+          ? (json['ui_httpsport'] as num).toInt()
+          : 443,
+      uiHttpsRedirect: json['ui_httpsredirect'] is bool
+          ? json['ui_httpsredirect'] as bool
+          : false,
       uiCertificateId: certId,
       uiCertificateName: certName,
-      crashReporting: json['crash_reporting'] as bool?,
+      crashReporting: json['crash_reporting'] is bool
+          ? json['crash_reporting'] as bool
+          : null,
     );
   }
 }
@@ -637,6 +658,7 @@ class TlsCertificateDto {
     this.isAcme = false,
     this.keyType = 'RSA',
     this.keyLength = 2048,
+    this.serverExpiredFlag,
   });
 
   final int id;
@@ -649,14 +671,34 @@ class TlsCertificateDto {
   final bool isAcme;
   final String keyType;
   final int keyLength;
+  final bool? serverExpiredFlag;
 
   int? get daysRemaining {
     if (validUntil == null) return null;
     return validUntil!.difference(DateTime.now()).inDays;
   }
 
-  bool get isExpired => (daysRemaining ?? 1) < 0;
+  bool get isExpired => serverExpiredFlag ?? ((daysRemaining ?? 1) < 0);
   bool get isExpiringSoon => !isExpired && (daysRemaining ?? 999) <= 30;
+
+  static const Map<String, int> _monthMap = {
+    'jan': 1,
+    'feb': 2,
+    'mar': 3,
+    'apr': 4,
+    'may': 5,
+    'jun': 6,
+    'jul': 7,
+    'aug': 8,
+    'sep': 9,
+    'oct': 10,
+    'nov': 11,
+    'dec': 12,
+  };
+
+  static final RegExp _ctimeRegex = RegExp(
+    r'^[A-Za-z]{3}\s+([A-Za-z]{3})\s+(\d{1,2})\s+(\d{2}):(\d{2}):(\d{2})\s+(\d{4})(?:\s+GMT)?$',
+  );
 
   static DateTime? _parseCertDate(dynamic raw) {
     if (raw == null) return null;
@@ -667,26 +709,68 @@ class TlsCertificateDto {
     if (str.isEmpty) return null;
     final iso = DateTime.tryParse(str);
     if (iso != null) return iso;
-    // TrueNAS sometimes formats OpenSSL ctime strings; ignore gracefully if unparseable.
+    // OpenSSL / TrueNAS 25.10 ctime format, e.g. "Sat Jan  8 21:12:58 2028"
+    final m = _ctimeRegex.firstMatch(str);
+    if (m != null) {
+      final month = _monthMap[m.group(1)!.toLowerCase()];
+      if (month != null) {
+        final day = int.tryParse(m.group(2)!);
+        final hour = int.tryParse(m.group(3)!);
+        final min = int.tryParse(m.group(4)!);
+        final sec = int.tryParse(m.group(5)!);
+        final year = int.tryParse(m.group(6)!);
+        if (day != null &&
+            hour != null &&
+            min != null &&
+            sec != null &&
+            year != null) {
+          return DateTime.utc(year, month, day, hour, min, sec);
+        }
+      }
+    }
     return null;
   }
 
   factory TlsCertificateDto.fromJson(Map<String, dynamic> json) {
-    final rawSan = json['SAN'];
+    // TrueNAS 25.10 returns lowercase `san`; keep fallback to `SAN` for older builds.
+    final rawSan = json['san'] ?? json['SAN'];
     final sans = rawSan is List
-        ? rawSan.map((e) => e.toString()).where((s) => s.isNotEmpty).toList(growable: false)
+        ? rawSan
+            .map((e) => e.toString())
+            .where((s) => s.isNotEmpty)
+            .toList(growable: false)
         : const <String>[];
+    final rawIssuerObj = json['issuer'];
+    String rawIssuer = '';
+    if (rawIssuerObj is Map) {
+      rawIssuer = (rawIssuerObj['organization'] ??
+              rawIssuerObj['common'] ??
+              rawIssuerObj['DN'] ??
+              '')
+          .toString()
+          .trim();
+    } else if (rawIssuerObj != null) {
+      rawIssuer = rawIssuerObj.toString().trim();
+    }
+    final fallbackIssuer = rawIssuer.isNotEmpty
+        ? rawIssuer
+        : (json['organization']?.toString().trim().isNotEmpty == true
+            ? json['organization'].toString().trim()
+            : (json['DN']?.toString().trim() ?? ''));
     return TlsCertificateDto(
-      id: (json['id'] as num?)?.toInt() ?? 0,
+      id: (json['id'] is num) ? (json['id'] as num).toInt() : 0,
       name: json['name']?.toString() ?? 'cert-${json['id'] ?? ''}',
-      issuer: json['issuer']?.toString() ?? '',
+      issuer: fallbackIssuer,
       commonName: json['common']?.toString() ?? '',
       sanList: sans,
       validFrom: _parseCertDate(json['from']),
       validUntil: _parseCertDate(json['until']),
       isAcme: json['acme'] != null,
       keyType: json['key_type']?.toString() ?? 'RSA',
-      keyLength: (json['key_length'] as num?)?.toInt() ?? 2048,
+      keyLength: (json['key_length'] is num)
+          ? (json['key_length'] as num).toInt()
+          : 2048,
+      serverExpiredFlag: json['expired'] is bool ? json['expired'] as bool : null,
     );
   }
 }
@@ -702,18 +786,25 @@ class AcmeDnsAuthenticatorDto {
 
   final int id;
   final String name;
-  final String authenticator; // cloudflare, route53, ovh, ...
+  final String authenticator; // cloudflare, route53, OVH, digitalocean, shell
   final Map<String, dynamic> attributes;
 
   factory AcmeDnsAuthenticatorDto.fromJson(Map<String, dynamic> json) {
-    final rawAttrs = json['attributes'];
+    final attrsMap = json['attributes'] is Map
+        ? Map<String, dynamic>.from(json['attributes'] as Map)
+        : const <String, dynamic>{};
+    // TrueNAS 25.10 stores the discriminator inside `attributes['authenticator']`.
+    final resolvedAuth =
+        attrsMap['authenticator']?.toString().trim().isNotEmpty == true
+            ? attrsMap['authenticator'].toString().trim()
+            : (json['authenticator']?.toString().trim().isNotEmpty == true
+                ? json['authenticator'].toString().trim()
+                : 'cloudflare');
     return AcmeDnsAuthenticatorDto(
-      id: (json['id'] as num?)?.toInt() ?? 0,
+      id: (json['id'] is num) ? (json['id'] as num).toInt() : 0,
       name: json['name']?.toString() ?? '',
-      authenticator: json['authenticator']?.toString() ?? 'cloudflare',
-      attributes: rawAttrs is Map
-          ? Map<String, dynamic>.from(rawAttrs)
-          : const <String, dynamic>{},
+      authenticator: resolvedAuth,
+      attributes: attrsMap,
     );
   }
 }

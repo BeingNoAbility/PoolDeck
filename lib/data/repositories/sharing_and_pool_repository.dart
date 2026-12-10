@@ -84,10 +84,43 @@ class SharingAndPoolRepository {
     } catch (_) {}
     return const [
       SmbPresetDto(key: 'DEFAULT_SHARE', verboseName: 'Default share parameters'),
+      SmbPresetDto(key: 'LEGACY_SHARE', verboseName: 'Legacy share parameters (supports Guest OK)'),
       SmbPresetDto(key: 'TIMEMACHINE_SHARE', verboseName: 'Multi-user time machine'),
       SmbPresetDto(key: 'MULTIPROTOCOL_SHARE', verboseName: 'Multi-protocol (NFSv3/SMB) shares'),
-      SmbPresetDto(key: 'PRIVATE_DATASETS', verboseName: 'Private SMB Datasets and Shares'),
+      SmbPresetDto(key: 'PRIVATE_DATASETS_SHARE', verboseName: 'Private SMB Datasets and Shares'),
     ];
+  }
+
+  /// Normalizes a `sharing.smb.update` payload to TrueNAS 25.10's strict
+  /// Pydantic schema (`access_based_share_enumeration`, no top-level `abe` or
+  /// `guestok`; `guestok` is nested under `options` only for `LEGACY_SHARE`).
+  static Map<String, dynamic> normalizeSmbUpdatePayload(
+    Map<String, dynamic> raw,
+  ) {
+    final out = Map<String, dynamic>.from(raw);
+    if (out.containsKey('abe')) {
+      final abeVal = out.remove('abe');
+      out.putIfAbsent('access_based_share_enumeration', () => abeVal);
+    }
+    if (out.containsKey('ro')) {
+      final roVal = out.remove('ro');
+      out.putIfAbsent('readonly', () => roVal);
+    }
+    if (out['purpose'] == 'PRIVATE_DATASETS') {
+      out['purpose'] = 'PRIVATE_DATASETS_SHARE';
+    }
+    final hasTopGuestOk = out.containsKey('guestok');
+    final guestOkVal = out.remove('guestok');
+    final purpose = out['purpose']?.toString() ?? '';
+    if (hasTopGuestOk && purpose == 'LEGACY_SHARE') {
+      final opts = out['options'] is Map
+          ? Map<String, dynamic>.from(out['options'] as Map)
+          : <String, dynamic>{};
+      opts['purpose'] = 'LEGACY_SHARE';
+      opts['guestok'] = guestOkVal == true;
+      out['options'] = opts;
+    }
+    return out;
   }
 
   Future<List<SmbShareAclEntryDto>> fetchSmbShareAcl(String shareName) async {
@@ -118,12 +151,15 @@ class SharingAndPoolRepository {
     required bool isProtectedDataset,
     required bool isZh,
   }) {
+    final normalized = normalizeSmbUpdatePayload(payload);
+    final opts = normalized['options'];
+    final guestEnabled = opts is Map && opts['guestok'] == true;
     final warnings = <String>[
       if (isProtectedDataset)
         isZh
             ? '底层数据集受复杂 ACL 保护：本次仅更新 SMB 共享层参数，严禁且不会修改底层文件系统 ACL。'
             : 'Underlying dataset has complex ACL protection: only SMB share parameters are updated; filesystem ACLs stay untouched.',
-      if (payload['guestok'] == true)
+      if (guestEnabled)
         isZh
             ? '注意：开启匿名访客访问（guestok）会允许局域网免密读写，建议仅用于只读公共目录。'
             : 'Warning: enabling guest access (guestok) allows unauthenticated LAN access.',
@@ -138,7 +174,7 @@ class SharingAndPoolRepository {
         ExecutionStep(
           plainTitle: isZh ? '更新 SMB 共享 #${share.id}' : 'Update SMB share #${share.id}',
           rpcMethod: 'sharing.smb.update',
-          rpcParamsPreview: [share.id, payload],
+          rpcParamsPreview: [share.id, normalized],
         ),
       ],
     );
@@ -149,7 +185,10 @@ class SharingAndPoolRepository {
     required Map<String, dynamic> payload,
   }) async {
     _requireWritable('sharing.smb.update');
-    await rpcClient.call('sharing.smb.update', [shareId, payload]);
+    await rpcClient.call(
+      'sharing.smb.update',
+      [shareId, normalizeSmbUpdatePayload(payload)],
+    );
   }
 
   ExecutionPlan planSetSmbShareAcl({

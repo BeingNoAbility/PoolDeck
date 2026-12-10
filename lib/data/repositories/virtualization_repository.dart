@@ -1,5 +1,8 @@
+import 'dart:math';
+
 import 'package:pooldeck/data/models/virtualization_dtos.dart';
 import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/system_ops_repository.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
@@ -237,6 +240,50 @@ class VirtualizationRepository {
     }
   }
 
+  static String generateDisplayPassword([int length = 12]) {
+    const chars =
+        'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+    final rng = Random.secure();
+    return List.generate(length, (_) => chars[rng.nextInt(chars.length)]).join();
+  }
+
+  /// Normalizes a `vm.device.create` / `vm.device.update` payload to TrueNAS
+  /// 25.10's strict Pydantic discriminated-union schema:
+  /// - `dtype` lives inside `attributes['dtype']`, NOT top-level.
+  /// - For `DISPLAY` devices on 25.10, `password` is required and `web: true`
+  ///   is only supported by `SPICE` (not `VNC`).
+  static Map<String, dynamic> normalizeVmDevicePayload(
+    Map<String, dynamic> raw,
+  ) {
+    final out = Map<String, dynamic>.from(raw);
+    final topDtype = out.remove('dtype')?.toString().trim().toUpperCase();
+    final attrs = out['attributes'] is Map
+        ? Map<String, dynamic>.from(out['attributes'] as Map)
+        : <String, dynamic>{};
+    var dtype = attrs['dtype']?.toString().trim().toUpperCase();
+    if (dtype == null || dtype.isEmpty) {
+      dtype = topDtype;
+    }
+    if (dtype != null && dtype.isNotEmpty) {
+      attrs['dtype'] = dtype;
+    }
+    if (attrs['dtype'] == 'DISPLAY') {
+      final webEnabled = attrs['web'] == true;
+      final curType = (attrs['type']?.toString() ?? 'SPICE').toUpperCase();
+      if (webEnabled && curType == 'VNC') {
+        attrs['type'] = 'SPICE';
+      } else {
+        attrs['type'] = curType == 'VNC' ? 'VNC' : 'SPICE';
+      }
+      final pwd = attrs['password']?.toString().trim() ?? '';
+      if (pwd.isEmpty) {
+        attrs['password'] = generateDisplayPassword();
+      }
+    }
+    out['attributes'] = attrs;
+    return out;
+  }
+
   ExecutionPlan planSaveVm({
     int? vmId,
     required Map<String, dynamic> payload,
@@ -245,6 +292,7 @@ class VirtualizationRepository {
   }) {
     final isEdit = vmId != null;
     final name = payload['name']?.toString() ?? 'VM';
+    final normalizedDevs = initialDevices.map(normalizeVmDevicePayload).toList();
     return ExecutionPlan(
       title: isZh
           ? (isEdit ? '更新虚拟机「$name」配置' : '创建虚拟机「$name」')
@@ -252,10 +300,10 @@ class VirtualizationRepository {
       summary: isZh
           ? (isEdit
               ? '更新虚拟机 CPU、内存、引导模式与开机自启设置（部分硬件更改需重启生效）。'
-              : '创建 KVM 虚拟机「$name」${initialDevices.isNotEmpty ? " 并附加 ${initialDevices.length} 个虚拟设备" : ""}。')
+              : '创建 KVM 虚拟机「$name」${normalizedDevs.isNotEmpty ? " 并附加 ${normalizedDevs.length} 个虚拟设备" : ""}。')
           : (isEdit
               ? 'Updates VM CPU, memory, bootloader, and autostart settings.'
-              : 'Creates KVM VM "$name" with ${initialDevices.length} initial device(s).'),
+              : 'Creates KVM VM "$name" with ${normalizedDevs.length} initial device(s).'),
       steps: [
         ExecutionStep(
           plainTitle: isZh
@@ -264,13 +312,13 @@ class VirtualizationRepository {
           rpcMethod: isEdit ? 'vm.update' : 'vm.create',
           rpcParamsPreview: isEdit ? [vmId, payload] : [payload],
         ),
-        for (final dev in initialDevices)
+        for (final dev in normalizedDevs)
           ExecutionStep(
             plainTitle: isZh
-                ? '挂载虚拟设备 (${dev['dtype']})'
-                : 'Attach virtual device (${dev['dtype']})',
+                ? '挂载虚拟设备 (${(dev['attributes'] as Map?)?['dtype'] ?? 'DEVICE'})'
+                : 'Attach virtual device (${(dev['attributes'] as Map?)?['dtype'] ?? 'DEVICE'})',
             rpcMethod: 'vm.device.create',
-            rpcParamsPreview: [dev],
+            rpcParamsPreview: [SystemOpsRepository.redactSensitivePreview(dev)],
           ),
       ],
     );
@@ -289,14 +337,13 @@ class VirtualizationRepository {
       _requireWritable('vm.create');
       final created = await rpcClient.call('vm.create', [payload]);
       final newId = created is Map
-          ? (created['id'] as num?)?.toInt()
-          : (created as num?)?.toInt();
+          ? (created['id'] is num ? (created['id'] as num).toInt() : null)
+          : (created is num ? created.toInt() : null);
       if (newId != null) {
         for (final dev in initialDevices) {
           _requireWritable('vm.device.create');
-          await rpcClient.call('vm.device.create', [
-            {...dev, 'vm': newId},
-          ]);
+          final normalized = normalizeVmDevicePayload({...dev, 'vm': newId});
+          await rpcClient.call('vm.device.create', [normalized]);
         }
       }
       return newId;
@@ -380,8 +427,11 @@ class VirtualizationRepository {
     required Map<String, dynamic> payload,
     required bool isZh,
   }) {
+    final normalized = normalizeVmDevicePayload(payload);
     final isEdit = deviceId != null;
-    final dtype = payload['dtype']?.toString() ?? 'DEVICE';
+    final dtype =
+        (normalized['attributes'] as Map?)?['dtype']?.toString() ?? 'DEVICE';
+    final preview = SystemOpsRepository.redactSensitivePreview(normalized);
     return ExecutionPlan(
       title: isZh
           ? (isEdit ? '更新虚拟设备 ($dtype)' : '挂载新虚拟设备 ($dtype)')
@@ -395,7 +445,7 @@ class VirtualizationRepository {
               ? (isEdit ? '更新设备 #$deviceId' : '创建 $dtype 设备')
               : (isEdit ? 'Update device #$deviceId' : 'Create $dtype device'),
           rpcMethod: isEdit ? 'vm.device.update' : 'vm.device.create',
-          rpcParamsPreview: isEdit ? [deviceId, payload] : [payload],
+          rpcParamsPreview: isEdit ? [deviceId, preview] : [preview],
         ),
       ],
     );
@@ -405,12 +455,13 @@ class VirtualizationRepository {
     int? deviceId,
     required Map<String, dynamic> payload,
   }) async {
+    final normalized = normalizeVmDevicePayload(payload);
     if (deviceId != null) {
       _requireWritable('vm.device.update');
-      await rpcClient.call('vm.device.update', [deviceId, payload]);
+      await rpcClient.call('vm.device.update', [deviceId, normalized]);
     } else {
       _requireWritable('vm.device.create');
-      await rpcClient.call('vm.device.create', [payload]);
+      await rpcClient.call('vm.device.create', [normalized]);
     }
   }
 

@@ -5,6 +5,7 @@ import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/domain/security/totp_verifier.dart';
+import 'package:pooldeck/domain/security/x509_self_signed_generator.dart';
 
 /// Dedicated modular repository for v0.8.0 Daily Operations:
 /// - Notifications (Mail SMTP + Alert Services + Alert Classes)
@@ -61,6 +62,9 @@ class SystemOpsRepository {
             lower == 'encryption_password' ||
             lower == 'encryption_salt' ||
             lower == 'private_key' ||
+            lower == 'privatekey' ||
+            lower == 'service_account_credentials' ||
+            lower == 'digitalocean_token' ||
             lower == 'key' ||
             lower == 'token' ||
             lower == 'routing_key' ||
@@ -77,6 +81,59 @@ class SystemOpsRepository {
       return value.map(redactSensitivePreview).toList(growable: false);
     }
     return value;
+  }
+
+  /// Normalizes an `alertservice.*` payload to TrueNAS 25.10's strict Pydantic
+  /// discriminated-union schema (`attributes['type']`, no top-level `'type'`).
+  static Map<String, dynamic> normalizeAlertServicePayload(
+    Map<String, dynamic> raw,
+  ) {
+    final out = Map<String, dynamic>.from(raw);
+    final topType = out.remove('type')?.toString().trim();
+    final attrs = out['attributes'] is Map
+        ? Map<String, dynamic>.from(out['attributes'] as Map)
+        : <String, dynamic>{};
+    if ((attrs['type']?.toString().trim().isEmpty ?? true) &&
+        topType != null &&
+        topType.isNotEmpty) {
+      attrs['type'] = topType;
+    }
+    attrs.putIfAbsent('type', () => 'Mail');
+    out['attributes'] = attrs;
+    return out;
+  }
+
+  /// Normalizes an `acme.dns.authenticator.*` payload to TrueNAS 25.10's strict
+  /// Pydantic discriminated-union schema (`attributes['authenticator']`,
+  /// exact-case `'OVH'`, no top-level `'authenticator'`).
+  static Map<String, dynamic> normalizeAcmeAuthenticatorPayload(
+    Map<String, dynamic> raw,
+  ) {
+    final out = Map<String, dynamic>.from(raw);
+    final topAuth = out.remove('authenticator')?.toString().trim();
+    final attrs = out['attributes'] is Map
+        ? Map<String, dynamic>.from(out['attributes'] as Map)
+        : <String, dynamic>{};
+    var authVal = attrs['authenticator']?.toString().trim();
+    if (authVal == null || authVal.isEmpty) {
+      authVal = topAuth;
+    }
+    if (authVal != null && authVal.isNotEmpty) {
+      attrs['authenticator'] =
+          authVal.toLowerCase() == 'ovh' ? 'OVH' : authVal;
+    }
+    out['attributes'] = attrs;
+    return out;
+  }
+
+  /// Normalizes an `ssh.update` payload to TrueNAS 25.10's strict schema by
+  /// stripping the removed `rootlogin` field (`additionalProperties: false`).
+  static Map<String, dynamic> normalizeSshUpdatePayload(
+    Map<String, dynamic> raw,
+  ) {
+    final out = Map<String, dynamic>.from(raw);
+    out.remove('rootlogin');
+    return out;
   }
 
   Future<dynamic> _callPossiblyAsyncJob(
@@ -162,10 +219,10 @@ class SystemOpsRepository {
           rpcParamsPreview: [
             {
               'name': 'PoolDeck Email Alerts',
-              'type': 'Mail',
               'level': 'WARNING',
               'enabled': true,
               'attributes': {
+                'type': 'Mail',
                 if (adminEmail != null && adminEmail.trim().isNotEmpty)
                   'email': adminEmail.trim(),
               },
@@ -203,10 +260,10 @@ class SystemOpsRepository {
       await rpcClient.call('alertservice.create', [
         {
           'name': 'PoolDeck Email Alerts',
-          'type': 'Mail',
           'level': 'WARNING',
           'enabled': true,
           'attributes': <String, dynamic>{
+            'type': 'Mail',
             if (adminEmail != null && adminEmail.trim().isNotEmpty)
               'email': adminEmail.trim(),
           },
@@ -267,15 +324,18 @@ class SystemOpsRepository {
     required Map<String, dynamic> payload,
     required bool isZh,
   }) {
+    final normalized = normalizeAlertServicePayload(payload);
     final isCreate = existingId == null;
-    final name = payload['name']?.toString() ?? 'Alert Service';
+    final name = normalized['name']?.toString() ?? 'Alert Service';
+    final channelType =
+        (normalized['attributes'] as Map?)?['type']?.toString() ?? 'Mail';
     return ExecutionPlan(
       title: isCreate
           ? (isZh ? '新建告警通道「$name」' : 'Create Alert Service "$name"')
           : (isZh ? '更新告警通道「$name」' : 'Update Alert Service "$name"'),
       summary: isZh
-          ? '配置 TrueNAS 外部推送通道（${payload['type']}，最低告警级别：${payload['level']}）。'
-          : 'Configures external TrueNAS alert channel (${payload['type']}, min level ${payload['level']}).',
+          ? '配置 TrueNAS 外部推送通道（$channelType，最低告警级别：${normalized['level']}）。'
+          : 'Configures external TrueNAS alert channel ($channelType, min level ${normalized['level']}).',
       steps: [
         ExecutionStep(
           plainTitle: isCreate
@@ -283,8 +343,8 @@ class SystemOpsRepository {
               : (isZh ? '更新告警推送服务' : 'Update alert service'),
           rpcMethod: isCreate ? 'alertservice.create' : 'alertservice.update',
           rpcParamsPreview: isCreate
-              ? [redactSensitivePreview(payload)]
-              : [existingId, redactSensitivePreview(payload)],
+              ? [redactSensitivePreview(normalized)]
+              : [existingId, redactSensitivePreview(normalized)],
         ),
       ],
     );
@@ -294,12 +354,13 @@ class SystemOpsRepository {
     int? existingId,
     required Map<String, dynamic> payload,
   }) async {
+    final normalized = normalizeAlertServicePayload(payload);
     if (existingId == null) {
       _requireWritable('alertservice.create');
-      await rpcClient.call('alertservice.create', [payload]);
+      await rpcClient.call('alertservice.create', [normalized]);
     } else {
       _requireWritable('alertservice.update');
-      await rpcClient.call('alertservice.update', [existingId, payload]);
+      await rpcClient.call('alertservice.update', [existingId, normalized]);
     }
   }
 
@@ -332,10 +393,13 @@ class SystemOpsRepository {
     required Map<String, dynamic> payload,
     required bool isZh,
   }) {
+    final normalized = normalizeAlertServicePayload(payload);
+    final channelType =
+        (normalized['attributes'] as Map?)?['type']?.toString() ?? 'Mail';
     return ExecutionPlan(
       title: isZh
-          ? '测试告警通道「${payload['name'] ?? payload['type']}」'
-          : 'Test Alert Service "${payload['name'] ?? payload['type']}"',
+          ? '测试告警通道「${normalized['name'] ?? channelType}」'
+          : 'Test Alert Service "${normalized['name'] ?? channelType}"',
       summary: isZh
           ? '向该通道发送一条测试告警消息以确认接收正常。'
           : 'Sends a test alert to verify delivery through this channel.',
@@ -343,7 +407,7 @@ class SystemOpsRepository {
         ExecutionStep(
           plainTitle: isZh ? '发送测试告警' : 'Trigger alertservice.test',
           rpcMethod: 'alertservice.test',
-          rpcParamsPreview: [redactSensitivePreview(payload)],
+          rpcParamsPreview: [redactSensitivePreview(normalized)],
         ),
       ],
     );
@@ -351,7 +415,8 @@ class SystemOpsRepository {
 
   Future<bool> executeTestAlertService(Map<String, dynamic> payload) async {
     _requireWritable('alertservice.test');
-    final res = await rpcClient.call('alertservice.test', [payload]);
+    final normalized = normalizeAlertServicePayload(payload);
+    final res = await rpcClient.call('alertservice.test', [normalized]);
     return res != false;
   }
 
@@ -850,7 +915,8 @@ class SystemOpsRepository {
     required bool adminHasSshKey,
     required bool isZh,
   }) {
-    final disablingPassword = payload['passwordauth'] == false;
+    final normalized = normalizeSshUpdatePayload(payload);
+    final disablingPassword = normalized['passwordauth'] == false;
     final warnings = <String>[
       if (disablingPassword && !adminHasSshKey)
         isZh
@@ -860,14 +926,14 @@ class SystemOpsRepository {
     return ExecutionPlan(
       title: isZh ? '保存 SSH 服务安全配置' : 'Save SSH Security Settings',
       summary: isZh
-          ? '端口 ${payload['tcpport']} · 密码登录：${payload['passwordauth'] == true ? '允许' : '禁用'} · Root 登录：${payload['rootlogin'] == true ? '允许' : '禁用'}'
-          : 'Port ${payload['tcpport']} • Password Auth: ${payload['passwordauth']} • Root Login: ${payload['rootlogin']}',
+          ? '端口 ${normalized['tcpport']} · 密码登录：${normalized['passwordauth'] == true ? '允许' : '禁用'} · 端口转发：${normalized['tcpfwd'] == true ? '允许' : '禁用'}'
+          : 'Port ${normalized['tcpport']} • Password Auth: ${normalized['passwordauth']} • TCP Forwarding: ${normalized['tcpfwd']}',
       warnings: warnings,
       steps: [
         ExecutionStep(
           plainTitle: isZh ? '更新 SSH 守护进程配置' : 'Update SSH daemon settings',
           rpcMethod: 'ssh.update',
-          rpcParamsPreview: [payload],
+          rpcParamsPreview: [normalized],
           isDestructive: disablingPassword && !adminHasSshKey,
         ),
       ],
@@ -876,7 +942,7 @@ class SystemOpsRepository {
 
   Future<void> executeUpdateSshConfig(Map<String, dynamic> payload) async {
     _requireWritable('ssh.update');
-    await rpcClient.call('ssh.update', [payload]);
+    await rpcClient.call('ssh.update', [normalizeSshUpdatePayload(payload)]);
   }
 
   Future<SmbGlobalConfigDto> fetchSmbGlobalConfig() async {
@@ -1392,31 +1458,23 @@ class SystemOpsRepository {
     bool setAsActiveWebUiCert = false,
     required bool isZh,
   }) {
-    final payload = <String, dynamic>{
+    final previewPayload = <String, dynamic>{
       'name': name.trim(),
-      'create_type': 'CERTIFICATE_CREATE_INTERNAL',
-      'key_type': 'RSA',
-      'key_length': 2048,
-      'digest_algorithm': 'SHA256',
-      'lifetime': lifetimeDays,
-      'country': 'US',
-      'state': 'Local',
-      'city': 'HomeLab',
-      'organization': 'PoolDeck',
-      'email': 'admin@local.lan',
-      'common': commonName.trim(),
-      'san': sanList,
+      'create_type': 'CERTIFICATE_CREATE_IMPORTED',
+      'certificate':
+          '<Locally generated ECDSA P-256 X.509 v3 PEM, CN=${commonName.trim()}, SAN=${sanList.join(",")}, ${lifetimeDays}d>',
+      'privatekey': '••••••',
     };
     return ExecutionPlan(
-      title: isZh ? '生成自签名 TLS 证书「$name」' : 'Create Self-Signed TLS Certificate "$name"',
+      title: isZh ? '生成并导入自签名 TLS 证书「$name」' : 'Generate & Import Self-Signed TLS Cert "$name"',
       summary: isZh
-          ? '生成有效期 $lifetimeDays 天的自签名 HTTPS 证书${setAsActiveWebUiCert ? "并切换为当前 WebUI 活动证书" : ""}（新证书生效后首次连接需在 PoolDeck 中核对一次新 TOFU 指纹）。'
-          : 'Creates a $lifetimeDays-day self-signed TLS certificate${setAsActiveWebUiCert ? " and activates it for the TrueNAS WebUI" : ""}.',
+          ? '在本地安全生成有效期 $lifetimeDays 天的 ECDSA P-256 自签名 HTTPS 证书并经官方导入接口写入 TrueNAS${setAsActiveWebUiCert ? "，同时切换为当前 WebUI 活动证书" : ""}（新证书生效后首次连接需在 PoolDeck 中核对一次新 TOFU 指纹）。'
+          : 'Locally generates a $lifetimeDays-day ECDSA P-256 self-signed X.509 v3 certificate and imports it via CERTIFICATE_CREATE_IMPORTED${setAsActiveWebUiCert ? ", activating it for TrueNAS WebUI" : ""}.',
       steps: [
         ExecutionStep(
-          plainTitle: isZh ? '生成自签名证书「$name」' : 'Create self-signed cert "$name"',
+          plainTitle: isZh ? '导入自签名证书「$name」' : 'Import self-signed cert "$name"',
           rpcMethod: 'certificate.create',
-          rpcParamsPreview: [payload],
+          rpcParamsPreview: [previewPayload],
         ),
         if (setAsActiveWebUiCert)
           ExecutionStep(
@@ -1438,20 +1496,16 @@ class SystemOpsRepository {
     bool setAsActiveWebUiCert = false,
   }) async {
     _requireWritable('certificate.create');
+    final generated = await const X509SelfSignedGenerator().generate(
+      commonName: commonName.trim(),
+      sanList: sanList,
+      lifetimeDays: lifetimeDays,
+    );
     final payload = <String, dynamic>{
       'name': name.trim(),
-      'create_type': 'CERTIFICATE_CREATE_INTERNAL',
-      'key_type': 'RSA',
-      'key_length': 2048,
-      'digest_algorithm': 'SHA256',
-      'lifetime': lifetimeDays,
-      'country': 'US',
-      'state': 'Local',
-      'city': 'HomeLab',
-      'organization': 'PoolDeck',
-      'email': 'admin@local.lan',
-      'common': commonName.trim(),
-      'san': sanList,
+      'create_type': 'CERTIFICATE_CREATE_IMPORTED',
+      'certificate': generated.certificatePem,
+      'privatekey': generated.privateKeyPem,
     };
     final created = await _callPossiblyAsyncJob('certificate.create', [payload]);
     if (setAsActiveWebUiCert && created is Map && created['id'] is num) {
@@ -1528,9 +1582,10 @@ class SystemOpsRepository {
     required Map<String, dynamic> payload,
     required bool isZh,
   }) {
+    final normalized = normalizeAcmeAuthenticatorPayload(payload);
     final isEdit = existingId != null;
-    final name = payload['name']?.toString() ?? 'ACME DNS';
-    final redacted = redactSensitivePreview(payload);
+    final name = normalized['name']?.toString() ?? 'ACME DNS';
+    final redacted = redactSensitivePreview(normalized);
     return ExecutionPlan(
       title: isZh
           ? (isEdit ? '更新 ACME DNS 认证器「$name」' : '新增 ACME DNS 认证器「$name」')
@@ -1556,12 +1611,13 @@ class SystemOpsRepository {
     int? existingId,
     required Map<String, dynamic> payload,
   }) async {
+    final normalized = normalizeAcmeAuthenticatorPayload(payload);
     if (existingId != null) {
       _requireWritable('acme.dns.authenticator.update');
-      await rpcClient.call('acme.dns.authenticator.update', [existingId, payload]);
+      await rpcClient.call('acme.dns.authenticator.update', [existingId, normalized]);
     } else {
       _requireWritable('acme.dns.authenticator.create');
-      await rpcClient.call('acme.dns.authenticator.create', [payload]);
+      await rpcClient.call('acme.dns.authenticator.create', [normalized]);
     }
   }
 

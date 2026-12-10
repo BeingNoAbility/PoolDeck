@@ -46,6 +46,8 @@ class EmbeddedDemoTrueNasServer {
   final Set<String> simulatedRemovedMethods;
 
   final Set<String> _apiKeys = {};
+  final Set<String> _ephemeralAuthTokens = {};
+  int _nextTokenSeq = 1;
   final List<Map<String, dynamic>> _alerts = [];
   final List<Map<String, dynamic>> _pools = [];
   final List<Map<String, dynamic>> _disks = [];
@@ -1450,11 +1452,14 @@ class EmbeddedDemoTrueNasServer {
   Future<void> _handleHttpUpload(HttpRequest request) async {
     final auth = request.headers.value(HttpHeaders.authorizationHeader) ?? '';
     final bearer = auth.startsWith('Bearer ') ? auth.substring(7).trim() : '';
-    if (!_apiKeys.contains(bearer)) {
+    final queryToken = request.uri.queryParameters['auth_token']?.trim() ?? '';
+    final tokenAuthed =
+        queryToken.isNotEmpty && _ephemeralAuthTokens.remove(queryToken);
+    if (!tokenAuthed && !_apiKeys.contains(bearer)) {
       request.response
         ..statusCode = HttpStatus.unauthorized
         ..headers.contentType = ContentType.json
-        ..write(jsonEncode({'message': 'Invalid API key'}));
+        ..write(jsonEncode({'message': 'Invalid API key or auth token'}));
       await request.response.close();
       return;
     }
@@ -1781,6 +1786,11 @@ class EmbeddedDemoTrueNasServer {
             },
           },
         });
+      case 'auth.generate_token':
+        final tok =
+            'demo-tok-${_nextTokenSeq++}-${DateTime.now().microsecondsSinceEpoch}';
+        _ephemeralAuthTokens.add(tok);
+        replyOk(tok);
       case 'api_key.query':
       case 'api_key.my_keys':
         replyOk(List<Map<String, dynamic>>.from(_apiKeyRecords));
@@ -3156,7 +3166,12 @@ class EmbeddedDemoTrueNasServer {
         final vid = (params.first as num).toInt();
         replyOk(
           _vmDevices
-              .where((d) => d['vm'] == vid && d['dtype'] == 'DISPLAY')
+              .where((d) {
+                if (d['vm'] != vid) return false;
+                final attrs = d['attributes'];
+                final dtype = (attrs is Map ? attrs['dtype'] : null) ?? d['dtype'];
+                return dtype?.toString().toUpperCase() == 'DISPLAY';
+              })
               .toList(growable: false),
         );
       case 'vm.get_display_web_uri':
@@ -3284,29 +3299,34 @@ class EmbeddedDemoTrueNasServer {
       case 'certificate.create':
         final data = Map<String, dynamic>.from(params.first as Map);
         final cid = _nextCertId++;
+        final createType = data['create_type']?.toString() ?? '';
         final lifetime = (data['lifetime'] as num?)?.toInt() ?? 825;
         final now = DateTime.now();
         final sanRaw = data['san'];
         final sanList = sanRaw is List
             ? sanRaw.map((e) => e.toString()).toList()
             : <String>['$hostname.local'];
+        final isImported = createType == 'CERTIFICATE_CREATE_IMPORTED';
         final created = <String, dynamic>{
           'id': cid,
           'name': data['name']?.toString() ?? 'cert-$cid',
           'type': 1,
           'cert_type_existing': true,
-          'issuer': data['create_type'] == 'CERTIFICATE_CREATE_ACME'
+          'issuer': createType == 'CERTIFICATE_CREATE_ACME'
               ? "Let's Encrypt"
               : 'self-signed',
-          'common': data['common']?.toString() ?? sanList.first,
+          'common': data['common']?.toString() ??
+              (isImported ? (data['name']?.toString() ?? sanList.first) : sanList.first),
           'SAN': sanList,
           'from': now.toUtc().toIso8601String(),
           'until': now.add(Duration(days: lifetime)).toUtc().toIso8601String(),
-          'acme': data['create_type'] == 'CERTIFICATE_CREATE_ACME'
+          'acme': createType == 'CERTIFICATE_CREATE_ACME'
               ? {'uri': data['acme_directory_uri']?.toString() ?? ''}
               : null,
-          'key_length': (data['key_length'] as num?)?.toInt() ?? 2048,
-          'key_type': data['key_type']?.toString() ?? 'RSA',
+          'key_length': (data['key_length'] as num?)?.toInt() ??
+              (isImported ? 256 : 2048),
+          'key_type': data['key_type']?.toString() ??
+              (isImported ? 'EC' : 'RSA'),
         };
         _certificates.add(created);
         replyOk(Map<String, dynamic>.from(created));
@@ -3354,13 +3374,16 @@ class EmbeddedDemoTrueNasServer {
       case 'acme.dns.authenticator.create':
         final data = Map<String, dynamic>.from(params.first as Map);
         final aid = _nextAcmeId++;
+        final attrs = data['attributes'] is Map
+            ? Map<String, dynamic>.from(data['attributes'] as Map)
+            : <String, dynamic>{};
+        final authType = attrs['authenticator']?.toString() ??
+            data['authenticator']?.toString() ??
+            'cloudflare';
         final item = <String, dynamic>{
           'id': aid,
           'name': data['name']?.toString() ?? 'acme-$aid',
-          'authenticator': data['authenticator']?.toString() ?? 'cloudflare',
-          'attributes': data['attributes'] is Map
-              ? Map<String, dynamic>.from(data['attributes'] as Map)
-              : const <String, dynamic>{},
+          'attributes': {'authenticator': authType, ...attrs},
         };
         _acmeAuthenticators.add(item);
         replyOk(Map<String, dynamic>.from(item));

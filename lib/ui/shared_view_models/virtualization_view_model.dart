@@ -51,7 +51,10 @@ class VirtualizationViewModel extends ChangeNotifier {
       _experimentalInstances;
   int get runningVmCount => _vms.where((v) => v.isRunning).length;
 
+  int _sessionGeneration = 0;
+
   void clear() {
+    _sessionGeneration++;
     _loading = false;
     _loaded = false;
     _busy = false;
@@ -68,6 +71,7 @@ class VirtualizationViewModel extends ChangeNotifier {
     if (_loading) return;
     if (_loaded && !force) return;
 
+    final gen = _sessionGeneration;
     _loading = true;
     _loadError = null;
     _safeNotify();
@@ -77,15 +81,19 @@ class VirtualizationViewModel extends ChangeNotifier {
         repository.fetchHostCapabilities(),
         repository.fetchExperimentalIncusInstances(),
       ]);
+      if (gen != _sessionGeneration) return;
       _vms = results[0] as List<VirtualMachineDto>;
       _capabilities = results[1] as VmHostCapabilitiesDto;
       _experimentalInstances = results[2] as List<VirtInstanceReadOnlyDto>;
       _loaded = true;
     } catch (e) {
+      if (gen != _sessionGeneration) return;
       _loadError = e.toString();
     } finally {
-      _loading = false;
-      _safeNotify();
+      if (gen == _sessionGeneration) {
+        _loading = false;
+        _safeNotify();
+      }
     }
   }
 

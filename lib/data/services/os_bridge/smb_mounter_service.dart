@@ -16,8 +16,10 @@ class OsBridgeService {
 
   static final RegExp _safeHostRe =
       RegExp(r'^[a-zA-Z0-9._:\[\]-]{1,253}$');
-  static final RegExp _safeShareRe =
-      RegExp(r'^[a-zA-Z0-9 ._\-()]{1,80}$');
+  // Permits Unicode/CJK share names (e.g. "家庭相册") while strictly blocking
+  // path separators, control chars, shell/URL metachars, and leading hyphens.
+  static final RegExp _forbiddenShareCharsRe =
+      RegExp(r'''[\x00-\x1F\x7F/\\:*?"<>|;`$&'%]''');
 
   /// Validates that [host] and [shareName] contain no UNC/command-line
   /// injection or path traversal characters.
@@ -28,7 +30,9 @@ class OsBridgeService {
     final trimmedHost = host.trim();
     final trimmedShare = shareName.trim();
     if (!_safeHostRe.hasMatch(trimmedHost)) return false;
-    if (!_safeShareRe.hasMatch(trimmedShare)) return false;
+    if (trimmedShare.isEmpty || trimmedShare.length > 80) return false;
+    if (trimmedShare.startsWith('-')) return false;
+    if (_forbiddenShareCharsRe.hasMatch(trimmedShare)) return false;
     if (trimmedShare == '.' ||
         trimmedShare == '..' ||
         trimmedShare.contains('..')) {

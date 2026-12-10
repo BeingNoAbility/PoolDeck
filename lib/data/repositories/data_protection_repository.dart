@@ -191,7 +191,13 @@ class DataProtectionRepository {
     Map<String, dynamic> payload,
   ) async {
     _requireWritable('cloudsync.credentials.verify');
-    final raw = await rpcClient.call('cloudsync.credentials.verify', [payload]);
+    // TrueNAS 25.10 `cloudsync.credentials.verify` takes the inner `provider`
+    // object directly (e.g. `{"type": "S3", ...}`), not `{name, provider}`.
+    final providerPayload = payload['provider'] is Map
+        ? Map<String, dynamic>.from(payload['provider'] as Map)
+        : Map<String, dynamic>.from(payload);
+    final raw =
+        await rpcClient.call('cloudsync.credentials.verify', [providerPayload]);
     if (raw is Map) {
       final valid = raw['valid'] as bool? ?? true;
       final excerpt = raw['excerpt']?.toString() ?? raw['error']?.toString() ?? '';

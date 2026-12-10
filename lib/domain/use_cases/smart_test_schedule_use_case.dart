@@ -58,14 +58,16 @@ class SmartTestScheduleUseCase {
       final serialList = cleanSerials.join(' ');
       if (mode == SmartTestMode.conveyance) {
         // Conveyance is ATA/SATA HDD-only; double-guard ROTA==1 && TRAN!=nvme.
+        // Column order NAME,ROTA,SERIAL,TRAN keeps $3==SERIAL stable even when
+        // TRAN is empty on VirtIO/HBA/SAS controllers.
         return 'for s in $serialList; do '
-            r'd=$(lsblk -dnpo NAME,ROTA,TRAN,SERIAL | awk -v s="$s" '
-            '\\\'\$4==s && \$2=="1" && \$3!="nvme"{print \$1; exit}\\\' ); '
+            "d=\$(lsblk -dnpo NAME,ROTA,SERIAL,TRAN | awk -v s=\"\$s\" "
+            "'\$3==s && \$2==\"1\" && \$4!=\"nvme\"{print \$1; exit}'); "
             '[ -n "\$d" ] && smartctl -t $cliMode "\$d" || true; done';
       }
       return 'for s in $serialList; do '
-          r'd=$(lsblk -dnpo NAME,SERIAL | awk -v s="$s" '
-          '\\\'\$2==s{print \$1; exit}\\\' ); '
+          "d=\$(lsblk -dnpo NAME,SERIAL | awk -v s=\"\$s\" "
+          "'\$2==s{print \$1; exit}'); "
           '[ -n "\$d" ] && smartctl -t $cliMode "\$d" || true; done';
     }
 

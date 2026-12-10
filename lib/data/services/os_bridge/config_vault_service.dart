@@ -117,13 +117,27 @@ class LocalFileConfigVaultService implements ConfigVaultService {
     _chmodPosix(dir.path, '0700');
   }
 
+  static int _atomicWriteSeq = 0;
+
   static Future<void> _writePrivateString(File file, String contents) async {
-    await file.writeAsString(contents, flush: true);
-    _chmodPosix(file.path, '0600');
+    await _writePrivateBytes(file, utf8.encode(contents));
   }
 
   static Future<void> _writePrivateBytes(File file, List<int> bytes) async {
-    await file.writeAsBytes(bytes, flush: true);
+    final seq = ++_atomicWriteSeq;
+    final tmp = File(
+      '${file.path}.tmp.${DateTime.now().microsecondsSinceEpoch}.$seq',
+    );
+    try {
+      await tmp.writeAsBytes(bytes, flush: true);
+      _chmodPosix(tmp.path, '0600');
+      await tmp.rename(file.path);
+    } catch (_) {
+      try {
+        if (tmp.existsSync()) tmp.deleteSync();
+      } catch (_) {}
+      rethrow;
+    }
     _chmodPosix(file.path, '0600');
   }
 
@@ -354,7 +368,8 @@ class LocalFileConfigVaultService implements ConfigVaultService {
     _ensurePrivateDir(backupsDir);
     final safeFile =
         filename.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_').trim();
-    final id = 'bkp-${DateTime.now().millisecondsSinceEpoch}';
+    final id =
+        'bkp-${DateTime.now().microsecondsSinceEpoch}-${++_atomicWriteSeq}';
     final shouldEncrypt = includesSecretSeed || includesPoolKeys;
     final diskName = shouldEncrypt ? '${id}_$safeFile.pdenc' : '${id}_$safeFile';
     final outFile = File('${backupsDir.path}${Platform.pathSeparator}$diskName');

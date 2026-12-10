@@ -134,7 +134,15 @@ class SystemOpsViewModel extends ChangeNotifier {
     return int.tryParse(key.split('-').first);
   }
 
+  int _sessionGeneration = 0;
+
   void clear() {
+    _sessionGeneration++;
+    _busy = false;
+    _loadingNotifications = false;
+    _loadingServices = false;
+    _loadingSecurity = false;
+    _loadingGeneral = false;
     _notificationsLoaded = false;
     _servicesLoaded = false;
     _securityLoaded = false;
@@ -169,6 +177,7 @@ class SystemOpsViewModel extends ChangeNotifier {
   Future<void> loadNotifications({bool force = false}) async {
     if (!repository.isConnected) return;
     if (_loadingNotifications || (_notificationsLoaded && !force)) return;
+    final gen = _sessionGeneration;
     _loadingNotifications = true;
     _notificationsError = null;
     _safeNotify();
@@ -178,15 +187,19 @@ class SystemOpsViewModel extends ChangeNotifier {
         repository.fetchAlertServices().catchError((_) => const <AlertServiceDto>[]),
         repository.fetchAlertClasses().catchError((_) => const AlertClassConfigDto()),
       ]);
+      if (gen != _sessionGeneration) return;
       _mailConfig = results[0] as MailConfigDto;
       _alertServices = results[1] as List<AlertServiceDto>;
       _alertClasses = results[2] as AlertClassConfigDto;
       _notificationsLoaded = true;
     } catch (e) {
+      if (gen != _sessionGeneration) return;
       _notificationsError = e.toString();
     } finally {
-      _loadingNotifications = false;
-      _safeNotify();
+      if (gen == _sessionGeneration) {
+        _loadingNotifications = false;
+        _safeNotify();
+      }
     }
   }
 
@@ -274,6 +287,7 @@ class SystemOpsViewModel extends ChangeNotifier {
   Future<void> loadGeneralAndKeys({bool force = false}) async {
     if (!repository.isConnected) return;
     if (_loadingGeneral || (_generalLoaded && !force)) return;
+    final gen = _sessionGeneration;
     _loadingGeneral = true;
     _generalError = null;
     _safeNotify();
@@ -283,15 +297,19 @@ class SystemOpsViewModel extends ChangeNotifier {
         repository.fetchNtpServers().catchError((_) => const <NtpServerDto>[]),
         repository.fetchApiKeys().catchError((_) => const <ApiKeyDto>[]),
       ]);
+      if (gen != _sessionGeneration) return;
       _generalConfig = results[0] as SystemGeneralConfigDto;
       _ntpServers = results[1] as List<NtpServerDto>;
       _apiKeys = results[2] as List<ApiKeyDto>;
       _generalLoaded = true;
     } catch (e) {
+      if (gen != _sessionGeneration) return;
       _generalError = e.toString();
     } finally {
-      _loadingGeneral = false;
-      _safeNotify();
+      if (gen == _sessionGeneration) {
+        _loadingGeneral = false;
+        _safeNotify();
+      }
     }
   }
 

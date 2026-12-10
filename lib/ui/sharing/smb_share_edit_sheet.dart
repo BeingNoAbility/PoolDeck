@@ -80,8 +80,11 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
         return isZh ? 'macOS 时间机器备份 (TIMEMACHINE_SHARE)' : 'macOS Time Machine (TIMEMACHINE_SHARE)';
       case 'MULTIPROTOCOL_SHARE':
         return isZh ? '多协议共享 SMB+NFS (MULTIPROTOCOL_SHARE)' : 'Multi-Protocol SMB+NFS';
+      case 'PRIVATE_DATASETS_SHARE':
       case 'PRIVATE_DATASETS':
-        return isZh ? '每用户独立私人目录 (PRIVATE_DATASETS)' : 'Private User Datasets';
+        return isZh ? '每用户独立私人目录 (PRIVATE_DATASETS_SHARE)' : 'Private User Datasets';
+      case 'LEGACY_SHARE':
+        return isZh ? '传统兼容共享 (LEGACY_SHARE · 支持访客)' : 'Legacy Share (supports Guest OK)';
       default:
         return '${p.verboseName} (${p.key})';
     }
@@ -95,9 +98,13 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
       'comment': _commentCtrl.text.trim(),
       'purpose': _purpose,
       'enabled': _enabled,
-      'guestok': _guestOk,
-      'abe': _abe,
+      'access_based_share_enumeration': _abe,
       'browsable': _browsable,
+      if (_purpose == 'LEGACY_SHARE')
+        'options': <String, dynamic>{
+          'purpose': 'LEGACY_SHARE',
+          'guestok': _guestOk,
+        },
     };
 
     final plan = vm.planUpdateSmbShare(
@@ -154,9 +161,10 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
         ? vm.smbPresets
         : const [
             SmbPresetDto(key: 'DEFAULT_SHARE', verboseName: 'Default share parameters'),
+            SmbPresetDto(key: 'LEGACY_SHARE', verboseName: 'Legacy share parameters'),
             SmbPresetDto(key: 'TIMEMACHINE_SHARE', verboseName: 'Multi-user time machine'),
             SmbPresetDto(key: 'MULTIPROTOCOL_SHARE', verboseName: 'Multi-protocol shares'),
-            SmbPresetDto(key: 'PRIVATE_DATASETS', verboseName: 'Private SMB Datasets'),
+            SmbPresetDto(key: 'PRIVATE_DATASETS_SHARE', verboseName: 'Private SMB Datasets'),
           ];
     final effectivePurpose = presets.any((p) => p.key == _purpose)
         ? _purpose
@@ -261,13 +269,19 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
                   contentPadding: EdgeInsets.zero,
                   title: Text(isZh ? '允许匿名访客访问 (Guest OK)' : 'Allow Guest Access (guestok)'),
                   subtitle: Text(
-                    isZh
-                        ? '关闭可消除局域网免密读写安全隐患（推荐关闭）'
-                        : 'Disable to prevent unauthenticated LAN access (recommended)',
+                    _purpose == 'LEGACY_SHARE'
+                        ? (isZh
+                            ? '关闭可消除局域网免密读写安全隐患（推荐关闭）'
+                            : 'Disable to prevent unauthenticated LAN access (recommended)')
+                        : (isZh
+                            ? 'TrueNAS 25.10 仅在用途预设为 LEGACY_SHARE 时允许开启匿名访客访问'
+                            : 'On TrueNAS 25.10+, Guest OK is only available under the LEGACY_SHARE preset'),
                     style: const TextStyle(fontSize: 12),
                   ),
-                  value: _guestOk,
-                  onChanged: ro ? null : (v) => setState(() => _guestOk = v),
+                  value: _purpose == 'LEGACY_SHARE' ? _guestOk : false,
+                  onChanged: (ro || _purpose != 'LEGACY_SHARE')
+                      ? null
+                      : (v) => setState(() => _guestOk = v),
                 ),
               ),
               Material(

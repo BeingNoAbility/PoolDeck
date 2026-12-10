@@ -1278,9 +1278,15 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
         ? sysGen!['ui_httpsredirect'] as bool
         : null;
     final uiCertObj = sysGen?['ui_certificate'];
-    final uiCertId = uiCertObj is Map
-        ? (uiCertObj['id'] as num?)?.toInt()
-        : (uiCertObj as num?)?.toInt();
+    // TrueNAS 25.10 redacts `ui_certificate` to `"********"` for READONLY_ADMIN.
+    final int? uiCertId;
+    if (uiCertObj is Map && uiCertObj['id'] is num) {
+      uiCertId = (uiCertObj['id'] as num).toInt();
+    } else if (uiCertObj is num) {
+      uiCertId = uiCertObj.toInt();
+    } else {
+      uiCertId = null;
+    }
 
     String? activeCertName;
     DateTime? activeCertValidUntil;
@@ -1309,7 +1315,8 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
       for (final svc in alertSvcs) {
         if (svc['enabled'] == true) {
           final label = svc['name']?.toString().trim();
-          final type = svc['type']?.toString().trim();
+          final attrs = svc['attributes'] is Map ? svc['attributes'] as Map : null;
+          final type = (attrs?['type'] ?? svc['type'])?.toString().trim();
           enabledAlerts.add(
             (label != null && label.isNotEmpty)
                 ? label
