@@ -5,6 +5,18 @@ Every GitHub Release automatically extracts its corresponding version section fr
 
 ---
 
+## [v1.2.5] - 2026-12-10
+
+### English
+- Added support for editing already-saved TrueNAS server connection profiles (name, LAN/remote address & port, TLS, default access mode, username, and stored credentials) without deleting and re-adding ([`e6dd794`](https://github.com/BeingNoAbility/PoolDeck/commit/e6dd794862da9969a1baf33c824593e650a77f6b)).
+- Fixed Docker Compose validation so apps starting directly with `include:` (without inline `services:`) can be inspected, edited, and deployed cleanly ([`d524acb`](https://github.com/BeingNoAbility/PoolDeck/commit/d524acb0cb1bb1bae04534a379817186b0f25127)).
+
+### 简体中文
+- 支持直接编辑已保存的 TrueNAS 服务器连接信息（名称、局域网/远程地址与端口、HTTPS/TLS、默认只读/管理模式、用户名及钥匙串凭据），无需删掉重加（[`e6dd794`](https://github.com/BeingNoAbility/PoolDeck/commit/e6dd794862da9969a1baf33c824593e650a77f6b)）。
+- 修复直接以 `include:` 开头（无内联 `services:`）的 Docker Compose 应用编辑与导入报错问题（[`d524acb`](https://github.com/BeingNoAbility/PoolDeck/commit/d524acb0cb1bb1bae04534a379817186b0f25127)）。
+
+---
+
 ## [v1.2.4] - 2026-12-10
 
 ### English
