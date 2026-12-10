@@ -35,8 +35,12 @@ import 'package:pooldeck/domain/use_cases/smart_test_schedule_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/system_pulse_card.dart';
+import 'package:pooldeck/ui/mobile/mobile_onboarding_page.dart';
 import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
 
 class _LoopbackHttpOverrides extends HttpOverrides {}
@@ -1507,6 +1511,190 @@ services:
       expect(find.text('系统/应用 24.0 GiB'), findsOneWidget);
       expect(find.text('ZFS ARC 32.0 GiB'), findsOneWidget);
       expect(find.text('空闲 8.0 GiB'), findsOneWidget);
+    });
+
+    test('ConnectionViewModel.updateSavedProfile edits metadata, clears remoteHost, and updates/clears credentials', () async {
+      final vault = InMemorySecureVaultService();
+      final rpc = TrueNasRpcClient(enableIsolateDecode: false);
+      addTearDown(rpc.dispose);
+      final repo = NasRepository(
+        rpcClient: rpc,
+        vaultService: vault,
+        endpointResolver: EndpointResolver(),
+        configVaultService: InMemoryConfigVaultService(),
+      );
+      final conn = ConnectionViewModel(
+        repository: repo,
+        vaultService: vault,
+        discoveryService: _NoopDiscoveryService(),
+      );
+      addTearDown(conn.dispose);
+
+      const original = NasServerProfile(
+        id: 'nas-home-1',
+        name: 'Old Name',
+        lanHost: '198.51.100.10',
+        lanPort: 443,
+        remoteHost: 'old.tailnet.ts.net',
+        remotePort: 8443,
+        useTls: true,
+        defaultReadOnly: true,
+        username: 'old_admin',
+        apiKeyId: 42,
+        credentialMode: CredentialPersistenceMode.issueDeviceApiKey,
+      );
+      await vault.saveProfile(original);
+      await vault.saveApiKey(original.id, '1-old-key');
+      await conn.initialize();
+
+      // 1. Update name, LAN port, clear remote host, keep existing API key
+      final step1 = await conn.updateSavedProfile(
+        original: original,
+        name: 'Living Room NAS',
+        lanHost: '198.51.100.20',
+        lanPort: 8443,
+        remoteHost: '',
+        useTls: true,
+        defaultReadOnly: false,
+        username: 'truenas_admin',
+      );
+      expect(step1.id, original.id);
+      expect(step1.name, 'Living Room NAS');
+      expect(step1.lanHost, '198.51.100.20');
+      expect(step1.lanPort, 8443);
+      expect(step1.remoteHost, isNull);
+      expect(step1.defaultReadOnly, isFalse);
+      expect(step1.username, 'truenas_admin');
+      expect(step1.apiKeyId, 42);
+      expect(conn.hasSavedApiKey(original.id), isTrue);
+
+      // 2. Switch credential to saved Keychain password (clears old API key & apiKeyId)
+      final step2 = await conn.updateSavedProfile(
+        original: step1,
+        name: step1.name,
+        lanHost: step1.lanHost,
+        lanPort: step1.lanPort,
+        remoteHost: 'new.example.com',
+        remotePort: 9443,
+        useTls: true,
+        defaultReadOnly: true,
+        username: 'ro_admin',
+        credentialAction: ProfileCredentialEditAction.updatePassword,
+        newPassword: 'StrongNewPassword!',
+      );
+      expect(step2.remoteHost, 'new.example.com');
+      expect(step2.remotePort, 9443);
+      expect(step2.apiKeyId, isNull);
+      expect(step2.credentialMode, CredentialPersistenceMode.savePasswordInKeychain);
+      expect(conn.hasSavedApiKey(original.id), isFalse);
+      expect(conn.hasSavedPassword(original.id), isTrue);
+      expect(await vault.getSavedPassword(original.id), 'StrongNewPassword!');
+
+      // 3. Clear credentials -> sessionOnly
+      final step3 = await conn.updateSavedProfile(
+        original: step2,
+        name: step2.name,
+        lanHost: step2.lanHost,
+        lanPort: step2.lanPort,
+        remoteHost: step2.remoteHost,
+        remotePort: step2.remotePort,
+        useTls: true,
+        defaultReadOnly: true,
+        username: step2.username,
+        credentialAction: ProfileCredentialEditAction.clearCredentials,
+      );
+      expect(step3.credentialMode, CredentialPersistenceMode.sessionOnly);
+      expect(conn.hasStoredCredential(original.id), isFalse);
+    });
+
+    testWidgets('Mobile onboarding (360px) edits saved TrueNAS server via EditServerProfileSheet with 0 overflow', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final vault = InMemorySecureVaultService();
+      final rpc = TrueNasRpcClient(enableIsolateDecode: false);
+      addTearDown(rpc.dispose);
+      final repo = NasRepository(
+        rpcClient: rpc,
+        vaultService: vault,
+        endpointResolver: EndpointResolver(),
+        configVaultService: InMemoryConfigVaultService(),
+      );
+      final conn = ConnectionViewModel(
+        repository: repo,
+        vaultService: vault,
+        discoveryService: _NoopDiscoveryService(),
+      );
+      addTearDown(conn.dispose);
+      final dash = DashboardViewModel(repository: repo);
+      addTearDown(dash.dispose);
+      final prefs = AppPreferencesViewModel(vaultService: vault);
+      addTearDown(prefs.dispose);
+
+      const saved = NasServerProfile(
+        id: 'nas-edit-ui',
+        name: 'Office NAS',
+        lanHost: '198.51.100.11',
+        lanPort: 443,
+        remoteHost: 'office.tailnet.ts.net',
+        remotePort: 443,
+        useTls: true,
+        defaultReadOnly: true,
+        username: 'truenas_admin',
+        credentialMode: CredentialPersistenceMode.sessionOnly,
+      );
+      await vault.saveProfile(saved);
+      await conn.initialize();
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<ConnectionViewModel>.value(value: conn),
+            ChangeNotifierProvider<DashboardViewModel>.value(value: dash),
+            ChangeNotifierProvider<AppPreferencesViewModel>.value(value: prefs),
+          ],
+          child: MaterialApp(
+            locale: const Locale('zh'),
+            supportedLocales: AppLocalizations.supportedLocales,
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              ...GlobalMaterialLocalizations.delegates,
+            ],
+            theme: PoolDeckTheme.light(),
+            home: const MobileOnboardingPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Tap Edit button on saved server card
+      final editBtn = find.byKey(const Key('mobile_edit_saved_nas-edit-ui'));
+      expect(editBtn, findsOneWidget);
+      await tester.tap(editBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('edit_server_profile_sheet')), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('edit_profile_name_input')),
+        'Home Lab NAS',
+      );
+      await tester.enterText(
+        find.byKey(const Key('edit_profile_lan_input')),
+        '198.51.100.55:8443',
+      );
+      await tester.enterText(
+        find.byKey(const Key('edit_profile_remote_input')),
+        '',
+      );
+      await tester.tap(find.byKey(const Key('edit_profile_save_btn')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('edit_server_profile_sheet')), findsNothing);
+      expect(find.text('Home Lab NAS'), findsOneWidget);
+      expect(conn.savedProfiles.single.lanHost, '198.51.100.55');
+      expect(conn.savedProfiles.single.lanPort, 8443);
+      expect(conn.savedProfiles.single.remoteHost, isNull);
     });
   });
 }

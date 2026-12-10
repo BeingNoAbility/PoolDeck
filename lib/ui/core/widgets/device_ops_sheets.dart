@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/connection_form_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -373,17 +374,36 @@ class _SavedServersAndTofuSheetState extends State<SavedServersAndTofuSheet> {
                       if (p.apiKeyId != null) 'API Key #${p.apiKeyId}',
                     ].join(' • '),
                   ),
-                  trailing: IconButton(
-                    key: Key('manage_delete_profile_${p.id}'),
-                    tooltip: isZh ? '删除档案并清理密钥' : 'Delete profile & keys',
-                    icon: Icon(
-                      Icons.delete_outline_rounded,
-                      color: colors.critical,
-                    ),
-                    onPressed: () async {
-                      await conn.deleteSavedProfile(p.id);
-                      await _reload();
-                    },
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        key: Key('manage_edit_profile_${p.id}'),
+                        tooltip: isZh ? '编辑连接信息' : 'Edit server profile',
+                        icon: const Icon(Icons.edit_outlined, size: 19),
+                        onPressed: () async {
+                          final updated = await EditServerProfileSheet.show(
+                            context,
+                            profile: p,
+                          );
+                          if (updated != null) {
+                            await _reload();
+                          }
+                        },
+                      ),
+                      IconButton(
+                        key: Key('manage_delete_profile_${p.id}'),
+                        tooltip: isZh ? '删除档案并清理密钥' : 'Delete profile & keys',
+                        icon: Icon(
+                          Icons.delete_outline_rounded,
+                          color: colors.critical,
+                        ),
+                        onPressed: () async {
+                          await conn.deleteSavedProfile(p.id);
+                          await _reload();
+                        },
+                      ),
+                    ],
                   ),
                 ),
               ),

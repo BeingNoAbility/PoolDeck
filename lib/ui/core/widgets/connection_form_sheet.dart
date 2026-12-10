@@ -1067,3 +1067,439 @@ class _QuickPasswordReconnectDialogState
     );
   }
 }
+
+/// Modal editor for updating an already-saved TrueNAS server profile (name,
+/// LAN/remote endpoints & ports, TLS, default access mode, username, and
+/// optional credential replacement/clearing) without deleting and re-adding.
+class EditServerProfileSheet extends StatefulWidget {
+  const EditServerProfileSheet({
+    super.key,
+    required this.profile,
+  });
+
+  final NasServerProfile profile;
+
+  static Future<NasServerProfile?> show(
+    BuildContext context, {
+    required NasServerProfile profile,
+  }) {
+    return showPoolDeckActionSheet<NasServerProfile>(
+      context: context,
+      desktopWidth: 540,
+      builder: (_) => EditServerProfileSheet(profile: profile),
+    );
+  }
+
+  @override
+  State<EditServerProfileSheet> createState() => _EditServerProfileSheetState();
+}
+
+class _EditServerProfileSheetState extends State<EditServerProfileSheet> {
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _lanCtrl;
+  late final TextEditingController _remoteCtrl;
+  late final TextEditingController _userCtrl;
+  final _passwordCtrl = TextEditingController();
+  final _apiKeyCtrl = TextEditingController();
+
+  late bool _useTls;
+  late bool _defaultReadOnly;
+  ProfileCredentialEditAction _credAction = ProfileCredentialEditAction.keep;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final p = widget.profile;
+    _nameCtrl = TextEditingController(text: p.name);
+    _lanCtrl = TextEditingController(text: p.lanDisplayAddress);
+    _remoteCtrl = TextEditingController(text: p.remoteDisplayAddress ?? '');
+    _userCtrl = TextEditingController(text: p.username ?? '');
+    _useTls = Platform.isAndroid ? true : p.useTls;
+    _defaultReadOnly = p.defaultReadOnly;
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _lanCtrl.dispose();
+    _remoteCtrl.dispose();
+    _userCtrl.dispose();
+    _passwordCtrl.dispose();
+    _apiKeyCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onLanChanged(String value) {
+    final lower = value.trim().toLowerCase();
+    if (!Platform.isAndroid &&
+        (lower.startsWith('http://') || lower.startsWith('ws://')) &&
+        _useTls) {
+      setState(() => _useTls = false);
+    } else if ((lower.startsWith('https://') || lower.startsWith('wss://')) &&
+        !_useTls) {
+      setState(() => _useTls = true);
+    }
+  }
+
+  Future<void> _save({bool reconnectIfActive = false}) async {
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final rawLan = _lanCtrl.text.trim();
+    if (rawLan.isEmpty) {
+      setState(() {
+        _error = isZh ? '局域网地址不能为空。' : 'LAN address cannot be empty.';
+      });
+      return;
+    }
+
+    final effectiveTls = Platform.isAndroid ? true : _useTls;
+    final defaultPort = effectiveTls ? 443 : 80;
+    final lanAddr = EndpointAddress.tryParse(rawLan, defaultPort: defaultPort);
+    if (lanAddr == null || lanAddr.host.isEmpty) {
+      setState(() {
+        _error = isZh
+            ? '局域网地址格式无效，请输入 IP、主机名或 host:port。'
+            : 'Invalid LAN address. Enter an IP, hostname, or host:port.';
+      });
+      return;
+    }
+
+    final rawRemote = _remoteCtrl.text.trim();
+    EndpointAddress? remoteAddr;
+    if (rawRemote.isNotEmpty) {
+      remoteAddr = EndpointAddress.tryParse(rawRemote, defaultPort: defaultPort);
+      if (remoteAddr == null || remoteAddr.host.isEmpty) {
+        setState(() {
+          _error = isZh
+              ? '远程地址格式无效，请检查域名/IP 或留空。'
+              : 'Invalid remote address. Check the host/port or leave empty.';
+        });
+        return;
+      }
+    }
+
+    if (_credAction == ProfileCredentialEditAction.updatePassword &&
+        _passwordCtrl.text.isEmpty) {
+      setState(() {
+        _error = isZh ? '请输入要保存的新密码。' : 'Enter the new password to save.';
+      });
+      return;
+    }
+    if (_credAction == ProfileCredentialEditAction.updateApiKey &&
+        _apiKeyCtrl.text.trim().isEmpty) {
+      setState(() {
+        _error = isZh ? '请输入要保存的新 API Key。' : 'Enter the new API key to save.';
+      });
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+
+    final conn = context.read<ConnectionViewModel>();
+    final dash = Provider.of<DashboardViewModel?>(context, listen: false);
+    try {
+      final updated = await conn.updateSavedProfile(
+        original: widget.profile,
+        name: _nameCtrl.text,
+        lanHost: lanAddr.host,
+        lanPort: lanAddr.port,
+        remoteHost: remoteAddr?.host,
+        remotePort: remoteAddr?.port,
+        useTls: effectiveTls,
+        defaultReadOnly: _defaultReadOnly,
+        username: _userCtrl.text,
+        credentialAction: _credAction,
+        newPassword: _passwordCtrl.text,
+        newApiKey: _apiKeyCtrl.text.trim(),
+      );
+      if (!mounted) return;
+      if (reconnectIfActive && conn.activeProfile?.id == updated.id) {
+        if (conn.hasStoredCredential(updated.id)) {
+          final ok = await conn.switchToSavedProfile(updated);
+          if (ok && mounted && dash != null) {
+            await dash.refresh();
+          }
+        }
+      }
+      if (!mounted) return;
+      Navigator.of(context).pop(updated);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _saving = false;
+        _error = e.toString();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    final conn = context.watch<ConnectionViewModel>();
+    final isActive = conn.activeProfile?.id == widget.profile.id && conn.isConnected;
+    final keychainUnavailable = conn.vaultService.isUsingVolatileFallback;
+    final currentCredLabel = credentialBadgeLabel(conn, widget.profile, isZh: isZh);
+    final canReconnectDirectly = isActive &&
+        (_credAction == ProfileCredentialEditAction.updatePassword ||
+            _credAction == ProfileCredentialEditAction.updateApiKey ||
+            (_credAction == ProfileCredentialEditAction.keep &&
+                conn.hasStoredCredential(widget.profile.id)));
+
+    return PoolDeckSheetScaffold(
+      title: isZh ? '编辑 TrueNAS 连接信息' : 'Edit TrueNAS Server',
+      subtitle: '${widget.profile.name} • ${widget.profile.lanDisplayAddress}',
+      icon: Icons.edit_outlined,
+      actions: [
+        TextButton(
+          onPressed: _saving ? null : () => Navigator.of(context).pop(),
+          child: Text(isZh ? '取消' : 'Cancel'),
+        ),
+        if (canReconnectDirectly)
+          OutlinedButton(
+            key: const Key('edit_profile_save_reconnect_btn'),
+            onPressed: _saving ? null : () => _save(reconnectIfActive: true),
+            child: Text(isZh ? '保存并重连' : 'Save & Reconnect'),
+          ),
+        FilledButton(
+          key: const Key('edit_profile_save_btn'),
+          onPressed: _saving ? null : () => _save(),
+          child: _saving
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Text(isZh ? '保存修改' : 'Save'),
+        ),
+      ],
+      body: Column(
+        key: const Key('edit_server_profile_sheet'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            key: const Key('edit_profile_name_input'),
+            controller: _nameCtrl,
+            decoration: InputDecoration(
+              isDense: true,
+              labelText: isZh ? '服务器名称' : 'Display Name',
+              hintText: isZh ? '例如：客厅 TrueNAS' : 'e.g. Home TrueNAS',
+              prefixIcon: const Icon(Icons.label_outline_rounded),
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('edit_profile_lan_input'),
+            controller: _lanCtrl,
+            onChanged: _onLanChanged,
+            decoration: InputDecoration(
+              isDense: true,
+              labelText: isZh ? '局域网地址（支持自定义端口）' : 'LAN Address (host or host:port)',
+              hintText: '192.168.1.50 或 192.168.1.50:8443',
+              prefixIcon: const Icon(Icons.lan_outlined),
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('edit_profile_remote_input'),
+            controller: _remoteCtrl,
+            decoration: InputDecoration(
+              isDense: true,
+              labelText: isZh
+                  ? '可选：远程访问地址（留空则清除）'
+                  : 'Optional Remote Address (clear to remove)',
+              hintText: 'nas.tailnet.ts.net 或 nas.example.com:8443',
+              prefixIcon: const Icon(Icons.public_rounded),
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SwitchListTile(
+            key: const Key('edit_profile_tls_switch'),
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              isZh ? '使用加密连接 (HTTPS / WSS)' : 'Use Encrypted TLS (HTTPS / WSS)',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            subtitle: Platform.isAndroid
+                ? Text(
+                    isZh
+                        ? 'Android 端强制使用 HTTPS/WSS + 证书指纹锁定。'
+                        : 'Android enforces encrypted WSS + TOFU pinning.',
+                    style: theme.textTheme.bodySmall,
+                  )
+                : null,
+            value: Platform.isAndroid ? true : _useTls,
+            onChanged: Platform.isAndroid
+                ? null
+                : (v) => setState(() => _useTls = v),
+          ),
+          SwitchListTile(
+            key: const Key('edit_profile_readonly_switch'),
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              isZh ? '连接时默认进入只读巡检模式' : 'Start in Read-Only Mode by default',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            subtitle: Text(
+              isZh
+                  ? '开启后每次连接先锁定写操作，需要修改配置时可随时在顶栏解锁。'
+                  : 'Locks write RPCs on connect until you explicitly unlock Full Management.',
+              style: theme.textTheme.bodySmall,
+            ),
+            value: _defaultReadOnly,
+            onChanged: (v) => setState(() => _defaultReadOnly = v),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            key: const Key('edit_profile_user_input'),
+            controller: _userCtrl,
+            decoration: InputDecoration(
+              isDense: true,
+              labelText: isZh ? '登录用户名' : 'Username',
+              hintText: 'truenas_admin',
+              prefixIcon: const Icon(Icons.person_outline_rounded),
+              border: const OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            isZh
+                ? '本机凭据管理（当前：$currentCredLabel）'
+                : 'Stored Credentials (Current: $currentCredLabel)',
+            style: theme.textTheme.labelMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 6),
+          DropdownButtonFormField<ProfileCredentialEditAction>(
+            key: const Key('edit_profile_cred_action_dropdown'),
+            initialValue: _credAction,
+            isExpanded: true,
+            decoration: const InputDecoration(
+              isDense: true,
+              border: OutlineInputBorder(),
+            ),
+            items: [
+              DropdownMenuItem(
+                value: ProfileCredentialEditAction.keep,
+                child: Text(
+                  isZh ? '保持当前已保存凭据不变' : 'Keep existing stored credentials',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (!keychainUnavailable)
+                DropdownMenuItem(
+                  value: ProfileCredentialEditAction.updatePassword,
+                  child: Text(
+                    isZh
+                        ? '更新并保存新密码至系统钥匙串'
+                        : 'Save a new password to OS Keychain',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              if (!keychainUnavailable)
+                DropdownMenuItem(
+                  value: ProfileCredentialEditAction.updateApiKey,
+                  child: Text(
+                    isZh
+                        ? '替换为新的 API Key（存入系统钥匙串）'
+                        : 'Replace with a new API Key (OS Keychain)',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              DropdownMenuItem(
+                value: ProfileCredentialEditAction.clearCredentials,
+                child: Text(
+                  isZh
+                      ? '清除已保存凭据（改为每次手动输入）'
+                      : 'Clear saved credentials (session-only)',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+            onChanged: (v) {
+              if (v == null) return;
+              setState(() {
+                _credAction = v;
+                _error = null;
+              });
+            },
+          ),
+          if (_credAction == ProfileCredentialEditAction.updatePassword) ...[
+            const SizedBox(height: 10),
+            TextField(
+              key: const Key('edit_profile_new_password_input'),
+              controller: _passwordCtrl,
+              obscureText: true,
+              decoration: InputDecoration(
+                isDense: true,
+                labelText: isZh ? '新密码（加密存入本机钥匙串）' : 'New Password (OS Keychain)',
+                prefixIcon: const Icon(Icons.lock_outline_rounded),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          ],
+          if (_credAction == ProfileCredentialEditAction.updateApiKey) ...[
+            const SizedBox(height: 10),
+            TextField(
+              key: const Key('edit_profile_new_apikey_input'),
+              controller: _apiKeyCtrl,
+              obscureText: true,
+              decoration: InputDecoration(
+                isDense: true,
+                labelText: isZh ? '新 API Key（如 1-xxxx...）' : 'New API Key (e.g. 1-xxxx...)',
+                prefixIcon: const Icon(Icons.vpn_key_outlined),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          ],
+          if (isActive) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primaryContainer.withValues(alpha: 0.35),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                isZh
+                    ? '提示：名称与远程故障切换地址保存后立即生效；若更改了局域网地址、端口、TLS 或凭据，点击「保存并重连」或下次重连时生效。'
+                    : 'Note: Name and remote failover address apply immediately; LAN address, port, TLS, or credential changes take effect after reconnecting.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.primary,
+                ),
+              ),
+            ),
+          ],
+          if (_error != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              _error!,
+              style: TextStyle(
+                color: colors.critical,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

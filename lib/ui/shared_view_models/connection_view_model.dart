@@ -35,6 +35,22 @@ class PendingCertificateChallenge {
   final String? expectedFingerprint;
 }
 
+/// Optional credential update action when editing an existing saved server
+/// profile without forcing a full delete-and-readd cycle.
+enum ProfileCredentialEditAction {
+  /// Leave existing keychain password / API key untouched.
+  keep,
+
+  /// Store a new login password in the OS Keychain (clears any saved API key).
+  updatePassword,
+
+  /// Store a new TrueNAS API key in the OS Keychain (clears any saved password).
+  updateApiKey,
+
+  /// Remove all saved secrets for this profile (switch to session-only login).
+  clearCredentials,
+}
+
 /// Manages server profile persistence, mDNS discovery, TOFU TLS challenges,
 /// Demo Sandbox lifecycle, and active session connection state.
 class ConnectionViewModel extends ChangeNotifier {
@@ -725,6 +741,101 @@ class ConnectionViewModel extends ChangeNotifier {
     } finally {
       _reconnectInFlight = false;
     }
+  }
+
+  /// Updates an existing saved TrueNAS server profile (name, LAN/remote host &
+  /// port, TLS, default access mode, username, and optional stored credentials)
+  /// while preserving its `id` and synchronizing the active session if connected.
+  Future<NasServerProfile> updateSavedProfile({
+    required NasServerProfile original,
+    required String name,
+    required String lanHost,
+    required int lanPort,
+    String? remoteHost,
+    int? remotePort,
+    required bool useTls,
+    required bool defaultReadOnly,
+    String? username,
+    ProfileCredentialEditAction credentialAction =
+        ProfileCredentialEditAction.keep,
+    String? newPassword,
+    String? newApiKey,
+  }) async {
+    final cleanName = name.trim().isNotEmpty ? name.trim() : lanHost.trim();
+    final cleanLanHost = lanHost.trim();
+    final cleanRemoteHost = remoteHost?.trim();
+    final hasRemote = cleanRemoteHost != null && cleanRemoteHost.isNotEmpty;
+    final defaultPort = useTls ? 443 : 80;
+    final cleanUser = username?.trim();
+
+    CredentialPersistenceMode nextCredMode = original.credentialMode;
+    var clearApiKeyId = false;
+
+    switch (credentialAction) {
+      case ProfileCredentialEditAction.keep:
+        break;
+      case ProfileCredentialEditAction.updatePassword:
+        final pwd = newPassword ?? '';
+        if (pwd.isEmpty) {
+          throw ArgumentError(
+            'Password cannot be empty when updating saved password.',
+          );
+        }
+        if (vaultService.isUsingVolatileFallback) {
+          throw StateError(
+            'OS Keychain is unavailable; cannot persist password.',
+          );
+        }
+        await vaultService.savePassword(original.id, pwd);
+        await vaultService.deleteApiKey(original.id);
+        nextCredMode = CredentialPersistenceMode.savePasswordInKeychain;
+        clearApiKeyId = true;
+      case ProfileCredentialEditAction.updateApiKey:
+        final key = newApiKey?.trim() ?? '';
+        if (key.isEmpty) {
+          throw ArgumentError(
+            'API key cannot be empty when updating saved API key.',
+          );
+        }
+        if (vaultService.isUsingVolatileFallback) {
+          throw StateError(
+            'OS Keychain is unavailable; cannot persist API key.',
+          );
+        }
+        await vaultService.saveApiKey(original.id, key);
+        await vaultService.deletePassword(original.id);
+        nextCredMode = CredentialPersistenceMode.saveApiKeyInKeychain;
+        clearApiKeyId = true;
+      case ProfileCredentialEditAction.clearCredentials:
+        await vaultService.deleteApiKey(original.id);
+        await vaultService.deletePassword(original.id);
+        nextCredMode = CredentialPersistenceMode.sessionOnly;
+        clearApiKeyId = true;
+    }
+
+    final updated = original.copyWith(
+      name: cleanName,
+      lanHost: cleanLanHost,
+      lanPort: lanPort,
+      remoteHost: hasRemote ? cleanRemoteHost : null,
+      clearRemoteHost: !hasRemote,
+      remotePort: hasRemote ? (remotePort ?? defaultPort) : defaultPort,
+      useTls: useTls,
+      defaultReadOnly: defaultReadOnly,
+      username: cleanUser ?? original.username,
+      clearApiKeyId: clearApiKeyId,
+      credentialMode: nextCredMode,
+    );
+
+    await vaultService.saveProfile(updated);
+    repository.syncActiveProfile(updated);
+    if (_lastAutoReconnectProfile?.id == updated.id) {
+      _lastAutoReconnectProfile = updated;
+      _lastAutoReconnectReadOnly = updated.defaultReadOnly;
+    }
+    await _reloadSavedProfiles();
+    notifyListeners();
+    return updated;
   }
 
   Future<void> deleteSavedProfile(String profileId) async {

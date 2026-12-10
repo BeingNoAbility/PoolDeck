@@ -347,6 +347,17 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                                 child: Text(l10n.onboardingConnectButton),
                               ),
                               IconButton(
+                                key: Key('desktop_edit_saved_${profile.id}'),
+                                tooltip: isZh ? '编辑连接信息' : 'Edit server',
+                                icon: const Icon(Icons.edit_outlined, size: 18),
+                                onPressed: vm.isConnecting
+                                    ? null
+                                    : () => EditServerProfileSheet.show(
+                                          context,
+                                          profile: profile,
+                                        ),
+                              ),
+                              IconButton(
                                 key: Key('desktop_delete_saved_${profile.id}'),
                                 tooltip: isZh ? '删除服务器档案' : 'Delete server',
                                 icon: Icon(

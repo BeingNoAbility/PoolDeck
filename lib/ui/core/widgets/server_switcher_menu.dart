@@ -151,6 +151,17 @@ class ServerSwitcherSheet extends StatelessWidget {
                       endpointType: conn.activeEndpoint!.type,
                       compact: true,
                     ),
+                  if (!active.isDemo)
+                    IconButton(
+                      key: const Key('server_switcher_edit_active_btn'),
+                      visualDensity: VisualDensity.compact,
+                      tooltip: isZh ? '编辑当前服务器连接信息' : 'Edit connection',
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                      onPressed: () => EditServerProfileSheet.show(
+                        context,
+                        profile: active,
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -247,7 +258,24 @@ class ServerSwitcherSheet extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  trailing: const Icon(Icons.chevron_right_rounded, size: 18),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        key: Key('server_switcher_edit_${profile.id}'),
+                        visualDensity: VisualDensity.compact,
+                        tooltip: isZh ? '编辑连接信息' : 'Edit server',
+                        icon: const Icon(Icons.edit_outlined, size: 18),
+                        onPressed: conn.isConnecting
+                            ? null
+                            : () => EditServerProfileSheet.show(
+                                  context,
+                                  profile: profile,
+                                ),
+                      ),
+                      const Icon(Icons.chevron_right_rounded, size: 18),
+                    ],
+                  ),
                   onTap: conn.isConnecting
                       ? null
                       : () => _switchTo(context, conn, dash, profile),

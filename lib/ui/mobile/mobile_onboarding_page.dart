@@ -300,13 +300,45 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
                               children: [
                                 FilledButton.tonal(
                                   key: Key('mobile_connect_saved_${profile.id}'),
+                                  style: FilledButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                    ),
+                                  ),
                                   onPressed: vm.isConnecting
                                       ? null
                                       : () => _connectSaved(vm, profile),
                                   child: Text(isZh ? '连接' : 'Connect'),
                                 ),
                                 IconButton(
+                                  key: Key('mobile_edit_saved_${profile.id}'),
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 34,
+                                    minHeight: 34,
+                                  ),
+                                  padding: EdgeInsets.zero,
+                                  tooltip: isZh ? '编辑连接信息' : 'Edit server',
+                                  icon: const Icon(
+                                    Icons.edit_outlined,
+                                    size: 18,
+                                  ),
+                                  onPressed: vm.isConnecting
+                                      ? null
+                                      : () => EditServerProfileSheet.show(
+                                            context,
+                                            profile: profile,
+                                          ),
+                                ),
+                                IconButton(
                                   key: Key('mobile_delete_saved_${profile.id}'),
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 34,
+                                    minHeight: 34,
+                                  ),
+                                  padding: EdgeInsets.zero,
                                   tooltip:
                                       isZh ? '删除服务器档案' : 'Delete server',
                                   icon: Icon(

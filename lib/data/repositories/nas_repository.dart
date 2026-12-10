@@ -1557,6 +1557,15 @@ class NasRepository {
     return adapter.deleteApp(appName, removeImages: removeImages);
   }
 
+  /// Synchronizes edited profile metadata (name, LAN/remote endpoints, TLS,
+  /// default access mode, credential mode) into the active session when the
+  /// edited profile matches the currently connected server.
+  void syncActiveProfile(NasServerProfile updated) {
+    final active = _session?.profile;
+    if (active == null || active.id != updated.id) return;
+    _session = _session?.copyWith(profile: updated);
+  }
+
   /// Saves a Tailscale MagicDNS / encrypted remote endpoint onto the active
   /// profile so PoolDeck automatically fails over from LAN to Remote outside home.
   Future<NasServerProfile?> updateActiveRemoteEndpoint({
