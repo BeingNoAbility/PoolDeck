@@ -529,8 +529,8 @@ class _ComposeImportAndAdaptSheetState
                       labelText: '${p.serviceName} → :${p.containerPort}',
                       helperText: p.hasConflict
                           ? (isZh
-                              ? '原端口 ${p.hostPort} 与已装应用或 TrueNAS 保留端口冲突，已自动建议空闲端口 ${p.suggestedPort}'
-                              : 'Original port ${p.hostPort} collided with an app or TrueNAS reserved port; suggested free port ${p.suggestedPort}')
+                              ? '原端口 ${p.hostPort} 为特权端口 (<1024) 或与已装应用 / TrueNAS 保留端口冲突，已自动建议空闲端口 ${p.suggestedPort}'
+                              : 'Original port ${p.hostPort} is privileged (<1024) or collided with an app/TrueNAS reserved port; suggested free port ${p.suggestedPort}')
                           : null,
                       border: const OutlineInputBorder(),
                     ),
@@ -626,6 +626,62 @@ class _ComposeImportAndAdaptSheetState
                     ),
                   ),
                 ),
+            ],
+
+            // Unresolved custom env placeholders advisory
+            if (analysis.unresolvedEnvPlaceholders.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                key: const Key('compose_unresolved_vars_notice'),
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: context.semanticColors.attention
+                      .withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      isZh
+                          ? '提示：检测到需手动填写的变量占位符 (${analysis.unresolvedEnvPlaceholders.length} 项)'
+                          : 'Notice: Unresolved placeholder variables (${analysis.unresolvedEnvPlaceholders.length})',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: context.semanticColors.attention,
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      isZh
+                          ? '该模板包含未提供默认值的环境变量：${analysis.unresolvedEnvPlaceholders.join('、')}。TrueNAS 部署时不会自动填充这些值，建议先在下方最终 YAML 中填入实际配置再部署。'
+                          : 'This template references variables without defaults: ${analysis.unresolvedEnvPlaceholders.join(', ')}. TrueNAS will expand them to empty strings unless you fill them in the Final YAML below before deploying.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    if (!_showEditableFinalYaml) ...[
+                      const SizedBox(height: 6),
+                      TextButton.icon(
+                        key: const Key('compose_open_yaml_for_vars_btn'),
+                        style: TextButton.styleFrom(
+                          padding: EdgeInsets.zero,
+                          minimumSize: const Size(0, 28),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () {
+                          _refreshFinalYamlPreview();
+                          setState(() => _showEditableFinalYaml = true);
+                        },
+                        icon: const Icon(Icons.edit_note_rounded, size: 16),
+                        label: Text(
+                          isZh ? '展开最终 YAML 填写变量' : 'Open Final YAML to Fill',
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ],
 
             // Editable final adapted YAML toggle

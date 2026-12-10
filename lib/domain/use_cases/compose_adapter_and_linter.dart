@@ -71,7 +71,7 @@ class ComposeRiskFinding {
         ComposeRiskCode.floatingLatestTag => '提示：镜像使用浮动标签 (:latest)',
         ComposeRiskCode.explicitRootUser => '提示：容器以 root (UID 0) 运行',
         ComposeRiskCode.weakDefaultPassword => '提示：环境变量包含常见弱默认密码',
-        ComposeRiskCode.reservedTrueNasPort => '提示：端口属于 TrueNAS 系统保留端口',
+        ComposeRiskCode.reservedTrueNasPort => '提示：端口为特权端口 (<1024) 或 TrueNAS 保留端口',
       };
     }
     return switch (code) {
@@ -86,7 +86,7 @@ class ComposeRiskFinding {
       ComposeRiskCode.floatingLatestTag => 'Notice: Image uses floating :latest tag',
       ComposeRiskCode.explicitRootUser => 'Notice: Container runs explicitly as root (UID 0)',
       ComposeRiskCode.weakDefaultPassword => 'Notice: Weak default password detected in environment',
-      ComposeRiskCode.reservedTrueNasPort => 'Notice: Host port is reserved by TrueNAS system services',
+      ComposeRiskCode.reservedTrueNasPort => 'Notice: Host port is privileged (<1024) or reserved by TrueNAS',
     };
   }
 
@@ -117,7 +117,7 @@ class ComposeRiskFinding {
         ComposeRiskCode.weakDefaultPassword =>
           '服务「$serviceName」的环境变量$target 使用了常见弱默认密码，部署后请立即修改。',
         ComposeRiskCode.reservedTrueNasPort =>
-          '服务「$serviceName」试图占用 TrueNAS 系统保留端口$target（可能与 WebUI / SSH / SMB 冲突），已为你自动建议避让端口。',
+          '服务「$serviceName」映射了低位特权端口 (<1024) 或 TrueNAS 系统保留端口$target（可能与 WebUI / SSH / SMB 冲突或受限），已为你自动建议高位避让端口。',
       };
     }
     return switch (code) {
@@ -144,7 +144,7 @@ class ComposeRiskFinding {
       ComposeRiskCode.weakDefaultPassword =>
         'Service "$serviceName" defines a weak default password$target. Change it right after launch.',
       ComposeRiskCode.reservedTrueNasPort =>
-        'Service "$serviceName" maps a TrueNAS host-reserved port$target (WebUI/SSH/SMB). An alternative free port has been suggested.',
+        'Service "$serviceName" maps a privileged (<1024) or TrueNAS host-reserved port$target (WebUI/SSH/SMB). An unprivileged free port has been suggested.',
     };
   }
 }
@@ -266,6 +266,7 @@ class ComposeAnalysisResult {
     this.portCandidates = const [],
     this.hasNon568PermissionHint = false,
     this.detectedNon568Details = const [],
+    this.unresolvedEnvPlaceholders = const [],
     this.risks = const [],
     this.casaOsMeta,
   });
@@ -279,6 +280,7 @@ class ComposeAnalysisResult {
   final List<ComposePortCandidate> portCandidates;
   final bool hasNon568PermissionHint;
   final List<String> detectedNon568Details;
+  final List<String> unresolvedEnvPlaceholders;
   final List<ComposeRiskFinding> risks;
   final CasaOsAppMetadata? casaOsMeta;
 
@@ -299,6 +301,7 @@ class AdaptedComposeResult {
     this.sanitizedAppName = '',
     this.adaptedYaml = '',
     this.grantAclMountPaths = const [],
+    this.unresolvedEnvPlaceholders = const [],
     this.risks = const [],
     this.primaryWebPort,
   });
@@ -308,6 +311,7 @@ class AdaptedComposeResult {
   final String sanitizedAppName;
   final String adaptedYaml;
   final List<String> grantAclMountPaths;
+  final List<String> unresolvedEnvPlaceholders;
   final List<ComposeRiskFinding> risks;
   final int? primaryWebPort;
 
@@ -327,6 +331,21 @@ class ComposeAdapterAndLinter {
 
   static final RegExp _validAppNameRegex =
       RegExp(r'^[a-z][a-z0-9-]{0,38}[a-z0-9]$|^[a-z]$');
+
+  /// Matches either an escaped `$$` literal sequence (preserved verbatim for
+  /// container runtime shell expansion) or a Compose variable interpolation
+  /// (`${VAR}`, `${VAR:-default}`, `${VAR:?err}`, or `$VAR`).
+  static final RegExp _composeVarRegex = RegExp(
+    r'\$\$|\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?[-+?])([^}]*))?\}|\$([A-Za-z_][A-Za-z0-9_]*)',
+  );
+
+  static const Set<String> _builtinComposeVars = {
+    'AppID',
+    'APP_ID',
+    'TZ',
+    'PUID',
+    'PGID',
+  };
 
   static const Set<String> _weakPasswords = {
     'admin',
@@ -471,8 +490,10 @@ class ComposeAdapterAndLinter {
     final ports = <ComposePortCandidate>[];
     final risks = <ComposeRiskFinding>[];
     final non568Details = <String>[];
+    final unresolvedVars = <String>{};
     final reservedPorts = <int>{...usedPorts};
     final usedNamedVols = <String>{};
+    final namedVolByResolvedSource = <String, String>{};
 
     // Security check on `include:` paths (flag sensitive OS directories or path traversal).
     for (final incPath in includedPaths) {
@@ -493,6 +514,10 @@ class ComposeAdapterAndLinter {
     for (final entry in services.entries) {
       final svcName = entry.key;
       final svc = entry.value is Map ? _toPlainMap(entry.value as Map) : const <String, dynamic>{};
+
+      // Scan service definition (excluding x-casaos metadata) for unresolved
+      // custom Compose placeholders like `${OPENAI_ACCESS_TOKEN}` or `$API_KEY`.
+      _collectUnresolvedPlaceholders(svc, unresolvedVars);
 
       // --- Rule 4 (Security: privileged, cap_add, host namespaces, security_opt, devices, network_mode, image, user, env) ---
       final rawPriv = svc['privileged'];
@@ -726,10 +751,13 @@ class ComposeAdapterAndLinter {
           }
 
           final isMnt = resolvedSrc.startsWith('/mnt/');
-          final baseVolName = _buildNamedVolumeName(
-            suggestedName,
-            parsed.target,
-            usedNamedVols,
+          final baseVolName = namedVolByResolvedSource.putIfAbsent(
+            resolvedSrc,
+            () => _buildNamedVolumeName(
+              suggestedName,
+              parsed.target,
+              usedNamedVols,
+            ),
           );
           final lowerBoth =
               '${resolvedSrc.toLowerCase()} ${parsed.target.toLowerCase()}';
@@ -759,6 +787,9 @@ class ComposeAdapterAndLinter {
       }
 
       // --- Rule 2 (Ports) ---
+      // Ports < 1024 are privileged on TrueNAS SCALE (and rejected by adapt()'s
+      // 1024..65535 policy); 5353 is reserved for mDNS. Auto-remap all of them
+      // to intuitive unprivileged host ports >= 1024.
       const trueNasReservedPorts = {22, 53, 80, 139, 443, 445, 5353};
       final rawPorts = svc['ports'];
       if (rawPorts is List) {
@@ -766,14 +797,18 @@ class ComposeAdapterAndLinter {
           final parsed = _parsePortItem(rawPorts[i]);
           if (parsed == null || parsed.hostPort == null) continue;
           final hp = parsed.hostPort!;
-          final isSystemReserved = trueNasReservedPorts.contains(hp);
-          final conflict = reservedPorts.contains(hp) || isSystemReserved;
-          final baseSuggestion = isSystemReserved
+          final isPrivilegedOrReserved =
+              hp < 1024 || trueNasReservedPorts.contains(hp);
+          final conflict = reservedPorts.contains(hp) || isPrivilegedOrReserved;
+          final rawSuggestion = isPrivilegedOrReserved
               ? (hp == 80 ? 8080 : (hp == 443 ? 8443 : hp + 8000))
               : hp;
+          final baseSuggestion = rawSuggestion < 1024
+              ? 8080
+              : (rawSuggestion > 65535 ? 18080 : rawSuggestion);
           final suggested =
               conflict ? _nextFreePort(baseSuggestion, reservedPorts) : hp;
-          if (isSystemReserved) {
+          if (isPrivilegedOrReserved) {
             risks.add(
               ComposeRiskFinding(
                 code: ComposeRiskCode.reservedTrueNasPort,
@@ -809,6 +844,7 @@ class ComposeAdapterAndLinter {
       portCandidates: ports,
       hasNon568PermissionHint: non568Details.isNotEmpty,
       detectedNon568Details: non568Details,
+      unresolvedEnvPlaceholders: unresolvedVars.toList(growable: false),
       risks: risks,
       casaOsMeta: casaOsMeta,
     );
@@ -863,11 +899,75 @@ class ComposeAdapterAndLinter {
     final portById = {for (final p in analysis.portCandidates) p.id: p};
     int? primaryWebPort;
 
+    // Detect intra-stack `network_mode: container:<name>` dependencies so we can
+    // safely drop standalone hardcoded `container_name:` (avoiding multi-instance
+    // name collisions on TrueNAS) while scoping referenced sidecar names cleanly.
+    final referencedContainerNames = <String>{};
+    for (final svcVal in services.values) {
+      if (svcVal is! Map) continue;
+      final nm = svcVal['network_mode']?.toString().trim() ?? '';
+      if (nm.toLowerCase().startsWith('container:')) {
+        final target = nm.substring('container:'.length).trim();
+        if (target.isNotEmpty) {
+          referencedContainerNames.add(target);
+        }
+      }
+    }
+    final containerNameRemap = <String, String>{};
+    for (final svcVal in services.values) {
+      if (svcVal is! Map) continue;
+      final rawCn = svcVal['container_name']?.toString().trim() ?? '';
+      if (rawCn.isEmpty) continue;
+      final resolvedCn = _substituteBuiltinVars(
+        rawCn,
+        appId: cleanName,
+        timezone: timezone,
+      );
+      if (referencedContainerNames.contains(rawCn) ||
+          referencedContainerNames.contains(resolvedCn)) {
+        final scoped = (resolvedCn == cleanName ||
+                resolvedCn.startsWith('$cleanName-'))
+            ? resolvedCn
+            : '$cleanName-$resolvedCn';
+        containerNameRemap[rawCn] = scoped;
+        containerNameRemap[resolvedCn] = scoped;
+      }
+    }
+
     // Validate & apply volume choices (Rule 1)
     for (final svcEntry in services.entries) {
       final svcName = svcEntry.key;
       final svc = _toPlainMap(svcEntry.value as Map);
       svc.remove('x-casaos');
+
+      // Strip hardcoded `container_name:` unless another service in this stack
+      // targets it via `network_mode: container:<name>`, in which case scope it
+      // under `$cleanName-` to preserve sidecar wiring without collisions.
+      if (svc.containsKey('container_name')) {
+        final rawCn = svc['container_name']?.toString().trim() ?? '';
+        final resolvedCn = _substituteBuiltinVars(
+          rawCn,
+          appId: cleanName,
+          timezone: timezone,
+        );
+        final remapped =
+            containerNameRemap[rawCn] ?? containerNameRemap[resolvedCn];
+        if (remapped != null) {
+          svc['container_name'] = remapped;
+        } else {
+          svc.remove('container_name');
+        }
+      }
+      if (svc['network_mode'] is String) {
+        final nm = (svc['network_mode'] as String).trim();
+        if (nm.toLowerCase().startsWith('container:')) {
+          final target = nm.substring('container:'.length).trim();
+          final remapped = containerNameRemap[target];
+          if (remapped != null) {
+            svc['network_mode'] = 'container:$remapped';
+          }
+        }
+      }
 
       final rawVols = svc['volumes'];
       if (rawVols is List) {
@@ -876,7 +976,9 @@ class ComposeAdapterAndLinter {
           final id = '$svcName:$i';
           final cand = volById[id];
           if (cand == null) {
-            newVols.add(_substituteInVolumeRaw(rawVols[i], cleanName));
+            newVols.add(
+              _substituteInVolumeRaw(rawVols[i], cleanName, timezone),
+            );
             continue;
           }
           final choice = volumeChoices[id] ??
@@ -952,14 +1054,18 @@ class ComposeAdapterAndLinter {
         svc['ports'] = newPorts;
       }
 
-      // Substitute `$AppID`/`$TZ` in environment and optionally switch to 568:568 (Rule 3)
+      // Always resolve built-in placeholders (`$AppID`, `$TZ`, `$PUID`, `$PGID`)
+      // while preserving escaped `$$` runtime shell variables, and optionally
+      // override explicit non-568 numeric UID/GID to TrueNAS apps (568:568) (Rule 3).
       final rawEnv = svc['environment'];
       if (rawEnv is List) {
         final updatedEnv = <String>[];
         for (final item in rawEnv) {
-          var line = _substituteAppId(item.toString(), cleanName)
-              .replaceAll(r'$TZ', timezone)
-              .replaceAll(r'${TZ}', timezone);
+          var line = _substituteBuiltinVars(
+            item.toString(),
+            appId: cleanName,
+            timezone: timezone,
+          );
           if (convertPermissionsToApps568) {
             if (line.startsWith('PUID=')) line = 'PUID=568';
             if (line.startsWith('PGID=')) line = 'PGID=568';
@@ -971,9 +1077,11 @@ class ComposeAdapterAndLinter {
         final envMap = _toPlainMap(rawEnv);
         for (final k in envMap.keys.toList()) {
           if (envMap[k] is String) {
-            envMap[k] = _substituteAppId(envMap[k] as String, cleanName)
-                .replaceAll(r'$TZ', timezone)
-                .replaceAll(r'${TZ}', timezone);
+            envMap[k] = _substituteBuiltinVars(
+              envMap[k] as String,
+              appId: cleanName,
+              timezone: timezone,
+            );
           }
         }
         if (convertPermissionsToApps568) {
@@ -983,8 +1091,32 @@ class ComposeAdapterAndLinter {
         svc['environment'] = envMap;
       }
 
-      if (convertPermissionsToApps568 && svc.containsKey('user')) {
-        svc['user'] = '568:568';
+      if (svc.containsKey('user')) {
+        if (convertPermissionsToApps568) {
+          svc['user'] = '568:568';
+        } else if (svc['user'] is String) {
+          svc['user'] = _substituteBuiltinVars(
+            svc['user'] as String,
+            appId: cleanName,
+            timezone: timezone,
+          );
+        }
+      }
+
+      for (final field in const [
+        'command',
+        'entrypoint',
+        'labels',
+        'hostname',
+        'working_dir',
+      ]) {
+        if (svc.containsKey(field)) {
+          svc[field] = _substituteBuiltinVarsInValue(
+            svc[field],
+            appId: cleanName,
+            timezone: timezone,
+          );
+        }
       }
 
       services[svcName] = svc;
@@ -1008,6 +1140,7 @@ class ComposeAdapterAndLinter {
       sanitizedAppName: cleanName,
       adaptedYaml: rendered,
       grantAclMountPaths: convertPermissionsToApps568 ? aclPaths : const [],
+      unresolvedEnvPlaceholders: finalAnalysis.unresolvedEnvPlaceholders,
       risks: finalAnalysis.risks,
       primaryWebPort: primaryWebPort,
     );
@@ -1062,8 +1195,29 @@ class ComposeAdapterAndLinter {
 
   static Map<String, dynamic> _toPlainMap(Map raw) {
     final out = <String, dynamic>{};
+    // Apply explicit keys first so they take precedence over YAML 1.1 merge
+    // keys (`<<: *anchor` or `<<: [*a, *b]`), matching Docker Compose semantics.
     for (final entry in raw.entries) {
-      out[entry.key.toString()] = _toPlainValue(entry.value);
+      final key = entry.key.toString();
+      if (key == '<<') continue;
+      out[key] = _toPlainValue(entry.value);
+    }
+    if (raw.containsKey('<<')) {
+      final mergeVal = raw['<<'];
+      void mergeMap(Map m) {
+        final plain = _toPlainMap(m);
+        for (final e in plain.entries) {
+          out.putIfAbsent(e.key, () => e.value);
+        }
+      }
+
+      if (mergeVal is Map) {
+        mergeMap(mergeVal);
+      } else if (mergeVal is List) {
+        for (final item in mergeVal) {
+          if (item is Map) mergeMap(item);
+        }
+      }
     }
     return out;
   }
@@ -1122,12 +1276,22 @@ class ComposeAdapterAndLinter {
     return null;
   }
 
-  static dynamic _substituteInVolumeRaw(dynamic item, String appId) {
-    if (item is String) return _substituteAppId(item, appId);
+  static dynamic _substituteInVolumeRaw(
+    dynamic item,
+    String appId,
+    String timezone,
+  ) {
+    if (item is String) {
+      return _substituteBuiltinVars(item, appId: appId, timezone: timezone);
+    }
     if (item is Map) {
       final m = _toPlainMap(item);
       if (m['source'] is String) {
-        m['source'] = _substituteAppId(m['source'] as String, appId);
+        m['source'] = _substituteBuiltinVars(
+          m['source'] as String,
+          appId: appId,
+          timezone: timezone,
+        );
       }
       return m;
     }
@@ -1170,11 +1334,100 @@ class ComposeAdapterAndLinter {
   }
 
   static String _substituteAppId(String input, String appId) {
-    return input
-        .replaceAll(r'${AppID}', appId)
-        .replaceAll(r'$AppID', appId)
-        .replaceAll(r'${APP_ID}', appId)
-        .replaceAll(r'$APP_ID', appId);
+    if (!input.contains(r'$')) return input;
+    return input.replaceAllMapped(_composeVarRegex, (m) {
+      final full = m.group(0)!;
+      if (full == r'$$') return r'$$';
+      final name = m.group(1) ?? m.group(4);
+      if (name == 'AppID' || name == 'APP_ID') return appId;
+      return full;
+    });
+  }
+
+  static String _substituteBuiltinVars(
+    String input, {
+    required String appId,
+    required String timezone,
+  }) {
+    if (!input.contains(r'$')) return input;
+    return input.replaceAllMapped(_composeVarRegex, (m) {
+      final full = m.group(0)!;
+      if (full == r'$$') return r'$$';
+      final name = m.group(1) ?? m.group(4);
+      if (name == null) return full;
+      return switch (name) {
+        'AppID' || 'APP_ID' => appId,
+        'TZ' => timezone,
+        'PUID' || 'PGID' => '568',
+        _ => full,
+      };
+    });
+  }
+
+  static dynamic _substituteBuiltinVarsInValue(
+    dynamic value, {
+    required String appId,
+    required String timezone,
+  }) {
+    if (value is String) {
+      return _substituteBuiltinVars(value, appId: appId, timezone: timezone);
+    }
+    if (value is List) {
+      return value
+          .map(
+            (e) => _substituteBuiltinVarsInValue(
+              e,
+              appId: appId,
+              timezone: timezone,
+            ),
+          )
+          .toList();
+    }
+    if (value is Map) {
+      final out = <String, dynamic>{};
+      for (final e in value.entries) {
+        out[e.key.toString()] = _substituteBuiltinVarsInValue(
+          e.value,
+          appId: appId,
+          timezone: timezone,
+        );
+      }
+      return out;
+    }
+    return value;
+  }
+
+  static void _collectUnresolvedPlaceholders(
+    dynamic value,
+    Set<String> out,
+  ) {
+    if (value is String) {
+      if (!value.contains(r'$')) return;
+      for (final m in _composeVarRegex.allMatches(value)) {
+        if (m.group(0) == r'$$') continue;
+        final name = m.group(1) ?? m.group(4);
+        if (name == null || _builtinComposeVars.contains(name)) continue;
+        final op = m.group(2);
+        // Docker Compose `${VAR:-default}` / `${VAR-default}` already has a
+        // fallback value and will not silently expand to an unexpected empty string.
+        if (op == ':-' || op == '-') continue;
+        out.add(name);
+      }
+      return;
+    }
+    if (value is List) {
+      for (final item in value) {
+        _collectUnresolvedPlaceholders(item, out);
+      }
+      return;
+    }
+    if (value is Map) {
+      for (final entry in value.entries) {
+        final key = entry.key.toString();
+        if (key == 'x-casaos') continue;
+        _collectUnresolvedPlaceholders(entry.value, out);
+      }
+    }
   }
 
   static bool _isHostBindPath(String source) =>

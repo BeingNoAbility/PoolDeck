@@ -262,6 +262,24 @@ class CatalogCategoryPresenter {
       icon: Icons.admin_panel_settings_rounded,
       color: Color(0xFF0284C7),
     ),
+    'social': CatalogCategoryVisual(
+      zhLabel: '社交与社区',
+      enLabel: 'Social',
+      icon: Icons.groups_rounded,
+      color: Color(0xFFEC4899),
+    ),
+    'others': CatalogCategoryVisual(
+      zhLabel: '其他应用',
+      enLabel: 'Others',
+      icon: Icons.more_horiz_rounded,
+      color: Color(0xFF64748B),
+    ),
+    'other': CatalogCategoryVisual(
+      zhLabel: '其他应用',
+      enLabel: 'Others',
+      icon: Icons.more_horiz_rounded,
+      color: Color(0xFF64748B),
+    ),
   };
 
   static const CatalogCategoryVisual _fallback = CatalogCategoryVisual(

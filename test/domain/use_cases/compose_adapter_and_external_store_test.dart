@@ -5,6 +5,7 @@ import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pooldeck/data/services/apps/external_app_store_service.dart';
 import 'package:pooldeck/domain/use_cases/compose_adapter_and_linter.dart';
+import 'package:pooldeck/ui/core/catalog_category_presenter.dart';
 import 'package:pooldeck/ui/core/zh_plan_localizer.dart';
 
 void main() {
@@ -242,6 +243,219 @@ include:
       final emptyInclude = adapter.analyze('include: []\n');
       expect(emptyInclude.isValidYaml, isFalse);
       expect(emptyInclude.parseError, contains('include:'));
+    });
+
+    test('auto-remaps privileged host ports (<1024) so default adapt() succeeds while rejecting manual <1024 override', () {
+      const lowPortYaml = '''
+services:
+  dns:
+    image: adguard/adguardhome:v0.107.52
+    ports:
+      - "53:53/tcp"
+      - "53:53/udp"
+      - "69:69/udp"
+      - "81:81"
+      - "631:631"
+      - "853:853/tcp"
+''';
+      final analysis = adapter.analyze(lowPortYaml, appNameHint: 'adguard');
+      expect(analysis.isValidYaml, isTrue);
+      expect(analysis.portCandidates.length, 6);
+      for (final p in analysis.portCandidates) {
+        expect(p.hasConflict, isTrue);
+        expect(p.suggestedPort, greaterThanOrEqualTo(1024));
+      }
+      expect(
+        analysis.portCandidates.map((p) => p.suggestedPort).toList(),
+        [8053, 8054, 8069, 8081, 8631, 8853],
+      );
+      expect(
+        analysis.risks
+            .where((r) => r.code == ComposeRiskCode.reservedTrueNasPort)
+            .length,
+        6,
+      );
+
+      final adapted = adapter.adapt(
+        rawYaml: lowPortYaml,
+        appName: 'adguard',
+      );
+      expect(adapted.isValid, isTrue);
+      expect(adapted.adaptedYaml, contains('8069:69/udp'));
+      expect(adapted.adaptedYaml, contains('8081:81'));
+      expect(adapted.adaptedYaml, contains('8631:631'));
+      expect(adapted.adaptedYaml, contains('8853:853/tcp'));
+
+      // Explicit manual override below 1024 remains blocked.
+      final invalidOverride = adapter.adapt(
+        rawYaml: lowPortYaml,
+        appName: 'adguard',
+        portOverrides: {analysis.portCandidates.first.id: 80},
+      );
+      expect(invalidOverride.isValid, isFalse);
+      expect(invalidOverride.errorReason, contains('1024'));
+    });
+
+    test('strips standalone container_name: while scoping intra-stack network_mode: container: sidecars', () {
+      const standaloneYaml = '''
+services:
+  app:
+    image: nginx:1.27-alpine
+    container_name: my_fixed_nginx
+    ports:
+      - "8088:80"
+''';
+      final standaloneAdapted = adapter.adapt(
+        rawYaml: standaloneYaml,
+        appName: 'web-instance-2',
+      );
+      expect(standaloneAdapted.isValid, isTrue);
+      expect(standaloneAdapted.adaptedYaml, isNot(contains('container_name')));
+
+      const sidecarYaml = '''
+services:
+  vpn:
+    image: qmcgaw/gluetun:v3.39
+    container_name: gluetun
+  downloader:
+    image: lscr.io/linuxserver/qbittorrent:5.0.0
+    container_name: qbittorrent
+    network_mode: container:gluetun
+  helper:
+    image: alpine:3.20
+    network_mode: container:external-preexisting
+''';
+      final sidecarAdapted = adapter.adapt(
+        rawYaml: sidecarYaml,
+        appName: 'dl-stack',
+      );
+      expect(sidecarAdapted.isValid, isTrue);
+      expect(sidecarAdapted.adaptedYaml, contains('container_name: dl-stack-gluetun'));
+      expect(
+        sidecarAdapted.adaptedYaml,
+        contains('network_mode: "container:dl-stack-gluetun"'),
+      );
+      // Unreferenced container_name on downloader is removed.
+      expect(sidecarAdapted.adaptedYaml, isNot(contains('container_name: qbittorrent')));
+      // External container reference not declared in this stack stays untouched.
+      expect(
+        sidecarAdapted.adaptedYaml,
+        contains('network_mode: "container:external-preexisting"'),
+      );
+    });
+
+    test('expands YAML merge keys (<<: *anchor) cleanly and reuses shared named volumes across services', () {
+      const mergeKeyYaml = '''
+services:
+  web: &web_base
+    image: example/gramps:1.0
+    container_name: grampsweb
+    ports:
+      - "8081:5000"
+    volumes:
+      - /DATA/AppData/gramps/db:/app/db
+  worker:
+    <<: *web_base
+    container_name: grampsweb-worker
+    ports: []
+    command: celery worker
+''';
+      final analysis = adapter.analyze(mergeKeyYaml, appNameHint: 'gramps');
+      expect(analysis.isValidYaml, isTrue);
+      expect(analysis.volumeCandidates.length, 2);
+      expect(
+        analysis.volumeCandidates[0].suggestedNamedVolume,
+        equals(analysis.volumeCandidates[1].suggestedNamedVolume),
+      );
+
+      final adapted = adapter.adapt(rawYaml: mergeKeyYaml, appName: 'gramps');
+      expect(adapted.isValid, isTrue);
+      expect(adapted.adaptedYaml, isNot(contains('<<:')));
+      expect(adapted.adaptedYaml, isNot(contains('container_name:')));
+      expect(adapted.adaptedYaml, isNot(contains('/DATA/AppData')));
+      expect(adapted.adaptedYaml, contains('gramps_db:/app/db'));
+    });
+
+    test('resolves built-in PUID/PGID/TZ/AppID safely, preserves escaped \$\$ shell vars, and flags custom placeholders', () {
+      const varsYaml = r'''
+services:
+  app:
+    image: example/app:1.0
+    user: "$PUID:$PGID"
+    command:
+      - sh
+      - -c
+      - 'ln -s /usr/share/zoneinfo/$$TZ /etc/localtime && echo $$STATIC_CRON_TOKEN && echo $AppID'
+    environment:
+      - PUID=1000
+      - USER_ID=$PUID
+      - GROUP_ID=${PGID}
+      - TZ=${TZ:-UTC}
+      - OPTIONAL_MODE=${OPTIONAL_MODE:-standard}
+      - OPENAI_API_KEY=$OPENAI_API_KEY
+      - REQUIRED_SECRET=${REQUIRED_SECRET:?must set}
+  worker:
+    image: example/worker:1.0
+    environment:
+      AZURACAST_PUID: $PUID
+      AZURACAST_PGID: $PGID
+      OPENAI_ACCESS_TOKEN: ${OPENAI_ACCESS_TOKEN}
+''';
+      final analysis = adapter.analyze(varsYaml, appNameHint: 'my-ai');
+      expect(analysis.isValidYaml, isTrue);
+      expect(
+        analysis.unresolvedEnvPlaceholders,
+        equals(['OPENAI_API_KEY', 'REQUIRED_SECRET', 'OPENAI_ACCESS_TOKEN']),
+      );
+
+      // Even with convertPermissionsToApps568 == false, literal $PUID/$PGID/$TZ resolve cleanly
+      // while explicit numeric PUID=1000 is respected and escaped $$ vars stay intact.
+      final adaptedKeepExplicit = adapter.adapt(
+        rawYaml: varsYaml,
+        appName: 'my-ai',
+        convertPermissionsToApps568: false,
+        timezone: 'Asia/Shanghai',
+      );
+      expect(adaptedKeepExplicit.isValid, isTrue);
+      expect(adaptedKeepExplicit.adaptedYaml, contains('PUID=1000'));
+      expect(adaptedKeepExplicit.adaptedYaml, contains('USER_ID=568'));
+      expect(adaptedKeepExplicit.adaptedYaml, contains('GROUP_ID=568'));
+      expect(adaptedKeepExplicit.adaptedYaml, contains('TZ=Asia/Shanghai'));
+      expect(adaptedKeepExplicit.adaptedYaml, contains('user: "568:568"'));
+      expect(adaptedKeepExplicit.adaptedYaml, contains('AZURACAST_PUID: "568"'));
+      expect(adaptedKeepExplicit.adaptedYaml, contains('AZURACAST_PGID: "568"'));
+      expect(adaptedKeepExplicit.adaptedYaml, contains('echo my-ai'));
+      expect(adaptedKeepExplicit.adaptedYaml, contains(r'$$TZ'));
+      expect(adaptedKeepExplicit.adaptedYaml, contains(r'$$STATIC_CRON_TOKEN'));
+      expect(adaptedKeepExplicit.adaptedYaml, isNot(contains(r'$PUID')));
+      expect(adaptedKeepExplicit.adaptedYaml, isNot(contains(r'$PGID')));
+      expect(
+        adaptedKeepExplicit.unresolvedEnvPlaceholders,
+        equals(['OPENAI_API_KEY', 'REQUIRED_SECRET', 'OPENAI_ACCESS_TOKEN']),
+      );
+    });
+
+    test('CatalogCategoryPresenter localizes Social and Others categories cleanly in ZH & EN', () {
+      expect(
+        CatalogCategoryPresenter.localizedLabel('Social', isZh: true),
+        '社交与社区',
+      );
+      expect(
+        CatalogCategoryPresenter.localizedLabel('Social', isZh: false),
+        'Social',
+      );
+      expect(
+        CatalogCategoryPresenter.localizedLabel('Others', isZh: true),
+        '其他应用',
+      );
+      expect(
+        CatalogCategoryPresenter.localizedLabel('Other', isZh: true),
+        '其他应用',
+      );
+      expect(
+        CatalogCategoryPresenter.localizedLabel('Others', isZh: false),
+        'Others',
+      );
     });
   });
 

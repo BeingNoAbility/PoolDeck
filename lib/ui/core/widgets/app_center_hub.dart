@@ -911,7 +911,7 @@ class _AppCenterHubState extends State<AppCenterHub> {
                   key: Key(
                     item.isOfficial
                         ? 'market_install_official_${item.official!.name}'
-                        : 'market_install_ext_${item.external!.appKey}',
+                        : 'market_install_ext_${item.external!.sourceId}_${item.external!.appKey}',
                   ),
                   onPressed: (!dockerReady || vm.isReadOnlySession)
                       ? null

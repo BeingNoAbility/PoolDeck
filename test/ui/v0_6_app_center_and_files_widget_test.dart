@@ -296,12 +296,39 @@ x-casaos:
         zipArch.addFile(
           ArchiveFile('Store/Apps/uptime-kuma/docker-compose.yml', sampleYaml.length, sampleYaml),
         );
+        final zipArch2 = Archive();
+        final sampleYaml2 = utf8.encode(r'''
+name: uptime-kuma
+services:
+  uptime-kuma:
+    image: louislam/uptime-kuma:1
+    ports:
+      - "3002:3001"
+    environment:
+      OPENAI_ACCESS_TOKEN: ${OPENAI_ACCESS_TOKEN}
+x-casaos:
+  title:
+    en_us: Uptime Kuma Mirror
+    zh_cn: 网站监控 Kuma (源2)
+  tagline:
+    zh_cn: 同名应用跨源隔离验证
+  category: Social
+''');
+        zipArch2.addFile(
+          ArchiveFile('Store/Apps/uptime-kuma/docker-compose.yml', sampleYaml2.length, sampleYaml2),
+        );
         await tester.runAsync(() async {
           await dashVm.addOrSyncExternalStore(
             id: 'local-zip',
             name: '测试社区源',
             zipUrl: 'https://example.com/test.zip',
             overrideZipBytes: ZipEncoder().encode(zipArch),
+          );
+          await dashVm.addOrSyncExternalStore(
+            id: 'local-zip-2',
+            name: '测试社区源二',
+            zipUrl: 'https://example.com/test2.zip',
+            overrideZipBytes: ZipEncoder().encode(zipArch2),
           );
         });
         await tester.tap(find.byKey(const Key('app_center_tab_marketplace')));
@@ -311,7 +338,43 @@ x-casaos:
           'Kuma',
         );
         await tester.pumpAndSettle();
-        expect(find.byKey(const Key('market_install_ext_uptime-kuma')), findsOneWidget);
+        expect(
+          find.byKey(const Key('market_install_ext_local-zip_uptime-kuma')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('market_install_ext_local-zip-2_uptime-kuma')),
+          findsOneWidget,
+        );
+        // Verify Social category renders in Chinese, and opening the second card
+        // surfaces the unresolved placeholder banner + one-tap YAML editor button.
+        expect(find.textContaining('社交与社区'), findsWidgets);
+        await tester.tap(
+          find.byKey(const Key('market_install_ext_local-zip-2_uptime-kuma')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('compose_unresolved_vars_notice')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('compose_unresolved_vars_notice')),
+            matching: find.textContaining('OPENAI_ACCESS_TOKEN'),
+          ),
+          findsOneWidget,
+        );
+        final openYamlBtn =
+            find.byKey(const Key('compose_open_yaml_for_vars_btn'));
+        await tester.ensureVisible(openYamlBtn);
+        await tester.tap(openYamlBtn);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('compose_final_yaml_preview')),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('取消').last);
+        await tester.pumpAndSettle();
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(seconds: 5));
