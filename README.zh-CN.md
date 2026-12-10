@@ -12,6 +12,7 @@
 [![TrueNAS 25.04+ / 25.10](https://img.shields.io/badge/TrueNAS-25.04%2B%20%2F%2026.x--28.x-0D9488.svg)](https://www.truenas.com/)
 [![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Android-1E293B.svg)](https://github.com/BeingNoAbility/PoolDeck/releases)
 [![CI](https://github.com/BeingNoAbility/PoolDeck/actions/workflows/ci.yml/badge.svg)](https://github.com/BeingNoAbility/PoolDeck/actions/workflows/ci.yml)
+[![赞助支持](https://img.shields.io/badge/%E8%B5%9E%E5%8A%A9%E6%94%AF%E6%8C%81-%E7%88%B1%E5%8F%91%E7%94%B5-946CE6.svg?logo=githubsponsors&logoColor=white)](https://afdian.com/a/BeingNoAbility)
 
 <br />
 
@@ -151,6 +152,12 @@ flutter run -d linux   # 或 windows / macos / android
 ```
 
 Android 正式发布签名配置请参见 [docs/RELEASE_SIGNING.md](docs/RELEASE_SIGNING.md)。
+
+---
+
+## 赞助支持
+
+PoolDeck 永久开源免费，无广告、无遥测、无云端绑定。如果这个项目帮你更轻松地管理 TrueNAS，欢迎通过 [爱发电](https://afdian.com/a/BeingNoAbility) 或页面顶部的 GitHub **Sponsor** 按钮请作者喝杯咖啡，支持项目持续维护与适配新版 TrueNAS。
 
 ---
 

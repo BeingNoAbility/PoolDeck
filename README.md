@@ -12,6 +12,7 @@
 [![TrueNAS 25.04+ / 25.10](https://img.shields.io/badge/TrueNAS-25.04%2B%20%2F%2026.x--28.x-0D9488.svg)](https://www.truenas.com/)
 [![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Android-1E293B.svg)](https://github.com/BeingNoAbility/PoolDeck/releases)
 [![CI](https://github.com/BeingNoAbility/PoolDeck/actions/workflows/ci.yml/badge.svg)](https://github.com/BeingNoAbility/PoolDeck/actions/workflows/ci.yml)
+[![Sponsor](https://img.shields.io/badge/Sponsor-Afdian-946CE6.svg?logo=githubsponsors&logoColor=white)](https://afdian.com/a/BeingNoAbility)
 
 <br />
 
@@ -149,6 +150,12 @@ flutter run -d linux   # or windows / macos / android
 ```
 
 For production Android release signing configuration, see [docs/RELEASE_SIGNING.md](docs/RELEASE_SIGNING.md).
+
+---
+
+## Support the Project
+
+PoolDeck is free, open-source, and has zero telemetry, ads, or paid paywalls. If PoolDeck saves you time managing your TrueNAS server, you can support ongoing development on [Afdian](https://afdian.com/a/BeingNoAbility) or via the GitHub **Sponsor** button.
 
 ---
 
