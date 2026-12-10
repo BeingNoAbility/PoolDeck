@@ -266,7 +266,7 @@ void main() {
     expect(find.byKey(const Key('system_pulse_net_strip')), findsOneWidget);
 
     // 2. Navigate to Spaces -> verify top-aligned master-detail Row and open Read-Only File Browser!
-    await tester.tap(find.text('共享空间'));
+    await tester.tap(find.byKey(const Key('desktop_nav_item_2')));
     await tester.pumpAndSettle();
 
     final browseBtn = find.byKey(const Key('space_browse_files_btn'));
@@ -304,12 +304,16 @@ void main() {
     await tester.tap(find.text('关闭'));
     await tester.pumpAndSettle();
 
-    // 3. Open Settings -> Saved Servers & TOFU Certificates Manager + Power Controls
-    await tester.tap(find.text('设置'));
+    // 3. System Management -> Security & Basics hosts Power Controls; Preferences stays 100% pure client settings!
+    await tester.tap(find.byKey(const Key('desktop_nav_item_4')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('安全与基础'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('device_reboot_nas_btn')), findsOneWidget);
     expect(find.byKey(const Key('device_shutdown_nas_btn')), findsOneWidget);
 
+    await tester.tap(find.byKey(const Key('desktop_nav_item_5')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('open_servers_tofu_manager_btn')));
     await _pumpUntil(
       tester,
@@ -389,10 +393,12 @@ void main() {
       () => find.byKey(const Key('system_pulse_card')).evaluate().isNotEmpty,
     );
 
-    await tester.tap(find.text('设备'));
+    await tester.tap(find.text('管理'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('mobile_readonly_lock_switch')));
     expect(find.byKey(const Key('mobile_readonly_lock_switch')), findsOneWidget);
 
+    await tester.ensureVisible(find.byKey(const Key('mobile_open_config_vault_btn')));
     await tester.tap(find.byKey(const Key('mobile_open_config_vault_btn')));
     await tester.pumpAndSettle();
     expect(
@@ -402,6 +408,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('mobile_config_vault_back_btn')));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('mobile_readonly_lock_switch')));
     expect(find.byKey(const Key('mobile_readonly_lock_switch')), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());

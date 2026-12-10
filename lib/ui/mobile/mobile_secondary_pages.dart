@@ -18,6 +18,8 @@ import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/space_file_browser_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
+import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
 import 'package:pooldeck/ui/ops/dataset_edit_and_unlock_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
@@ -1194,6 +1196,12 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
     );
     }
 
+    final sharingVm = Provider.of<SharingAndPoolViewModel?>(context);
+    final isPro = prefs.isProMode;
+    final hasNfs = sharingVm?.nfsShares.isNotEmpty ?? false;
+    final showTreeChip = isPro || _activeTab == 'tree';
+    final showNfsChip = isPro || hasNfs || _activeTab == 'nfs';
+
     return Column(
       children: [
         if (hasSharingPoolVm)
@@ -1209,28 +1217,42 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
                   ChoiceChip(
                     key: const Key('mobile_spaces_tab_smb'),
                     visualDensity: VisualDensity.compact,
-                    label: Text(l10n.spacesTabSmb),
+                    label: Text(
+                      isPro
+                          ? l10n.spacesTabSmb
+                          : (isZh ? '共享文件夹' : 'Shared Folders'),
+                    ),
                     selected: _activeTab == 'smb',
                     onSelected: (_) => setState(() => _activeTab = 'smb'),
                   ),
-                  ChoiceChip(
-                    key: const Key('mobile_spaces_tab_tree'),
-                    visualDensity: VisualDensity.compact,
-                    label: Text(l10n.spacesTabTree),
-                    selected: _activeTab == 'tree',
-                    onSelected: (_) => setState(() => _activeTab = 'tree'),
-                  ),
-                  ChoiceChip(
-                    key: const Key('mobile_spaces_tab_nfs'),
-                    visualDensity: VisualDensity.compact,
-                    label: Text(l10n.spacesTabNfs),
-                    selected: _activeTab == 'nfs',
-                    onSelected: (_) => setState(() => _activeTab = 'nfs'),
-                  ),
+                  if (showTreeChip)
+                    ChoiceChip(
+                      key: const Key('mobile_spaces_tab_tree'),
+                      visualDensity: VisualDensity.compact,
+                      label: Text(l10n.spacesTabTree),
+                      selected: _activeTab == 'tree',
+                      onSelected: (_) => setState(() => _activeTab = 'tree'),
+                    ),
+                  if (showNfsChip)
+                    ChoiceChip(
+                      key: const Key('mobile_spaces_tab_nfs'),
+                      visualDensity: VisualDensity.compact,
+                      label: Text(
+                        isPro
+                            ? l10n.spacesTabNfs
+                            : 'NFS (${sharingVm?.nfsShares.length ?? 0})',
+                      ),
+                      selected: _activeTab == 'nfs',
+                      onSelected: (_) => setState(() => _activeTab = 'nfs'),
+                    ),
                   ChoiceChip(
                     key: const Key('mobile_spaces_tab_accounts'),
                     visualDensity: VisualDensity.compact,
-                    label: Text(l10n.spacesTabAccounts),
+                    label: Text(
+                      isPro
+                          ? l10n.spacesTabAccounts
+                          : (isZh ? '家庭成员' : 'Family'),
+                    ),
                     selected: _activeTab == 'accounts',
                     onSelected: (_) => setState(() => _activeTab = 'accounts'),
                   ),
@@ -1261,51 +1283,90 @@ class MobileAppsPage extends StatelessWidget {
 class MobileDevicePage extends StatelessWidget {
   const MobileDevicePage({super.key});
 
+  Widget _sectionHeader(BuildContext context, String text) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 14, 4, 6),
+      child: Text(
+        text,
+        style: theme.textTheme.labelMedium?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.3,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final prefs = context.watch<AppPreferencesViewModel>();
+    final isPro = prefs.isProMode;
     final conn = context.watch<ConnectionViewModel>();
     final dash = context.watch<DashboardViewModel>();
 
     return ListView(
       scrollCacheExtent: const ScrollCacheExtent.pixels(600),
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
       children: [
-        PoolDeckHoverCard(
-          child: ListTile(
-            key: const Key('mobile_open_config_vault_btn'),
-            leading: SquircleIconBadge(
-              icon: Icons.archive_rounded,
-              color: Theme.of(context).colorScheme.primary,
-              size: 38,
-            ),
-            title: Text(
-              l10n.navConfigVault,
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-            subtitle: Text(l10n.configVaultBackupCardTitle),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => context.push('/device/config-vault'),
-          ),
+        // ── Section 1: Everyday NAS Management (Simple + Pro) ──
+        _sectionHeader(
+          context,
+          isZh ? 'NAS 日常管理' : 'Everyday NAS Management',
         ),
-        const SizedBox(height: 12),
         Card(
-          key: const Key('mobile_system_ops_launcher_card'),
+          key: const Key('mobile_everyday_mgmt_card'),
           child: Column(
             children: [
+              ListTile(
+                key: const Key('mobile_open_protection_hub_btn'),
+                dense: true,
+                leading: SquircleIconBadge(
+                  icon: Icons.verified_user_rounded,
+                  color: context.semanticColors.healthy,
+                  size: 34,
+                ),
+                title: Text(
+                  isPro
+                      ? l10n.storageTabProtection
+                      : (isZh ? '备份与同步' : 'Backup & Sync'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  isPro
+                      ? (isZh
+                          ? '定期快照、云同步、Restic 加密备份、ZFS 复制与 Rsync'
+                          : 'Snapshots, Cloud Sync, Restic, ZFS Replication & Rsync')
+                      : (isZh
+                          ? '本地防误删快照与网盘云端加密备份'
+                          : 'Local snapshots & encrypted cloud backup'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => context.push('/device/protection'),
+              ),
+              const Divider(height: 1),
               ListTile(
                 key: const Key('mobile_ops_notifications_btn'),
                 dense: true,
                 leading: const Icon(Icons.notifications_active_outlined),
                 title: Text(
-                  l10n.opsTabNotifications,
+                  isPro
+                      ? l10n.opsTabNotifications
+                      : (isZh ? '通知与 UPS 保护' : 'Alerts & UPS'),
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 subtitle: Text(
-                  Localizations.localeOf(context).languageCode == 'zh'
-                      ? 'SMTP 邮箱预设、告警通道（邮件/Telegram）与静音策略'
-                      : 'SMTP email presets, alert channels & muting rules',
+                  isPro
+                      ? (isZh
+                          ? 'SMTP 邮箱预设、告警通道（邮件/Telegram）与静音策略'
+                          : 'SMTP email presets, alert channels & muting rules')
+                      : (isZh
+                          ? '一键邮件故障提醒与 UPS 停电自动安全关机'
+                          : '1-step email alerts & USB UPS auto-shutdown'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1314,22 +1375,24 @@ class MobileDevicePage extends StatelessWidget {
               ),
               const Divider(height: 1),
               ListTile(
-                key: const Key('mobile_ops_services_btn'),
+                key: const Key('mobile_open_config_vault_btn'),
                 dense: true,
-                leading: const Icon(Icons.miscellaneous_services_outlined),
+                leading: const Icon(Icons.shield_outlined),
                 title: Text(
-                  l10n.opsTabServices,
+                  isPro
+                      ? l10n.navConfigVault
+                      : (isZh ? '系统体检与配置备份' : 'Security Audit & Config Backup'),
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 subtitle: Text(
-                  Localizations.localeOf(context).languageCode == 'zh'
-                      ? 'SMB / SSH / UPS / NFS / FTP 启停、自启与核心配置'
-                      : 'Start/stop, autostart & configure SMB / SSH / UPS / NFS / FTP',
+                  isZh
+                      ? '21 项安全体检评分、系统配置备份恢复（不含照片文件）'
+                      : '21-check security audit & OS config backup/restore',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => context.push('/device/ops/services'),
+                onTap: () => context.push('/device/config-vault'),
               ),
               const Divider(height: 1),
               ListTile(
@@ -1337,138 +1400,184 @@ class MobileDevicePage extends StatelessWidget {
                 dense: true,
                 leading: const Icon(Icons.verified_user_outlined),
                 title: Text(
-                  l10n.opsTabSecurity,
+                  isPro
+                      ? l10n.opsTabSecurity
+                      : (isZh ? '安全与基础设置' : 'Security & Basics'),
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 subtitle: Text(
-                  Localizations.localeOf(context).languageCode == 'zh'
-                      ? '2FA 动态口令离线二维码绑定与防锁死验证'
-                      : '2FA TOTP offline QR setup & anti-lockout verification',
+                  isPro
+                      ? (isZh
+                          ? '2FA 动态口令二维码绑定、WebUI TLS 证书与 ACME'
+                          : '2FA TOTP QR setup, TLS certificates & ACME')
+                      : (isZh
+                          ? '双重验证登录、连接加密证书、时区与强制 HTTPS'
+                          : '2FA login, TLS certificate, timezone & HTTPS'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => context.push('/device/ops/security'),
               ),
-              const Divider(height: 1),
-              ListTile(
-                key: const Key('mobile_ops_general_btn'),
-                dense: true,
-                leading: const Icon(Icons.tune_rounded),
-                title: Text(
-                  l10n.opsTabGeneral,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: Text(
-                  Localizations.localeOf(context).languageCode == 'zh'
-                      ? '时区、强制 HTTPS 跳转、NTP 校时与 API 密钥管理'
-                      : 'Timezone, Force HTTPS redirect, NTP & API keys',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => context.push('/device/ops/general'),
-              ),
-              const Divider(height: 1),
-              ListTile(
-                key: const Key('mobile_ops_network_btn'),
-                dense: true,
-                leading: const Icon(Icons.lan_outlined),
-                title: Text(
-                  l10n.opsTabNetwork,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: Text(
-                  Localizations.localeOf(context).languageCode == 'zh'
-                      ? '静态 IP / DNS / 虚拟机网桥 br0 与 60 秒防失联回滚'
-                      : 'Static IP, DNS, VM bridge br0 & 60s anti-lockout rollback',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => context.push('/device/ops/network'),
-              ),
-              const Divider(height: 1),
-              ListTile(
-                key: const Key('mobile_ops_automation_btn'),
-                dense: true,
-                leading: const Icon(Icons.schedule_rounded),
-                title: Text(
-                  l10n.opsTabAutomation,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: Text(
-                  Localizations.localeOf(context).languageCode == 'zh'
-                      ? '定时任务 Cron、开关机脚本与系统启动环境回滚'
-                      : 'Cron jobs, Init/Shutdown scripts & Boot Environments',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => context.push('/device/ops/automation'),
-              ),
             ],
           ),
         ),
-        const SizedBox(height: 12),
-        Card(
-          key: const Key('mobile_protection_and_pool_card'),
-          child: Column(
-            children: [
-              ListTile(
-                key: const Key('mobile_open_protection_hub_btn'),
-                leading: SquircleIconBadge(
-                  icon: Icons.verified_user_rounded,
-                  color: context.semanticColors.healthy,
-                  size: 36,
-                ),
-                title: Text(
-                  l10n.storageTabProtection,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: Text(
-                  Localizations.localeOf(context).languageCode == 'zh'
-                      ? '定期快照、云同步、Restic 加密备份、ZFS 复制与 Rsync'
-                      : 'Snapshots, Cloud Sync, Restic Backup, ZFS Replication & Rsync',
-                ),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => context.push('/device/protection'),
-              ),
-              if (Provider.of<SharingAndPoolViewModel?>(context, listen: false) !=
-                  null) ...[
-                const Divider(height: 1),
+
+        // ── Section 2: Pro Operations (Pro Mode Only; Simple Mode shows compact signpost) ──
+        if (isPro) ...[
+          _sectionHeader(
+            context,
+            isZh ? '高阶系统运维（专业模式）' : 'Pro System Operations',
+          ),
+          Card(
+            key: const Key('mobile_system_ops_launcher_card'),
+            child: Column(
+              children: [
                 ListTile(
-                  key: const Key('mobile_import_pool_btn'),
-                  leading: const Icon(Icons.drive_folder_upload_rounded),
+                  key: const Key('mobile_ops_services_btn'),
+                  dense: true,
+                  leading: const Icon(Icons.miscellaneous_services_outlined),
                   title: Text(
-                    Localizations.localeOf(context).languageCode == 'zh'
-                        ? '导入已有 ZFS 存储池'
-                        : 'Import Existing ZFS Pool',
+                    l10n.opsTabServices,
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                   subtitle: Text(
-                    Localizations.localeOf(context).languageCode == 'zh'
-                        ? '扫描离线盘位中的存量 ZFS 池并安全上线'
-                        : 'Scan attached drives for importable ZFS pools',
+                    isZh
+                        ? 'SMB / SSH / UPS / NFS / FTP 启停、自启与核心配置'
+                        : 'Start/stop, autostart & configure SMB / SSH / UPS / NFS / FTP',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                   trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => PoolImportWizardSheet.show(context),
+                  onTap: () => context.push('/device/ops/services'),
                 ),
+                const Divider(height: 1),
+                ListTile(
+                  key: const Key('mobile_ops_network_btn'),
+                  dense: true,
+                  leading: const Icon(Icons.lan_outlined),
+                  title: Text(
+                    l10n.opsTabNetwork,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    isZh
+                        ? '静态 IP / DNS / 虚拟机网桥 br0 与 60 秒防失联回滚'
+                        : 'Static IP, DNS, VM bridge br0 & 60s anti-lockout rollback',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => context.push('/device/ops/network'),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  key: const Key('mobile_ops_automation_btn'),
+                  dense: true,
+                  leading: const Icon(Icons.schedule_rounded),
+                  title: Text(
+                    l10n.opsTabAutomation,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    isZh
+                        ? '定时任务 Cron、开关机脚本与系统启动环境回滚'
+                        : 'Cron jobs, Init/Shutdown scripts & Boot Environments',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => context.push('/device/ops/automation'),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  key: const Key('mobile_ops_general_btn'),
+                  dense: true,
+                  leading: const Icon(Icons.tune_rounded),
+                  title: Text(
+                    l10n.opsTabGeneral,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    isZh
+                        ? '时区、强制 HTTPS 跳转、NTP 校时与 API 密钥管理'
+                        : 'Timezone, Force HTTPS redirect, NTP & API keys',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => context.push('/device/ops/general'),
+                ),
+                if (Provider.of<SharingAndPoolViewModel?>(
+                      context,
+                      listen: false,
+                    ) !=
+                    null) ...[
+                  const Divider(height: 1),
+                  ListTile(
+                    key: const Key('mobile_import_pool_btn'),
+                    dense: true,
+                    leading: const Icon(Icons.drive_folder_upload_rounded),
+                    title: Text(
+                      isZh ? '导入已有 ZFS 存储池' : 'Import Existing ZFS Pool',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      isZh
+                          ? '扫描离线盘位中的存量 ZFS 池并安全上线'
+                          : 'Scan attached drives for importable ZFS pools',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => PoolImportWizardSheet.show(context),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
+          if (dash.snapshot != null) ...[
+            const SizedBox(height: 12),
+            const ApiCompatibilityMatrixCard(),
+          ],
+        ] else
+          const ProModeSignpostBanner(
+            signpostId: 'mobile_ops_pro',
+            margin: EdgeInsets.only(top: 12),
+            messageZh: '需要管理系统服务 (SSH/NFS)、静态 IP/网桥、定时脚本、启动环境回滚或导入旧存储池？',
+            messageEn: 'Need System Services, Static IP/Bridge, Cron/Boot Envs, or Pool Import?',
+          ),
+
+        // ── Section 3: Client App Preferences & Connection ──
+        _sectionHeader(
+          context,
+          isZh ? '客户端偏好与连接' : 'App Preferences & Connection',
         ),
-        const SizedBox(height: 12),
         Card(
           child: Column(
             children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      isZh ? '界面工作模式' : 'Workspace Mode',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                    ),
+                    const SizedBox(height: 8),
+                    const WorkspaceModeSwitcher(compact: true),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
               if (conn.accessMode != SessionAccessMode.serverReadOnly) ...[
                 SwitchListTile(
                   key: const Key('mobile_readonly_lock_switch'),
                   title: Text(
-                    Localizations.localeOf(context).languageCode == 'zh'
-                        ? '只读安全保护锁'
-                        : 'Read-Only Safety Lock',
+                    isZh ? '只读安全保护锁' : 'Read-Only Safety Lock',
                   ),
                   subtitle: Text(
                     conn.isReadOnlySession
@@ -1483,8 +1592,6 @@ class MobileDevicePage extends StatelessWidget {
                     }
                     if (await conn.vaultService.isBiometricLockEnabled()) {
                       if (!context.mounted) return;
-                      final isZh =
-                          Localizations.localeOf(context).languageCode == 'zh';
                       final ok = await conn.vaultService.authenticateBiometric(
                         isZh
                             ? '请验证身份以解锁 TrueNAS 完整管理权限'
@@ -1497,13 +1604,6 @@ class MobileDevicePage extends StatelessWidget {
                 ),
                 const Divider(height: 1),
               ],
-              SwitchListTile(
-                title: Text(l10n.transparencyToggleLabel),
-                subtitle: Text(l10n.transparencyToggleHint),
-                value: prefs.showTechnicalDetails,
-                onChanged: prefs.setShowTechnicalDetails,
-              ),
-              const Divider(height: 1),
               ListTile(
                 key: const Key('settings_refresh_preset_tile'),
                 title: Text(

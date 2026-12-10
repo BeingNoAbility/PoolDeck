@@ -3,11 +3,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/system_ops_dtos.dart';
 import 'package:pooldeck/domain/security/totp_verifier.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/qr_code_widget.dart';
+import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/ops/tls_certificates_and_acme_card.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
 
@@ -175,7 +179,10 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
   Widget build(BuildContext context) {
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.watch<SystemOpsViewModel>();
+    final dash = Provider.of<DashboardViewModel?>(context);
+    final conn = Provider.of<ConnectionViewModel?>(context);
     final prefs = context.watch<AppPreferencesViewModel>();
+    final isPro = prefs.isProMode;
     final colors = context.semanticColors;
     final theme = Theme.of(context);
 
@@ -548,6 +555,125 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
         ),
         const SizedBox(height: 16),
         const TlsCertificatesAndAcmeCard(),
+        if (!isPro) ...[
+          const SizedBox(height: 16),
+          Card(
+            key: const Key('simple_basics_and_power_card'),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.settings_power_rounded,
+                        color: theme.colorScheme.primary,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          isZh ? '系统基础状态与主机电源' : 'System Basics & Host Power',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      Chip(
+                        avatar: const Icon(Icons.public_rounded, size: 15),
+                        label: Text(
+                          isZh
+                              ? '时区：${vm.generalConfig.timezone.isEmpty ? "自动" : vm.generalConfig.timezone}'
+                              : 'Timezone: ${vm.generalConfig.timezone.isEmpty ? "Auto" : vm.generalConfig.timezone}',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                      Chip(
+                        avatar: Icon(
+                          vm.generalConfig.uiHttpsRedirect
+                              ? Icons.lock_rounded
+                              : Icons.lock_open_rounded,
+                          size: 15,
+                          color: vm.generalConfig.uiHttpsRedirect
+                              ? colors.healthy
+                              : colors.attention,
+                        ),
+                        label: Text(
+                          vm.generalConfig.uiHttpsRedirect
+                              ? (isZh ? '强制 HTTPS 已开启' : 'Force HTTPS ON')
+                              : (isZh ? '未强制 HTTPS' : 'HTTP Allowed'),
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                      if (conn?.activeProfile != null)
+                        Chip(
+                          avatar: const Icon(Icons.lan_outlined, size: 15),
+                          label: Text(
+                            conn!.activeProfile!.lanDisplayAddress,
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                        ),
+                    ],
+                  ),
+                  if (dash?.snapshot != null) ...[
+                    const Divider(height: 22),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      children: [
+                        OutlinedButton.icon(
+                          key: const Key('device_reboot_nas_btn'),
+                          onPressed: dash!.isReadOnlySession
+                              ? null
+                              : () => runSystemPowerFlow(
+                                    context,
+                                    dash,
+                                    isShutdown: false,
+                                    showTech: prefs.showTechnicalDetails,
+                                  ),
+                          icon: const Icon(Icons.restart_alt_rounded, size: 17),
+                          label: Text(isZh ? '重启 NAS' : 'Reboot NAS'),
+                        ),
+                        OutlinedButton.icon(
+                          key: const Key('device_shutdown_nas_btn'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: colors.critical,
+                          ),
+                          onPressed: dash.isReadOnlySession
+                              ? null
+                              : () => runSystemPowerFlow(
+                                    context,
+                                    dash,
+                                    isShutdown: true,
+                                    showTech: prefs.showTechnicalDetails,
+                                  ),
+                          icon: const Icon(
+                            Icons.power_settings_new_rounded,
+                            size: 17,
+                          ),
+                          label: Text(isZh ? '安全关机' : 'Shut Down NAS'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          const ProModeSignpostBanner(
+            signpostId: 'security_pro',
+            messageZh: '需要配置 ACME DNS 自动续签、修改静态 IP/网桥、NTP 服务器、API 密钥或启动环境回滚？',
+            messageEn: 'Need ACME DNS-01, Static IP/Bridge, NTP, API Keys, or Boot Environments?',
+          ),
+        ],
         ],
       ),
     );

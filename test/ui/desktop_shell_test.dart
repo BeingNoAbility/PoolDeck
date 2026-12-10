@@ -61,8 +61,8 @@ void main() {
     expect(find.text('pro-vault'), findsOneWidget);
     expect(find.text('Read-Only Protected'), findsWidgets);
 
-    // Toggle Progressive Disclosure ("Show Technical Details")
-    await tester.tap(find.text('Show Technical Details'));
+    // Toggle Workspace Mode ("Simple" -> "Pro")
+    await tester.tap(find.byKey(const Key('workspace_mode_pro')));
     await tester.pumpAndSettle();
     expect(find.textContaining('ZFS Storage Pool'), findsWidgets);
 

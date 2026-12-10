@@ -564,6 +564,8 @@ void main() {
       await _pumpUntilFound(tester, find.byKey(const Key('desktop_demo_connect_btn')));
       await tester.tap(find.byKey(const Key('desktop_demo_connect_btn')));
       await _pumpUntilFound(tester, find.byKey(const Key('desktop_sidebar')));
+      await tester.tap(find.byKey(const Key('workspace_mode_pro')));
+      await _pumpBrief(tester, ticks: 4);
 
       // 1. Navigate to Apps -> VMs tab
       await tester.tap(find.byKey(const Key('desktop_nav_item_3')));
@@ -583,8 +585,8 @@ void main() {
       await _confirmDryRunDialog(tester);
       await _pumpUntilFound(tester, find.text('OpenWrt-Gateway'));
 
-      // 2. Navigate to System Ops -> Network tab -> br0 Wizard -> 60s Check-in!
-      await tester.tap(find.byKey(const Key('desktop_nav_item_5')));
+      // 2. Navigate to System Management (index 4) -> Network tab -> br0 Wizard -> 60s Check-in!
+      await tester.tap(find.byKey(const Key('desktop_nav_item_4')));
       await _pumpUntilFound(tester, find.byKey(const Key('system_ops_tab_selector')));
       await tester.tap(find.text('网络管理'));
       await _pumpUntilFound(tester, find.byKey(const Key('network_ops_view')));
@@ -616,8 +618,8 @@ void main() {
       expect(find.byKey(const Key('auto_boot_card')), findsOneWidget);
       expect(find.byKey(const Key('boot_scrub_btn')), findsOneWidget);
 
-      // 4. Config Vault -> Download backup & verify Restore button present
-      await tester.tap(find.byKey(const Key('desktop_nav_item_4')));
+      // 4. Audit & Config Vault tab -> Download backup & verify Restore button present
+      await tester.tap(find.text('体检与配置库'));
       await _pumpUntilFound(tester, find.byKey(const Key('config_restore_from_file_btn')));
       await tester.tap(find.byKey(const Key('config_download_backup_btn')));
       await _pumpUntilFound(tester, find.byKey(const Key('config_vault_status_banner')));
@@ -659,6 +661,10 @@ void main() {
       await _pumpUntilFound(tester, find.byType(NavigationBar));
       await _pumpBrief(tester, ticks: 12);
 
+      // Enable Pro Mode to exercise VMs + Network + Automation routes on Mobile
+      await tester.tap(find.byKey(const Key('mobile_workspace_mode_toggle')));
+      await _pumpBrief(tester, ticks: 4);
+
       // Apps -> VMs tab
       await tester.tap(find.byIcon(Icons.cloud_outlined));
       await _pumpUntilFound(tester, find.byKey(const Key('app_center_tab_vms')));
@@ -668,13 +674,13 @@ void main() {
       await _pumpUntilFound(tester, find.byKey(const Key('virtual_machines_view')));
       expect(find.text('HomeAssistantOS'), findsOneWidget);
 
-      // Device -> Network & Automation routes
+      // Manage -> Pro Ops -> Network & Automation routes
       await tester.tap(find.byIcon(Icons.memory_outlined));
       await _pumpUntilFound(tester, find.byKey(const Key('mobile_system_ops_launcher_card')));
 
       // Scroll to Network tile and open
-      await tester.drag(find.byType(ListView).first, const Offset(0, -240));
-      await _pumpBrief(tester, ticks: 6);
+      await tester.ensureVisible(find.byKey(const Key('mobile_ops_network_btn')));
+      await _pumpBrief(tester, ticks: 4);
       await tester.tap(find.byKey(const Key('mobile_ops_network_btn')));
       await _pumpUntilFound(tester, find.byKey(const Key('network_ops_view')));
       await tester.tap(find.byKey(const Key('mobile_ops_network_back_btn')));

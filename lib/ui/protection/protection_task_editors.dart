@@ -805,31 +805,100 @@ class _CloudSyncTaskEditorSheetState extends State<CloudSyncTaskEditorSheet> {
               ),
               const SizedBox(height: 12),
               if (creds.isEmpty)
-                Text(
-                  isZh
-                      ? '暂无云存储凭证，请先前往底部「凭证与密钥库」添加 S3/B2/WebDAV 凭证。'
-                      : 'No cloud credentials yet. Add one in the Credentials vault first.',
-                  style: TextStyle(color: context.semanticColors.attention, fontSize: 12),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: context.semanticColors.attentionContainer
+                        .withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          isZh
+                              ? '尚未绑定网盘/对象存储账号，点击右侧即可一步添加并校验连通性。'
+                              : 'No cloud storage account yet — add & verify one inline right here.',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.tonalIcon(
+                        key: const Key('cloudsync_inline_add_cred_btn'),
+                        onPressed: () async {
+                          final dpVm = context.read<DataProtectionViewModel>();
+                          final beforeIds = creds.map((c) => c.id).toSet();
+                          final created = await showDialog<bool>(
+                            context: context,
+                            builder: (_) => const CloudCredentialEditorSheet(),
+                          );
+                          if (created == true && mounted) {
+                            final after = dpVm.cloudCredentials;
+                            final added = after
+                                .where((c) => !beforeIds.contains(c.id))
+                                .firstOrNull;
+                            if (added != null) {
+                              setState(() => _credentialId = added.id);
+                            } else if (after.isNotEmpty) {
+                              setState(() => _credentialId = after.last.id);
+                            }
+                          }
+                        },
+                        icon: const Icon(Icons.add_rounded, size: 16),
+                        label: Text(isZh ? '新建网盘账号' : 'Add Account'),
+                      ),
+                    ],
+                  ),
                 )
               else
-                DropdownButtonFormField<int>(
-                  isExpanded: true,
-                  key: const Key('cloudsync_cred_dropdown'),
-                  initialValue: creds.any((c) => c.id == _credentialId)
-                      ? _credentialId
-                      : creds.first.id,
-                  decoration: InputDecoration(
-                    labelText: isZh ? '选择云存储凭证' : 'Cloud Credential',
-                  ),
-                  items: creds
-                      .map(
-                        (c) => DropdownMenuItem(
-                          value: c.id,
-                          child: Text('${c.name} (${c.providerType})'),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<int>(
+                        isExpanded: true,
+                        key: const Key('cloudsync_cred_dropdown'),
+                        initialValue: creds.any((c) => c.id == _credentialId)
+                            ? _credentialId
+                            : creds.first.id,
+                        decoration: InputDecoration(
+                          labelText: isZh ? '选择云存储账号' : 'Cloud Account',
                         ),
-                      )
-                      .toList(),
-                  onChanged: (v) => setState(() => _credentialId = v),
+                        items: creds
+                            .map(
+                              (c) => DropdownMenuItem(
+                                value: c.id,
+                                child: Text('${c.name} (${c.providerType})'),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (v) => setState(() => _credentialId = v),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton.outlined(
+                      key: const Key('cloudsync_inline_add_cred_btn'),
+                      tooltip: isZh ? '新建并验证网盘账号' : 'Add & Verify Account',
+                      onPressed: () async {
+                        final dpVm = context.read<DataProtectionViewModel>();
+                        final beforeIds = creds.map((c) => c.id).toSet();
+                        final created = await showDialog<bool>(
+                          context: context,
+                          builder: (_) => const CloudCredentialEditorSheet(),
+                        );
+                        if (created == true && mounted) {
+                          final after = dpVm.cloudCredentials;
+                          final added = after
+                              .where((c) => !beforeIds.contains(c.id))
+                              .firstOrNull;
+                          if (added != null) {
+                            setState(() => _credentialId = added.id);
+                          }
+                        }
+                      },
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                    ),
+                  ],
                 ),
               const SizedBox(height: 12),
               TextField(

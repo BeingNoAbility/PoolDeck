@@ -4,8 +4,10 @@ import 'package:pooldeck/data/models/data_protection_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
+import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/protection/protection_task_editors.dart';
+import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/data_protection_view_model.dart';
 import 'package:provider/provider.dart';
 
@@ -80,9 +82,16 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
   Widget build(BuildContext context) {
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.watch<DataProtectionViewModel>();
+    final prefs = context.watch<AppPreferencesViewModel>();
+    final isPro = prefs.isProMode;
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final ro = vm.isReadOnlySession;
+    // Smart Presence Auto-Reveal: even in Simple Mode, never hide existing
+    // Restic / ZFS Replication / Rsync tasks already configured on the server.
+    final showRestic = isPro || vm.cloudBackupTasks.isNotEmpty;
+    final showReplication = isPro || vm.replicationTasks.isNotEmpty;
+    final showRsync = isPro || vm.rsyncTasks.isNotEmpty;
 
     if (!vm.loaded && vm.loadError == null) {
       return const Center(child: CircularProgressIndicator());
@@ -138,7 +147,11 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                       const SizedBox(width: 8),
                       Flexible(
                         child: Text(
-                          isZh ? '3-2-1 数据保护态势' : '3-2-1 Data Protection Posture',
+                          isPro
+                              ? (isZh
+                                  ? '3-2-1 数据保护态势'
+                                  : '3-2-1 Data Protection Posture')
+                              : (isZh ? '数据备份与同步' : 'Backup & Cloud Sync'),
                           style: theme.textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w800,
                           ),
@@ -159,7 +172,11 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                         key: const Key('protection_321_wizard_btn'),
                         onPressed: ro ? null : () => _openWizard(context),
                         icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
-                        label: Text(isZh ? '3-2-1 一键备份向导' : '3-2-1 Backup Wizard'),
+                        label: Text(
+                          isPro
+                              ? (isZh ? '3-2-1 一键备份向导' : '3-2-1 Backup Wizard')
+                              : (isZh ? '一键备份向导' : 'Backup Wizard'),
+                        ),
                       ),
                     ],
                   ),
@@ -173,24 +190,29 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                   _PosturePill(
                     icon: Icons.history_rounded,
                     label: isZh
-                        ? '本地定期快照 (${vm.activeLocalSnapshotCount})'
+                        ? '本地防误删快照 (${vm.activeLocalSnapshotCount})'
                         : 'Local Snapshots (${vm.activeLocalSnapshotCount})',
                     healthy: vm.activeLocalSnapshotCount > 0,
                   ),
                   _PosturePill(
                     icon: Icons.cloud_upload_rounded,
-                    label: isZh
-                        ? '云同步 / Restic (${vm.activeOffsiteCloudCount})'
-                        : 'Cloud Sync & Restic (${vm.activeOffsiteCloudCount})',
+                    label: isPro
+                        ? (isZh
+                            ? '云同步 / Restic (${vm.activeOffsiteCloudCount})'
+                            : 'Cloud Sync & Restic (${vm.activeOffsiteCloudCount})')
+                        : (isZh
+                            ? '云端加密备份 (${vm.activeOffsiteCloudCount})'
+                            : 'Cloud Backup (${vm.activeOffsiteCloudCount})'),
                     healthy: vm.activeOffsiteCloudCount > 0,
                   ),
-                  _PosturePill(
-                    icon: Icons.sync_alt_rounded,
-                    label: isZh
-                        ? 'ZFS 复制 / Rsync (${vm.activeReplicationAndRsyncCount})'
-                        : 'Replication & Rsync (${vm.activeReplicationAndRsyncCount})',
-                    healthy: vm.activeReplicationAndRsyncCount > 0,
-                  ),
+                  if (showReplication || showRsync)
+                    _PosturePill(
+                      icon: Icons.sync_alt_rounded,
+                      label: isZh
+                          ? 'ZFS 复制 / Rsync (${vm.activeReplicationAndRsyncCount})'
+                          : 'Replication & Rsync (${vm.activeReplicationAndRsyncCount})',
+                      healthy: vm.activeReplicationAndRsyncCount > 0,
+                    ),
                 ],
               ),
             ],
@@ -201,7 +223,9 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
         // ── 1. Periodic Snapshots (`pool.snapshottask.*`) ──
         PoolDeckCollapsibleCard(
           key: const Key('protection_card_snapshots'),
-          title: isZh ? '定期快照计划 (Snapshots)' : 'Periodic Snapshot Tasks',
+          title: isPro
+              ? (isZh ? '定期快照计划 (Snapshots)' : 'Periodic Snapshot Tasks')
+              : (isZh ? '本地防误删快照' : 'Local Undo Snapshots'),
           summaryText: isZh
               ? '共 ${vm.snapshotTasks.length} 条任务，已启用 ${vm.activeLocalSnapshotCount} 条'
               : '${vm.snapshotTasks.length} tasks (${vm.activeLocalSnapshotCount} enabled)',
@@ -253,7 +277,9 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
         // ── 2. Cloud Sync (`cloudsync.*`) ──
         PoolDeckCollapsibleCard(
           key: const Key('protection_card_cloudsync'),
-          title: isZh ? '云同步任务 (Cloud Sync)' : 'Cloud Sync Tasks',
+          title: isPro
+              ? (isZh ? '云同步任务 (Cloud Sync)' : 'Cloud Sync Tasks')
+              : (isZh ? '云端加密备份' : 'Encrypted Cloud Backup'),
           summaryText: isZh
               ? 'S3 / 阿里云 OSS / B2 / WebDAV • 共 ${vm.cloudSyncTasks.length} 条'
               : 'S3 / B2 / WebDAV / SFTP • ${vm.cloudSyncTasks.length} tasks',
@@ -300,6 +326,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
         const SizedBox(height: 12),
 
         // ── 3. Encrypted Cloud Backup / Restic (`cloud_backup.*`) ──
+        if (showRestic) ...[
         PoolDeckCollapsibleCard(
           key: const Key('protection_card_cloudbackup'),
           title: isZh ? '加密云备份 (Restic)' : 'Encrypted Cloud Backup (Restic)',
@@ -345,8 +372,10 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
           ),
         ),
         const SizedBox(height: 12),
+        ],
 
         // ── 4. ZFS Replication (`replication.*`) ──
+        if (showReplication) ...[
         PoolDeckCollapsibleCard(
           key: const Key('protection_card_replication'),
           title: isZh ? 'ZFS 跨池/异地复制 (Replication)' : 'ZFS Replication Tasks',
@@ -392,8 +421,10 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
           ),
         ),
         const SizedBox(height: 12),
+        ],
 
         // ── 5. Rsync Tasks (`rsynctask.*`) ──
+        if (showRsync) ...[
         PoolDeckCollapsibleCard(
           key: const Key('protection_card_rsync'),
           title: isZh ? 'Rsync 文件同步' : 'Rsync Synchronization Tasks',
@@ -437,8 +468,10 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
           ),
         ),
         const SizedBox(height: 12),
+        ],
 
-        // ── 6. Bottom Collapsed Credentials & SSH Keychain Vault ──
+        // ── 6. Bottom Collapsed Credentials & SSH Keychain Vault (Pro Mode) ──
+        if (isPro)
         PoolDeckCollapsibleCard(
           key: const Key('protection_card_credentials'),
           title: isZh ? '云存储凭证与 SSH 密钥库' : 'Cloud Credentials & SSH Keychain',
@@ -598,6 +631,11 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                 ),
             ],
           ),
+        ),
+        const ProModeSignpostBanner(
+          signpostId: 'protection_pro',
+          messageZh: '需要 Restic 去重加密库、ZFS 跨池/SSH 异地复制、Rsync 或 SSH 密钥链管理？',
+          messageEn: 'Need Restic deduplicated vaults, ZFS Replication, Rsync, or SSH Keychain?',
         ),
       ],
     );

@@ -104,7 +104,7 @@ void main() {
     expect(find.text('family-pool'), findsWidgets);
 
     // 3. Navigate to Spaces -> Verify live Family Permission Matrix on FamilyPhotos
-    await tester.tap(find.text('Spaces'));
+    await tester.tap(find.byKey(const Key('desktop_nav_item_2')));
     await tester.pumpAndSettle();
     expect(find.text('Alice (Mom)'), findsOneWidget);
     expect(find.text('Bob (Dad)'), findsOneWidget);

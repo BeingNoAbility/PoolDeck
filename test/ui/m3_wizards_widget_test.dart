@@ -209,7 +209,10 @@ void main() {
     expect(find.textContaining('123404'), findsWidgets);
 
     // 2. Open 4-Step Guided Drive Replacement Wizard
-    await tester.tap(find.byKey(const Key('replace_faulty_drive_btn_tank')));
+    final replaceBtn = find.byKey(const Key('replace_faulty_drive_btn_tank'));
+    await tester.ensureVisible(replaceBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(replaceBtn);
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('replace_serial_last6_badge')), findsOneWidget);

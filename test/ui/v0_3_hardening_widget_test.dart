@@ -96,19 +96,22 @@ void main() {
     expect(find.byKey(const Key('ops_protection_strip')), findsOneWidget);
     expect(find.textContaining('UPS Protected'), findsOneWidget);
 
-    // 4. Storage page shows friendly topology pill (with L2ARC bay badge) + Scrub badge + ZVOL block volume section
-    // v0.5 progressive disclosure: raw "RAIDZ1 (3) + L2ARC (1)" is tucked behind Show Technical Details,
-    // while default friendly mode shows "+ 1 cache/accel" alongside the L2ARC bay slot badge.
-    await tester.tap(find.text('Storage'));
+    // 4. Storage page shows friendly topology pill (with L2ARC bay badge) + Scrub badge;
+    //    switching to Pro Mode reveals ZVOL block volumes & All Datasets tree!
+    await tester.tap(find.byKey(const Key('desktop_nav_item_1')));
     await tester.pumpAndSettle();
     expect(find.textContaining('read cache'), findsWidgets);
     expect(find.text('L2ARC'), findsWidgets);
     expect(find.textContaining('Scrub:'), findsOneWidget);
+    // In v1.2.0 Simple Mode, ZVOL block volumes stay tucked away until Pro Mode:
+    expect(find.byKey(const Key('storage_zvol_tank/vm-haos-disk')), findsNothing);
+    await tester.tap(find.byKey(const Key('workspace_mode_pro')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('storage_zvol_tank/vm-haos-disk')), findsOneWidget);
 
     // 5. Spaces page defaults to Shared-First (excludes ZVOL & unshared POSIX),
     //    toggling Tree view reveals POSIX dataset protected in read-only mode!
-    await tester.tap(find.text('Spaces'));
+    await tester.tap(find.byKey(const Key('desktop_nav_item_2')));
     await tester.pumpAndSettle();
     expect(find.text('tank/vm-haos-disk'), findsNothing);
     expect(find.text('tank/app-configs'), findsNothing);
@@ -187,7 +190,9 @@ void main() {
     );
     expect(find.text('TrueNAS Read-Only Role'), findsOneWidget);
 
-    await tester.tap(find.text('Config Vault'));
+    await tester.tap(find.byKey(const Key('desktop_nav_item_4')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Audit & Backup'));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('config_server_ro_notice')), findsOneWidget);

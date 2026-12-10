@@ -113,12 +113,19 @@ class MobileShell extends StatelessWidget {
             child: ReadOnlyModePill(compact: true),
           ),
           IconButton(
-            tooltip: l10n.transparencyToggleLabel,
+            key: const Key('mobile_workspace_mode_toggle'),
+            tooltip: prefs.isProMode
+                ? (Localizations.localeOf(context).languageCode == 'zh'
+                    ? '当前专业模式（点击切回简洁模式）'
+                    : 'Pro Mode (Tap for Simple Mode)')
+                : (Localizations.localeOf(context).languageCode == 'zh'
+                    ? '当前简洁模式（点击切到专业模式）'
+                    : 'Simple Mode (Tap for Pro Mode)'),
             icon: Icon(
-              prefs.showTechnicalDetails
-                  ? Icons.code_rounded
-                  : Icons.code_off_rounded,
-              color: prefs.showTechnicalDetails
+              prefs.isProMode
+                  ? Icons.tune_rounded
+                  : Icons.auto_awesome_outlined,
+              color: prefs.isProMode
                   ? Theme.of(context).colorScheme.primary
                   : null,
             ),
@@ -158,7 +165,9 @@ class MobileShell extends StatelessWidget {
             NavigationDestination(
               icon: const Icon(Icons.memory_outlined),
               selectedIcon: const Icon(Icons.memory_rounded),
-              label: l10n.navDevice,
+              label: Localizations.localeOf(context).languageCode == 'zh'
+                  ? '管理'
+                  : 'Manage',
             ),
           ],
         ),

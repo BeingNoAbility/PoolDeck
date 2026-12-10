@@ -2,10 +2,12 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/system_ops_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
 
@@ -308,6 +310,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
   Widget build(BuildContext context) {
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.watch<SystemOpsViewModel>();
+    final dash = Provider.of<DashboardViewModel?>(context);
     final prefs = context.watch<AppPreferencesViewModel>();
     final colors = context.semanticColors;
     final theme = Theme.of(context);
@@ -326,8 +329,14 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 80),
       children: [
         if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
-        const ApiCompatibilityMatrixCard(),
-        const SizedBox(height: 14),
+        const ApiCompatLockBanner(
+          methods: [
+            'system.general.update',
+            'system.ntpserver.create',
+            'api_key.create',
+          ],
+          nativeWebUiPath: '/system/general',
+        ),
         if (vm.loadingGeneral && !vm.generalLoaded)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
@@ -661,6 +670,74 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
             ],
           ),
         ),
+        if (dash?.snapshot != null) ...[
+          const SizedBox(height: 14),
+          Card(
+            key: const Key('general_power_control_card'),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isZh ? '主机电源控制（安全刷盘）' : 'NAS Host Power Control',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    isZh
+                        ? '通过 TrueNAS 官方中间件安全刷盘并重启或关闭服务器（需输入主机名二次确认）。'
+                        : 'Gracefully flush ZFS caches and reboot or shut down TrueNAS (requires hostname confirmation).',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        key: const Key('device_reboot_nas_btn'),
+                        onPressed: dash!.isReadOnlySession
+                            ? null
+                            : () => runSystemPowerFlow(
+                                  context,
+                                  dash,
+                                  isShutdown: false,
+                                  showTech: prefs.showTechnicalDetails,
+                                ),
+                        icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                        label: Text(isZh ? '重启 NAS' : 'Reboot NAS'),
+                      ),
+                      OutlinedButton.icon(
+                        key: const Key('device_shutdown_nas_btn'),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: colors.critical,
+                        ),
+                        onPressed: dash.isReadOnlySession
+                            ? null
+                            : () => runSystemPowerFlow(
+                                  context,
+                                  dash,
+                                  isShutdown: true,
+                                  showTech: prefs.showTechnicalDetails,
+                                ),
+                        icon: const Icon(
+                          Icons.power_settings_new_rounded,
+                          size: 18,
+                        ),
+                        label: Text(isZh ? '安全关机' : 'Shut Down NAS'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ],
     );
   }

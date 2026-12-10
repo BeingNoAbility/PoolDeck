@@ -215,7 +215,12 @@ void main() {
           () => find.byKey(const Key('app_convert_custom_qbittorrent')).evaluate().isEmpty,
         );
 
-        // 5. Open Import Compose -> paste YAML with /DATA/AppData/$AppID + port 8096 collision + privileged:true
+        // 5. Switch to Pro Mode via the in-page Simple-Mode signpost to reveal Import Compose & External Store Manager
+        expect(find.byKey(const Key('app_center_import_compose_btn')), findsNothing);
+        final switchProBtn = find.byKey(const Key('pro_signpost_switch_apps_pro'));
+        await tester.ensureVisible(switchProBtn);
+        await tester.tap(switchProBtn);
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('app_center_import_compose_btn')));
         await tester.pumpAndSettle();
         const dirtyYaml = r'''
@@ -253,9 +258,13 @@ services:
         expect(deployBtnAfter.onPressed, isNotNull);
         await tester.tap(find.byKey(const Key('compose_deploy_submit_btn')));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('dry_run_destructive_ack_checkbox')));
+        final ackBox = find.byKey(const Key('dry_run_destructive_ack_checkbox'));
+        await tester.ensureVisible(ackBox);
+        await tester.tap(ackBox);
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('dry_run_confirm_btn')));
+        final confirmBtn = find.byKey(const Key('dry_run_confirm_btn'));
+        await tester.ensureVisible(confirmBtn);
+        await tester.tap(confirmBtn);
         await pumpAcrossLoopback(
           tester,
           () => find.text('确定').evaluate().isNotEmpty,

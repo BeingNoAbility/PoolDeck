@@ -3,8 +3,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/connection_form_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
+import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
@@ -47,7 +49,8 @@ class ServerSwitcherSheet extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final conn = context.watch<ConnectionViewModel>();
-    final dash = context.read<DashboardViewModel>();
+    final dash = context.watch<DashboardViewModel>();
+    final prefs = Provider.of<AppPreferencesViewModel?>(context);
     final active = conn.activeProfile;
     final others = conn.savedProfiles
         .where((p) => p.id != active?.id)
@@ -152,6 +155,52 @@ class ServerSwitcherSheet extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
+            if (dash.snapshot != null) ...[
+              Text(
+                isZh ? '当前主机电源控制' : 'Host Power Control',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton.icon(
+                    key: const Key('server_switcher_reboot_btn'),
+                    onPressed: dash.isReadOnlySession
+                        ? null
+                        : () => runSystemPowerFlow(
+                              context,
+                              dash,
+                              isShutdown: false,
+                              showTech: prefs?.showTechnicalDetails ?? false,
+                            ),
+                    icon: const Icon(Icons.restart_alt_rounded, size: 17),
+                    label: Text(isZh ? '重启 NAS' : 'Reboot NAS'),
+                  ),
+                  OutlinedButton.icon(
+                    key: const Key('server_switcher_shutdown_btn'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: colors.critical,
+                    ),
+                    onPressed: dash.isReadOnlySession
+                        ? null
+                        : () => runSystemPowerFlow(
+                              context,
+                              dash,
+                              isShutdown: true,
+                              showTech: prefs?.showTechnicalDetails ?? false,
+                            ),
+                    icon: const Icon(Icons.power_settings_new_rounded, size: 17),
+                    label: Text(isZh ? '安全关机' : 'Shut Down NAS'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+            ],
           ],
           Text(
             isZh

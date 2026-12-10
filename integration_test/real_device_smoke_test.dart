@@ -240,6 +240,12 @@ void main() {
 
       if (isDesktop) {
         await _pumpUntilFound(tester, find.byKey(const Key('desktop_sidebar')));
+        // Ensure clean Simple Mode baseline even if a prior real-device run persisted Pro Mode
+        final simpleModeBtn = find.byKey(const Key('workspace_mode_simple'));
+        if (simpleModeBtn.evaluate().isNotEmpty) {
+          await tester.tap(simpleModeBtn);
+          await tester.pumpAndSettle(const Duration(milliseconds: 400));
+        }
         await tester.pumpAndSettle(const Duration(milliseconds: 600));
         await _captureBoundaryPng(
           tester,
@@ -248,8 +254,69 @@ void main() {
           '02_desktop_overview',
         );
 
-        // Navigate across all 7 desktop tabs (0=Overview .. 5=System Ops, 6=Settings)
-        for (var idx = 1; idx <= 6; idx++) {
+        // v1.2.0: Capture Simple Mode Overview + 6-item Sidebar, Simple System 3-Tab, and Ctrl+K Command Palette!
+        await _captureBoundaryPng(
+          tester,
+          binding,
+          boundaryKey,
+          'v120_desktop_simple_overview_and_care',
+        );
+        final simpleSysNav = find.byKey(const Key('desktop_nav_item_4'));
+        await tester.tap(simpleSysNav);
+        await _pumpUntilFound(
+          tester,
+          find.byKey(const Key('mail_from_email_input')),
+        );
+        for (var i = 0; i < 6; i++) {
+          if (find.byKey(const Key('simple_ups_protection_card')).evaluate().isNotEmpty) {
+            break;
+          }
+          await tester.drag(find.byType(ListView).last, const Offset(0, -280));
+          await tester.pumpAndSettle(const Duration(milliseconds: 200));
+        }
+        await _pumpUntilFound(
+          tester,
+          find.byKey(const Key('simple_ups_protection_card')),
+        );
+        await tester.ensureVisible(
+          find.byKey(const Key('simple_ups_protection_card')),
+        );
+        await tester.pumpAndSettle(const Duration(milliseconds: 400));
+        await _captureBoundaryPng(
+          tester,
+          binding,
+          boundaryKey,
+          'v120_desktop_simple_system',
+        );
+        final cmdBtn = find.byKey(const Key('desktop_command_palette_btn'));
+        if (cmdBtn.evaluate().isNotEmpty) {
+          await tester.tap(cmdBtn);
+          await _pumpUntilFound(
+            tester,
+            find.byKey(const Key('command_palette_dialog')),
+          );
+          await tester.pumpAndSettle(const Duration(milliseconds: 300));
+          await _captureBoundaryPng(
+            tester,
+            binding,
+            boundaryKey,
+            'v120_desktop_command_palette',
+          );
+          Navigator.of(
+            tester.element(find.byKey(const Key('command_palette_dialog'))),
+          ).pop();
+          await tester.pumpAndSettle(const Duration(milliseconds: 300));
+        }
+
+        // Switch to Pro Mode to traverse all 6 Desktop Pro tabs & verify every advanced cockpit!
+        final proBtn = find.byKey(const Key('workspace_mode_pro'));
+        if (proBtn.evaluate().isNotEmpty) {
+          await tester.tap(proBtn);
+          await tester.pumpAndSettle(const Duration(milliseconds: 400));
+        }
+
+        // Navigate across desktop tabs (1=Storage .. 4=System Management, 5=Preferences)
+        for (var idx = 1; idx <= 5; idx++) {
           final navItem = find.byKey(Key('desktop_nav_item_$idx'));
           await tester.ensureVisible(navItem);
           await tester.tap(navItem);
@@ -434,61 +501,16 @@ void main() {
             }
           }
 
-          // On Config Vault tab (idx == 4), trigger a REAL backup download to disk
+          // On System Management tab (idx == 4), capture Pro System Ops + Audit/Config Vault + Network/Automation/TLS
           if (idx == 4) {
-            final dlBtn = find.byKey(const Key('config_download_backup_btn'));
-            await tester.ensureVisible(dlBtn);
-            await tester.tap(dlBtn);
-            await _pumpUntilFound(
-              tester,
-              find.byKey(const Key('config_vault_status_banner')),
-            );
-            expect(
-              find.byKey(const Key('config_vault_error_banner')),
-              findsNothing,
-              reason: 'Config Vault backup download must succeed with zero error banner',
-            );
-            await _captureBoundaryPng(
-              tester,
-              binding,
-              boundaryKey,
-              '05_desktop_config_vault',
-            );
-            // Desktop: verify Export backup dialog confirms & closes with ZERO
-            // TextEditingController disposed errors (regression for P0-7).
-            if (!Platform.isAndroid) {
-              final exportBtns = find.byIcon(Icons.save_alt_rounded);
-              if (exportBtns.evaluate().isNotEmpty) {
-                final tmpExport = await Directory.systemTemp.createTemp('pd_smoke_exp_');
-                try {
-                  await tester.ensureVisible(exportBtns.first);
-                  await tester.tap(exportBtns.first);
-                  await tester.pumpAndSettle(const Duration(milliseconds: 300));
-                  final pathField =
-                      find.byKey(const Key('config_export_path_input'));
-                  final outPath =
-                      '${tmpExport.path}${Platform.pathSeparator}smoke-export.tar';
-                  await tester.enterText(pathField, outPath);
-                  await tester.pump();
-                  await tester.tap(
-                    find.byKey(const Key('config_export_confirm_btn')),
-                  );
-                  for (var p = 0; p < 12; p++) {
-                    await tester.pump(const Duration(milliseconds: 50));
-                  }
-                  await tester.pumpAndSettle(const Duration(milliseconds: 300));
-                  expect(File(outPath).existsSync(), isTrue);
-                } finally {
-                  if (tmpExport.existsSync()) {
-                    tmpExport.deleteSync(recursive: true);
-                  }
-                }
+            // Scroll back to top if Simple Mode scrolled down to UPS card earlier
+            for (var s = 0; s < 4; s++) {
+              if (find.byKey(const Key('notifications_pipeline_card')).evaluate().isNotEmpty) {
+                break;
               }
+              await tester.drag(find.byType(ListView).last, const Offset(0, 350));
+              await tester.pumpAndSettle(const Duration(milliseconds: 200));
             }
-          }
-
-          // On System Ops tab (idx == 5), capture Notifications & Services tabs
-          if (idx == 5) {
             await _pumpUntilFound(
               tester,
               find.byKey(const Key('notifications_pipeline_card')),
@@ -498,8 +520,73 @@ void main() {
               tester,
               binding,
               boundaryKey,
+              'v120_desktop_pro_mode_system',
+            );
+            await _captureBoundaryPng(
+              tester,
+              binding,
+              boundaryKey,
               '05b_desktop_system_ops_notifications',
             );
+            // Audit & Config Vault sub-tab inside System Management
+            final auditTabZh = find.text('体检与配置库');
+            final auditTabEn = find.text('Audit & Vault');
+            final targetAudit =
+                auditTabZh.evaluate().isNotEmpty ? auditTabZh : auditTabEn;
+            if (targetAudit.evaluate().isNotEmpty) {
+              await tester.tap(targetAudit.first);
+              await _pumpUntilFound(
+                tester,
+                find.byKey(const Key('config_download_backup_btn')),
+              );
+              final dlBtn = find.byKey(const Key('config_download_backup_btn'));
+              await tester.ensureVisible(dlBtn);
+              await tester.tap(dlBtn);
+              await _pumpUntilFound(
+                tester,
+                find.byKey(const Key('config_vault_status_banner')),
+              );
+              expect(
+                find.byKey(const Key('config_vault_error_banner')),
+                findsNothing,
+                reason: 'Config Vault backup download must succeed with zero error banner',
+              );
+              await _captureBoundaryPng(
+                tester,
+                binding,
+                boundaryKey,
+                '05_desktop_config_vault',
+              );
+              if (!Platform.isAndroid) {
+                final exportBtns = find.byIcon(Icons.save_alt_rounded);
+                if (exportBtns.evaluate().isNotEmpty) {
+                  final tmpExport = await Directory.systemTemp.createTemp('pd_smoke_exp_');
+                  try {
+                    await tester.ensureVisible(exportBtns.first);
+                    await tester.tap(exportBtns.first);
+                    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+                    final pathField =
+                        find.byKey(const Key('config_export_path_input'));
+                    final outPath =
+                        '${tmpExport.path}${Platform.pathSeparator}smoke-export.tar';
+                    await tester.enterText(pathField, outPath);
+                    await tester.pump();
+                    await tester.tap(
+                      find.byKey(const Key('config_export_confirm_btn')),
+                    );
+                    for (var p = 0; p < 12; p++) {
+                      await tester.pump(const Duration(milliseconds: 50));
+                    }
+                    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+                    expect(File(outPath).existsSync(), isTrue);
+                  } finally {
+                    if (tmpExport.existsSync()) {
+                      tmpExport.deleteSync(recursive: true);
+                    }
+                  }
+                }
+              }
+            }
             final svcTab = find.text('系统服务');
             if (svcTab.evaluate().isNotEmpty) {
               await tester.tap(svcTab);
@@ -552,7 +639,7 @@ void main() {
                 'v100_desktop_automation_boot',
               );
             }
-            // v1.1.0: Capture TLS Certificates & ACME (Security tab) + Live API Compat Matrix (General tab)
+            // v1.1.0: Capture TLS Certificates & ACME (Security tab)
             final secTabZh = find.text('安全与 2FA');
             final secTabEn = find.text('Security & 2FA');
             final targetSec =
@@ -574,24 +661,20 @@ void main() {
                 'v110_desktop_tls_certs',
               );
             }
-            final genTabZh = find.text('常规与密钥');
-            final genTabEn = find.text('General & Keys');
-            final targetGen =
-                genTabZh.evaluate().isNotEmpty ? genTabZh : genTabEn;
-            if (targetGen.evaluate().isNotEmpty) {
-              await tester.tap(targetGen.first);
-              await _pumpUntilFound(
-                tester,
-                find.byKey(const Key('api_compat_matrix_card_header')),
-              );
-              await tester.tap(
-                find.byKey(const Key('api_compat_matrix_card_header')),
-              );
+          }
+
+          // On Preferences tab (idx == 5), capture API Compat Matrix & Saved Servers TOFU sheet
+          if (idx == 5) {
+            final compatHeader =
+                find.byKey(const Key('api_compat_matrix_card_header'));
+            if (compatHeader.evaluate().isNotEmpty) {
+              await tester.ensureVisible(compatHeader);
+              await tester.tap(compatHeader);
               await _pumpUntilFound(
                 tester,
                 find.byKey(const Key('api_compat_rescan_btn')),
               );
-              await tester.pumpAndSettle(const Duration(milliseconds: 400));
+              await tester.pumpAndSettle(const Duration(milliseconds: 300));
               await _captureBoundaryPng(
                 tester,
                 binding,
@@ -599,10 +682,6 @@ void main() {
                 'v110_desktop_api_compat',
               );
             }
-          }
-
-          // On Settings tab (idx == 6), open Saved Servers & TOFU sheet
-          if (idx == 6) {
             final tofuBtn =
                 find.byKey(const Key('open_servers_tofu_manager_btn'));
             if (tofuBtn.evaluate().isNotEmpty) {

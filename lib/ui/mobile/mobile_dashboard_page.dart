@@ -1,4 +1,6 @@
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/domain/use_cases/recommended_care_pack_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
@@ -7,10 +9,13 @@ import 'package:pooldeck/ui/core/widgets/m2_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pool_capacity_bays_card.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/system_pulse_card.dart';
+import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
+import 'package:pooldeck/ui/ops/recommended_care_pack_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
-import 'package:pooldeck/ui/storage/smart_self_tests_card.dart';
+import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
 
 class MobileDashboardPage extends StatefulWidget {
@@ -338,8 +343,64 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
             const SizedBox(height: 16),
           ],
 
-          const SmartSelfTestsCard(),
-          const SizedBox(height: 16),
+          if (snapshot.pools.isNotEmpty) ...[
+            Builder(
+              builder: (ctx) {
+                final isZh = Localizations.localeOf(ctx).languageCode == 'zh';
+                final opsVm = Provider.of<SystemOpsViewModel?>(ctx);
+                final netAutoVm =
+                    Provider.of<NetworkAndAutomationViewModel?>(ctx);
+                final care = (opsVm != null && netAutoVm != null)
+                    ? const RecommendedCarePackUseCase().assess(
+                        snapshot: snapshot,
+                        generalConfig: opsVm.generalConfig,
+                        ntpServers: opsVm.ntpServers,
+                        cronJobs: netAutoVm.cronJobs,
+                        isZh: isZh,
+                      )
+                    : null;
+                final allDone = care?.isFullyCovered ?? false;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    StorageAutoCareChip(
+                      compact: true,
+                      isHealthyAndConfigured: allDone,
+                      summaryText: allDone
+                          ? (isZh
+                              ? '自动养护运行中：定期数据校验与硬盘体检已就绪'
+                              : 'Auto-Care active: Scrub & disk self-tests ready')
+                          : (isZh
+                              ? '存储自动养护与硬盘体检（还有 ${care?.pendingCount ?? 1} 项推荐开启）'
+                              : 'Storage Auto-Care & SMART Tests (${care?.pendingCount ?? 1} pending)'),
+                      actionLabel: allDone
+                          ? (isZh ? '查看详情' : 'Details')
+                          : (isZh ? '查看 / 一键开启' : 'Configure'),
+                      onTap: () => RecommendedCarePackSheet.show(ctx),
+                    ),
+                    const SizedBox(height: 10),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: ActionChip(
+                        key: const Key('mobile_overview_audit_btn'),
+                        avatar: Icon(
+                          Icons.verified_user_outlined,
+                          size: 16,
+                          color: theme.colorScheme.primary,
+                        ),
+                        label: Text(
+                          isZh ? '21 项安全体检与配置备份' : '21-Check Security Audit',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        onPressed: () => ctx.push('/device/config-vault'),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 16),
+          ],
 
           // Active Alerts
           Text(

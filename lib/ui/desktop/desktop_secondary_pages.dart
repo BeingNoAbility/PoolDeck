@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/domain/models/domain_messages.dart';
+import 'package:pooldeck/domain/use_cases/recommended_care_pack_use_case.dart';
 import 'package:pooldeck/domain/use_cases/share_space_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/accounts/users_and_groups_view.dart';
@@ -17,10 +18,15 @@ import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/space_file_browser_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
+import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
 import 'package:pooldeck/ui/ops/dataset_edit_and_unlock_sheet.dart';
+import 'package:pooldeck/ui/ops/recommended_care_pack_sheet.dart';
+import 'package:pooldeck/ui/ops/service_config_sheets.dart';
 import 'package:pooldeck/ui/protection/data_protection_hub_view.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:pooldeck/ui/sharing/nfs_and_block_shares_view.dart';
@@ -72,8 +78,20 @@ class _DesktopStoragePageState extends State<DesktopStoragePage> {
     final snapshot = vm.snapshot;
     if (snapshot == null) return const SizedBox.shrink();
     final theme = Theme.of(context);
+    final isPro = prefs.isProMode;
     final hasSharingPoolVm =
         Provider.of<SharingAndPoolViewModel?>(context, listen: false) != null;
+    final opsVm = Provider.of<SystemOpsViewModel?>(context);
+    final netAutoVm = Provider.of<NetworkAndAutomationViewModel?>(context);
+    final careAssessment = (opsVm != null && netAutoVm != null)
+        ? const RecommendedCarePackUseCase().assess(
+            snapshot: snapshot,
+            generalConfig: opsVm.generalConfig,
+            ntpServers: opsVm.ntpServers,
+            cronJobs: netAutoVm.cronJobs,
+            isZh: isZh,
+          )
+        : null;
 
     return Column(
       children: [
@@ -93,12 +111,20 @@ class _DesktopStoragePageState extends State<DesktopStoragePage> {
                     ButtonSegment(
                       value: 'pools',
                       icon: const Icon(Icons.storage_rounded, size: 16),
-                      label: Text(l10n.storageTabPools),
+                      label: Text(
+                        isPro
+                            ? l10n.storageTabPools
+                            : (isZh ? '硬盘与空间' : 'Drives & Pools'),
+                      ),
                     ),
                     ButtonSegment(
                       value: 'protection',
                       icon: const Icon(Icons.verified_user_outlined, size: 16),
-                      label: Text(l10n.storageTabProtection),
+                      label: Text(
+                        isPro
+                            ? l10n.storageTabProtection
+                            : (isZh ? '备份与同步' : 'Backup & Sync'),
+                      ),
                     ),
                   ],
                   selected: {_activeTab},
@@ -110,7 +136,7 @@ class _DesktopStoragePageState extends State<DesktopStoragePage> {
                     spacing: 10,
                     runSpacing: 8,
                     children: [
-                      if (hasSharingPoolVm)
+                      if (hasSharingPoolVm && isPro)
                         OutlinedButton.icon(
                           key: const Key('desktop_storage_import_pool_btn'),
                           onPressed: () => PoolImportWizardSheet.show(context),
@@ -189,9 +215,25 @@ class _DesktopStoragePageState extends State<DesktopStoragePage> {
           ),
           const SizedBox(height: 20),
         ],
-        const SmartSelfTestsCard(),
-        const SizedBox(height: 16),
-        if (snapshot.zvols.isNotEmpty) ...[
+        if (isPro) ...[
+          const SmartSelfTestsCard(),
+          const SizedBox(height: 16),
+        ] else if (snapshot.pools.isNotEmpty) ...[
+          StorageAutoCareChip(
+            isHealthyAndConfigured: careAssessment?.isFullyCovered ?? false,
+            summaryText: (careAssessment?.isFullyCovered ?? false)
+                ? (isZh
+                    ? '存储自动养护运行中：月度数据校验、固态盘优化与定时硬盘体检均已就绪'
+                    : 'Storage Auto-Care active: Scrub, Auto-TRIM & SMART self-tests ready')
+                : (isZh
+                    ? '存储自动养护与硬盘定期体检（还有 ${careAssessment?.pendingCount ?? 1} 项推荐开启）'
+                    : 'Storage Auto-Care & Scheduled Disk Self-Tests (${careAssessment?.pendingCount ?? 1} pending)'),
+            actionLabel: isZh ? '查看 / 一键配置' : 'Manage',
+            onTap: () => RecommendedCarePackSheet.show(context),
+          ),
+          const SizedBox(height: 16),
+        ],
+        if (isPro && snapshot.zvols.isNotEmpty) ...[
           Text(
             '${l10n.storageZvolsTitle} (${snapshot.zvols.length})',
             style: theme.textTheme.titleMedium
@@ -248,6 +290,11 @@ class _DesktopStoragePageState extends State<DesktopStoragePage> {
                 .toList(),
           ),
         ],
+        const ProModeSignpostBanner(
+          signpostId: 'storage_pro',
+          messageZh: '需要导入已有 ZFS 存储池、查看块存储卷 (ZVOL) 或精细调整 S.M.A.R.T. 硬盘自检计划？',
+          messageEn: 'Need to import existing ZFS pools, inspect ZVOLs, or fine-tune S.M.A.R.T. self-tests?',
+        ),
       ],
       ),
     ),
@@ -1507,45 +1554,102 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
     );
     }
 
+    final sharingVm = Provider.of<SharingAndPoolViewModel?>(context);
+    final isPro = prefs.isProMode;
+    final hasNfs = sharingVm?.nfsShares.isNotEmpty ?? false;
+    final showTreeTab = isPro || _activeTab == 'tree';
+    final showNfsTab = isPro || hasNfs || _activeTab == 'nfs';
+
     return Column(
       children: [
         if (hasSharingPoolVm) ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: SegmentedButton<String>(
-                key: const Key('desktop_spaces_tab_selector'),
-                segments: [
-                  ButtonSegment(
-                    value: 'smb',
-                    icon: const Icon(Icons.folder_shared_outlined, size: 16),
-                    label: Text(l10n.spacesTabSmb),
+            child: Row(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: SegmentedButton<String>(
+                      key: const Key('desktop_spaces_tab_selector'),
+                      segments: [
+                        ButtonSegment(
+                          value: 'smb',
+                          icon: const Icon(Icons.folder_shared_outlined, size: 16),
+                          label: Text(
+                            isPro
+                                ? l10n.spacesTabSmb
+                                : (isZh ? '共享文件夹' : 'Shared Folders'),
+                          ),
+                        ),
+                        if (showTreeTab)
+                          ButtonSegment(
+                            value: 'tree',
+                            icon: const Icon(Icons.account_tree_outlined, size: 16),
+                            label: Text(l10n.spacesTabTree),
+                          ),
+                        if (showNfsTab)
+                          ButtonSegment(
+                            value: 'nfs',
+                            icon: const Icon(Icons.lan_outlined, size: 16),
+                            label: Text(
+                              isPro
+                                  ? l10n.spacesTabNfs
+                                  : (isZh
+                                      ? 'NFS (${sharingVm?.nfsShares.length ?? 0})'
+                                      : 'NFS (${sharingVm?.nfsShares.length ?? 0})'),
+                            ),
+                          ),
+                        ButtonSegment(
+                          value: 'accounts',
+                          icon: const Icon(Icons.people_outline_rounded, size: 16),
+                          label: Text(
+                            isPro
+                                ? l10n.spacesTabAccounts
+                                : (isZh ? '家庭成员' : 'Family Members'),
+                          ),
+                        ),
+                      ],
+                      selected: {_activeTab},
+                      onSelectionChanged: (s) =>
+                          setState(() => _activeTab = s.first),
+                    ),
                   ),
-                  ButtonSegment(
-                    value: 'tree',
-                    icon: const Icon(Icons.account_tree_outlined, size: 16),
-                    label: Text(l10n.spacesTabTree),
-                  ),
-                  ButtonSegment(
-                    value: 'nfs',
-                    icon: const Icon(Icons.lan_outlined, size: 16),
-                    label: Text(l10n.spacesTabNfs),
-                  ),
-                  ButtonSegment(
-                    value: 'accounts',
-                    icon: const Icon(Icons.people_outline_rounded, size: 16),
-                    label: Text(l10n.spacesTabAccounts),
+                ),
+                if (_activeTab == 'smb' || _activeTab == 'nfs') ...[
+                  const SizedBox(width: 8),
+                  IconButton.outlined(
+                    key: const Key('spaces_service_settings_btn'),
+                    tooltip: _activeTab == 'smb'
+                        ? (isZh ? 'SMB 文件共享全局服务设置' : 'SMB Service Settings')
+                        : (isZh ? 'NFS 全局服务设置' : 'NFS Service Settings'),
+                    onPressed: vm.isReadOnlySession
+                        ? null
+                        : () {
+                            if (_activeTab == 'smb') {
+                              SmbGlobalConfigSheet.show(context);
+                            } else {
+                              NfsGlobalConfigSheet.show(context);
+                            }
+                          },
+                    icon: const Icon(Icons.settings_outlined, size: 18),
                   ),
                 ],
-                selected: {_activeTab},
-                onSelectionChanged: (s) => setState(() => _activeTab = s.first),
-              ),
+              ],
             ),
           ),
           const Divider(height: 1),
         ],
         Expanded(child: buildBody()),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(20, 0, 20, 12),
+          child: ProModeSignpostBanner(
+            signpostId: 'spaces_pro',
+            margin: EdgeInsets.only(top: 8),
+            messageZh: '需要查看底层 ZFS 数据集树、解锁加密卷、配置 Linux/播放器 NFS 或管理用户组 GID？',
+            messageEn: 'Need ZFS dataset tree, encrypted unlock, NFS/iSCSI block targets, or Linux group GIDs?',
+          ),
+        ),
       ],
     );
   }
@@ -1574,7 +1678,6 @@ class DesktopSettingsPage extends StatelessWidget {
     final prefs = context.watch<AppPreferencesViewModel>();
     final dash = context.watch<DashboardViewModel>();
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final colors = context.semanticColors;
 
     return ListView(
       padding: const EdgeInsets.all(24),
@@ -1584,11 +1687,23 @@ class DesktopSettingsPage extends StatelessWidget {
           child: Card(
             child: Column(
               children: [
-                SwitchListTile(
-                  title: Text(l10n.transparencyToggleLabel),
-                  subtitle: Text(l10n.transparencyToggleHint),
-                  value: prefs.showTechnicalDetails,
-                  onChanged: prefs.setShowTechnicalDetails,
+                ListTile(
+                  key: const Key('settings_workspace_mode_tile'),
+                  leading: const Icon(Icons.layers_outlined),
+                  title: Text(
+                    isZh ? '界面工作模式' : 'Workspace Mode',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    prefs.isProMode
+                        ? (isZh
+                            ? '当前为「专业模式」：展示全部 TrueNAS 运维面板、底层参数与专家工具'
+                            : 'Pro Mode: all TrueNAS admin consoles, ZFS internals & power tools')
+                        : (isZh
+                            ? '当前为「简洁模式」：聚焦大白话家用体验，低频专业运维按需展开'
+                            : 'Simple Mode: calm plain-language home deck; advanced ops hidden until needed'),
+                  ),
+                  trailing: const WorkspaceModeSwitcher(compact: true),
                 ),
                 const Divider(height: 1),
                 ListTile(
@@ -1726,71 +1841,7 @@ class DesktopSettingsPage extends StatelessWidget {
           const SizedBox(height: 16),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 680),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      isZh ? '主机电源控制（高危运维）' : 'NAS Power Control',
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
-                          ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      isZh
-                          ? '通过 TrueNAS 官方中间件安全刷盘并重启或关闭服务器（需输入主机名二次确认）。'
-                          : 'Gracefully flush ZFS caches and reboot or shut down TrueNAS (requires typed hostname confirmation).',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color:
-                                Theme.of(context).colorScheme.onSurfaceVariant,
-                          ),
-                    ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 8,
-                      children: [
-                        OutlinedButton.icon(
-                          key: const Key('device_reboot_nas_btn'),
-                          onPressed: dash.isReadOnlySession
-                              ? null
-                              : () => runSystemPowerFlow(
-                                    context,
-                                    dash,
-                                    isShutdown: false,
-                                    showTech: prefs.showTechnicalDetails,
-                                  ),
-                          icon: const Icon(Icons.restart_alt_rounded, size: 18),
-                          label: Text(isZh ? '重启 NAS' : 'Reboot NAS'),
-                        ),
-                        OutlinedButton.icon(
-                          key: const Key('device_shutdown_nas_btn'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: colors.critical,
-                          ),
-                          onPressed: dash.isReadOnlySession
-                              ? null
-                              : () => runSystemPowerFlow(
-                                    context,
-                                    dash,
-                                    isShutdown: true,
-                                    showTech: prefs.showTechnicalDetails,
-                                  ),
-                          icon: const Icon(
-                            Icons.power_settings_new_rounded,
-                            size: 18,
-                          ),
-                          label: Text(isZh ? '安全关机' : 'Shut Down NAS'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            child: const ApiCompatibilityMatrixCard(),
           ),
         ],
       ],

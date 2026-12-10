@@ -25,13 +25,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get navApps => '精选应用';
 
   @override
-  String get navDevice => '设备';
+  String get navDevice => '管理';
 
   @override
   String get navStorage => '存储与盘位';
 
   @override
-  String get navSettings => '设置';
+  String get navSettings => '偏好设置';
 
   @override
   String get onboardingWelcomeTitle => '你好，PoolDeck';
@@ -280,11 +280,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get dryRunCancel => '取消';
 
   @override
-  String get transparencyToggleLabel => '专业透视模式';
+  String get transparencyToggleLabel => '专业模式';
 
   @override
   String get transparencyToggleHint =>
-      '在大白话旁边同步展示对应的 ZFS / TrueNAS 底层术语与安全围栏原因。';
+      '展示完整 TrueNAS 专业运维面板、ZFS/网络/自动化高阶项与底层术语。';
 
   @override
   String get milestoneComingSoonTitle => '下一里程碑即将解锁';
@@ -776,7 +776,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get loginModeFullAdminDesc => '开启建池、共享、快照、换盘与应用部署（每次写入前仍强制展示操作前确认清单）。';
 
   @override
-  String get readOnlyBadgeClient => '只读巡检中';
+  String get readOnlyBadgeClient => '安全只读中';
 
   @override
   String get readOnlyBadgeServer => 'TrueNAS 服务端只读账号';

@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/system_ops_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
+import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
+import 'package:pooldeck/ui/ops/service_config_sheets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
@@ -43,7 +45,9 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      context.read<SystemOpsViewModel>().loadNotifications();
+      final ops = context.read<SystemOpsViewModel>();
+      ops.loadNotifications();
+      ops.loadServices();
     });
   }
 
@@ -135,13 +139,19 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
       'port': port,
       'security': _security,
       'smtp': _smtpAuth,
-      if (_smtpAuth) 'user': _userCtrl.text.trim(),
+      if (_smtpAuth)
+        'user': _userCtrl.text.trim().isEmpty
+            ? fromEmail
+            : _userCtrl.text.trim(),
       if (_smtpAuth && _passCtrl.text.isNotEmpty) 'pass': _passCtrl.text,
     };
 
     final admin = vm.currentAdminUser;
-    final adminEmailToSave = _syncAdminEmail && _adminEmailCtrl.text.trim().isNotEmpty
+    final effectiveAdminEmail = _adminEmailCtrl.text.trim().isNotEmpty
         ? _adminEmailCtrl.text.trim()
+        : fromEmail;
+    final adminEmailToSave = _syncAdminEmail && effectiveAdminEmail.isNotEmpty
+        ? effectiveAdminEmail
         : null;
     final shouldCreateAlert = _autoCreateEmailAlert &&
         !vm.alertServices.any((a) => a.type.toLowerCase() == 'mail' && a.enabled);
@@ -366,6 +376,14 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
       (p) => p.id == _selectedPresetId,
       orElse: () => MailProviderPreset.presets.last,
     );
+    final isPro = prefs.isProMode;
+    final showRawSmtpFields = isPro || _selectedPresetId == 'custom';
+    final hasNonEmailChannels = vm.alertServices.any(
+      (a) => a.type.toLowerCase() != 'mail',
+    );
+    final showExternalChannelsCard = isPro || hasNonEmailChannels;
+    final showAlertClassesCard = isPro || vm.alertClasses.rules.isNotEmpty;
+    final upsConfigured = vm.upsConfig.configured;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 80),
@@ -455,10 +473,14 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
         PoolDeckCollapsibleCard(
           key: const Key('notifications_mail_card'),
           leadingIcon: Icons.mail_outline_rounded,
-          title: isZh ? '系统发信邮箱 (SMTP) 与管理员收件箱' : 'System Email (SMTP) & Admin Recipient',
+          title: isPro
+              ? (isZh ? '系统发信邮箱 (SMTP) 与管理员收件箱' : 'System Email (SMTP) & Admin Recipient')
+              : (isZh ? '机器异常时邮件通知我（三步合一）' : 'Email Alerts Setup (3-in-1)'),
           summaryText: smtpReady
-              ? '${vm.mailConfig.outgoingServer}:${vm.mailConfig.port} (${vm.mailConfig.security})'
-              : (isZh ? '未配置 · 点开 1 分钟配好坏盘邮件告警' : 'Not configured • Set up in 1 minute'),
+              ? (isPro
+                  ? '${vm.mailConfig.outgoingServer}:${vm.mailConfig.port} (${vm.mailConfig.security})'
+                  : (isZh ? '已配置通知邮箱：${vm.mailConfig.fromEmail}' : 'Alert email ready: ${vm.mailConfig.fromEmail}'))
+              : (isZh ? '未配置 · 选邮箱填授权码，1 分钟配好坏盘提醒' : 'Not configured • Pick provider & set up in 1 minute'),
           trailingBadge: SoftBadgePill(
             label: smtpReady
                 ? (isZh ? '已配置' : 'Configured')
@@ -510,83 +532,90 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                   hintText: 'nas-alerts@example.com',
                 ),
               ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: TextField(
-                      key: const Key('mail_server_input'),
-                      controller: _serverCtrl,
-                      enabled: !vm.isReadOnlySession,
-                      decoration: InputDecoration(
-                        labelText: isZh ? 'SMTP 发信服务器' : 'Outgoing SMTP Server',
-                        hintText: 'smtp.qq.com',
+              if (showRawSmtpFields) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: TextField(
+                        key: const Key('mail_server_input'),
+                        controller: _serverCtrl,
+                        enabled: !vm.isReadOnlySession,
+                        decoration: InputDecoration(
+                          labelText: isZh ? 'SMTP 发信服务器' : 'Outgoing SMTP Server',
+                          hintText: 'smtp.qq.com',
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 1,
-                    child: TextField(
-                      key: const Key('mail_port_input'),
-                      controller: _portCtrl,
-                      enabled: !vm.isReadOnlySession,
-                      keyboardType: TextInputType.number,
-                      decoration: InputDecoration(
-                        labelText: isZh ? '端口' : 'Port',
+                    const SizedBox(width: 10),
+                    Expanded(
+                      flex: 1,
+                      child: TextField(
+                        key: const Key('mail_port_input'),
+                        controller: _portCtrl,
+                        enabled: !vm.isReadOnlySession,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          labelText: isZh ? '端口' : 'Port',
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                key: const Key('mail_security_dropdown'),
-                initialValue: _security,
-                decoration: InputDecoration(
-                  labelText: isZh ? '传输加密方式' : 'Transport Security',
-                ),
-                items: const [
-                  DropdownMenuItem(value: 'SSL', child: Text('SSL / Implicit TLS (465)')),
-                  DropdownMenuItem(value: 'TLS', child: Text('STARTTLS / TLS (587)')),
-                  DropdownMenuItem(value: 'PLAIN', child: Text('Plain (25 - LAN Relay only)')),
-                ],
-                onChanged: vm.isReadOnlySession
-                    ? null
-                    : (v) {
-                        if (v != null) setState(() => _security = v);
-                      },
-              ),
-              const SizedBox(height: 8),
-              Material(
-                type: MaterialType.transparency,
-                child: SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(isZh ? '启用 SMTP 账号密码认证' : 'Use SMTP Authentication'),
-                  value: _smtpAuth,
-                  onChanged: vm.isReadOnlySession
-                      ? null
-                      : (v) => setState(() => _smtpAuth = v),
-                ),
-              ),
-              if (_smtpAuth) ...[
-                TextField(
-                  key: const Key('mail_user_input'),
-                  controller: _userCtrl,
-                  enabled: !vm.isReadOnlySession,
-                  decoration: InputDecoration(
-                    labelText: isZh ? 'SMTP 账号（通常同发件邮箱）' : 'SMTP Username',
-                  ),
+                  ],
                 ),
                 const SizedBox(height: 10),
+                DropdownButtonFormField<String>(
+                  key: const Key('mail_security_dropdown'),
+                  initialValue: _security,
+                  decoration: InputDecoration(
+                    labelText: isZh ? '传输加密方式' : 'Transport Security',
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'SSL', child: Text('SSL / Implicit TLS (465)')),
+                    DropdownMenuItem(value: 'TLS', child: Text('STARTTLS / TLS (587)')),
+                    DropdownMenuItem(value: 'PLAIN', child: Text('Plain (25 - LAN Relay only)')),
+                  ],
+                  onChanged: vm.isReadOnlySession
+                      ? null
+                      : (v) {
+                          if (v != null) setState(() => _security = v);
+                        },
+                ),
+                const SizedBox(height: 8),
+                Material(
+                  type: MaterialType.transparency,
+                  child: SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(isZh ? '启用 SMTP 账号密码认证' : 'Use SMTP Authentication'),
+                    value: _smtpAuth,
+                    onChanged: vm.isReadOnlySession
+                        ? null
+                        : (v) => setState(() => _smtpAuth = v),
+                  ),
+                ),
+              ],
+              if (_smtpAuth) ...[
+                if (showRawSmtpFields) ...[
+                  TextField(
+                    key: const Key('mail_user_input'),
+                    controller: _userCtrl,
+                    enabled: !vm.isReadOnlySession,
+                    decoration: InputDecoration(
+                      labelText: isZh ? 'SMTP 账号（通常同发件邮箱）' : 'SMTP Username',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ] else
+                  const SizedBox(height: 10),
                 TextField(
                   key: const Key('mail_pass_input'),
                   controller: _passCtrl,
                   enabled: !vm.isReadOnlySession,
                   obscureText: _obscurePass,
                   decoration: InputDecoration(
-                    labelText: isZh ? 'SMTP 密码 / 授权码' : 'SMTP Password / App Password',
+                    labelText: isPro
+                        ? (isZh ? 'SMTP 密码 / 授权码' : 'SMTP Password / App Password')
+                        : (isZh ? '邮箱授权码 / 应用专用密码' : 'Email App Password / Auth Code'),
                     hintText: vm.mailConfig.hasPassword
                         ? (isZh ? '已保存密码（留空则保持不变）' : 'Saved (leave blank to keep existing)')
                         : null,
@@ -686,7 +715,68 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
         ),
         const SizedBox(height: 14),
 
+        // 2b. Simple Mode UPS Power Protection Quick Card (elevated out of Services daemon list!)
+        if (!isPro) ...[
+          Card(
+            key: const Key('simple_ups_protection_card'),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.battery_charging_full_rounded,
+                    color: upsConfigured ? colors.healthy : theme.colorScheme.primary,
+                    size: 26,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          isZh ? 'UPS 停电自动安全关机' : 'UPS Power Outage Protection',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          upsConfigured
+                              ? (isZh
+                                  ? '已绑定 UPS（${vm.upsConfig.driver}），停电时自动安全刷盘保护硬盘。'
+                                  : 'UPS active (${vm.upsConfig.driver}) — safe auto-shutdown armed.')
+                              : (isZh
+                                  ? '若 NAS 接有山特/APC/雷迪司等 USB 备用电源，点此 1 分钟开启停电自动关机防丢数据。'
+                                  : 'Connect a USB UPS (APC/CyberPower/Eaton) so TrueNAS shuts down safely on outages.'),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  FilledButton.tonalIcon(
+                    key: const Key('simple_ups_configure_btn'),
+                    onPressed: vm.isReadOnlySession
+                        ? null
+                        : () => UpsConfigSheet.show(context),
+                    icon: const Icon(Icons.settings_input_component_rounded, size: 17),
+                    label: Text(
+                      upsConfigured
+                          ? (isZh ? '修改配置' : 'Configure')
+                          : (isZh ? '配置 UPS' : 'Set Up UPS'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+        ],
+
         // 3. Alert Notification Services (`alertservice.*`)
+        if (showExternalChannelsCard) ...[
         PoolDeckCollapsibleCard(
           key: const Key('notifications_alert_services_card'),
           leadingIcon: Icons.campaign_outlined,
@@ -839,8 +929,10 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
           ),
         ),
         const SizedBox(height: 14),
+        ],
 
         // 4. Alert Classes Policy (`alertclasses.*`) — Collapsed by default
+        if (showAlertClassesCard)
         PoolDeckCollapsibleCard(
           key: const Key('notifications_alert_classes_card'),
           leadingIcon: Icons.tune_rounded,
@@ -923,6 +1015,11 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
               ],
             ],
           ),
+        ),
+        const ProModeSignpostBanner(
+          signpostId: 'notifications_pro',
+          messageZh: '需要自定义 SMTP 底层参数、接入 Telegram/Slack/Webhook 通道或按告警类别静音？',
+          messageEn: 'Need raw SMTP tuning, Telegram/Slack/Webhook channels, or per-class alert muting?',
         ),
       ],
     );

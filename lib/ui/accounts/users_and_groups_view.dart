@@ -5,6 +5,7 @@ import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/m2_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
+import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
 import 'package:provider/provider.dart';
@@ -39,6 +40,8 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final dashVm = context.watch<DashboardViewModel>();
     final vm = context.watch<SharingAndPoolViewModel>();
+    final isPro =
+        Provider.of<AppPreferencesViewModel?>(context)?.isProMode ?? false;
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final ro = vm.isReadOnlySession;
@@ -76,12 +79,22 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
           crossAxisAlignment: WrapCrossAlignment.center,
           alignment: WrapAlignment.spaceBetween,
           children: [
-            FilterChip(
-              key: const Key('accounts_show_builtin_chip'),
-              selected: _showBuiltin,
-              label: Text(isZh ? '显示系统内置账号与组' : 'Show Built-in Accounts'),
-              onSelected: (v) => setState(() => _showBuiltin = v),
-            ),
+            if (isPro)
+              FilterChip(
+                key: const Key('accounts_show_builtin_chip'),
+                selected: _showBuiltin,
+                label: Text(isZh ? '显示系统内置账号与组' : 'Show Built-in Accounts'),
+                onSelected: (v) => setState(() => _showBuiltin = v),
+              )
+            else
+              Text(
+                isZh
+                    ? '为家人或个人设备创建独立共享访问账号'
+                    : 'Manage family member accounts for shared folders',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -102,17 +115,18 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
                   icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
                   label: Text(isZh ? '快速添加成员' : 'Add Family Member'),
                 ),
-                OutlinedButton.icon(
-                  key: const Key('group_add_btn'),
-                  onPressed: ro
-                      ? null
-                      : () => showDialog<bool>(
-                            context: context,
-                            builder: (_) => const GroupEditorSheet(),
-                          ),
-                  icon: const Icon(Icons.group_add_rounded, size: 18),
-                  label: Text(isZh ? '新建用户组' : 'Add Group'),
-                ),
+                if (isPro)
+                  OutlinedButton.icon(
+                    key: const Key('group_add_btn'),
+                    onPressed: ro
+                        ? null
+                        : () => showDialog<bool>(
+                              context: context,
+                              builder: (_) => const GroupEditorSheet(),
+                            ),
+                    icon: const Icon(Icons.group_add_rounded, size: 18),
+                    label: Text(isZh ? '新建用户组' : 'Add Group'),
+                  ),
               ],
             ),
           ],
@@ -122,10 +136,16 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
         // ── 1. Local Users Card ──
         PoolDeckCollapsibleCard(
           key: const Key('accounts_users_card'),
-          title: isZh ? '本地用户 (Local Users)' : 'Local Users',
-          summaryText: isZh
-              ? '当前展示 ${users.length} 个账号（支持编辑邮箱、SSH 公钥、Shell 与辅助组）'
-              : '${users.length} accounts (edit email, SSH public key, shell & groups)',
+          title: isPro
+              ? (isZh ? '本地用户 (Local Users)' : 'Local Users')
+              : (isZh ? '家庭成员账号' : 'Family Member Accounts'),
+          summaryText: isPro
+              ? (isZh
+                  ? '当前展示 ${users.length} 个账号（支持编辑邮箱、SSH 公钥、Shell 与辅助组）'
+                  : '${users.length} accounts (edit email, SSH public key, shell & groups)')
+              : (isZh
+                  ? '共 ${users.length} 位成员（可修改密码、收件邮箱或临时停用）'
+                  : '${users.length} member(s) (edit password, email, or lock access)'),
           leadingIcon: Icons.people_alt_rounded,
           accentColor: theme.colorScheme.primary,
           trailingBadge: SoftBadgePill(
@@ -142,37 +162,39 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
             ],
           ),
         ),
-        const SizedBox(height: 14),
+        if (isPro) ...[
+          const SizedBox(height: 14),
 
-        // ── 2. Local Groups Card (`group.*`) ──
-        PoolDeckCollapsibleCard(
-          key: const Key('accounts_groups_card'),
-          title: isZh ? '本地用户组 (Groups)' : 'Local Groups',
-          summaryText: isZh
-              ? '当前展示 ${groups.length} 个用户组（支持自定义 GID 对齐 Docker PGID）'
-              : '${groups.length} groups (supports custom GID for Docker PGID)',
-          leadingIcon: Icons.groups_rounded,
-          accentColor: theme.colorScheme.secondary,
-          trailingBadge: SoftBadgePill(
-            label: '${groups.length}',
-            color: theme.colorScheme.secondary,
-          ),
-          initiallyExpanded: true,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (groups.isEmpty)
-                Text(
-                  isZh ? '暂无自定义用户组。' : 'No custom groups yet.',
-                  style: theme.textTheme.bodySmall,
-                ),
-              for (final group in groups) ...[
-                _buildGroupRow(context, group, allUsers, vm, isZh, ro),
-                const SizedBox(height: 8),
+          // ── 2. Local Groups Card (`group.*`) ──
+          PoolDeckCollapsibleCard(
+            key: const Key('accounts_groups_card'),
+            title: isZh ? '本地用户组 (Groups)' : 'Local Groups',
+            summaryText: isZh
+                ? '当前展示 ${groups.length} 个用户组（支持自定义 GID 对齐 Docker PGID）'
+                : '${groups.length} groups (supports custom GID for Docker PGID)',
+            leadingIcon: Icons.groups_rounded,
+            accentColor: theme.colorScheme.secondary,
+            trailingBadge: SoftBadgePill(
+              label: '${groups.length}',
+              color: theme.colorScheme.secondary,
+            ),
+            initiallyExpanded: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (groups.isEmpty)
+                  Text(
+                    isZh ? '暂无自定义用户组。' : 'No custom groups yet.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                for (final group in groups) ...[
+                  _buildGroupRow(context, group, allUsers, vm, isZh, ro),
+                  const SizedBox(height: 8),
+                ],
               ],
-            ],
+            ),
           ),
-        ),
+        ],
       ],
     );
   }

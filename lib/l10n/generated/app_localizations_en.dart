@@ -25,13 +25,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get navApps => 'Apps';
 
   @override
-  String get navDevice => 'Device';
+  String get navDevice => 'Manage';
 
   @override
   String get navStorage => 'Storage';
 
   @override
-  String get navSettings => 'Settings';
+  String get navSettings => 'Preferences';
 
   @override
   String get onboardingWelcomeTitle => 'Meet PoolDeck';
@@ -299,11 +299,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dryRunCancel => 'Cancel';
 
   @override
-  String get transparencyToggleLabel => 'Show Technical Details';
+  String get transparencyToggleLabel => 'Pro Mode';
 
   @override
   String get transparencyToggleHint =>
-      'Reveal underlying ZFS / TrueNAS terminology alongside plain language.';
+      'Reveal full TrueNAS admin consoles, ZFS/network/automation tools, and technical internals.';
 
   @override
   String get milestoneComingSoonTitle => 'Coming in Next Milestone';
@@ -815,7 +815,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Enable pool, space, snapshot, disk swap, and app wizards (every write still shows an action preview confirmation).';
 
   @override
-  String get readOnlyBadgeClient => 'Read-Only Inspection';
+  String get readOnlyBadgeClient => 'Read-Only Safe Mode';
 
   @override
   String get readOnlyBadgeServer => 'TrueNAS Read-Only Role';

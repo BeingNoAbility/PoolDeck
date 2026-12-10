@@ -1,3 +1,4 @@
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
@@ -7,6 +8,7 @@ import 'package:pooldeck/ui/core/widgets/m2_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pool_capacity_bays_card.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/system_pulse_card.dart';
+import 'package:pooldeck/ui/ops/recommended_care_pack_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
@@ -240,7 +242,36 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
               onOpenNativeWebUi: vm.openNativeWebUi,
             ),
           ],
-          const SizedBox(height: 22),
+          if (snapshot.pools.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            const RecommendedCarePackPromptCard(),
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                children: [
+                  ActionChip(
+                    key: const Key('overview_security_audit_btn'),
+                    avatar: Icon(
+                      Icons.verified_user_outlined,
+                      size: 17,
+                      color: theme.colorScheme.primary,
+                    ),
+                    label: Text(
+                      isZh
+                          ? '全机安全体检（21 项）与配置备份'
+                          : '21-Check Security Audit & Config Backup',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    onPressed: () => context.go('/system?tab=audit'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 20),
 
           // Main Bento Workspace: Left 7/11 Storage Rings & Drive Bays | Right 4/11 System Pulse & Alerts
           Row(

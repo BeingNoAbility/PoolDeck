@@ -82,11 +82,15 @@ GoRouter createPoolDeckRouter({
         return '/overview';
       }
       if (isMobile && state.uri.path == '/system') {
-        final tab = SystemOpsTab.parse(state.uri.queryParameters['tab']).name;
-        return '/device/ops/$tab';
+        final parsed = SystemOpsTab.parse(state.uri.queryParameters['tab']);
+        if (parsed == SystemOpsTab.audit) return '/device/config-vault';
+        return '/device/ops/${parsed.name}';
       }
       if (isMobile && state.uri.path == '/config-vault') {
         return '/device/config-vault';
+      }
+      if (!isMobile && state.uri.path == '/config-vault') {
+        return '/system?tab=audit';
       }
       return null;
     },
@@ -108,8 +112,9 @@ GoRouter createPoolDeckRouter({
         GoRoute(
           path: '/system',
           redirect: (_, state) {
-            final tab = SystemOpsTab.parse(state.uri.queryParameters['tab']).name;
-            return '/device/ops/$tab';
+            final parsed = SystemOpsTab.parse(state.uri.queryParameters['tab']);
+            if (parsed == SystemOpsTab.audit) return '/device/config-vault';
+            return '/device/ops/${parsed.name}';
           },
         ),
         GoRoute(
@@ -230,7 +235,11 @@ GoRouter createPoolDeckRouter({
             ),
           ],
         ),
-      ] else
+      ] else ...[
+        GoRoute(
+          path: '/config-vault',
+          redirect: (_, _) => '/system?tab=audit',
+        ),
         StatefulShellRoute.indexedStack(
           builder: (context, state, navigationShell) =>
               DesktopShell(navigationShell: navigationShell),
@@ -276,14 +285,6 @@ GoRouter createPoolDeckRouter({
             StatefulShellBranch(
               routes: [
                 GoRoute(
-                  path: '/config-vault',
-                  builder: (_, _) => const ConfigVaultPage(),
-                ),
-              ],
-            ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
                   path: '/system',
                   builder: (_, state) => SystemOpsHubPage(
                     initialTab: state.uri.queryParameters['tab'],
@@ -301,6 +302,7 @@ GoRouter createPoolDeckRouter({
             ),
           ],
         ),
+      ],
     ],
   );
 }

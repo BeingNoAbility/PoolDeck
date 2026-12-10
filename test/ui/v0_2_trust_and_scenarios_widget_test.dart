@@ -89,8 +89,10 @@ void main() {
     );
     expect(unlockedBtn.onPressed, isNotNull);
 
-    // 4. Open Config Vault from Desktop Sidebar -> Download official backup + Capture audit + Add note
-    await tester.tap(find.text('Config Vault'));
+    // 4. Open Audit & Config Backup under System Management -> Download official backup + Capture audit + Add note
+    await tester.tap(find.byKey(const Key('desktop_nav_item_4')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Audit & Backup'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('config_download_backup_btn')));

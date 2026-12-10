@@ -577,6 +577,10 @@ void main() {
         await _pumpUntil(tester, find.text('tank'));
         await tester.pumpAndSettle();
 
+        // Switch to Pro Mode to verify full Pool Import, 3-2-1 5-engine hub, NFS/Block & Users/Groups
+        await tester.tap(find.byKey(const Key('workspace_mode_pro')));
+        await tester.pumpAndSettle();
+
         // 1. Storage -> Import Pool Wizard -> Import legacy-archive
         await tester.tap(find.byKey(const Key('desktop_nav_item_1')));
         await _pumpUntil(tester, find.byKey(const Key('desktop_storage_import_pool_btn')));
@@ -672,6 +676,10 @@ void main() {
         await _pumpUntil(tester, find.text('tank'));
         await tester.pumpAndSettle();
 
+        // Switch to Pro Mode to test all 4 Mobile Spaces tabs (SMB/Datasets/NFS/Users)
+        await tester.tap(find.byKey(const Key('mobile_workspace_mode_toggle')));
+        await tester.pumpAndSettle();
+
         // 1. Mobile Spaces 4-tab switching (SMB -> NFS & Block -> Users & Groups)
         await tester.tap(find.text('Spaces').last);
         await _pumpUntil(tester, find.byKey(const Key('mobile_spaces_tab_nfs')));
@@ -686,12 +694,13 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('accounts_groups_card')), findsOneWidget);
 
-        // 2. Mobile Device -> Data Protection Hub (crisp single AppBar + BackButton)
-        await tester.tap(find.text('Device').last);
-        await _pumpUntil(tester, find.byKey(const Key('mobile_open_config_vault_btn')));
+        // 2. Mobile Manage -> Data Protection Hub (crisp single AppBar + BackButton)
+        await tester.tap(find.text('Manage').last);
+        await _pumpUntil(tester, find.byKey(const Key('mobile_open_protection_hub_btn')));
         await tester.pumpAndSettle();
-        await tester.drag(find.byType(ListView).first, const Offset(0, -320));
-        await tester.pumpAndSettle();
+        await tester.ensureVisible(
+          find.byKey(const Key('mobile_open_protection_hub_btn')),
+        );
         await tester.tap(find.byKey(const Key('mobile_open_protection_hub_btn')));
         await _pumpUntil(tester, find.byKey(const Key('protection_321_posture_strip')));
         await tester.pumpAndSettle();

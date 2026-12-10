@@ -160,8 +160,10 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Navigate to Config Vault via sidebar
-        await tester.tap(find.text('配置保险箱'));
+        // Navigate to Audit & Config Backup under System Management
+        await tester.tap(find.byKey(const Key('desktop_nav_item_4')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('体检与备份'));
         await _pumpUntilFound(
           tester,
           find.byKey(const Key('config_download_backup_btn')),
@@ -260,8 +262,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 3. Navigate to Device -> Config Vault -> assert ONLY ONE AppBar & filename width > 120px
-        await tester.tap(find.text('设备'));
+        // 3. Navigate to Manage -> Audit & Config Backup -> assert ONLY ONE AppBar & filename width > 120px
+        await tester.tap(find.text('管理'));
         await _pumpUntilFound(
           tester,
           find.byKey(const Key('mobile_open_config_vault_btn')),
@@ -459,8 +461,10 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Navigate to Config Vault
-        await tester.tap(find.text('配置保险箱'));
+        // Navigate to Audit & Config Backup under System Management
+        await tester.tap(find.byKey(const Key('desktop_nav_item_4')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('体检与备份'));
         await _pumpUntilFound(
           tester,
           find.byKey(const Key('config_download_backup_btn')),

@@ -13,7 +13,8 @@ It brings a clean, warm, plain-language personal cloud experience to TrueNAS —
 - **100% Vanilla TrueNAS, Zero OS Modification & Runtime API Version Auto-Lock**: Communicates exclusively through TrueNAS's official JSON-RPC 2.0 WebSocket API (`/api/current`). On connect, PoolDeck locally inspects `core.get_methods` against its built-in contract registry (zero silent external calls): harmless new fields stay green, while breaking write-RPC schema drifts in future TrueNAS releases automatically grey-out affected buttons, lock them at the transport layer, and offer a 1-click native TrueNAS WebUI fallback.
 - **100% Local-First & Private**: Connects directly over your LAN (with mDNS discovery and TOFU SHA-256 self-signed TLS certificate pinning) and switches seamlessly to your own remote endpoint (Tailscale, ZeroTier, WireGuard, DDNS, or custom-port domain). Zero telemetry, zero cloud lock-in, and zero silent external network requests.
 - **Safe by Default & Decoupled Credentials**: Starts in **Read-Only Inspection Mode** (transport-layer RPC write lock with zero API keys minted), supports TrueNAS `READONLY_ADMIN` accounts, lets you freely choose how credentials are stored (revocable Device API Key, OS Keychain password with zero NAS writes, or volatile session-only), and shows a transparent **Action Preview (Dry-Run)** before every write.
-- **Built for Both Newcomers and Veterans**: Plain-language everyday workflows by default, paired with automatic **Read-Only Guardrails** over complex native ACLs or advanced ZFS topologies, plus a 1-click **Technical Details** toggle for power users.
+- **Built for Both Newcomers and Veterans (Simple / Pro Dual-Mode Workspace)**: Opens in a calm, plain-language **Simple Mode** by default (6 streamlined desktop sidebar sections, grouped mobile Manage screen, static contextual footer signposts — zero noisy marquees), paired with **Smart Presence Auto-Reveal** (existing VMs, NFS shares, or Restic/Replication tasks are automatically surfaced with live counts even in Simple Mode so veterans never lose visibility), a global **`Ctrl/⌘ + K` Command Palette** to jump directly to any feature, automatic **Read-Only Guardrails** over complex ACLs, and a 1-click **Pro Mode** toggle for full TrueNAS administration.
+- **Set-and-Forget One-Click Normalizations**: Batch timezone/NTP/HTTPS, monthly Scrub, all-SSD Auto-TRIM, and scheduled S.M.A.R.T. tests in a single **Recommended Care Pack** Dry-Run; set up email alerts + USB **UPS power protection** on one Simple-Mode screen; and create/verify cloud storage credentials inline while setting up encrypted cloud backups.
 - **Native Cross-Platform UX**: Dedicated high-density Desktop layouts (**Linux / Windows / macOS**) and thumb-friendly Mobile layouts (**Android**), built with Flutter.
 
 ---
@@ -112,7 +113,7 @@ dart run tool/api_contract_test/sync_official_api_matrix.dart --versions v25.10,
 flutter run -d linux   # or windows / macos / android
 
 # Build reproducible local Linux + split-ABI Android release packages
-bash tool/release/build_release.sh v1.1.0
+bash tool/release/build_release.sh v1.2.0
 ```
 
 ---

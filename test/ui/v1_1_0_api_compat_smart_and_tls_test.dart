@@ -546,6 +546,8 @@ void main() {
       await _pumpUntilFound(tester, find.byKey(const Key('desktop_sidebar')));
       await _pumpUntilFound(tester, find.text('tank'));
       await _pumpBrief(tester, ticks: 6);
+      await tester.tap(find.byKey(const Key('workspace_mode_pro')));
+      await _pumpBrief(tester, ticks: 4);
 
       // 1. Storage -> Expand S.M.A.R.T. Self-Tests -> Create Conveyance/Short task
       await tester.tap(find.byKey(const Key('desktop_nav_item_1')));
@@ -570,8 +572,8 @@ void main() {
       await _confirmDryRunDialog(tester);
       await _pumpUntilFound(tester, find.textContaining('运输 CONVEYANCE'));
 
-      // 2. System Ops -> Security & 2FA -> TLS Certificates & ACME
-      await tester.tap(find.byKey(const Key('desktop_nav_item_5')));
+      // 2. System Management (index 4) -> Security & 2FA -> TLS Certificates & ACME
+      await tester.tap(find.byKey(const Key('desktop_nav_item_4')));
       await _pumpUntilFound(tester, find.byKey(const Key('system_ops_tab_selector')));
       await tester.tap(find.text('安全与 2FA'));
       await _pumpUntilFound(tester, find.byKey(const Key('tls_certs_card_header')));
@@ -579,8 +581,8 @@ void main() {
       expect(find.text('truenas_default'), findsOneWidget);
       expect(find.text('Cloudflare-HomeDNS'), findsOneWidget);
 
-      // 3. System Ops -> General -> Live API Compatibility Matrix
-      await tester.tap(find.text('常规与密钥'));
+      // 3. Preferences (index 5) -> Connection Diagnostics -> Live API Compatibility Matrix
+      await tester.tap(find.byKey(const Key('desktop_nav_item_5')));
       await _pumpUntilFound(tester, find.byKey(const Key('api_compat_matrix_card_header')));
       await tester.ensureVisible(find.byKey(const Key('api_compat_matrix_card_header')));
       await _pumpBrief(tester, ticks: 4);
@@ -655,17 +657,24 @@ void main() {
       await _pumpUntilFound(tester, find.byType(NavigationBar));
       await _pumpBrief(tester, ticks: 12);
 
-      // Overview -> scroll to S.M.A.R.T. Self-Tests card
+      // Overview -> compact Storage Auto-Care chip opens Care Pack + S.M.A.R.T. Self-Tests sheet
       for (var i = 0; i < 6; i++) {
-        if (find.byKey(const Key('smart_self_tests_card_header')).evaluate().isNotEmpty) {
+        if (find.byKey(const Key('storage_auto_care_chip')).evaluate().isNotEmpty) {
           break;
         }
         await tester.drag(find.byType(ListView).first, const Offset(0, -300));
         await _pumpBrief(tester, ticks: 2);
       }
-      expect(find.byKey(const Key('smart_self_tests_card_header')), findsOneWidget);
+      expect(find.byKey(const Key('storage_auto_care_chip')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('storage_auto_care_chip')));
+      await _pumpBrief(tester, ticks: 4);
+      await tester.tap(find.byKey(const Key('storage_auto_care_chip')));
+      await _pumpUntilFound(tester, find.byKey(const Key('smart_self_tests_card_header')));
+      await _pumpBrief(tester, ticks: 14);
+      await tester.tap(find.byKey(const Key('sheet_close_btn')).last);
+      await _pumpBrief(tester, ticks: 14);
 
-      // Device -> Security (TLS/ACME) & General (API Compat Matrix)
+      // Manage -> Security (TLS/ACME) & Pro Mode API Compat Diagnostics
       await tester.tap(find.byIcon(Icons.memory_outlined));
       await _pumpUntilFound(tester, find.byKey(const Key('mobile_ops_security_btn')));
       await tester.tap(find.byKey(const Key('mobile_ops_security_btn')));
@@ -673,8 +682,20 @@ void main() {
       await tester.tap(find.byKey(const Key('mobile_ops_security_back_btn')));
       await _pumpBrief(tester, ticks: 18);
 
-      await tester.tap(find.byKey(const Key('mobile_ops_general_btn')));
-      await _pumpUntilFound(tester, find.byKey(const Key('api_compat_matrix_card_header')));
+      await tester.ensureVisible(find.byKey(const Key('mobile_workspace_mode_toggle')));
+      await tester.tap(find.byKey(const Key('mobile_workspace_mode_toggle')));
+      await _pumpBrief(tester, ticks: 6);
+      for (var i = 0; i < 6; i++) {
+        if (find.byKey(const Key('api_compat_matrix_card_header')).evaluate().isNotEmpty) {
+          break;
+        }
+        await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+        await _pumpBrief(tester, ticks: 2);
+      }
+      await tester.ensureVisible(
+        find.byKey(const Key('api_compat_matrix_card_header')),
+      );
+      expect(find.byKey(const Key('api_compat_matrix_card_header')), findsOneWidget);
     } finally {
       FlutterError.onError = prevOnError;
       if (errors.isNotEmpty) {

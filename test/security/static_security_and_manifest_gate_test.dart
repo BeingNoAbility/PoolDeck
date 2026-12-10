@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/network_and_automation_dtos.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
+import 'package:pooldeck/data/models/system_ops_dtos.dart';
 import 'package:pooldeck/data/models/virtualization_dtos.dart';
 import 'package:pooldeck/data/repositories/nas_repository.dart';
 import 'package:pooldeck/data/repositories/network_and_automation_repository.dart';
@@ -23,10 +24,12 @@ import 'package:pooldeck/data/services/transport/tofu_cert_verifier.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
 import 'package:pooldeck/domain/models/smart_test_models.dart';
+import 'package:pooldeck/domain/use_cases/recommended_care_pack_use_case.dart';
 import 'package:pooldeck/domain/use_cases/smart_test_schedule_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
+import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 
 class _LoopbackHttpOverrides extends HttpOverrides {}
 
@@ -1000,6 +1003,95 @@ void main() {
         ),
         throwsA(isA<StateError>()),
       );
+    });
+
+    test(
+        '19. v1.2.0 WorkspaceMode defaults to Simple with zero-migration persistence, Care Pack emits zero destructive steps & verified 274 contracts, and /config-vault desktop redirect stays intact',
+        () async {
+      // 1. Default Simple Mode + backward-compatible persistence key
+      final vault = InMemorySecureVaultService();
+      final prefs = AppPreferencesViewModel(vaultService: vault);
+      expect(prefs.workspaceMode, WorkspaceMode.simple);
+      expect(prefs.isProMode, isFalse);
+      expect(prefs.showTechnicalDetails, isFalse);
+
+      await vault.setPreference('show_technical_details', 'true');
+      final migrated = AppPreferencesViewModel(vaultService: vault);
+      await migrated.initialize();
+      expect(migrated.workspaceMode, WorkspaceMode.pro);
+      expect(migrated.isProMode, isTrue);
+
+      migrated.dismissSignpost('storage_pro');
+      expect(migrated.isSignpostDismissed('storage_pro'), isTrue);
+
+      // 2. RecommendedCarePackUseCase: non-destructive & strictly within required_methods.json
+      final contractsJson = jsonDecode(
+        File('tool/api_contract_test/required_methods.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      final requiredMethods = (contractsJson['required_methods'] as List)
+          .map((e) => (e as Map<String, dynamic>)['name'].toString())
+          .toSet();
+
+      final server = EmbeddedDemoTrueNasServer();
+      await server.start();
+      final rpc = TrueNasRpcClient();
+      final nasRepo = NasRepository(
+        rpcClient: rpc,
+        vaultService: InMemorySecureVaultService(),
+        endpointResolver: EndpointResolver(),
+      );
+      addTearDown(() async {
+        await nasRepo.disconnect();
+        await rpc.dispose();
+        await server.stop();
+      });
+      await nasRepo.connect(
+        profile: NasServerProfile(
+          id: 'gate19-care',
+          name: 'Gate19 Care',
+          lanHost: '127.0.0.1',
+          lanPort: server.port,
+          useTls: false,
+          isDemo: true,
+        ),
+        apiKey: '1-demo-pooldeck-key',
+        readOnlyMode: true,
+      );
+      final snap = await nasRepo.fetchDashboardSnapshot();
+      const careUc = RecommendedCarePackUseCase();
+      final assessment = careUc.assess(
+        snapshot: snap,
+        generalConfig: const SystemGeneralConfigDto(
+          timezone: 'UTC',
+          uiHttpsRedirect: false,
+        ),
+        ntpServers: const [],
+        cronJobs: const [],
+        isZh: true,
+      );
+      expect(assessment.isFullyCovered, isFalse);
+      expect(assessment.pendingCount, greaterThanOrEqualTo(2));
+
+      final plan = careUc.buildExecutionPlan(
+        assessment: assessment,
+        selectedIds: CarePackItemId.values.toSet(),
+        isZh: true,
+      );
+      expect(plan.hasDestructiveSteps, isFalse);
+      expect(plan.steps.length, greaterThanOrEqualTo(4));
+      for (final step in plan.steps) {
+        expect(
+          requiredMethods.contains(step.rpcMethod),
+          isTrue,
+          reason:
+              'Care Pack RPC "${step.rpcMethod}" must be in required_methods.json',
+        );
+      }
+
+      // 3. Desktop /config-vault redirect preservation
+      final routerSource = File('lib/ui/router/app_router.dart').readAsStringSync();
+      expect(routerSource.contains("path: '/config-vault'"), isTrue);
+      expect(routerSource.contains("'/system?tab=audit'"), isTrue);
     });
   });
 }

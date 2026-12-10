@@ -4,10 +4,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/command_palette_dialog.dart';
 import 'package:pooldeck/ui/core/widgets/config_vault_page.dart';
 import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/server_switcher_menu.dart';
+import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
+import 'package:pooldeck/ui/ops/recommended_care_pack_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
@@ -40,12 +43,26 @@ class _DesktopShellState extends State<DesktopShell> {
     );
   }
 
+  void _openCommandPalette() {
+    PoolDeckCommandPalette.show(
+      context,
+      onTriggerAction: (actionId) {
+        if (!mounted) return;
+        if (actionId == 'open_care_pack') {
+          RecommendedCarePackSheet.show(context);
+        }
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final conn = context.watch<ConnectionViewModel>();
     final dash = context.watch<DashboardViewModel>();
     final prefs = context.watch<AppPreferencesViewModel>();
+    final isPro = prefs.isProMode;
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final screenWidth = MediaQuery.sizeOf(context).width;
@@ -54,12 +71,29 @@ class _DesktopShellState extends State<DesktopShell> {
 
     final navItems = [
       (Icons.dashboard_rounded, l10n.navOverview),
-      (Icons.storage_rounded, l10n.navStorage),
-      (Icons.folder_shared_rounded, l10n.navSpaces),
+      (
+        Icons.storage_rounded,
+        isPro
+            ? l10n.navStorage
+            : (isZh ? '存储与备份' : 'Storage & Backup'),
+      ),
+      (
+        Icons.folder_shared_rounded,
+        isPro
+            ? l10n.navSpaces
+            : (isZh ? '共享与成员' : 'Shares & Family'),
+      ),
       (Icons.cloud_done_rounded, l10n.navCloudServices),
-      (Icons.archive_rounded, l10n.navConfigVault),
-      (Icons.tune_rounded, l10n.navSystemOps),
-      (Icons.settings_rounded, l10n.navSettings),
+      (
+        Icons.tune_rounded,
+        isPro
+            ? l10n.navSystemOps
+            : (isZh ? '系统管理' : 'System'),
+      ),
+      (
+        Icons.settings_rounded,
+        isZh ? '偏好设置' : 'Preferences',
+      ),
     ];
 
     final currentTitle = navItems[
@@ -67,6 +101,10 @@ class _DesktopShellState extends State<DesktopShell> {
         .$2;
 
     final bindings = <ShortcutActivator, VoidCallback>{
+      const SingleActivator(LogicalKeyboardKey.keyK, control: true):
+          _openCommandPalette,
+      const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
+          _openCommandPalette,
       const SingleActivator(LogicalKeyboardKey.keyR, control: true): () {
         if (!dash.isLoading) dash.refresh();
       },
@@ -85,8 +123,6 @@ class _DesktopShellState extends State<DesktopShell> {
           _selectBranch(4),
       const SingleActivator(LogicalKeyboardKey.digit6, control: true): () =>
           _selectBranch(5),
-      const SingleActivator(LogicalKeyboardKey.digit7, control: true): () =>
-          _selectBranch(6),
       const SingleActivator(LogicalKeyboardKey.digit1, meta: true): () =>
           _selectBranch(0),
       const SingleActivator(LogicalKeyboardKey.digit2, meta: true): () =>
@@ -99,8 +135,6 @@ class _DesktopShellState extends State<DesktopShell> {
           _selectBranch(4),
       const SingleActivator(LogicalKeyboardKey.digit6, meta: true): () =>
           _selectBranch(5),
-      const SingleActivator(LogicalKeyboardKey.digit7, meta: true): () =>
-          _selectBranch(6),
     };
 
     final sidebarSurface = theme.brightness == Brightness.dark
@@ -434,15 +468,27 @@ class _DesktopShellState extends State<DesktopShell> {
                                 ? Column(
                                     children: [
                                       Tooltip(
-                                        message: l10n.transparencyToggleLabel,
+                                        message: isPro
+                                            ? (isZh
+                                                ? '当前：专业模式（点击切回简洁模式）'
+                                                : 'Pro Mode (click for Simple Mode)')
+                                            : (isZh
+                                                ? '当前：简洁模式（点击开启专业模式）'
+                                                : 'Simple Mode (click for Pro Mode)'),
                                         child: IconButton(
-                                          onPressed:
-                                              prefs.toggleTechnicalDetails,
+                                          key: const Key(
+                                            'desktop_compact_workspace_mode_btn',
+                                          ),
+                                          onPressed: () => prefs.setWorkspaceMode(
+                                            isPro
+                                                ? WorkspaceMode.simple
+                                                : WorkspaceMode.pro,
+                                          ),
                                           icon: Icon(
-                                            prefs.showTechnicalDetails
-                                                ? Icons.code_rounded
-                                                : Icons.code_off_rounded,
-                                            color: prefs.showTechnicalDetails
+                                            isPro
+                                                ? Icons.tune_rounded
+                                                : Icons.auto_awesome_outlined,
+                                            color: isPro
                                                 ? theme.colorScheme.primary
                                                 : theme.colorScheme
                                                     .onSurfaceVariant,
@@ -470,22 +516,13 @@ class _DesktopShellState extends State<DesktopShell> {
                                     ],
                                   )
                                 : Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
                                     children: [
-                                      SwitchListTile(
-                                        dense: true,
-                                        contentPadding:
-                                            const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                        ),
-                                        title: Text(
-                                          l10n.transparencyToggleLabel,
-                                          style: theme.textTheme.labelMedium,
-                                        ),
-                                        value: prefs.showTechnicalDetails,
-                                        onChanged:
-                                            prefs.setShowTechnicalDetails,
+                                      const WorkspaceModeSwitcher(
+                                        compact: true,
                                       ),
-                                      const SizedBox(height: 6),
+                                      const SizedBox(height: 8),
                                       SizedBox(
                                         width: double.infinity,
                                         child: OutlinedButton.icon(
@@ -541,6 +578,23 @@ class _DesktopShellState extends State<DesktopShell> {
                             ),
                           ),
                           const SizedBox(width: 12),
+                          OutlinedButton.icon(
+                            key: const Key('desktop_command_palette_btn'),
+                            style: OutlinedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 8,
+                              ),
+                            ),
+                            onPressed: _openCommandPalette,
+                            icon: const Icon(Icons.search_rounded, size: 16),
+                            label: Text(
+                              isZh ? '速查 Ctrl+K' : 'Search ⌘K',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
                           const ReadOnlyModePill(),
                           const SizedBox(width: 10),
                           OutlinedButton.icon(

@@ -266,11 +266,12 @@ class _PoolDeckAppState extends State<PoolDeckApp>
       if (path == '/settings') return '/device';
       if (path == '/config-vault') return '/device/config-vault';
       if (path == '/system') {
+        if (tab == 'audit' || tab == 'vault') return '/device/config-vault';
         return '/device/ops/${tab ?? 'notifications'}';
       }
     } else {
       if (path == '/device') return '/settings';
-      if (path == '/device/config-vault') return '/config-vault';
+      if (path == '/device/config-vault') return '/system?tab=audit';
       if (path == '/device/protection') return '/storage?tab=protection';
       if (path.startsWith('/device/ops/')) {
         final opsTab = path.substring('/device/ops/'.length);

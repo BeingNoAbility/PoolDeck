@@ -975,6 +975,39 @@ class _ConfigVaultPageState extends State<ConfigVaultPage> {
           const SizedBox(height: 12),
         ],
 
+        // Plain-language scope clarification so newcomers never confuse OS
+        // config backup (a few MB) with photo/document data backup.
+        Container(
+          key: const Key('config_vault_scope_callout'),
+          margin: const EdgeInsets.only(bottom: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: context.semanticColors.cardBorder),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.info_outline_rounded,
+                size: 18,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  isZh
+                      ? '说明：此处备份的是 TrueNAS 系统设置与账号配置（仅数 MB），不含您的照片与文档；如需备份文件请前往「存储与备份」。'
+                      : 'Note: This backs up TrueNAS OS settings & accounts (a few MB), not your photos/files. Use "Storage & Backup" for file backups.',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                ),
+              ),
+            ],
+          ),
+        ),
+
         // 1. Official TrueNAS Config Backup Card
         PoolDeckHoverCard(
           padding: const EdgeInsets.all(20),

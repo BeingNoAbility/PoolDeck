@@ -4,6 +4,21 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/services/os_bridge/android_saf_export_bridge.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 
+/// Two-tier PoolDeck workspace complexity mode:
+/// - [WorkspaceMode.simple] (default): Warm, plain-language consumer NAS deck
+///   hiding advanced enterprise modules unless Smart Presence detects existing
+///   server resources (e.g., active VMs or NFS shares).
+/// - [WorkspaceMode.pro]: Full TrueNAS administrator cockpit surfacing all
+///   ZFS internals, 3-2-1 engines, virtualization, anti-lockout networking,
+///   automation, boot environments, and low-level diagnostics.
+enum WorkspaceMode {
+  simple,
+  pro;
+
+  bool get isPro => this == WorkspaceMode.pro;
+  bool get isSimple => this == WorkspaceMode.simple;
+}
+
 /// Configurable two-tier dashboard auto-refresh cadence.
 ///
 /// Decouples lightweight System Pulse telemetry (1 cheap `reporting.get_data`
@@ -90,6 +105,7 @@ class AppPreferencesViewModel extends ChangeNotifier {
   static const _prefLocale = 'locale';
   static const _prefTheme = 'theme_mode';
   static const _prefShowTech = 'show_technical_details';
+  static const _prefDismissedSignposts = 'dismissed_pro_signposts';
   static const _prefAutoReconnect = 'auto_reconnect_last_server';
   static const _prefScreenCaptureProtection = 'screen_capture_protection';
   static const _prefRefreshPreset = 'dashboard_refresh_preset';
@@ -106,6 +122,16 @@ class AppPreferencesViewModel extends ChangeNotifier {
 
   bool _showTechnicalDetails;
   bool get showTechnicalDetails => _showTechnicalDetails;
+
+  /// Canonical dual-tier workspace mode (shares persistence with
+  /// [showTechnicalDetails] so existing user preferences migrate seamlessly).
+  WorkspaceMode get workspaceMode =>
+      _showTechnicalDetails ? WorkspaceMode.pro : WorkspaceMode.simple;
+  bool get isProMode => _showTechnicalDetails;
+  bool get isSimpleMode => !_showTechnicalDetails;
+
+  final Set<String> _dismissedSignposts = <String>{};
+  bool isSignpostDismissed(String id) => _dismissedSignposts.contains(id);
 
   bool _biometricLockEnabled = false;
   bool get biometricLockEnabled => _biometricLockEnabled;
@@ -151,6 +177,18 @@ class AppPreferencesViewModel extends ChangeNotifier {
     if (savedTech == 'true' || savedTech == 'false') {
       _showTechnicalDetails = savedTech == 'true';
     }
+    final savedDismissed =
+        await vaultService.getPreference(_prefDismissedSignposts);
+    if (savedDismissed != null && savedDismissed.isNotEmpty) {
+      _dismissedSignposts
+        ..clear()
+        ..addAll(
+          savedDismissed
+              .split(',')
+              .map((s) => s.trim())
+              .where((s) => s.isNotEmpty),
+        );
+    }
     final savedAutoReconnect =
         await vaultService.getPreference(_prefAutoReconnect);
     if (savedAutoReconnect == 'true' || savedAutoReconnect == 'false') {
@@ -193,8 +231,31 @@ class AppPreferencesViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setWorkspaceMode(WorkspaceMode mode) {
+    setShowTechnicalDetails(mode.isPro);
+  }
+
   void toggleTechnicalDetails() {
     setShowTechnicalDetails(!_showTechnicalDetails);
+  }
+
+  void dismissSignpost(String id) {
+    if (_dismissedSignposts.add(id)) {
+      unawaited(
+        vaultService.setPreference(
+          _prefDismissedSignposts,
+          _dismissedSignposts.join(','),
+        ),
+      );
+      notifyListeners();
+    }
+  }
+
+  void resetDismissedSignposts() {
+    if (_dismissedSignposts.isEmpty) return;
+    _dismissedSignposts.clear();
+    unawaited(vaultService.setPreference(_prefDismissedSignposts, ''));
+    notifyListeners();
   }
 
   Future<void> setBiometricLockEnabled(bool value) async {

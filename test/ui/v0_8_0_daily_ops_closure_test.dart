@@ -15,7 +15,6 @@ import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/security/totp_verifier.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
-import 'package:pooldeck/ui/ops/system_ops_hub_page.dart';
 import 'package:pooldeck/ui/router/app_router.dart';
 
 class _NoopDiscoveryService implements LanDiscoveryService {
@@ -450,11 +449,18 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('pool_maint_scrub_card')), findsOneWidget);
         expect(find.byKey(const Key('pool_maint_autotrim_card')), findsOneWidget);
-        await tester.tap(find.byIcon(Icons.close_rounded).first);
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const Key('pooldeck_desktop_side_sheet')),
+            matching: find.byIcon(Icons.close_rounded),
+          ),
+        );
         await tester.pumpAndSettle();
 
-        // 2. Navigate to System Ops via Desktop Sidebar index 5
-        await tester.tap(find.byKey(const Key('desktop_nav_item_5')));
+        // 2. Switch to Pro Mode and navigate to System Management via Desktop Sidebar index 4
+        await tester.tap(find.byKey(const Key('workspace_mode_pro')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('desktop_nav_item_4')));
         await tester.pumpAndSettle();
         await _pumpUntilFound(tester, find.byKey(const Key('notifications_pipeline_card')));
         await tester.pumpAndSettle();
@@ -500,7 +506,12 @@ void main() {
           find.byKey(const Key('ssh_config_save_btn')),
         );
         expect(sshSaveBtn.onPressed, isNull);
-        await tester.tap(find.byIcon(Icons.close_rounded).first);
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const Key('pooldeck_desktop_side_sheet')),
+            matching: find.byIcon(Icons.close_rounded),
+          ),
+        );
         await tester.pumpAndSettle();
 
         // 4. Switch to Security & 2FA tab -> Generate QR -> Verify enable button is BLOCKED until valid 6-digit TOTP entered!
@@ -561,10 +572,10 @@ void main() {
         expect(find.byKey(const Key('general_apikeys_card')), findsOneWidget);
         expect(find.text('PoolDeck Demo Key'), findsOneWidget);
 
-        // 6. Verify Config Vault Audit Check jumps directly inside PoolDeck to `/system?tab=security`!
-        await tester.tap(find.byKey(const Key('desktop_nav_item_4')));
+        // 6. Verify Audit & Config Vault tab lives cleanly inside System Management
+        await tester.tap(find.text('体检与配置库'));
         await tester.pumpAndSettle();
-        expect(find.byType(SystemOpsHubPage), findsNothing);
+        expect(find.byKey(const Key('config_download_backup_btn')), findsOneWidget);
 
         await _cleanupApp(tester);
       },
@@ -592,14 +603,21 @@ void main() {
         await _pumpUntilFound(tester, find.text('tank'));
         await tester.pumpAndSettle();
 
-        // Go to Device tab -> verify System Ops launcher card & open Services + 2FA
-        await tester.tap(find.text('Device'));
+        // Go to Manage tab -> enable Pro Mode -> verify System Ops launcher card & open Services + General
+        await tester.tap(find.text('Manage'));
         await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('mobile_workspace_mode_toggle')));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(
+          find.byKey(const Key('mobile_system_ops_launcher_card')),
+        );
         expect(
           find.byKey(const Key('mobile_system_ops_launcher_card')),
           findsOneWidget,
         );
-
+        await tester.ensureVisible(
+          find.byKey(const Key('mobile_ops_services_btn')),
+        );
         await tester.tap(find.byKey(const Key('mobile_ops_services_btn')));
         await tester.pumpAndSettle();
         await _pumpUntilFound(tester, find.byKey(const Key('service_row_ups')));
@@ -608,6 +626,9 @@ void main() {
         await tester.tap(find.byKey(const Key('mobile_ops_services_back_btn')));
         await tester.pumpAndSettle();
 
+        await tester.ensureVisible(
+          find.byKey(const Key('mobile_ops_general_btn')),
+        );
         await tester.tap(find.byKey(const Key('mobile_ops_general_btn')));
         await tester.pumpAndSettle();
         await _pumpUntilFound(
@@ -616,11 +637,14 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('general_settings_card')), findsOneWidget);
-        await tester.scrollUntilVisible(
-          find.byKey(const Key('general_apikeys_card')),
-          300,
-          scrollable: find.byType(Scrollable).last,
-        );
+        for (var i = 0; i < 6; i++) {
+          if (find.byKey(const Key('general_apikeys_card')).evaluate().isNotEmpty) {
+            break;
+          }
+          await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+          await tester.pumpAndSettle();
+        }
+        await tester.ensureVisible(find.byKey(const Key('general_apikeys_card')));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('general_apikeys_card')), findsOneWidget);
         await tester.tap(find.byKey(const Key('mobile_ops_general_back_btn')));

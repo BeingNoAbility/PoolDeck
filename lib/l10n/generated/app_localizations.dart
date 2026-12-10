@@ -131,7 +131,7 @@ abstract class AppLocalizations {
   /// No description provided for @navDevice.
   ///
   /// In en, this message translates to:
-  /// **'Device'**
+  /// **'Manage'**
   String get navDevice;
 
   /// No description provided for @navStorage.
@@ -143,7 +143,7 @@ abstract class AppLocalizations {
   /// No description provided for @navSettings.
   ///
   /// In en, this message translates to:
-  /// **'Settings'**
+  /// **'Preferences'**
   String get navSettings;
 
   /// No description provided for @onboardingWelcomeTitle.
@@ -605,13 +605,13 @@ abstract class AppLocalizations {
   /// No description provided for @transparencyToggleLabel.
   ///
   /// In en, this message translates to:
-  /// **'Show Technical Details'**
+  /// **'Pro Mode'**
   String get transparencyToggleLabel;
 
   /// No description provided for @transparencyToggleHint.
   ///
   /// In en, this message translates to:
-  /// **'Reveal underlying ZFS / TrueNAS terminology alongside plain language.'**
+  /// **'Reveal full TrueNAS admin consoles, ZFS/network/automation tools, and technical internals.'**
   String get transparencyToggleHint;
 
   /// No description provided for @milestoneComingSoonTitle.
@@ -1493,7 +1493,7 @@ abstract class AppLocalizations {
   /// No description provided for @readOnlyBadgeClient.
   ///
   /// In en, this message translates to:
-  /// **'Read-Only Inspection'**
+  /// **'Read-Only Safe Mode'**
   String get readOnlyBadgeClient;
 
   /// No description provided for @readOnlyBadgeServer.

@@ -13,6 +13,8 @@ import 'package:pooldeck/ui/core/widgets/m4_apps_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/official_catalog_install_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
+import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
+import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/virtualization_view_model.dart';
 import 'package:pooldeck/ui/virtualization/virtual_machines_view.dart';
@@ -169,12 +171,21 @@ class _AppCenterHubState extends State<AppCenterHub> {
     final l10n = AppLocalizations.of(context);
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.watch<DashboardViewModel>();
-    final hasVirtVm =
-        Provider.of<VirtualizationViewModel?>(context, listen: false) != null;
+    final prefs = Provider.of<AppPreferencesViewModel?>(context);
+    final isPro = prefs?.isProMode ?? false;
+    final virtVm = Provider.of<VirtualizationViewModel?>(context);
+    final hasVirtVm = virtVm != null;
     final snap = vm.snapshot;
     final docker = snap?.dockerStatus;
     final dockerReady = docker?.isConfigured ?? false;
     final installedApps = snap?.installedApps ?? const <InstalledAppDto>[];
+    final vmCount = (virtVm != null && virtVm.loaded)
+        ? virtVm.vms.length
+        : (snap?.vms.length ?? 0);
+    // Smart Presence Auto-Reveal: even in Simple Mode, show the VMs tab
+    // automatically if the server already has VMs configured!
+    final showVmsTab =
+        hasVirtVm && (isPro || vmCount > 0 || _activeTab == AppCenterTab.vms);
 
     // If user hasn't manually switched tabs yet and snapshot arrived lazily,
     // honor the smart default rule (0 installed -> scenarios; >=1 -> installed).
@@ -249,13 +260,17 @@ class _AppCenterHubState extends State<AppCenterHub> {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    if (hasVirtVm)
+                    if (showVmsTab)
                       ButtonSegment<AppCenterTab>(
                         value: AppCenterTab.vms,
                         label: Text(
-                          widget.isCompactMobile && !isZh
-                              ? 'VMs'
-                              : l10n.appsTabVms,
+                          !isPro && vmCount > 0
+                              ? (widget.isCompactMobile && !isZh
+                                  ? 'VMs ($vmCount)'
+                                  : '${l10n.appsTabVms} ($vmCount)')
+                              : (widget.isCompactMobile && !isZh
+                                  ? 'VMs'
+                                  : l10n.appsTabVms),
                           key: const Key('app_center_tab_vms'),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -265,7 +280,7 @@ class _AppCenterHubState extends State<AppCenterHub> {
                   onSelectionChanged: (sel) => _selectTab(sel.first),
                 ),
               ),
-              if (dockerReady && _activeTab != AppCenterTab.vms)
+              if (isPro && dockerReady && _activeTab != AppCenterTab.vms)
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -384,6 +399,12 @@ class _AppCenterHubState extends State<AppCenterHub> {
                             isZh: isZh,
                             vm: vm,
                             dockerReady: dockerReady,
+                          ),
+                        if (_activeTab != AppCenterTab.vms)
+                          const ProModeSignpostBanner(
+                            signpostId: 'apps_pro',
+                            messageZh: '需要运行独立虚拟机（软路由 / Home Assistant OS）、手动导入 Docker Compose 或管理第三方社区源？',
+                            messageEn: 'Need KVM Virtual Machines, custom Docker Compose import, or 3rd-party community stores?',
                           ),
                         if (widget.isCompactMobile) ...[
                           const SizedBox(height: 16),

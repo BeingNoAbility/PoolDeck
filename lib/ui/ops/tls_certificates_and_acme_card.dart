@@ -6,6 +6,7 @@ import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
@@ -78,6 +79,9 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
     final colors = context.semanticColors;
     final vm = context.watch<SystemOpsViewModel>();
     final compat = Provider.of<ApiCompatibilityViewModel?>(context);
+    final isPro =
+        Provider.of<AppPreferencesViewModel?>(context)?.isProMode ?? false;
+    final showAcmeSection = isPro || vm.acmeAuthenticators.isNotEmpty;
 
     final activeId = vm.activeUiCertificateId;
     final activeCert = vm.certificates
@@ -160,8 +164,9 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
                       isZh ? '快速生成新自签名证书' : 'Create Self-Signed Cert',
                     ),
                   ),
-                  OutlinedButton.icon(
-                    key: const Key('acme_add_auth_btn'),
+                  if (showAcmeSection)
+                    OutlinedButton.icon(
+                      key: const Key('acme_add_auth_btn'),
                     onPressed: (vm.isReadOnlySession ||
                             lockAcmeCreate ||
                             vm.isBusy)
@@ -297,74 +302,76 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
                     ),
                   );
                 }),
-              const Divider(height: 20),
-              Text(
-                isZh
-                    ? 'ACME DNS-01 认证器（${vm.acmeAuthenticators.length}）'
-                    : 'ACME DNS-01 Authenticators (${vm.acmeAuthenticators.length})',
-                style: theme.textTheme.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 8),
-              if (vm.acmeAuthenticators.isEmpty)
+              if (showAcmeSection) ...[
+                const Divider(height: 20),
                 Text(
                   isZh
-                      ? '尚未配置 Cloudflare / Route53 / OVH 等 DNS-01 认证器。'
-                      : 'No ACME DNS-01 authenticators configured yet.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                )
-              else
-                ...vm.acmeAuthenticators.map(
-                  (auth) => Container(
-                    key: Key('acme_auth_row_${auth.id}'),
-                    margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.surfaceContainerLowest,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: colors.cardBorder),
-                    ),
-                    child: Row(
-                      children: [
-                        SoftBadgePill(
-                          label: auth.authenticator.toUpperCase(),
-                          color: theme.colorScheme.primary,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            auth.name,
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        IconButton(
-                          key: Key('acme_delete_auth_${auth.id}'),
-                          tooltip: isZh ? '删除认证器' : 'Delete authenticator',
-                          onPressed: (vm.isReadOnlySession ||
-                                  lockAcmeDelete ||
-                                  vm.isBusy)
-                              ? null
-                              : () => _deleteAcmeAuth(context, vm, auth),
-                          icon: Icon(
-                            Icons.delete_outline_rounded,
-                            size: 18,
-                            color: theme.colorScheme.error,
-                          ),
-                        ),
-                      ],
-                    ),
+                      ? 'ACME DNS-01 认证器（${vm.acmeAuthenticators.length}）'
+                      : 'ACME DNS-01 Authenticators (${vm.acmeAuthenticators.length})',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
+                const SizedBox(height: 8),
+                if (vm.acmeAuthenticators.isEmpty)
+                  Text(
+                    isZh
+                        ? '尚未配置 Cloudflare / Route53 / OVH 等 DNS-01 认证器。'
+                        : 'No ACME DNS-01 authenticators configured yet.',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  )
+                else
+                  ...vm.acmeAuthenticators.map(
+                    (auth) => Container(
+                      key: Key('acme_auth_row_${auth.id}'),
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surfaceContainerLowest,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: colors.cardBorder),
+                      ),
+                      child: Row(
+                        children: [
+                          SoftBadgePill(
+                            label: auth.authenticator.toUpperCase(),
+                            color: theme.colorScheme.primary,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              auth.name,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          IconButton(
+                            key: Key('acme_delete_auth_${auth.id}'),
+                            tooltip: isZh ? '删除认证器' : 'Delete authenticator',
+                            onPressed: (vm.isReadOnlySession ||
+                                    lockAcmeDelete ||
+                                    vm.isBusy)
+                                ? null
+                                : () => _deleteAcmeAuth(context, vm, auth),
+                            icon: Icon(
+                              Icons.delete_outline_rounded,
+                              size: 18,
+                              color: theme.colorScheme.error,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
             ],
           ),
         ),
