@@ -8,8 +8,8 @@ import 'package:provider/provider.dart';
 /// Opt-in manager for `x-casaos` single-ZIP external community app stores.
 ///
 /// Cold start has 0 enabled sources (zero silent network). Users explicitly
-/// subscribe to presets (CasaOS / BigBearCasaOS) or enter a custom ZIP URL
-/// with an optional mirror acceleration prefix.
+/// subscribe to presets (CasaOS / LinuxServer.io / AppStore Play / Coolstore)
+/// or enter a custom ZIP URL with an optional mirror acceleration prefix.
 class ExternalStoreManagerSheet extends StatefulWidget {
   const ExternalStoreManagerSheet({super.key});
 
@@ -81,10 +81,28 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = e.toString());
+      setState(() => _error = _formatSyncError(e, isZh: isZh));
     } finally {
       if (mounted) setState(() => _busySourceId = null);
     }
+  }
+
+  String _formatSyncError(Object error, {required bool isZh}) {
+    final msg = error.toString();
+    if (error is UnsafeExternalStoreArchiveException &&
+        msg.toLowerCase().contains('download limit')) {
+      final limitMb =
+          ExternalAppStoreService.kMaxDownloadBytes ~/ (1024 * 1024);
+      return isZh
+          ? '商店 ZIP 体积超过安全上限（$limitMb MB）。GitHub 源码分支打包常包含大量高清截图，请改用该仓库 Releases 中的轻量版 .zip 链接。'
+          : 'Store ZIP exceeds the $limitMb MB safety limit. Raw GitHub branch archives often bundle large screenshots — use the repository\'s lightweight Release .zip instead.';
+    }
+    if (msg.contains('HTTP 404')) {
+      return isZh
+          ? '商店下载地址返回 404（上游仓库或分支可能已移动、重命名或停止维护），请检查链接是否最新或改用其他社区源。'
+          : 'Store download returned HTTP 404 (the upstream repository or branch may have moved, been renamed, or been taken offline). Please verify the URL or choose another store.';
+    }
+    return msg;
   }
 
   Future<void> _addCustom() async {
@@ -245,9 +263,9 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
                                     onPressed: _busySourceId != null
                                         ? null
                                         : () => _syncSource(
-                                              id: existing.id,
-                                              name: existing.name,
-                                              zipUrl: existing.zipUrl,
+                                              id: preset.id,
+                                              name: preset.name,
+                                              zipUrl: preset.zipUrl,
                                               mirrorPrefix: _mirrorCtrl.text.trim().isNotEmpty
                                                   ? _mirrorCtrl.text.trim()
                                                   : existing.mirrorPrefix,
@@ -338,8 +356,8 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
             controller: _urlCtrl,
             decoration: InputDecoration(
               isDense: true,
-              labelText: isZh ? '仓库分支 ZIP 链接 (HTTPS)' : 'Branch ZIP URL (HTTPS)',
-              hintText: 'https://github.com/org/repo/archive/refs/heads/main.zip',
+              labelText: isZh ? '商店 ZIP 链接 (HTTPS)' : 'Store ZIP URL (HTTPS)',
+              hintText: 'https://github.com/org/repo/releases/latest/download/main.zip',
               border: const OutlineInputBorder(),
             ),
           ),

@@ -154,7 +154,16 @@ x-casaos:
       final svc = ExternalAppStoreService(inMemoryOnly: true);
       expect(svc.sources, isEmpty);
       expect(svc.allCachedApps, isEmpty);
-      expect(ExternalAppStoreService.builtInPresets.length, 2);
+      expect(ExternalAppStoreService.builtInPresets.length, 4);
+      for (final preset in ExternalAppStoreService.builtInPresets) {
+        expect(preset.zipUrl, startsWith('https://'));
+      }
+      expect(
+        ExternalAppStoreService.builtInPresets
+            .firstWhere((p) => p.id == 'casaos-official')
+            .zipUrl,
+        contains('/releases/latest/download/'),
+      );
     });
 
     test('parses valid in-memory x-casaos ZIP and caches offline for 0ms search', () async {

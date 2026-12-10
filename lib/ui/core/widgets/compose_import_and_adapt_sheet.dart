@@ -323,8 +323,8 @@ class _ComposeImportAndAdaptSheetState
         children: [
           Text(
             isZh
-                ? '粘贴任意标准 docker-compose.yml（兼容 CasaOS / BigBear 模板），PoolDeck 将自动执行 4 条 TrueNAS 适配与安全体检规则。'
-                : 'Paste any standard docker-compose.yml (including CasaOS / BigBear manifests). PoolDeck automatically runs 4 TrueNAS adaptation & security lint rules.',
+                ? '粘贴任意标准 docker-compose.yml（兼容 CasaOS / LinuxServer 等 x-casaos 模板），PoolDeck 将自动执行 4 条 TrueNAS 适配与安全体检规则。'
+                : 'Paste any standard docker-compose.yml (including CasaOS / LinuxServer x-casaos manifests). PoolDeck automatically runs 4 TrueNAS adaptation & security lint rules.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: 12),

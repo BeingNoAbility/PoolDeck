@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -185,7 +186,7 @@ class ExternalStoreAppEntry {
 /// Guarantees:
 /// - **Zero silent network calls on startup** ([defaultEnabledSources] is empty).
 /// - **Zero GitHub API rate-limit issues** (single branch ZIP download per sync).
-/// - **Hard ZIP security gates**: 30 MB download cap, 50 MB total decompression
+/// - **Hard ZIP security gates**: 50 MB download cap, 50 MB total decompression
 ///   bomb cap, 512 KB per-YAML cap, and strict ZIP Slip path traversal rejection.
 /// - **0ms offline search**: parsed index cached locally in app-private JSON.
 class ExternalAppStoreService {
@@ -200,7 +201,7 @@ class ExternalAppStoreService {
   /// Cold-start invariant: PoolDeck ships with 0 enabled external stores.
   static const List<ExternalAppStoreSource> defaultEnabledSources = [];
 
-  static const int kMaxDownloadBytes = 30 * 1024 * 1024; // 30 MB
+  static const int kMaxDownloadBytes = 50 * 1024 * 1024; // 50 MB
   static const int kMaxDecompressedBytes = 50 * 1024 * 1024; // 50 MB
   static const int kMaxSingleYamlBytes = 512 * 1024; // 512 KB
 
@@ -209,19 +210,37 @@ class ExternalAppStoreService {
       id: 'casaos-official',
       name: 'CasaOS AppStore',
       zipUrl:
-          'https://github.com/IceWhaleTech/CasaOS-AppStore/archive/refs/heads/main.zip',
+          'https://github.com/IceWhaleTech/CasaOS-AppStore/releases/latest/download/main.zip',
       descriptionEn:
-          'Official CasaOS community Compose catalog (~100 popular home apps).',
-      descriptionZh: 'CasaOS 官方社区应用库（约 100 款常见家用自托管应用）。',
+          'Official CasaOS community catalog (~180 popular home apps, ~1.5 MB release ZIP).',
+      descriptionZh: 'CasaOS 官方社区应用库（约 180 款常见家用应用，轻量发行版 ZIP 约 1.5 MB）。',
     ),
     ExternalStorePreset(
-      id: 'bigbear-casaos',
-      name: 'BigBearCasaOS',
+      id: 'linuxserver-casaos',
+      name: 'LinuxServer.io AppStore',
       zipUrl:
-          'https://github.com/bigbeartechworld/big-bear-casaos/archive/refs/heads/master.zip',
+          'https://github.com/WisdomSky/LinuxServer-AppStore/archive/refs/heads/main.zip',
       descriptionEn:
-          'Actively maintained open community catalog (300+ Docker Compose apps).',
-      descriptionZh: '高活跃度开源社区应用库（300+ 款每日更新的 Docker Compose 应用）。',
+          '240+ actively maintained LinuxServer.io Docker Compose apps (~2.9 MB ZIP).',
+      descriptionZh: '240+ 款 LinuxServer.io 精选镜像应用库（持续维护，约 2.9 MB）。',
+    ),
+    ExternalStorePreset(
+      id: 'casaos-appstore-play',
+      name: 'CasaOS AppStore Play',
+      zipUrl:
+          'https://github.com/Cp0204/CasaOS-AppStore-Play/releases/latest/download/AppStore.zip',
+      descriptionEn:
+          'Popular bilingual community Docker Compose catalog (~150 apps, ~0.2 MB release ZIP).',
+      descriptionZh: '高人气中英双语社区应用库（约 150 款应用，轻量发行版 ZIP 仅 0.2 MB）。',
+    ),
+    ExternalStorePreset(
+      id: 'casaos-coolstore',
+      name: 'CasaOS Coolstore',
+      zipUrl:
+          'https://github.com/WisdomSky/CasaOS-Coolstore/archive/refs/heads/main.zip',
+      descriptionEn:
+          'Curated third-party self-hosted apps by WisdomSky (~60 apps, ~1.3 MB ZIP).',
+      descriptionZh: 'WisdomSky 维护的精选自托管第三方应用库（约 60 款应用，约 1.3 MB）。',
     ),
   ];
 
@@ -258,8 +277,9 @@ class ExternalAppStoreService {
     required String sourceName,
   }) {
     if (zipBytes.length > kMaxDownloadBytes) {
-      throw const UnsafeExternalStoreArchiveException(
-        'Store archive exceeds the 30 MB download limit.',
+      final limitMb = kMaxDownloadBytes ~/ (1024 * 1024);
+      throw UnsafeExternalStoreArchiveException(
+        'Store archive exceeds the $limitMb MB download limit.',
       );
     }
 
@@ -443,10 +463,14 @@ class ExternalAppStoreService {
 
     final bytes = overrideZipBytes ??
         await _downloadZipBytes(candidate.effectiveDownloadUri, timeout: timeout);
-    final entries = parseZipBytes(
-      zipBytes: bytes,
-      sourceId: candidate.id,
-      sourceName: candidate.name,
+    final sourceId = candidate.id;
+    final sourceName = candidate.name;
+    final entries = await Isolate.run(
+      () => parseZipBytes(
+        zipBytes: bytes,
+        sourceId: sourceId,
+        sourceName: sourceName,
+      ),
     );
 
     final synced = candidate.copyWith(
@@ -514,6 +538,7 @@ class ExternalAppStoreService {
       HttpClientResponse? finalResp;
       for (var hop = 0; hop <= 5; hop++) {
         final req = await client.getUrl(currentUri).timeout(timeout);
+        req.headers.set(HttpHeaders.userAgentHeader, 'PoolDeck/1.2');
         req.followRedirects = false;
         final resp = await req.close().timeout(timeout);
         if (resp.isRedirect) {
@@ -549,9 +574,10 @@ class ExternalAppStoreService {
         );
       }
       final contentLength = finalResp.contentLength;
+      final limitMb = kMaxDownloadBytes ~/ (1024 * 1024);
       if (contentLength > kMaxDownloadBytes) {
-        throw const UnsafeExternalStoreArchiveException(
-          'Store archive exceeds the 30 MB download limit.',
+        throw UnsafeExternalStoreArchiveException(
+          'Store archive exceeds the $limitMb MB download limit.',
         );
       }
       final builder = BytesBuilder(copy: false);
@@ -559,8 +585,8 @@ class ExternalAppStoreService {
       await for (final chunk in finalResp.timeout(timeout)) {
         totalBytes += chunk.length;
         if (totalBytes > kMaxDownloadBytes) {
-          throw const UnsafeExternalStoreArchiveException(
-            'Store archive exceeded the 30 MB streaming download limit.',
+          throw UnsafeExternalStoreArchiveException(
+            'Store archive exceeded the $limitMb MB streaming download limit.',
           );
         }
         builder.add(chunk);
