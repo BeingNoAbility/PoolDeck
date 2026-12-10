@@ -71,7 +71,38 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: flutter build apk --release --split-per-abi
+      - name: Configure Production Android Signing Keystore
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "::error::Missing Android production signing secrets (see docs/RELEASE_SIGNING.md). Refusing to publish debug-signed APKs."
+            exit 1
+          fi
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/pooldeck-release.jks"
+          echo "POOLDECK_KEYSTORE_PATH=${RUNNER_TEMP}/pooldeck-release.jks" >> "$GITHUB_ENV"
+      - name: Build Production Signed & Obfuscated Split APKs
+        env:
+          POOLDECK_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          POOLDECK_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          POOLDECK_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols/android
+      - name: Verify Production APK Signature (Reject CN=Android Debug)
+        shell: bash
+        run: |
+          APKSIGNER="$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n 1)"
+          for apk in build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk; do
+            CERT_OUT="$("$APKSIGNER" verify --print-certs "$apk")"
+            echo "$CERT_OUT"
+            if echo "$CERT_OUT" | grep -q "CN=Android Debug"; then
+              echo "::error::APK $apk is signed with CN=Android Debug!"
+              exit 1
+            fi
+          done
       - name: Collect split APKs
         shell: bash
         run: |
@@ -83,6 +114,10 @@ jobs:
         with:
           name: release-android
           path: dist/pooldeck-*-android-*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-android-symbols
+          path: build/symbols/android
 
   package_windows:
     name: Package Windows x64 (zip)

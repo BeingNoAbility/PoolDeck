@@ -1,7 +1,52 @@
+import java.io.FileInputStream
+import java.util.Properties
+import org.gradle.api.GradleException
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+val keystoreProps = Properties().apply {
+    val propsFile = rootProject.file("key.properties")
+    if (propsFile.exists()) {
+        FileInputStream(propsFile).use { load(it) }
+    }
+}
+
+val releaseStorePath =
+    System.getenv("POOLDECK_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+        ?: keystoreProps.getProperty("storeFile")?.takeIf { it.isNotBlank() }
+val releaseStorePassword =
+    System.getenv("POOLDECK_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+        ?: keystoreProps.getProperty("storePassword")?.takeIf { it.isNotBlank() }
+val releaseKeyAlias =
+    System.getenv("POOLDECK_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+        ?: keystoreProps.getProperty("keyAlias")?.takeIf { it.isNotBlank() }
+val releaseKeyPassword =
+    System.getenv("POOLDECK_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+        ?: keystoreProps.getProperty("keyPassword")?.takeIf { it.isNotBlank() }
+
+val hasReleaseSigning =
+    releaseStorePath != null &&
+        releaseStorePassword != null &&
+        releaseKeyAlias != null &&
+        releaseKeyPassword != null
+
+val allowDebugReleaseSigning =
+    (project.findProperty("allowDebugReleaseSigning")?.toString()?.equals("true", ignoreCase = true) == true) ||
+        (System.getenv("ALLOW_DEBUG_RELEASE_SIGNING")?.equals("true", ignoreCase = true) == true)
+
+val isReleaseBuildRequested =
+    gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
+
+if (isReleaseBuildRequested && !hasReleaseSigning && !allowDebugReleaseSigning) {
+    throw GradleException(
+        "Refusing to build an unsigned/debug-signed Android Release APK. " +
+            "Configure POOLDECK_KEYSTORE_PATH/PASSWORD/ALIAS/KEY_PASSWORD (or android/key.properties) " +
+            "per docs/RELEASE_SIGNING.md, or pass -PallowDebugReleaseSigning=true ONLY for non-production CI/local tests.",
+    )
 }
 
 android {
@@ -15,25 +60,37 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "io.github.pooldeck.pooldeck"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
-        // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
-        // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
-        // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
-        // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStorePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 }

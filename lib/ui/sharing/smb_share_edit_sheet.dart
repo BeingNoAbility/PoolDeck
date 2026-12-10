@@ -5,6 +5,7 @@ import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
 
 /// Full lifecycle editor for an existing SMB Share (`sharing.smb.update`,
@@ -56,6 +57,10 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
   Future<void> _loadExtras() async {
     if (!mounted) return;
     final vm = context.read<SharingAndPoolViewModel>();
+    final opsVm = context.read<SystemOpsViewModel?>();
+    if (opsVm != null && !opsVm.servicesLoaded) {
+      opsVm.loadServices();
+    }
     await vm.loadSmbPresets();
     final acl = await vm.fetchSmbShareAcl(widget.share.name);
     if (!mounted) return;
@@ -261,6 +266,72 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
                         if (v != null) setState(() => _purpose = v);
                       },
               ),
+              if (_purpose == 'TIMEMACHINE_SHARE')
+                Builder(
+                  builder: (ctx) {
+                    final theme = Theme.of(ctx);
+                    final opsVm = ctx.watch<SystemOpsViewModel?>();
+                    final appleEnabled =
+                        opsVm == null || !opsVm.servicesLoaded || opsVm.smbConfig.appleExtensions;
+                    if (appleEnabled) return const SizedBox.shrink();
+                    return Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.errorContainer.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: theme.colorScheme.error.withValues(alpha: 0.4),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.apple_rounded,
+                              size: 18,
+                              color: theme.colorScheme.error,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                isZh
+                                    ? 'TrueNAS 25.10 要求先开启全局 SMB「Apple SMB2/3 协议扩展 (aapl_extensions)」才能保存时间机器共享。'
+                                    : 'TrueNAS 25.10 requires global SMB Apple SMB2/3 extensions (aapl_extensions) before saving a Time Machine share.',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                            if (!ro) ...[
+                              const SizedBox(width: 8),
+                              FilledButton.tonal(
+                                key: const Key('smb_enable_aapl_btn'),
+                                onPressed: opsVm.isBusy
+                                    ? null
+                                    : () async {
+                                        final plan = opsVm.planUpdateSmbGlobalConfig(
+                                          payload: const {'aapl_extensions': true},
+                                          isZh: isZh,
+                                        );
+                                        await confirmAndRunOpsAction(
+                                          ctx,
+                                          plan: plan,
+                                          action: () => opsVm.executeUpdateSmbGlobalConfig(
+                                            const {'aapl_extensions': true},
+                                          ),
+                                          successMessage: isZh
+                                              ? '已启用 Apple SMB2/3 协议扩展。'
+                                              : 'Apple SMB2/3 extensions enabled.',
+                                        );
+                                      },
+                                child: Text(isZh ? '一键开启' : 'Enable'),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
               const SizedBox(height: 8),
               Material(
                 type: MaterialType.transparency,

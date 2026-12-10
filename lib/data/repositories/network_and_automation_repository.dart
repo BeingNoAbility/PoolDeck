@@ -1,6 +1,7 @@
 import 'package:pooldeck/data/models/network_and_automation_dtos.dart';
 import 'package:pooldeck/data/repositories/nas_repository.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
+import 'package:pooldeck/data/services/transport/truenas_job_runner.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
 
@@ -26,36 +27,7 @@ class NetworkAndAutomationRepository {
     }
   }
 
-  Future<dynamic> _callPossiblyAsyncJob(
-    String method,
-    List<dynamic> params,
-  ) async {
-    final raw = await rpcClient.call(method, params);
-    if (raw is num) {
-      final jobId = raw.toInt();
-      for (var i = 0; i < 120; i++) {
-        final jobs = await rpcClient.call('core.get_jobs', [
-          [
-            ['id', '=', jobId],
-          ],
-        ]);
-        if (jobs is List && jobs.isNotEmpty && jobs.first is Map) {
-          final progress = TrueNasJobProgress.fromJson(
-            Map<String, dynamic>.from(jobs.first as Map),
-          );
-          if (progress.isSuccess) return progress.result;
-          if (progress.isFailed) {
-            throw TrueNasConnectionException(
-              progress.error ?? 'Job $method (#$jobId) ${progress.state}',
-            );
-          }
-        }
-        await Future<void>.delayed(const Duration(milliseconds: 250));
-      }
-      throw TrueNasConnectionException('Job $method (#$jobId) timed out.');
-    }
-    return raw;
-  }
+  TrueNasJobRunner get _jobRunner => TrueNasJobRunner(rpcClient);
 
   // ═══════════════════════════════════════════════════════════════════════════
   // 1. Anti-Lockout Network (`interface.*`, `network.configuration.*`, `staticroute.*`)
@@ -484,7 +456,7 @@ class NetworkAndAutomationRepository {
 
   Future<void> runCronJob(int jobId) async {
     _requireWritable('cronjob.run');
-    await _callPossiblyAsyncJob('cronjob.run', [jobId]);
+    await _jobRunner.dispatchBackgroundJob('cronjob.run', [jobId]);
   }
 
   ExecutionPlan planDeleteCronJob({
@@ -751,6 +723,6 @@ class NetworkAndAutomationRepository {
 
   Future<void> scrubBootPool() async {
     _requireWritable('boot.scrub');
-    await _callPossiblyAsyncJob('boot.scrub', const []);
+    await _jobRunner.dispatchBackgroundJob('boot.scrub', const []);
   }
 }

@@ -80,4 +80,28 @@ class AndroidPlatformSecurityBridge {
     }
     return null;
   }
+
+  /// Launches Android's system file picker (`ACTION_OPEN_DOCUMENT`) and streams
+  /// the selected file directly into an app-private cache file on a background
+  /// thread, returning its `(name, path, size)` without copying multi-megabyte
+  /// byte arrays across JNI (eliminates 4-5x heap amplification on 50 MB uploads).
+  static Future<({String name, String path, int size})?> pickFileToCacheWithSaf({
+    List<String> mimeTypes = const ['*/*'],
+    int maxBytes = 50 * 1024 * 1024,
+  }) async {
+    if (!Platform.isAndroid) return null;
+    final res = await _channel.invokeMethod<dynamic>(
+      'pickFileToCacheWithSaf',
+      {
+        'mimeTypes': mimeTypes,
+        'maxBytes': maxBytes,
+      },
+    );
+    if (res is! Map) return null;
+    final name = res['name']?.toString() ?? 'upload.bin';
+    final path = res['path']?.toString() ?? '';
+    final size = (res['size'] as num?)?.toInt() ?? 0;
+    if (path.isEmpty) return null;
+    return (name: name, path: path, size: size);
+  }
 }

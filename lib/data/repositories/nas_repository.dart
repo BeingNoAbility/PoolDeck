@@ -13,11 +13,14 @@ import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
 import 'package:pooldeck/data/services/transport/tofu_cert_verifier.dart';
+import 'package:pooldeck/data/services/transport/truenas_job_runner.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
 import 'package:pooldeck/domain/guardrails/guardrail_evaluator.dart';
+import 'package:pooldeck/domain/models/active_session.dart';
 import 'package:pooldeck/domain/models/config_backup_models.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
+import 'package:pooldeck/domain/models/domain_messages.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/domain/use_cases/config_audit_use_case.dart';
 import 'package:pooldeck/domain/use_cases/curated_apps_use_case.dart';
@@ -61,17 +64,24 @@ class NasRepository {
   final CuratedAppsUseCase curatedAppsUseCase;
   final ConfigAuditUseCase configAuditUseCase;
 
-  TrueNasAdapter? _adapter;
-  NasServerProfile? _activeProfile;
-  ResolvedEndpoint? _activeEndpoint;
-  AuthUserDto? _currentUser;
-  String? _activeSessionApiKey;
-  SessionAccessMode _accessMode = SessionAccessMode.fullAdmin;
+  static int _nextSessionId = 0;
+
+  ActiveSession? _session;
   UpdateAvailabilityDto? _cachedOfficialUpdate;
   DateTime? _cachedOfficialUpdateAt;
   String? _cachedOfficialUpdateServerId;
   List<DatasetSpaceSummary> _lastDatasetSummaries = const [];
 
+  TrueNasAdapter? get _adapter => _session?.adapter;
+  NasServerProfile? get _activeProfile => _session?.profile;
+  ResolvedEndpoint? get _activeEndpoint => _session?.endpoint;
+  AuthUserDto? get _currentUser => _session?.currentUser;
+  String? get _activeSessionApiKey => _session?.sessionApiKey;
+  SessionAccessMode get _accessMode =>
+      _session?.accessMode ?? SessionAccessMode.fullAdmin;
+
+  ActiveSession? get activeSession => _session;
+  int? get activeSessionId => _session?.sessionId;
   TrueNasAdapter? get adapter => _adapter;
   NasServerProfile? get activeProfile => _activeProfile;
   ResolvedEndpoint? get activeEndpoint => _activeEndpoint;
@@ -80,7 +90,12 @@ class NasRepository {
   SessionAccessMode get accessMode => _accessMode;
   bool get isReadOnlySession => _accessMode.isReadOnly;
   bool get canUnlockFullAdmin => _accessMode.canUnlockToAdmin;
-  bool get isConnected => _adapter != null && rpcClient.isConnected;
+  bool get isConnected => _session != null && rpcClient.isConnected;
+
+  void _clearActiveSessionState() {
+    _session = null;
+    _lastDatasetSummaries = const [];
+  }
 
   /// Connects to [profile] with TOFU certificate verification, negotiates the
   /// TrueNAS 25.04+/26.x adapter, and authenticates using either:
@@ -99,6 +114,11 @@ class NasRepository {
     bool readOnlyMode = false,
     CredentialPersistenceMode? credentialMode,
   }) async {
+    // Atomically drop any previous server session before starting a new
+    // connection so a failed Server A -> Server B switch NEVER leaves orphaned
+    // Server A metadata behind.
+    _clearActiveSessionState();
+
     final resolved = await endpointResolver.resolve(profile);
     final serverKey = TofuCertVerifier.serverKeyFor(resolved.wsUri);
     final pinnedFingerprint =
@@ -254,6 +274,7 @@ class NasRepository {
         }
       }
     } catch (_) {
+      _clearActiveSessionState();
       rpcClient.readOnlyEnforced = false;
       await rpcClient.disconnect();
       rethrow;
@@ -263,6 +284,7 @@ class NasRepository {
     try {
       adapter = await adapterFactory.negotiate(rpcClient);
     } catch (_) {
+      _clearActiveSessionState();
       rpcClient.readOnlyEnforced = false;
       await rpcClient.disconnect();
       rethrow;
@@ -314,23 +336,33 @@ class NasRepository {
       }
     }
 
-    _adapter = adapter;
-    _activeProfile = updatedProfile;
-    _activeEndpoint = resolved;
-    _currentUser = user;
-    _activeSessionApiKey = effectiveKey;
-    _accessMode = resolvedMode;
+    _session = ActiveSession(
+      sessionId: ++_nextSessionId,
+      adapter: adapter,
+      profile: updatedProfile,
+      endpoint: resolved,
+      currentUser: user,
+      sessionApiKey: effectiveKey,
+      accessMode: resolvedMode,
+    );
   }
 
   /// Toggles client-enforced Read-Only Inspection Mode on/off for `FULL_ADMIN`
   /// sessions. Server-enforced `READONLY_ADMIN` sessions cannot be unlocked.
   void setClientReadOnly(bool enabled) {
-    if (_accessMode == SessionAccessMode.serverReadOnly) {
+    final current = _session;
+    if (current == null) {
+      rpcClient.readOnlyEnforced = enabled;
+      return;
+    }
+    if (current.accessMode == SessionAccessMode.serverReadOnly) {
       rpcClient.readOnlyEnforced = true;
       return;
     }
-    _accessMode =
-        enabled ? SessionAccessMode.clientReadOnly : SessionAccessMode.fullAdmin;
+    _session = current.copyWith(
+      accessMode:
+          enabled ? SessionAccessMode.clientReadOnly : SessionAccessMode.fullAdmin,
+    );
     rpcClient.readOnlyEnforced = enabled;
   }
 
@@ -1517,7 +1549,7 @@ class NasRepository {
       remoteHost: remoteHost.trim(),
       remotePort: remotePort,
     );
-    _activeProfile = updated;
+    _session = _session?.copyWith(profile: updated);
     if (!updated.isDemo) {
       await vaultService.saveProfile(updated);
     }
@@ -1565,34 +1597,12 @@ class NasRepository {
       includePoolKeys: includePoolKeys,
     );
 
-    // Wait up to 30 seconds for buffered config.save job to finish cleanly before HTTP GET.
-    var jobSucceeded = false;
-    for (var i = 0; i < 120; i++) {
-      final jobs = await rpcClient.call('core.get_jobs', [
-        [
-          ['id', '=', ticket.jobId],
-        ],
-      ]);
-      if (jobs is List && jobs.isNotEmpty && jobs.first is Map) {
-        final state =
-            (jobs.first as Map)['state']?.toString().toUpperCase() ?? '';
-        if (state == 'SUCCESS') {
-          jobSucceeded = true;
-          break;
-        }
-        if (state == 'FAILED' || state == 'ABORTED') {
-          throw TrueNasConnectionException(
-            'TrueNAS config.save job failed: ${(jobs.first as Map)['error']}',
-          );
-        }
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 250));
-    }
-    if (!jobSucceeded) {
-      throw TrueNasConnectionException(
-        'Timed out waiting for TrueNAS config.save job (${ticket.jobId}) to complete.',
-      );
-    }
+    // Wait for buffered config.save job via unified disconnect-aware job runner.
+    await TrueNasJobRunner(rpcClient).awaitJobById(
+      ticket.jobId,
+      methodLabel: 'config.save',
+      timeout: const Duration(seconds: 90),
+    );
 
     final downloadUri = endpoint.nativeWebUiUri.resolve(ticket.downloadPath);
     final serverKey = TofuCertVerifier.serverKeyFor(endpoint.wsUri);
@@ -1610,9 +1620,11 @@ class NasRepository {
 
     try {
       const maxConfigBytes = 200 * 1024 * 1024;
-      final req = await httpClient.getUrl(downloadUri);
+      final req = await httpClient
+          .getUrl(downloadUri)
+          .timeout(const Duration(seconds: 30));
       req.followRedirects = false;
-      final resp = await req.close();
+      final resp = await req.close().timeout(const Duration(seconds: 30));
       if (resp.statusCode != HttpStatus.ok) {
         throw TrueNasConnectionException(
           'Config backup download HTTP ${resp.statusCode} for $downloadUri',
@@ -1620,7 +1632,7 @@ class NasRepository {
       }
       final builder = BytesBuilder(copy: false);
       var total = 0;
-      await for (final chunk in resp) {
+      await for (final chunk in resp.timeout(const Duration(seconds: 45))) {
         total += chunk.length;
         if (total > maxConfigBytes) {
           throw const TrueNasConnectionException(
@@ -1733,9 +1745,11 @@ class NasRepository {
         : (HttpClient()..connectionTimeout = const Duration(seconds: 20));
 
     try {
-      final req = await httpClient.getUrl(downloadUri);
+      final req = await httpClient
+          .getUrl(downloadUri)
+          .timeout(const Duration(seconds: 30));
       req.followRedirects = false;
-      final resp = await req.close();
+      final resp = await req.close().timeout(const Duration(seconds: 30));
       if (resp.statusCode != HttpStatus.ok) {
         throw TrueNasConnectionException(
           'File download HTTP ${resp.statusCode} for $filename',
@@ -1743,7 +1757,7 @@ class NasRepository {
       }
       final builder = BytesBuilder(copy: false);
       var total = 0;
-      await for (final chunk in resp) {
+      await for (final chunk in resp.timeout(const Duration(seconds: 45))) {
         total += chunk.length;
         if (total > maxBytes) {
           throw TrueNasConnectionException(
@@ -1813,7 +1827,34 @@ class NasRepository {
         'Target directory violates space directory boundary.',
       );
     }
+    _assertSpacePathWritable(targetPath);
     await adapter.mkdirPath(targetPath);
+  }
+
+  void _assertSpacePathWritable(String targetPath) {
+    if (!DatasetWritePolicy.isSafeMntPath(targetPath)) {
+      throw const TrueNasConnectionException(
+        'Target path is outside safe /mnt/ boundaries.',
+      );
+    }
+    final norm = DatasetWritePolicy.normalizeMountPath(targetPath);
+    final relDataset = norm.startsWith('/mnt/') ? norm.substring(5) : norm;
+    if (isSystemInternalDatasetName(relDataset)) {
+      throw StateError(
+        'Refusing file write to TrueNAS system-internal dataset path "$targetPath".',
+      );
+    }
+    if (_lastDatasetSummaries.isNotEmpty) {
+      final policy = DatasetWritePolicy.evaluateMountPath(
+        path: targetPath,
+        datasets: _lastDatasetSummaries,
+      );
+      if (policy.isProtected) {
+        throw StateError(
+          'Refusing file write to Read-Only Protected dataset path "$targetPath".',
+        );
+      }
+    }
   }
 
   /// Uploads a single file (<= 50 MB) to an editable Shared Space via official
@@ -1862,12 +1903,71 @@ class NasRepository {
         'Upload destination violates space directory boundary.',
       );
     }
+    _assertSpacePathWritable(targetPath);
 
     await _uploadMultipartToTrueNas(
       rpcMethod: 'filesystem.put',
       rpcParams: [targetPath, const <String, dynamic>{}],
       filename: cleanName,
       bytes: bytes,
+    );
+  }
+
+  /// Streams a local [file] (<= [maxBytes]) to an editable Shared Space without
+  /// buffering the full file in RAM (prevents 4-5x heap amplification on mobile).
+  Future<void> uploadFileStreamToSpace({
+    required String parentPath,
+    required String filename,
+    required File file,
+    required String rootBoundary,
+    int maxBytes = 50 * 1024 * 1024,
+  }) async {
+    final adapter = _adapter;
+    final profile = _activeProfile;
+    final endpoint = _activeEndpoint;
+    if (adapter == null || profile == null || endpoint == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    if (isReadOnlySession) {
+      throw const ReadOnlySessionException('filesystem.put');
+    }
+    final byteLen = await file.length();
+    if (byteLen > maxBytes) {
+      throw TrueNasConnectionException(
+        'File exceeds the ${(maxBytes / (1024 * 1024)).round()} MB upload limit.',
+      );
+    }
+    final cleanName = filename.trim();
+    if (cleanName.isEmpty ||
+        cleanName == '.' ||
+        cleanName == '..' ||
+        cleanName.contains('/') ||
+        cleanName.contains(r'\') ||
+        cleanName.contains('\x00')) {
+      throw const TrueNasConnectionException(
+        'File name cannot be empty or contain path separators.',
+      );
+    }
+    final normParent = parentPath.endsWith('/') && parentPath.length > 1
+        ? parentPath.substring(0, parentPath.length - 1)
+        : parentPath.trim();
+    final targetPath = '$normParent/$cleanName';
+    if (!isWithinRootBoundary(
+      targetPath: targetPath,
+      rootBoundary: rootBoundary,
+    )) {
+      throw const TrueNasConnectionException(
+        'Upload destination violates space directory boundary.',
+      );
+    }
+    _assertSpacePathWritable(targetPath);
+
+    await _uploadMultipartToTrueNas(
+      rpcMethod: 'filesystem.put',
+      rpcParams: [targetPath, const <String, dynamic>{}],
+      filename: cleanName,
+      fileStream: file.openRead(),
+      fileByteLength: byteLen,
     );
   }
 
@@ -1936,8 +2036,11 @@ class NasRepository {
     required String rpcMethod,
     required List<dynamic> rpcParams,
     required String filename,
-    required Uint8List bytes,
+    Uint8List? bytes,
+    Stream<List<int>>? fileStream,
+    int? fileByteLength,
   }) async {
+    assert(bytes != null || (fileStream != null && fileByteLength != null));
     final profile = _activeProfile;
     final endpoint = _activeEndpoint;
     if (_adapter == null || profile == null || endpoint == null) {
@@ -1947,30 +2050,31 @@ class NasRepository {
       throw ReadOnlySessionException(rpcMethod);
     }
 
-    // Prefer an ephemeral single-use 60s auth token via `auth.generate_token`
-    // so password-authenticated sessions never secretly mint permanent orphaned
-    // API keys on TrueNAS just to upload a file or config archive.
-    String? ephemeralToken;
-    try {
-      final tokenResult = await rpcClient.call('auth.generate_token', [
-        60,
-        const <String, dynamic>{},
-        false,
-        true,
-      ]);
-      if (tokenResult is String && tokenResult.trim().isNotEmpty) {
-        ephemeralToken = tokenResult.trim();
-      }
-    } catch (_) {
-      // Fall back to existing API key Bearer header if auth.generate_token is
-      // unavailable on an older or custom server.
+    // Tiered upload auth:
+    // 1. If the session ALREADY holds a user-authorized API key, send it via
+    //    `Authorization: Bearer` header (zero tokens in URL query string).
+    // 2. For password-only sessions (no API key), request a single-use 60s
+    //    ephemeral token via `auth.generate_token([60, {}, false, true])` so
+    //    we NEVER secretly mint permanent orphaned API keys on TrueNAS.
+    String? bearerKey =
+        _activeSessionApiKey ?? await vaultService.getApiKey(profile.id);
+    if ((bearerKey == null || bearerKey.isEmpty) && profile.isDemo) {
+      bearerKey = '1-demo-pooldeck-key';
     }
-
-    String? bearerKey;
-    if (ephemeralToken == null) {
-      bearerKey = _activeSessionApiKey ?? await vaultService.getApiKey(profile.id);
-      if ((bearerKey == null || bearerKey.isEmpty) && profile.isDemo) {
-        bearerKey = '1-demo-pooldeck-key';
+    String? ephemeralToken;
+    if (bearerKey == null || bearerKey.isEmpty) {
+      try {
+        final tokenResult = await rpcClient.call('auth.generate_token', [
+          60,
+          const <String, dynamic>{},
+          false,
+          true,
+        ]);
+        if (tokenResult is String && tokenResult.trim().isNotEmpty) {
+          ephemeralToken = tokenResult.trim();
+        }
+      } catch (_) {
+        // Handled below by TrueNasAuthException.
       }
     }
     if (ephemeralToken == null && (bearerKey == null || bearerKey.isEmpty)) {
@@ -2008,23 +2112,24 @@ class NasRepository {
     });
     final safeHeaderFile =
         filename.replaceAll(RegExp(r'[\r\n"\\]'), '_').trim();
-    final bodyBuilder = BytesBuilder(copy: false)
-      ..add(utf8.encode('--$boundary\r\n'))
-      ..add(utf8.encode('Content-Disposition: form-data; name="data"\r\n\r\n'))
-      ..add(utf8.encode('$metaJson\r\n'))
-      ..add(utf8.encode('--$boundary\r\n'))
-      ..add(
-        utf8.encode(
-          'Content-Disposition: form-data; name="file"; filename="${safeHeaderFile.isEmpty ? 'upload.bin' : safeHeaderFile}"\r\n'
-          'Content-Type: application/octet-stream\r\n\r\n',
-        ),
-      )
-      ..add(bytes)
-      ..add(utf8.encode('\r\n--$boundary--\r\n'));
+    final prefixBytes = utf8.encode(
+      '--$boundary\r\n'
+      'Content-Disposition: form-data; name="data"\r\n\r\n'
+      '$metaJson\r\n'
+      '--$boundary\r\n'
+      'Content-Disposition: form-data; name="file"; filename="${safeHeaderFile.isEmpty ? 'upload.bin' : safeHeaderFile}"\r\n'
+      'Content-Type: application/octet-stream\r\n\r\n',
+    );
+    final suffixBytes = utf8.encode('\r\n--$boundary--\r\n');
+    final totalLength =
+        prefixBytes.length + (bytes?.length ?? fileByteLength!) + suffixBytes.length;
 
     try {
-      final req = await httpClient.postUrl(uploadUri);
+      final req = await httpClient
+          .postUrl(uploadUri)
+          .timeout(const Duration(seconds: 30));
       req.followRedirects = false;
+      req.contentLength = totalLength;
       if (bearerKey != null && bearerKey.isNotEmpty) {
         req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $bearerKey');
       }
@@ -2032,9 +2137,20 @@ class NasRepository {
         HttpHeaders.contentTypeHeader,
         'multipart/form-data; boundary=$boundary',
       );
-      req.add(bodyBuilder.takeBytes());
-      final resp = await req.close();
-      final respText = await utf8.decoder.bind(resp).join();
+      req.add(prefixBytes);
+      if (fileStream != null) {
+        await req
+            .addStream(fileStream.timeout(const Duration(seconds: 45)))
+            .timeout(const Duration(minutes: 3));
+      } else {
+        req.add(bytes!);
+      }
+      req.add(suffixBytes);
+      final resp = await req.close().timeout(const Duration(seconds: 60));
+      final respText = await utf8.decoder
+          .bind(resp.timeout(const Duration(seconds: 45)))
+          .join()
+          .timeout(const Duration(seconds: 60));
       if (resp.statusCode != HttpStatus.ok) {
         throw TrueNasConnectionException(
           'Upload HTTP ${resp.statusCode}: $respText',
@@ -2043,26 +2159,13 @@ class NasRepository {
       final parsed = jsonDecode(respText);
       final jobId = parsed is Map ? (parsed['job_id'] as num?)?.toInt() : null;
       if (jobId != null) {
-        for (var i = 0; i < 120; i++) {
-          final jobs = await rpcClient.call('core.get_jobs', [
-            [
-              ['id', '=', jobId],
-            ],
-          ]);
-          if (jobs is List && jobs.isNotEmpty && jobs.first is Map) {
-            final state =
-                (jobs.first as Map)['state']?.toString().toUpperCase() ?? '';
-            if (state == 'SUCCESS') return;
-            if (state == 'FAILED' || state == 'ABORTED') {
-              throw TrueNasConnectionException(
-                'TrueNAS upload job failed: ${(jobs.first as Map)['error']}',
-              );
-            }
-          }
-          await Future<void>.delayed(const Duration(milliseconds: 200));
-        }
-        throw TrueNasConnectionException(
-          'Timed out waiting for TrueNAS upload job #$jobId.',
+        await TrueNasJobRunner(rpcClient).awaitJobById(
+          jobId,
+          methodLabel: rpcMethod,
+          timeout: const Duration(seconds: 120),
+          // TrueNAS immediately reboots after accepting `config.upload`, so an
+          // unexpected WS close during job tracking indicates expected reboot.
+          allowDisconnectAsReboot: rpcMethod == 'config.upload',
         );
       }
     } on HandshakeException catch (e) {
@@ -2224,12 +2327,6 @@ class NasRepository {
     }
     rpcClient.readOnlyEnforced = false;
     await rpcClient.disconnect();
-    _adapter = null;
-    _activeProfile = null;
-    _activeEndpoint = null;
-    _lastDatasetSummaries = const [];
-    _currentUser = null;
-    _activeSessionApiKey = null;
-    _accessMode = SessionAccessMode.fullAdmin;
+    _clearActiveSessionState();
   }
 }

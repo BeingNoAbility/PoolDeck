@@ -206,6 +206,7 @@ class SystemOpsViewModel extends ChangeNotifier {
   Future<void> loadServices({bool force = false}) async {
     if (!repository.isConnected) return;
     if (_loadingServices || (_servicesLoaded && !force)) return;
+    final gen = _sessionGeneration;
     _loadingServices = true;
     _servicesError = null;
     _safeNotify();
@@ -218,6 +219,7 @@ class SystemOpsViewModel extends ChangeNotifier {
         repository.fetchNfsGlobalConfig().catchError((_) => const NfsGlobalConfigDto()),
         repository.fetchFtpGlobalConfig().catchError((_) => const FtpGlobalConfigDto()),
       ]);
+      if (gen != _sessionGeneration || _disposed) return;
       _services = results[0] as List<ServiceStatusDto>;
       _upsConfig = results[1] as UpsStatusDto;
       _sshConfig = results[2] as SshConfigDto;
@@ -226,20 +228,25 @@ class SystemOpsViewModel extends ChangeNotifier {
       _ftpConfig = results[5] as FtpGlobalConfigDto;
       _servicesLoaded = true;
     } catch (e) {
+      if (gen != _sessionGeneration || _disposed) return;
       _servicesError = e.toString();
     } finally {
-      _loadingServices = false;
-      _safeNotify();
+      if (gen == _sessionGeneration && !_disposed) {
+        _loadingServices = false;
+        _safeNotify();
+      }
     }
   }
 
   Future<void> ensureUpsChoicesLoaded() async {
     if (_upsDrivers.isNotEmpty) return;
+    final gen = _sessionGeneration;
     try {
       final res = await Future.wait<dynamic>([
         repository.fetchUpsDriverChoices(),
         repository.fetchUpsPortChoices(),
       ]);
+      if (gen != _sessionGeneration || _disposed) return;
       _upsDrivers = res[0] as Map<String, String>;
       _upsPorts = res[1] as List<String>;
       _safeNotify();
@@ -251,6 +258,7 @@ class SystemOpsViewModel extends ChangeNotifier {
   Future<void> loadSecurity({bool force = false}) async {
     if (!repository.isConnected) return;
     if (_loadingSecurity || (_securityLoaded && !force)) return;
+    final gen = _sessionGeneration;
     _loadingSecurity = true;
     _securityError = null;
     _safeNotify();
@@ -270,6 +278,7 @@ class SystemOpsViewModel extends ChangeNotifier {
             .fetchSystemGeneralConfig()
             .catchError((_) => _generalConfig),
       ]);
+      if (gen != _sessionGeneration || _disposed) return;
       _twoFactorConfig = results[0] as TwoFactorConfigDto;
       _certificates = results[1] as List<TlsCertificateDto>;
       _acmeAuthenticators = results[2] as List<AcmeDnsAuthenticatorDto>;
@@ -277,10 +286,13 @@ class SystemOpsViewModel extends ChangeNotifier {
       _generalConfig = results[4] as SystemGeneralConfigDto;
       _securityLoaded = true;
     } catch (e) {
+      if (gen != _sessionGeneration || _disposed) return;
       _securityError = e.toString();
     } finally {
-      _loadingSecurity = false;
-      _safeNotify();
+      if (gen == _sessionGeneration && !_disposed) {
+        _loadingSecurity = false;
+        _safeNotify();
+      }
     }
   }
 

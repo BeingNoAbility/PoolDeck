@@ -273,21 +273,28 @@ void main() {
         await opsRepo.executeUpdateUpsConfig(
           payload: {
             'mode': 'MASTER',
-            'driver': 'nutdrv_qx',
+            'driver': 'nutdrv_qx\$Santak MP series',
             'port': 'auto',
             'shutdown': 'BATT',
             'shutdowntimer': 120,
           },
           enableAndStartService: true,
         );
-        expect((await opsRepo.fetchUpsConfig()).driver, 'nutdrv_qx');
+        expect(
+          (await opsRepo.fetchUpsConfig()).driver,
+          'nutdrv_qx\$Santak MP series',
+        );
         await opsRepo.executeUpdateSshConfig({'tcpport': 2222, 'passwordauth': false, 'rootlogin': false});
         expect((await opsRepo.fetchSshConfig()).tcpPort, 2222);
         await opsRepo.executeUpdateSmbGlobalConfig({'multichannel': true});
         expect((await opsRepo.fetchSmbGlobalConfig()).multichannel, isTrue);
         await opsRepo.executeUpdateNfsGlobalConfig({'allow_nonroot': true});
         expect((await opsRepo.fetchNfsGlobalConfig()).allowNonRoot, isTrue);
-        await opsRepo.executeUpdateFtpGlobalConfig({'tls': true, 'port': 2121});
+        await opsRepo.executeUpdateFtpGlobalConfig({
+          'tls': true,
+          'ssltls_certificate': 1,
+          'port': 2121,
+        });
         expect((await opsRepo.fetchFtpGlobalConfig()).tls, isTrue);
 
         // 4. 2FA + General + NTP + API Keys

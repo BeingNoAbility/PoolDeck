@@ -14,6 +14,10 @@ enum ComposeRiskSeverity {
 /// Typed risk codes so EN/ZH UI copy is 100% structured and leak-tested.
 enum ComposeRiskCode {
   privilegedContainer,
+  dangerousCapabilities,
+  hostNamespaceSharing,
+  unconfinedSecurityOpt,
+  rawHostDevicePassthrough,
   dockerSocketMount,
   rootOrEtcHostMount,
   hostNetworkMode,
@@ -56,6 +60,10 @@ class ComposeRiskFinding {
     if (isZh) {
       return switch (code) {
         ComposeRiskCode.privilegedContainer => '高危：容器开启特权模式 (privileged)',
+        ComposeRiskCode.dangerousCapabilities => '高危：容器请求危险内核权限 (cap_add)',
+        ComposeRiskCode.hostNamespaceSharing => '高危：共享宿主机命名空间 (pid/ipc/uts: host)',
+        ComposeRiskCode.unconfinedSecurityOpt => '高危：关闭内核安全隔离 (seccomp/apparmor: unconfined)',
+        ComposeRiskCode.rawHostDevicePassthrough => '高危：直接透传宿主机敏感设备 (devices)',
         ComposeRiskCode.dockerSocketMount => '高危：挂载宿主机 Docker 套接字',
         ComposeRiskCode.rootOrEtcHostMount => '高危：挂载宿主机敏感系统目录',
         ComposeRiskCode.hostNetworkMode => '提示：使用宿主机网络 (network_mode: host)',
@@ -67,6 +75,10 @@ class ComposeRiskFinding {
     }
     return switch (code) {
       ComposeRiskCode.privilegedContainer => 'High Risk: Privileged container mode',
+      ComposeRiskCode.dangerousCapabilities => 'High Risk: Dangerous Linux capabilities (cap_add)',
+      ComposeRiskCode.hostNamespaceSharing => 'High Risk: Shared host namespace (pid/ipc/uts: host)',
+      ComposeRiskCode.unconfinedSecurityOpt => 'High Risk: Security confinement disabled (security_opt)',
+      ComposeRiskCode.rawHostDevicePassthrough => 'High Risk: Sensitive host device passthrough (devices)',
       ComposeRiskCode.dockerSocketMount => 'High Risk: Host docker.sock mounted',
       ComposeRiskCode.rootOrEtcHostMount => 'High Risk: Sensitive host OS directory mounted',
       ComposeRiskCode.hostNetworkMode => 'Notice: Uses host networking (network_mode: host)',
@@ -83,6 +95,14 @@ class ComposeRiskFinding {
       return switch (code) {
         ComposeRiskCode.privilegedContainer =>
           '服务「$serviceName」请求特权容器权限，等同于近乎完整的宿主机内核权限，仅对完全信任的工具勾选确认。',
+        ComposeRiskCode.dangerousCapabilities =>
+          '服务「$serviceName」申请了高危 Linux 内核能力$target，可能实现容器逃逸或绕过宿主机文件权限。',
+        ComposeRiskCode.hostNamespaceSharing =>
+          '服务「$serviceName」共享宿主机命名空间$target，容器进程可直接窥探或干预宿主机进程与共享内存。',
+        ComposeRiskCode.unconfinedSecurityOpt =>
+          '服务「$serviceName」禁用了安全隔离策略$target，显著放大内核漏洞利用与容器逃逸风险。',
+        ComposeRiskCode.rawHostDevicePassthrough =>
+          '服务「$serviceName」直接透传了宿主机底层硬件/磁盘设备$target，可能绕过 ZFS 直接读写物理介质或内存。',
         ComposeRiskCode.dockerSocketMount =>
           '服务「$serviceName」挂载了 /var/run/docker.sock，容器内进程可接管全部 Docker 容器与宿主机，请确认来源可信。',
         ComposeRiskCode.rootOrEtcHostMount =>
@@ -102,6 +122,14 @@ class ComposeRiskFinding {
     return switch (code) {
       ComposeRiskCode.privilegedContainer =>
         'Service "$serviceName" enables privileged mode (near-root host access). Only deploy if you fully trust this image.',
+      ComposeRiskCode.dangerousCapabilities =>
+        'Service "$serviceName" requests dangerous Linux capabilities$target, enabling container escape or host ACL bypass.',
+      ComposeRiskCode.hostNamespaceSharing =>
+        'Service "$serviceName" shares host namespace$target, exposing host processes or IPC memory to the container.',
+      ComposeRiskCode.unconfinedSecurityOpt =>
+        'Service "$serviceName" disables kernel confinement$target, increasing host escape exposure.',
+      ComposeRiskCode.rawHostDevicePassthrough =>
+        'Service "$serviceName" passes through sensitive raw host device$target, bypassing ZFS or exposing host memory.',
       ComposeRiskCode.dockerSocketMount =>
         'Service "$serviceName" mounts /var/run/docker.sock, giving the container full control over Docker on TrueNAS.',
       ComposeRiskCode.rootOrEtcHostMount =>
@@ -437,8 +465,12 @@ class ComposeAdapterAndLinter {
       final svcName = entry.key;
       final svc = entry.value is Map ? _toPlainMap(entry.value as Map) : const <String, dynamic>{};
 
-      // --- Rule 4 (Security: privileged, network_mode, image, user, env) ---
-      if (svc['privileged'] == true) {
+      // --- Rule 4 (Security: privileged, cap_add, host namespaces, security_opt, devices, network_mode, image, user, env) ---
+      final rawPriv = svc['privileged'];
+      final isPrivileged = rawPriv == true ||
+          (rawPriv is String &&
+              const {'true', 'yes', '1'}.contains(rawPriv.trim().toLowerCase()));
+      if (isPrivileged) {
         risks.add(
           ComposeRiskFinding(
             code: ComposeRiskCode.privilegedContainer,
@@ -446,6 +478,112 @@ class ComposeAdapterAndLinter {
             serviceName: svcName,
           ),
         );
+      }
+
+      // Dangerous Linux capabilities (`cap_add`)
+      const escapeCaps = <String>{
+        'ALL',
+        'SYS_ADMIN',
+        'SYS_PTRACE',
+        'SYS_MODULE',
+        'DAC_OVERRIDE',
+        'DAC_READ_SEARCH',
+        'SYS_RAWIO',
+        'NET_ADMIN',
+        'BPF',
+      };
+      final rawCapAdd = svc['cap_add'];
+      if (rawCapAdd is List) {
+        final flaggedCaps = <String>[];
+        for (final c in rawCapAdd) {
+          final norm = c.toString().trim().toUpperCase().replaceFirst('CAP_', '');
+          if (escapeCaps.contains(norm)) flaggedCaps.add(norm);
+        }
+        if (flaggedCaps.isNotEmpty) {
+          risks.add(
+            ComposeRiskFinding(
+              code: ComposeRiskCode.dangerousCapabilities,
+              severity: ComposeRiskSeverity.high,
+              serviceName: svcName,
+              detail: flaggedCaps.join(', '),
+            ),
+          );
+        }
+      }
+
+      // Shared host kernel namespaces (`pid: host`, `ipc: host`, `uts: host`, `userns_mode: host`)
+      final hostNamespaces = <String>[];
+      for (final nsKey in const ['pid', 'ipc', 'uts', 'userns_mode']) {
+        final v = svc[nsKey]?.toString().trim().toLowerCase() ?? '';
+        if (v == 'host') hostNamespaces.add('$nsKey: host');
+      }
+      if (hostNamespaces.isNotEmpty) {
+        risks.add(
+          ComposeRiskFinding(
+            code: ComposeRiskCode.hostNamespaceSharing,
+            severity: ComposeRiskSeverity.high,
+            serviceName: svcName,
+            detail: hostNamespaces.join(', '),
+          ),
+        );
+      }
+
+      // Disabled security confinement (`security_opt: [seccomp:unconfined, apparmor:unconfined]`)
+      final rawSecOpt = svc['security_opt'];
+      if (rawSecOpt is List) {
+        final unconfined = <String>[];
+        for (final opt in rawSecOpt) {
+          final s = opt.toString().trim().toLowerCase();
+          if (s.contains('seccomp:unconfined') ||
+              s.contains('seccomp=unconfined') ||
+              s.contains('apparmor:unconfined') ||
+              s.contains('apparmor=unconfined') ||
+              s.contains('label:disable') ||
+              s.contains('label=disable')) {
+            unconfined.add(opt.toString().trim());
+          }
+        }
+        if (unconfined.isNotEmpty) {
+          risks.add(
+            ComposeRiskFinding(
+              code: ComposeRiskCode.unconfinedSecurityOpt,
+              severity: ComposeRiskSeverity.high,
+              serviceName: svcName,
+              detail: unconfined.join(', '),
+            ),
+          );
+        }
+      }
+
+      // Raw sensitive host block/memory device passthrough (`devices`)
+      final rawDevices = svc['devices'];
+      if (rawDevices is List) {
+        final riskyDevs = <String>[];
+        for (final d in rawDevices) {
+          final devStr = d.toString().trim();
+          final hostDev = devStr.split(':').first.trim().toLowerCase();
+          if (hostDev == '/dev' ||
+              hostDev.startsWith('/dev/sd') ||
+              hostDev.startsWith('/dev/nvme') ||
+              hostDev.startsWith('/dev/hd') ||
+              hostDev.startsWith('/dev/vd') ||
+              hostDev == '/dev/mem' ||
+              hostDev == '/dev/kmem' ||
+              hostDev == '/dev/port' ||
+              hostDev == '/dev/zfs') {
+            riskyDevs.add(devStr);
+          }
+        }
+        if (riskyDevs.isNotEmpty) {
+          risks.add(
+            ComposeRiskFinding(
+              code: ComposeRiskCode.rawHostDevicePassthrough,
+              severity: ComposeRiskSeverity.high,
+              serviceName: svcName,
+              detail: riskyDevs.join(', '),
+            ),
+          );
+        }
       }
 
       final netMode = svc['network_mode']?.toString().trim().toLowerCase() ?? '';

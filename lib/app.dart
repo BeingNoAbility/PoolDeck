@@ -83,15 +83,30 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   String? _biometricError;
 
   Future<void> _initBiometricGate() async {
-    await _prefsVm.initialize();
-    if (!mounted) return;
-    _dashboardVm.setRefreshPreset(_prefsVm.refreshPreset);
-    setState(() {
-      _prefsReady = true;
-      if (_prefsVm.biometricLockEnabled) {
-        _biometricLocked = true;
-      }
-    });
+    try {
+      await _prefsVm.initialize();
+      if (!mounted) return;
+      _dashboardVm.setRefreshPreset(_prefsVm.refreshPreset);
+      setState(() {
+        _prefsReady = true;
+        if (_prefsVm.biometricLockEnabled) {
+          _biometricLocked = true;
+          FocusManager.instance.primaryFocus?.unfocus();
+        }
+      });
+    } catch (_) {
+      // Fail-safe against corrupt local preferences so the app never freezes
+      // on an infinite blank splash screen; if biometric lock was enabled,
+      // stay fail-closed locked.
+      if (!mounted) return;
+      setState(() {
+        _prefsReady = true;
+        if (_prefsVm.biometricLockEnabled) {
+          _biometricLocked = true;
+          FocusManager.instance.primaryFocus?.unfocus();
+        }
+      });
+    }
   }
 
   void _onPrefsChanged() {
@@ -113,6 +128,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
           _prefsVm.biometricLockEnabled &&
           DateTime.now().difference(pausedAt) >= widget.biometricGracePeriod;
       if (shouldLock && mounted) {
+        FocusManager.instance.primaryFocus?.unfocus();
         setState(() {
           _biometricLocked = true;
           _biometricError = null;
@@ -125,9 +141,13 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   /// Sequences foreground recovery so the WebSocket liveness probe and silent
   /// reconnect complete BEFORE dashboard refresh fires, preventing a 15-RPC
   /// zombie storm into a half-open Android backgrounded socket.
+  ///
+  /// Security invariant: NEVER read OS Keystore credentials or reconnect while
+  /// the biometric lock screen is active — wait until unlock succeeds.
   Future<void> _handleForegroundResume({required bool locked}) async {
-    await _connectionVm.onAppResumed();
     if (!mounted || locked || _biometricLocked) return;
+    await _connectionVm.onAppResumed();
+    if (!mounted || _biometricLocked) return;
     if (_connectionVm.isConnected) {
       _dashboardVm.onAppResumed();
     }
@@ -144,9 +164,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
         _biometricLocked = false;
         _biometricError = null;
       });
-      if (_connectionVm.isConnected) {
-        _dashboardVm.onAppResumed();
-      }
+      unawaited(_handleForegroundResume(locked: false));
     } else {
       setState(() {
         _biometricError = isZh
@@ -409,61 +427,77 @@ class _PoolDeckAppState extends State<PoolDeckApp>
               final theme = Theme.of(ctx);
               return Stack(
                 children: [
-                  if (child != null) IgnorePointer(child: child),
+                  if (child != null)
+                    Offstage(
+                      offstage: true,
+                      child: ExcludeFocus(
+                        excluding: true,
+                        child: ExcludeSemantics(
+                          excluding: true,
+                          child: AbsorbPointer(
+                            absorbing: true,
+                            child: child,
+                          ),
+                        ),
+                      ),
+                    ),
                   Positioned.fill(
-                    child: Material(
-                      key: const Key('app_biometric_lock_overlay'),
-                      color: theme.colorScheme.surface,
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 380),
-                          child: Padding(
-                            padding: const EdgeInsets.all(24),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.fingerprint_rounded,
-                                  size: 64,
-                                  color: theme.colorScheme.primary,
-                                ),
-                                const SizedBox(height: 16),
-                                Text(
-                                  isZh ? 'PoolDeck 已锁定' : 'PoolDeck is Locked',
-                                  style: theme.textTheme.headlineSmall?.copyWith(
-                                    fontWeight: FontWeight.w800,
+                    child: FocusScope(
+                      autofocus: true,
+                      child: Material(
+                        key: const Key('app_biometric_lock_overlay'),
+                        color: theme.colorScheme.surface,
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 380),
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.fingerprint_rounded,
+                                    size: 64,
+                                    color: theme.colorScheme.primary,
                                   ),
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  isZh
-                                      ? '您已开启生物识别安全锁，验证身份后即可访问已保存的 TrueNAS 凭证与管理界面。'
-                                      : 'Biometric lock is enabled. Authenticate to access saved TrueNAS credentials and controls.',
-                                  textAlign: TextAlign.center,
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                                if (_biometricError != null) ...[
-                                  const SizedBox(height: 12),
+                                  const SizedBox(height: 16),
                                   Text(
-                                    _biometricError!,
-                                    style: TextStyle(
-                                      color: theme.colorScheme.error,
-                                      fontWeight: FontWeight.w600,
+                                    isZh ? 'PoolDeck 已锁定' : 'PoolDeck is Locked',
+                                    style: theme.textTheme.headlineSmall?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    isZh
+                                        ? '您已开启生物识别安全锁，验证身份后即可访问已保存的 TrueNAS 凭证与管理界面。'
+                                        : 'Biometric lock is enabled. Authenticate to access saved TrueNAS credentials and controls.',
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                  if (_biometricError != null) ...[
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      _biometricError!,
+                                      style: TextStyle(
+                                        color: theme.colorScheme.error,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                  const SizedBox(height: 20),
+                                  FilledButton.icon(
+                                    key: const Key('app_biometric_unlock_btn'),
+                                    onPressed: () => _unlockBiometricGate(ctx),
+                                    icon: const Icon(Icons.lock_open_rounded),
+                                    label: Text(
+                                      isZh ? '生物识别解锁' : 'Unlock with Biometrics',
                                     ),
                                   ),
                                 ],
-                                const SizedBox(height: 20),
-                                FilledButton.icon(
-                                  key: const Key('app_biometric_unlock_btn'),
-                                  onPressed: () => _unlockBiometricGate(ctx),
-                                  icon: const Icon(Icons.lock_open_rounded),
-                                  label: Text(
-                                    isZh ? '生物识别解锁' : 'Unlock with Biometrics',
-                                  ),
-                                ),
-                              ],
+                              ),
                             ),
                           ),
                         ),

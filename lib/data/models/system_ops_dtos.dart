@@ -320,6 +320,7 @@ class FtpGlobalConfigDto {
     this.ipConnections = 0,
     this.timeout = 600,
     this.tls = false,
+    this.sslTlsCertificateId,
     this.onlyAnonymous = false,
     this.onlyLocal = true,
   });
@@ -329,16 +330,22 @@ class FtpGlobalConfigDto {
   final int ipConnections;
   final int timeout;
   final bool tls;
+  final int? sslTlsCertificateId;
   final bool onlyAnonymous;
   final bool onlyLocal;
 
   factory FtpGlobalConfigDto.fromJson(Map<String, dynamic> json) {
+    final rawCert = json['ssltls_certificate'];
+    final certId = rawCert is Map
+        ? (rawCert['id'] is num ? (rawCert['id'] as num).toInt() : null)
+        : (rawCert is num ? rawCert.toInt() : null);
     return FtpGlobalConfigDto(
       port: (json['port'] as num?)?.toInt() ?? 21,
       clients: (json['clients'] as num?)?.toInt() ?? 32,
       ipConnections: (json['ipconnections'] as num?)?.toInt() ?? 0,
       timeout: (json['timeout'] as num?)?.toInt() ?? 600,
       tls: json['tls'] as bool? ?? false,
+      sslTlsCertificateId: certId,
       onlyAnonymous: json['onlyanonymous'] as bool? ?? false,
       onlyLocal: json['onlylocal'] as bool? ?? true,
     );

@@ -3,6 +3,7 @@ import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/data/repositories/nas_repository.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
+import 'package:pooldeck/data/services/transport/truenas_job_runner.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
@@ -31,36 +32,7 @@ class SharingAndPoolRepository {
     }
   }
 
-  Future<dynamic> _callPossiblyAsyncJob(
-    String method,
-    List<dynamic> params,
-  ) async {
-    final raw = await rpcClient.call(method, params);
-    if (raw is num) {
-      final jobId = raw.toInt();
-      for (var i = 0; i < 120; i++) {
-        final jobs = await rpcClient.call('core.get_jobs', [
-          [
-            ['id', '=', jobId],
-          ],
-        ]);
-        if (jobs is List && jobs.isNotEmpty && jobs.first is Map) {
-          final progress = TrueNasJobProgress.fromJson(
-            Map<String, dynamic>.from(jobs.first as Map),
-          );
-          if (progress.isSuccess) return progress.result;
-          if (progress.isFailed) {
-            throw TrueNasConnectionException(
-              progress.error ?? 'Job $method (#$jobId) ${progress.state}',
-            );
-          }
-        }
-        await Future<void>.delayed(const Duration(milliseconds: 250));
-      }
-      throw TrueNasConnectionException('Job $method (#$jobId) timed out.');
-    }
-    return raw;
-  }
+  TrueNasJobRunner get _jobRunner => TrueNasJobRunner(rpcClient);
 
   // ═══════════════════════════════════════════════════════════════════════════
   // 1. SMB Edit, Presets & Share ACL (`sharing.smb.*`)
@@ -515,7 +487,11 @@ class SharingAndPoolRepository {
   // ═══════════════════════════════════════════════════════════════════════════
 
   Future<List<ImportablePoolDto>> fetchImportablePools() async {
-    final raw = await _callPossiblyAsyncJob('pool.import_find', const []);
+    final raw = await _jobRunner.awaitShortJob(
+      'pool.import_find',
+      const [],
+      const Duration(seconds: 90),
+    );
     if (raw is! List) return const [];
     return raw
         .whereType<Map>()
@@ -554,9 +530,13 @@ class SharingAndPoolRepository {
 
   Future<void> importPool(String guid) async {
     _requireWritable('pool.import_pool');
-    await _callPossiblyAsyncJob('pool.import_pool', [
-      {'guid': guid},
-    ]);
+    await _jobRunner.awaitShortJob(
+      'pool.import_pool',
+      [
+        {'guid': guid},
+      ],
+      const Duration(seconds: 120),
+    );
   }
 
   ExecutionPlan planExpandPool({
@@ -580,7 +560,11 @@ class SharingAndPoolRepository {
 
   Future<void> expandPool(int poolId) async {
     _requireWritable('pool.expand');
-    await _callPossiblyAsyncJob('pool.expand', [poolId]);
+    await _jobRunner.awaitShortJob(
+      'pool.expand',
+      [poolId],
+      const Duration(seconds: 120),
+    );
   }
 
   ExecutionPlan planAttachDiskToVdev({
@@ -623,7 +607,7 @@ class SharingAndPoolRepository {
     required String newDiskName,
   }) async {
     _requireWritable('pool.attach');
-    await _callPossiblyAsyncJob('pool.attach', [
+    await _jobRunner.dispatchBackgroundJob('pool.attach', [
       poolId,
       {'target_vdev': targetVdevGuid, 'new_disk': newDiskName},
     ]);
@@ -710,13 +694,17 @@ class SharingAndPoolRepository {
     required bool destroy,
   }) async {
     _requireWritable('pool.export');
-    await _callPossiblyAsyncJob('pool.export', [
-      poolId,
-      {
-        'cascade': cascade,
-        'restart_services': restartServices,
-        'destroy': destroy,
-      },
-    ]);
+    await _jobRunner.awaitShortJob(
+      'pool.export',
+      [
+        poolId,
+        {
+          'cascade': cascade,
+          'restart_services': restartServices,
+          'destroy': destroy,
+        },
+      ],
+      const Duration(seconds: 120),
+    );
   }
 }

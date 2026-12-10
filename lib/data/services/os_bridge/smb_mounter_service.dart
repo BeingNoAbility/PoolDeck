@@ -65,9 +65,18 @@ class OsBridgeService {
     }
 
     if (Platform.isWindows) {
-      final result =
-          await Process.run('explorer.exe', ['\\\\$cleanHost\\$cleanShare']);
-      return result.exitCode == 0;
+      // Windows `explorer.exe` returns exit code 1 even when it successfully
+      // opens a File Explorer window; spawn detached so we never false-fail.
+      try {
+        await Process.start(
+          'explorer.exe',
+          ['\\\\$cleanHost\\$cleanShare'],
+          mode: ProcessStartMode.detached,
+        );
+        return true;
+      } catch (_) {
+        return false;
+      }
     }
 
     if (Platform.isLinux) {

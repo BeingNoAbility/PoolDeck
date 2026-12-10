@@ -9,6 +9,9 @@ import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
@@ -17,6 +20,7 @@ class MainActivity : FlutterFragmentActivity() {
         private const val SECURITY_CHANNEL = "io.github.pooldeck/platform_security"
         private const val REQUEST_SAF_EXPORT = 4901
         private const val REQUEST_SAF_PICK = 4902
+        private const val REQUEST_SAF_PICK_STREAM = 4903
         private const val DEFAULT_MAX_PICK_BYTES = 50 * 1024 * 1024 // 50 MB
     }
 
@@ -25,6 +29,8 @@ class MainActivity : FlutterFragmentActivity() {
     private var pendingSafBytes: ByteArray? = null
     private var pendingPickResult: MethodChannel.Result? = null
     private var pendingPickMaxBytes: Int = DEFAULT_MAX_PICK_BYTES
+    private var pendingStreamPickResult: MethodChannel.Result? = null
+    private var pendingStreamPickMaxBytes: Int = DEFAULT_MAX_PICK_BYTES
 
     override fun onDestroy() {
         safIoExecutor.shutdown()
@@ -100,6 +106,31 @@ class MainActivity : FlutterFragmentActivity() {
                         startActivityForResult(intent, REQUEST_SAF_PICK)
                     } catch (e: Exception) {
                         pendingPickResult = null
+                        result.error("SAF_UNAVAILABLE", e.message, null)
+                    }
+                }
+
+                "pickFileToCacheWithSaf" -> {
+                    if (pendingStreamPickResult != null) {
+                        result.error("BUSY", "Another SAF file picker is already open", null)
+                        return@setMethodCallHandler
+                    }
+                    val maxBytes = call.argument<Int>("maxBytes") ?: DEFAULT_MAX_PICK_BYTES
+                    val mimeTypes = call.argument<List<String>>("mimeTypes")
+                    pendingStreamPickResult = result
+                    pendingStreamPickMaxBytes = maxBytes
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = if (mimeTypes != null && mimeTypes.size == 1) mimeTypes[0] else "*/*"
+                        if (mimeTypes != null && mimeTypes.size > 1) {
+                            putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes.toTypedArray())
+                        }
+                    }
+                    try {
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(intent, REQUEST_SAF_PICK_STREAM)
+                    } catch (e: Exception) {
+                        pendingStreamPickResult = null
                         result.error("SAF_UNAVAILABLE", e.message, null)
                     }
                 }
@@ -195,7 +226,78 @@ class MainActivity : FlutterFragmentActivity() {
                         )
                         runOnUiThread { callback.success(payload) }
                     }
+                    } catch (e: Exception) {
+                    runOnUiThread { callback.error("SAF_READ_FAILED", e.message, null) }
+                }
+            }
+            return
+        }
+
+        if (requestCode == REQUEST_SAF_PICK_STREAM) {
+            val callback = pendingStreamPickResult
+            val maxBytes = pendingStreamPickMaxBytes
+            pendingStreamPickResult = null
+            if (callback == null) {
+                super.onActivityResult(requestCode, resultCode, data)
+                return
+            }
+            if (resultCode != Activity.RESULT_OK || data?.data == null) {
+                callback.success(null)
+                return
+            }
+            val uri: Uri = data.data!!
+            safIoExecutor.execute {
+                val uploadDir = File(cacheDir, "saf_uploads")
+                if (!uploadDir.exists()) uploadDir.mkdirs()
+                val tempFile = File(uploadDir, "saf_${System.currentTimeMillis()}_${UUID.randomUUID()}.bin")
+                try {
+                    var displayName = "upload.bin"
+                    contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                        val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (cursor.moveToFirst() && nameIdx >= 0) {
+                            val candidate = cursor.getString(nameIdx)
+                            if (!candidate.isNullOrBlank()) {
+                                displayName = candidate
+                            }
+                        }
+                    }
+                    val buf = ByteArray(65536)
+                    var total = 0
+                    var tooLarge = false
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        FileOutputStream(tempFile).use { out ->
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read <= 0) break
+                                total += read
+                                if (total > maxBytes) {
+                                    tooLarge = true
+                                    break
+                                }
+                                out.write(buf, 0, read)
+                            }
+                            out.flush()
+                        }
+                    } ?: throw IllegalStateException("Unable to open SAF input stream")
+                    if (tooLarge) {
+                        tempFile.delete()
+                        runOnUiThread {
+                            callback.error(
+                                "FILE_TOO_LARGE",
+                                "Selected file exceeds maximum limit of $maxBytes bytes",
+                                null,
+                            )
+                        }
+                    } else {
+                        val payload = mapOf(
+                            "name" to displayName,
+                            "path" to tempFile.absolutePath,
+                            "size" to total,
+                        )
+                        runOnUiThread { callback.success(payload) }
+                    }
                 } catch (e: Exception) {
+                    tempFile.delete()
                     runOnUiThread { callback.error("SAF_READ_FAILED", e.message, null) }
                 }
             }

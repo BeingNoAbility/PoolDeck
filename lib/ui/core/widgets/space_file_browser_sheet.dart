@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
@@ -335,19 +336,35 @@ class _SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
       }
     }
 
-    final home = Platform.environment['HOME'] ??
-        Platform.environment['USERPROFILE'] ??
-        Directory.systemTemp.path;
-    final defaultPath = '$home/Downloads/$filename';
-    final chosenPath = await showDialog<String>(
-      context: context,
-      builder: (_) => _DesktopPathInputDialog(
-        title: isZh ? '保存文件到本机' : 'Save File Locally',
-        label: isZh ? '目标保存路径' : 'Destination Path',
-        initialPath: defaultPath,
-        confirmLabel: isZh ? '保存' : 'Save',
-      ),
-    );
+    String? chosenPath;
+    var usedNativePicker = !Platform.environment.containsKey('FLUTTER_TEST');
+    if (usedNativePicker) {
+      try {
+        final location = await getSaveLocation(suggestedName: filename);
+        if (location == null) return; // User cancelled native save dialog.
+        chosenPath = location.path;
+      } on MissingPluginException {
+        usedNativePicker = false;
+      } on UnimplementedError {
+        usedNativePicker = false;
+      }
+    }
+    if (!usedNativePicker) {
+      if (!mounted) return;
+      final home = Platform.environment['HOME'] ??
+          Platform.environment['USERPROFILE'] ??
+          Directory.systemTemp.path;
+      final defaultPath = '$home/Downloads/$filename';
+      chosenPath = await showDialog<String>(
+        context: context,
+        builder: (_) => _DesktopPathInputDialog(
+          title: isZh ? '保存文件到本机' : 'Save File Locally',
+          label: isZh ? '目标保存路径' : 'Destination Path',
+          initialPath: defaultPath,
+          confirmLabel: isZh ? '保存' : 'Save',
+        ),
+      );
+    }
     if (chosenPath == null || chosenPath.trim().isEmpty || !mounted) return;
     try {
       final file = File(chosenPath.trim());
@@ -411,66 +428,132 @@ class _SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
 
     String? uploadName;
     Uint8List? uploadBytes;
+    File? uploadFile;
+    File? tempFileToCleanup;
 
     if (Platform.isAndroid) {
       try {
-        final picked = await AndroidPlatformSecurityBridge.pickFileBytesWithSaf(
+        final streamed = await AndroidPlatformSecurityBridge.pickFileToCacheWithSaf(
           maxBytes: _maxUploadBytes,
         );
-        if (picked == null || !mounted) return;
-        uploadName = picked.name;
-        uploadBytes = picked.bytes;
+        if (streamed == null || !mounted) return;
+        uploadName = streamed.name;
+        uploadFile = File(streamed.path);
+        tempFileToCleanup = uploadFile;
+      } on MissingPluginException {
+        try {
+          final picked = await AndroidPlatformSecurityBridge.pickFileBytesWithSaf(
+            maxBytes: _maxUploadBytes,
+          );
+          if (picked == null || !mounted) return;
+          uploadName = picked.name;
+          uploadBytes = picked.bytes;
+        } catch (e) {
+          if (mounted) setState(() => _error = e.toString());
+          return;
+        }
       } catch (e) {
         if (mounted) setState(() => _error = e.toString());
         return;
       }
     } else {
-      final localPath = await showDialog<String>(
-        context: context,
-        builder: (_) => _DesktopPathInputDialog(
-          title: isZh ? '上传文件到当前目录（≤ 50 MB）' : 'Upload File (<= 50 MB)',
-          label: isZh ? '本机文件路径' : 'Local File Path',
-          initialPath: '',
-          hintText: isZh ? '例如：/home/user/photo.jpg' : '/path/to/file.txt',
-          confirmLabel: isZh ? '开始上传' : 'Upload',
-          inputKey: const Key('upload_local_path_input'),
-          confirmKey: const Key('upload_confirm_btn'),
-        ),
-      );
-      if (localPath == null || localPath.trim().isEmpty || !mounted) return;
-      final file = File(localPath.trim());
-      if (!await file.exists()) {
-        setState(() {
-          _error = isZh ? '找不到指定的本机文件。' : 'Local file not found.';
-        });
-        return;
+      XFile? pickedXFile;
+      var usedNativePicker = !Platform.environment.containsKey('FLUTTER_TEST');
+      if (usedNativePicker) {
+        try {
+          pickedXFile = await openFile();
+        } on MissingPluginException {
+          usedNativePicker = false;
+        } on UnimplementedError {
+          usedNativePicker = false;
+        }
       }
-      final len = await file.length();
-      if (len > _maxUploadBytes) {
-        setState(() {
-          _error = isZh
-              ? '所选文件超过 50 MB 轻量上传上限，大文件建议直接使用电脑 SMB 共享或 FileBrowser。'
-              : 'File exceeds the 50 MB quick-upload limit. Use SMB share or FileBrowser for large files.';
-        });
-        return;
+
+      if (usedNativePicker) {
+        if (pickedXFile == null || !mounted) return;
+        final len = await pickedXFile.length();
+        if (!mounted) return;
+        if (len > _maxUploadBytes) {
+          setState(() {
+            _error = isZh
+                ? '所选文件超过 50 MB 轻量上传上限，大文件建议直接使用电脑 SMB 共享或 FileBrowser。'
+                : 'File exceeds the 50 MB quick-upload limit. Use SMB share or FileBrowser for large files.';
+          });
+          return;
+        }
+        uploadName = pickedXFile.name.trim().isNotEmpty
+            ? pickedXFile.name.trim()
+            : 'upload.bin';
+        if (pickedXFile.path.isNotEmpty && File(pickedXFile.path).existsSync()) {
+          uploadFile = File(pickedXFile.path);
+        } else {
+          uploadBytes = await pickedXFile.readAsBytes();
+        }
+      } else {
+        if (!mounted) return;
+        final localPath = await showDialog<String>(
+          context: context,
+          builder: (_) => _DesktopPathInputDialog(
+            title: isZh ? '上传文件到当前目录（≤ 50 MB）' : 'Upload File (<= 50 MB)',
+            label: isZh ? '本机文件路径' : 'Local File Path',
+            initialPath: '',
+            hintText: isZh ? '例如：/home/user/photo.jpg' : '/path/to/file.txt',
+            confirmLabel: isZh ? '开始上传' : 'Upload',
+            inputKey: const Key('upload_local_path_input'),
+            confirmKey: const Key('upload_confirm_btn'),
+          ),
+        );
+        if (localPath == null || localPath.trim().isEmpty || !mounted) return;
+        final file = File(localPath.trim());
+        if (!await file.exists()) {
+          setState(() {
+            _error = isZh ? '找不到指定的本机文件。' : 'Local file not found.';
+          });
+          return;
+        }
+        final len = await file.length();
+        if (len > _maxUploadBytes) {
+          setState(() {
+            _error = isZh
+                ? '所选文件超过 50 MB 轻量上传上限，大文件建议直接使用电脑 SMB 共享或 FileBrowser。'
+                : 'File exceeds the 50 MB quick-upload limit. Use SMB share or FileBrowser for large files.';
+          });
+          return;
+        }
+        uploadFile = file;
+        uploadName = file.uri.pathSegments.where((s) => s.isNotEmpty).last;
       }
-      uploadBytes = await file.readAsBytes();
-      uploadName = file.uri.pathSegments.where((s) => s.isNotEmpty).last;
     }
 
-    if (!mounted) return;
+    if (!mounted) {
+      if (tempFileToCleanup != null) {
+        try {
+          if (tempFileToCleanup.existsSync()) tempFileToCleanup.deleteSync();
+        } catch (_) {}
+      }
+      return;
+    }
     setState(() {
       _busyTransfer = true;
       _busyMessage = isZh ? '正在上传：$uploadName…' : 'Uploading $uploadName…';
       _error = null;
     });
     try {
-      await vm.uploadFileToSpace(
-        parentPath: _currentPath,
-        filename: uploadName,
-        bytes: uploadBytes,
-        rootBoundary: _rootPath,
-      );
+      if (uploadFile != null) {
+        await vm.uploadFileStreamToSpace(
+          parentPath: _currentPath,
+          filename: uploadName,
+          file: uploadFile,
+          rootBoundary: _rootPath,
+        );
+      } else {
+        await vm.uploadFileToSpace(
+          parentPath: _currentPath,
+          filename: uploadName,
+          bytes: uploadBytes!,
+          rootBoundary: _rootPath,
+        );
+      }
       if (!mounted) return;
       setState(() {
         _busyTransfer = false;
@@ -491,6 +574,12 @@ class _SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
         _busyMessage = null;
         _error = e.toString();
       });
+    } finally {
+      if (tempFileToCleanup != null) {
+        try {
+          if (tempFileToCleanup.existsSync()) tempFileToCleanup.deleteSync();
+        } catch (_) {}
+      }
     }
   }
 

@@ -48,6 +48,11 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 
+# Android signing secrets (never commit keystores or passwords)
+android/key.properties
+*.jks
+*.keystore
+
 # Local TrueNAS KVM test lab artifacts (ISOs, qcow2 disks, snapshots, logs)
 .vm_lab/
 __pycache__/

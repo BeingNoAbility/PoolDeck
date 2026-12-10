@@ -57,7 +57,10 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: flutter build apk --release --split-per-abi
+      - name: Build Android Split APKs (R8 Release, explicit CI debug signing)
+        env:
+          ALLOW_DEBUG_RELEASE_SIGNING: 'true'
+        run: flutter build apk --release --split-per-abi
 
   build_windows:
     name: Build Windows Desktop (Release)

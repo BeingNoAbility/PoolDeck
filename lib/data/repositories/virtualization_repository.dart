@@ -4,6 +4,7 @@ import 'package:pooldeck/data/models/virtualization_dtos.dart';
 import 'package:pooldeck/data/repositories/nas_repository.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
+import 'package:pooldeck/data/services/transport/truenas_job_runner.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
 
@@ -28,36 +29,7 @@ class VirtualizationRepository {
     }
   }
 
-  Future<dynamic> _callPossiblyAsyncJob(
-    String method,
-    List<dynamic> params,
-  ) async {
-    final raw = await rpcClient.call(method, params);
-    if (raw is num) {
-      final jobId = raw.toInt();
-      for (var i = 0; i < 120; i++) {
-        final jobs = await rpcClient.call('core.get_jobs', [
-          [
-            ['id', '=', jobId],
-          ],
-        ]);
-        if (jobs is List && jobs.isNotEmpty && jobs.first is Map) {
-          final progress = TrueNasJobProgress.fromJson(
-            Map<String, dynamic>.from(jobs.first as Map),
-          );
-          if (progress.isSuccess) return progress.result;
-          if (progress.isFailed) {
-            throw TrueNasConnectionException(
-              progress.error ?? 'Job $method (#$jobId) ${progress.state}',
-            );
-          }
-        }
-        await Future<void>.delayed(const Duration(milliseconds: 250));
-      }
-      throw TrueNasConnectionException('Job $method (#$jobId) timed out.');
-    }
-    return raw;
-  }
+  TrueNasJobRunner get _jobRunner => TrueNasJobRunner(rpcClient);
 
   // ═══════════════════════════════════════════════════════════════════════════
   // 1. Queries & Capabilities (Read-Only)
@@ -231,12 +203,20 @@ class VirtualizationRepository {
     final method = 'vm.$action';
     _requireWritable(method);
     if (action == 'stop') {
-      await _callPossiblyAsyncJob(method, [
-        vmId,
-        {'force': force, 'force_after_timeout': false},
-      ]);
+      await _jobRunner.awaitShortJob(
+        method,
+        [
+          vmId,
+          {'force': force, 'force_after_timeout': false},
+        ],
+        const Duration(seconds: 150),
+      );
     } else {
-      await _callPossiblyAsyncJob(method, [vmId]);
+      await _jobRunner.awaitShortJob(
+        method,
+        [vmId],
+        const Duration(seconds: 150),
+      );
     }
   }
 

@@ -45,7 +45,7 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
     final vm = context.read<SystemOpsViewModel>();
     final cfg = vm.upsConfig;
     _mode = cfg.mode == 'SLAVE' ? 'SLAVE' : 'MASTER';
-    _driver = cfg.driver.isNotEmpty ? cfg.driver : 'usbhid-ups';
+    _driver = cfg.driver;
     _port = cfg.port.isNotEmpty ? cfg.port : 'auto';
     _shutdown = cfg.shutdownMode == 'BATT' ? 'BATT' : 'LOWBATT';
     _powerdown = cfg.powerdown;
@@ -83,8 +83,62 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
     super.dispose();
   }
 
+  /// Resolves a valid TrueNAS 25.10 composite `driver$model` key from
+  /// [drivers] matching [preferred] (exact key, prefix before `$`, or label).
+  static String _resolveDriverKey(
+    Map<String, String> drivers,
+    String preferred, {
+    List<String> fallbackHints = const [],
+  }) {
+    if (drivers.isEmpty) return preferred;
+    if (preferred.isNotEmpty && drivers.containsKey(preferred)) {
+      return preferred;
+    }
+    final hints = <String>[
+      if (preferred.trim().isNotEmpty) preferred.trim().toLowerCase(),
+      ...fallbackHints.map((h) => h.toLowerCase()),
+    ];
+    for (final hint in hints) {
+      for (final entry in drivers.entries) {
+        final kLower = entry.key.toLowerCase();
+        if (kLower.startsWith('$hint\$') || kLower == hint) {
+          return entry.key;
+        }
+      }
+      for (final entry in drivers.entries) {
+        if (entry.key.toLowerCase().contains(hint) ||
+            entry.value.toLowerCase().contains(hint)) {
+          return entry.key;
+        }
+      }
+    }
+    return drivers.keys.first;
+  }
+
   Future<void> _save(BuildContext context, SystemOpsViewModel vm) async {
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final effectiveDriver = _mode == 'MASTER'
+        ? _resolveDriverKey(
+            vm.upsDrivers,
+            _driver,
+            fallbackHints: const ['usbhid-ups', 'nutdrv_qx', 'blazer_usb'],
+          )
+        : _driver;
+    if (_mode == 'MASTER' && effectiveDriver.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isZh
+                ? '请先选择列表中的有效 UPS 驱动型号。'
+                : 'Please choose a valid UPS driver from the list.',
+          ),
+        ),
+      );
+      return;
+    }
+    if (effectiveDriver != _driver && mounted) {
+      setState(() => _driver = effectiveDriver);
+    }
     final payload = <String, dynamic>{
       'mode': _mode,
       'identifier': _identifierCtrl.text.trim().isEmpty
@@ -99,7 +153,7 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
           : _monUserCtrl.text.trim(),
       if (_monPwdCtrl.text.isNotEmpty) 'monpwd': _monPwdCtrl.text,
       if (_mode == 'MASTER') ...{
-        'driver': _driver,
+        'driver': effectiveDriver,
         'port': _port,
       } else ...{
         'remotehost': _remoteHostCtrl.text.trim(),
@@ -135,11 +189,19 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
     final rawDrivers = vm.upsDrivers.isNotEmpty
         ? vm.upsDrivers
         : const {
-            'usbhid-ups': 'APC / CyberPower / Eaton / Santak USB HID (usbhid-ups)',
-            'blazer_usb': 'Santak / Powercom Blazer USB (blazer_usb)',
-            'nutdrv_qx': 'Santak / Voltronic USB (nutdrv_qx)',
-            'snmp-ups': 'Network SNMP UPS (snmp-ups)',
+            'usbhid-ups\$3:APC Back-UPS USB':
+                'APC / CyberPower / Eaton USB HID (usbhid-ups)',
+            'blazer_usb\$Santak Blazer':
+                'Santak / Powercom Blazer USB (blazer_usb)',
+            'nutdrv_qx\$Santak MP series':
+                'Santak / Voltronic USB (nutdrv_qx)',
+            'snmp-ups\$Generic SNMP': 'Network SNMP UPS (snmp-ups)',
           };
+    final resolvedDriver = _resolveDriverKey(
+      rawDrivers,
+      _driver,
+      fallbackHints: const ['usbhid-ups', 'nutdrv_qx'],
+    );
     final query = _driverFilterCtrl.text.trim().toLowerCase();
     final filteredDrivers = <MapEntry<String, String>>[
       for (final e in rawDrivers.entries)
@@ -148,10 +210,11 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
             e.value.toLowerCase().contains(query))
           e,
     ];
-    if (!filteredDrivers.any((e) => e.key == _driver)) {
+    if (resolvedDriver.isNotEmpty &&
+        !filteredDrivers.any((e) => e.key == resolvedDriver)) {
       filteredDrivers.insert(
         0,
-        MapEntry(_driver, rawDrivers[_driver] ?? _driver),
+        MapEntry(resolvedDriver, rawDrivers[resolvedDriver] ?? resolvedDriver),
       );
     }
 
@@ -213,7 +276,12 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
                   onPressed: vm.isReadOnlySession
                       ? null
                       : () => setState(() {
-                            _driver = 'usbhid-ups';
+                            _driverFilterCtrl.text = 'usbhid-ups';
+                            _driver = _resolveDriverKey(
+                              rawDrivers,
+                              'usbhid-ups',
+                              fallbackHints: const ['apc', 'cyberpower'],
+                            );
                             _port = 'auto';
                           }),
                 ),
@@ -222,9 +290,12 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
                   onPressed: vm.isReadOnlySession
                       ? null
                       : () => setState(() {
-                            _driver = rawDrivers.containsKey('nutdrv_qx')
-                                ? 'nutdrv_qx'
-                                : 'usbhid-ups';
+                            _driverFilterCtrl.text = 'nutdrv_qx';
+                            _driver = _resolveDriverKey(
+                              rawDrivers,
+                              'nutdrv_qx',
+                              fallbackHints: const ['blazer_usb', 'santak'],
+                            );
                             _port = 'auto';
                           }),
                 ),
@@ -244,7 +315,7 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
               key: const Key('ups_driver_dropdown'),
-              initialValue: _driver,
+              initialValue: resolvedDriver,
               isExpanded: true,
               decoration: InputDecoration(
                 labelText: isZh ? 'UPS 驱动 (Driver)' : 'UPS Driver',
@@ -955,16 +1026,25 @@ class _FtpGlobalConfigSheetState extends State<FtpGlobalConfigSheet> {
   late final TextEditingController _timeoutCtrl;
   late bool _tls;
   late bool _onlyLocal;
+  int? _sslTlsCertificateId;
 
   @override
   void initState() {
     super.initState();
-    final cfg = context.read<SystemOpsViewModel>().ftpConfig;
+    final vm = context.read<SystemOpsViewModel>();
+    final cfg = vm.ftpConfig;
     _portCtrl = TextEditingController(text: cfg.port.toString());
     _clientsCtrl = TextEditingController(text: cfg.clients.toString());
     _timeoutCtrl = TextEditingController(text: cfg.timeout.toString());
     _tls = cfg.tls;
     _onlyLocal = cfg.onlyLocal;
+    _sslTlsCertificateId =
+        cfg.sslTlsCertificateId ?? vm.generalConfig.uiCertificateId ?? vm.certificates.firstOrNull?.id;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && context.read<SystemOpsViewModel>().certificates.isEmpty) {
+        context.read<SystemOpsViewModel>().loadSecurity();
+      }
+    });
   }
 
   @override
@@ -977,11 +1057,27 @@ class _FtpGlobalConfigSheetState extends State<FtpGlobalConfigSheet> {
 
   Future<void> _save(BuildContext context, SystemOpsViewModel vm) async {
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final effectiveCertId = _sslTlsCertificateId ??
+        vm.generalConfig.uiCertificateId ??
+        vm.certificates.firstOrNull?.id;
+    if (_tls && effectiveCertId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isZh
+                ? '启用 FTPS/TLS 前必须选择一张已安装的 TrueNAS TLS 证书。'
+                : 'A valid TrueNAS TLS certificate must be selected when FTPS/TLS is enabled.',
+          ),
+        ),
+      );
+      return;
+    }
     final payload = <String, dynamic>{
       'port': (int.tryParse(_portCtrl.text.trim()) ?? 21).clamp(1, 65535),
       'clients': (int.tryParse(_clientsCtrl.text.trim()) ?? 32).clamp(1, 10000),
       'timeout': (int.tryParse(_timeoutCtrl.text.trim()) ?? 600).clamp(0, 10000),
       'tls': _tls,
+      'ssltls_certificate': _tls ? effectiveCertId : null,
       'onlylocal': _onlyLocal,
     };
     final plan = vm.planUpdateFtpGlobalConfig(payload: payload, isZh: isZh);
@@ -1072,12 +1168,50 @@ class _FtpGlobalConfigSheetState extends State<FtpGlobalConfigSheet> {
               onChanged: vm.isReadOnlySession ? null : (v) => setState(() => _tls = v),
             ),
           ),
+          if (_tls) ...[
+            const SizedBox(height: 8),
+            if (vm.certificates.isNotEmpty)
+              DropdownButtonFormField<int>(
+                key: const Key('ftp_tls_cert_dropdown'),
+                isExpanded: true,
+                initialValue: vm.certificates.any((c) => c.id == _sslTlsCertificateId)
+                    ? _sslTlsCertificateId
+                    : (vm.certificates.any((c) => c.id == vm.generalConfig.uiCertificateId)
+                        ? vm.generalConfig.uiCertificateId
+                        : vm.certificates.first.id),
+                decoration: InputDecoration(
+                  labelText: isZh ? 'FTPS 使用的 TLS 证书' : 'TLS Certificate for FTPS',
+                ),
+                items: [
+                  for (final cert in vm.certificates)
+                    DropdownMenuItem<int>(
+                      value: cert.id,
+                      child: Text(
+                        '${cert.name} (#${cert.id})',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: vm.isReadOnlySession
+                    ? null
+                    : (v) => setState(() => _sslTlsCertificateId = v),
+              )
+            else
+              Text(
+                isZh
+                    ? '未找到可用 TLS 证书，请先在「系统管理 → 安全与认证」创建或导入证书后再启用 FTPS。'
+                    : 'No TLS certificates found. Create or import a certificate under System → Security before enabling FTPS.',
+                style: TextStyle(color: theme.colorScheme.error, fontSize: 12),
+              ),
+          ],
           const SizedBox(height: 12),
           Align(
             alignment: Alignment.centerRight,
             child: FilledButton.icon(
               key: const Key('ftp_config_save_btn'),
-              onPressed: (vm.isReadOnlySession || vm.isBusy)
+              onPressed: (vm.isReadOnlySession ||
+                      vm.isBusy ||
+                      (_tls && vm.certificates.isEmpty && _sslTlsCertificateId == null))
                   ? null
                   : () => _save(context, vm),
               icon: const Icon(Icons.save_rounded, size: 18),

@@ -3,6 +3,7 @@ import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/data/repositories/nas_repository.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
+import 'package:pooldeck/data/services/transport/truenas_job_runner.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
 
@@ -33,36 +34,7 @@ class DataProtectionRepository {
     }
   }
 
-  Future<dynamic> _callPossiblyAsyncJob(
-    String method,
-    List<dynamic> params,
-  ) async {
-    final raw = await rpcClient.call(method, params);
-    if (raw is num) {
-      final jobId = raw.toInt();
-      for (var i = 0; i < 120; i++) {
-        final jobs = await rpcClient.call('core.get_jobs', [
-          [
-            ['id', '=', jobId],
-          ],
-        ]);
-        if (jobs is List && jobs.isNotEmpty && jobs.first is Map) {
-          final progress = TrueNasJobProgress.fromJson(
-            Map<String, dynamic>.from(jobs.first as Map),
-          );
-          if (progress.isSuccess) return progress.result;
-          if (progress.isFailed) {
-            throw TrueNasConnectionException(
-              progress.error ?? 'Job $method (#$jobId) ${progress.state}',
-            );
-          }
-        }
-        await Future<void>.delayed(const Duration(milliseconds: 250));
-      }
-      throw TrueNasConnectionException('Job $method (#$jobId) timed out.');
-    }
-    return raw;
-  }
+  TrueNasJobRunner get _jobRunner => TrueNasJobRunner(rpcClient);
 
   // ═══════════════════════════════════════════════════════════════════════════
   // 1. Periodic Snapshot Tasks (`pool.snapshottask.*`)
@@ -137,7 +109,7 @@ class DataProtectionRepository {
 
   Future<void> runSnapshotTask(int taskId) async {
     _requireWritable('pool.snapshottask.run');
-    await _callPossiblyAsyncJob('pool.snapshottask.run', [taskId]);
+    await _jobRunner.awaitShortJob('pool.snapshottask.run', [taskId]);
   }
 
   ExecutionPlan planDeleteSnapshotTask({
@@ -350,7 +322,7 @@ class DataProtectionRepository {
 
   Future<void> runCloudSyncTask(int taskId) async {
     _requireWritable('cloudsync.sync');
-    await _callPossiblyAsyncJob('cloudsync.sync', [taskId]);
+    await _jobRunner.dispatchBackgroundJob('cloudsync.sync', [taskId]);
   }
 
   ExecutionPlan planAbortCloudSyncTask({
@@ -453,10 +425,20 @@ class DataProtectionRepository {
   }) async {
     if (taskId != null) {
       _requireWritable('cloud_backup.update');
-      await rpcClient.call('cloud_backup.update', [taskId, payload]);
+      await rpcClient.call(
+        'cloud_backup.update',
+        [taskId, payload],
+        const Duration(seconds: 60),
+      );
     } else {
       _requireWritable('cloud_backup.create');
-      await rpcClient.call('cloud_backup.create', [payload]);
+      // TrueNAS synchronously probes/initializes the remote Restic repository
+      // during `cloud_backup.create`, which can exceed the default 20s timeout.
+      await rpcClient.call(
+        'cloud_backup.create',
+        [payload],
+        const Duration(seconds: 60),
+      );
     }
   }
 
@@ -481,7 +463,7 @@ class DataProtectionRepository {
 
   Future<void> runCloudBackupTask(int taskId) async {
     _requireWritable('cloud_backup.sync');
-    await _callPossiblyAsyncJob('cloud_backup.sync', [taskId]);
+    await _jobRunner.dispatchBackgroundJob('cloud_backup.sync', [taskId]);
   }
 
   ExecutionPlan planAbortCloudBackupTask({
@@ -654,13 +636,84 @@ class DataProtectionRepository {
         .toList(growable: false);
   }
 
+  /// Normalizes a `replication.create` / `replication.update` payload to match
+  /// TrueNAS 25.10's strict Pydantic + cross-field validation rules:
+  /// - `PUSH` requires at least one of `periodic_snapshot_tasks`,
+  ///   `also_include_naming_schema`, or `name_regex`.
+  /// - Binding `periodic_snapshot_tasks` is mutually exclusive with `schedule`
+  ///   on TrueNAS 25.10 (`auto` runs automatically after bound snapshot tasks).
+  /// - `PULL` requires `naming_schema` or `name_regex` and must not pass
+  ///   `periodic_snapshot_tasks`.
+  static Map<String, dynamic> normalizeReplicationPayload(
+    Map<String, dynamic> raw,
+  ) {
+    final out = Map<String, dynamic>.from(raw);
+    out.putIfAbsent('retention_policy', () => 'SOURCE');
+    final direction = (out['direction']?.toString() ?? 'PUSH').toUpperCase();
+    out['direction'] = direction;
+
+    final periodic = out['periodic_snapshot_tasks'] is List
+        ? (out['periodic_snapshot_tasks'] as List)
+            .whereType<num>()
+            .map((e) => e.toInt())
+            .toList()
+        : <int>[];
+    final alsoSchemas = out['also_include_naming_schema'] is List
+        ? (out['also_include_naming_schema'] as List)
+            .map((e) => e.toString().trim())
+            .where((s) => s.isNotEmpty)
+            .toList()
+        : <String>[];
+    final pullSchemas = out['naming_schema'] is List
+        ? (out['naming_schema'] as List)
+            .map((e) => e.toString().trim())
+            .where((s) => s.isNotEmpty)
+            .toList()
+        : <String>[];
+    final nameRegex = out['name_regex']?.toString().trim() ?? '';
+
+    if (direction == 'PUSH') {
+      out.remove('naming_schema');
+      if (periodic.isNotEmpty) {
+        out['periodic_snapshot_tasks'] = periodic;
+        // TrueNAS 25.10 forbids `schedule` when `periodic_snapshot_tasks` is bound.
+        out.remove('schedule');
+      } else {
+        out.remove('periodic_snapshot_tasks');
+        if (alsoSchemas.isEmpty && nameRegex.isEmpty) {
+          out['also_include_naming_schema'] = const ['auto-%Y-%m-%d_%H-%M'];
+        } else if (alsoSchemas.isNotEmpty) {
+          out['also_include_naming_schema'] = alsoSchemas;
+        }
+      }
+    } else {
+      out.remove('periodic_snapshot_tasks');
+      out.remove('also_include_naming_schema');
+      if (pullSchemas.isEmpty && nameRegex.isEmpty) {
+        out['naming_schema'] = const ['auto-%Y-%m-%d_%H-%M'];
+      } else if (pullSchemas.isNotEmpty) {
+        out['naming_schema'] = pullSchemas;
+      }
+    }
+    if (nameRegex.isEmpty) {
+      out.remove('name_regex');
+    } else {
+      out['name_regex'] = nameRegex;
+    }
+    if (out['transport'] == 'LOCAL') {
+      out.remove('ssh_credentials');
+    }
+    return out;
+  }
+
   ExecutionPlan planSaveReplicationTask({
     int? taskId,
     required Map<String, dynamic> payload,
     required bool isZh,
   }) {
+    final normalized = normalizeReplicationPayload(payload);
     final isEdit = taskId != null;
-    final name = payload['name']?.toString() ?? 'ZFS Replication';
+    final name = normalized['name']?.toString() ?? 'ZFS Replication';
     return ExecutionPlan(
       title: isZh
           ? (isEdit ? '更新 ZFS 复制任务' : '创建 ZFS 复制任务')
@@ -674,7 +727,7 @@ class DataProtectionRepository {
               ? (isEdit ? '更新 ZFS 复制 #$taskId' : '新建 ZFS 复制「$name」')
               : (isEdit ? 'Update replication #$taskId' : 'Create replication "$name"'),
           rpcMethod: isEdit ? 'replication.update' : 'replication.create',
-          rpcParamsPreview: isEdit ? [taskId, payload] : [payload],
+          rpcParamsPreview: isEdit ? [taskId, normalized] : [normalized],
         ),
       ],
     );
@@ -684,12 +737,13 @@ class DataProtectionRepository {
     int? taskId,
     required Map<String, dynamic> payload,
   }) async {
+    final normalized = normalizeReplicationPayload(payload);
     if (taskId != null) {
       _requireWritable('replication.update');
-      await rpcClient.call('replication.update', [taskId, payload]);
+      await rpcClient.call('replication.update', [taskId, normalized]);
     } else {
       _requireWritable('replication.create');
-      await rpcClient.call('replication.create', [payload]);
+      await rpcClient.call('replication.create', [normalized]);
     }
   }
 
@@ -714,7 +768,7 @@ class DataProtectionRepository {
 
   Future<void> runReplicationTask(int taskId) async {
     _requireWritable('replication.run');
-    await _callPossiblyAsyncJob('replication.run', [taskId]);
+    await _jobRunner.dispatchBackgroundJob('replication.run', [taskId]);
   }
 
   ExecutionPlan planDeleteReplicationTask({
@@ -755,15 +809,54 @@ class DataProtectionRepository {
         .toList(growable: false);
   }
 
+  /// Normalizes an `rsynctask.create` / `rsynctask.update` payload for TrueNAS
+  /// 25.10 (`additionalProperties: false` — note `ssh_connect_mode` does NOT
+  /// exist in 25.10; Keychain SSH mode is selected by passing integer
+  /// `ssh_credentials`, whereas manual SSH private-key mode requires
+  /// `remoteport` defaulting to 22).
+  static Map<String, dynamic> normalizeRsyncTaskPayload(
+    Map<String, dynamic> raw,
+  ) {
+    final out = Map<String, dynamic>.from(raw);
+    out.remove('ssh_connect_mode'); // Not a valid TrueNAS 25.10 Pydantic key.
+    final mode = (out['mode']?.toString() ?? 'SSH').toUpperCase();
+    out['mode'] = mode;
+    if (mode == 'SSH') {
+      out.remove('remotemodule');
+      final sshCred = out['ssh_credentials'];
+      if (sshCred is num && sshCred.toInt() > 0) {
+        out['ssh_credentials'] = sshCred.toInt();
+        // Keychain SSH credentials carry host/port inside TrueNAS; omit blank
+        // manual host/port fields so Pydantic doesn't complain.
+        final host = out['remotehost']?.toString().trim() ?? '';
+        if (host.isEmpty) out.remove('remotehost');
+        out.remove('remoteport');
+      } else {
+        out['ssh_credentials'] = null;
+        final port = out['remoteport'] is num
+            ? (out['remoteport'] as num).toInt().clamp(1, 65535)
+            : 22;
+        out['remoteport'] = port;
+      }
+    } else {
+      out.remove('remotepath');
+      out.remove('remoteport');
+      out.remove('ssh_credentials');
+      out.remove('ssh_keyscan');
+    }
+    return out;
+  }
+
   ExecutionPlan planSaveRsyncTask({
     int? taskId,
     required Map<String, dynamic> payload,
     required bool isZh,
   }) {
+    final normalized = normalizeRsyncTaskPayload(payload);
     final isEdit = taskId != null;
-    final title = payload['desc']?.toString().trim().isNotEmpty == true
-        ? payload['desc'].toString()
-        : (payload['path']?.toString() ?? 'Rsync');
+    final title = normalized['desc']?.toString().trim().isNotEmpty == true
+        ? normalized['desc'].toString()
+        : (normalized['path']?.toString() ?? 'Rsync');
     return ExecutionPlan(
       title: isZh
           ? (isEdit ? '更新 Rsync 同步任务' : '创建 Rsync 同步任务')
@@ -777,7 +870,7 @@ class DataProtectionRepository {
               ? (isEdit ? '更新 Rsync 任务 #$taskId' : '新建 Rsync 任务「$title」')
               : (isEdit ? 'Update rsync task #$taskId' : 'Create rsync task "$title"'),
           rpcMethod: isEdit ? 'rsynctask.update' : 'rsynctask.create',
-          rpcParamsPreview: isEdit ? [taskId, payload] : [payload],
+          rpcParamsPreview: isEdit ? [taskId, normalized] : [normalized],
         ),
       ],
     );
@@ -787,12 +880,13 @@ class DataProtectionRepository {
     int? taskId,
     required Map<String, dynamic> payload,
   }) async {
+    final normalized = normalizeRsyncTaskPayload(payload);
     if (taskId != null) {
       _requireWritable('rsynctask.update');
-      await rpcClient.call('rsynctask.update', [taskId, payload]);
+      await rpcClient.call('rsynctask.update', [taskId, normalized]);
     } else {
       _requireWritable('rsynctask.create');
-      await rpcClient.call('rsynctask.create', [payload]);
+      await rpcClient.call('rsynctask.create', [normalized]);
     }
   }
 
@@ -817,7 +911,7 @@ class DataProtectionRepository {
 
   Future<void> runRsyncTask(int taskId) async {
     _requireWritable('rsynctask.run');
-    await _callPossiblyAsyncJob('rsynctask.run', [taskId]);
+    await _jobRunner.dispatchBackgroundJob('rsynctask.run', [taskId]);
   }
 
   ExecutionPlan planDeleteRsyncTask({

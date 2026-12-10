@@ -331,6 +331,10 @@ class ReplicationTaskDto {
     required this.sourceDatasets,
     required this.targetDataset,
     this.sshCredentialsId,
+    this.periodicSnapshotTasks = const [],
+    this.alsoIncludeNamingSchema = const [],
+    this.namingSchema = const [],
+    this.nameRegex = '',
     this.recursive = true,
     this.auto = true,
     this.retentionPolicy = 'SOURCE',
@@ -347,6 +351,10 @@ class ReplicationTaskDto {
   final List<String> sourceDatasets;
   final String targetDataset;
   final int? sshCredentialsId;
+  final List<int> periodicSnapshotTasks;
+  final List<String> alsoIncludeNamingSchema;
+  final List<String> namingSchema;
+  final String nameRegex;
   final bool recursive;
   final bool auto;
   final String retentionPolicy; // SOURCE, CUSTOM, NONE
@@ -373,6 +381,22 @@ class ReplicationTaskDto {
         : (st?.toString() ?? 'PENDING');
     final errStr = st is Map ? (st['error']?.toString() ?? '') : '';
 
+    final rawPeriodic = json['periodic_snapshot_tasks'];
+    final periodicIds = rawPeriodic is List
+        ? rawPeriodic
+            .map((e) => e is Map ? (e['id'] as num?)?.toInt() : (e as num?)?.toInt())
+            .whereType<int>()
+            .toList(growable: false)
+        : const <int>[];
+    final rawAlsoSchema = json['also_include_naming_schema'];
+    final alsoSchemas = rawAlsoSchema is List
+        ? rawAlsoSchema.map((e) => e.toString()).where((s) => s.isNotEmpty).toList(growable: false)
+        : const <String>[];
+    final rawPullSchema = json['naming_schema'];
+    final pullSchemas = rawPullSchema is List
+        ? rawPullSchema.map((e) => e.toString()).where((s) => s.isNotEmpty).toList(growable: false)
+        : const <String>[];
+
     return ReplicationTaskDto(
       id: (json['id'] as num?)?.toInt() ?? 0,
       name: json['name']?.toString() ?? 'Replication #${json['id'] ?? ''}',
@@ -381,6 +405,10 @@ class ReplicationTaskDto {
       sourceDatasets: sources,
       targetDataset: json['target_dataset']?.toString() ?? '',
       sshCredentialsId: sshCredId,
+      periodicSnapshotTasks: periodicIds,
+      alsoIncludeNamingSchema: alsoSchemas,
+      namingSchema: pullSchemas,
+      nameRegex: json['name_regex']?.toString() ?? '',
       recursive: json['recursive'] as bool? ?? true,
       auto: json['auto'] as bool? ?? true,
       retentionPolicy: (json['retention_policy']?.toString() ?? 'SOURCE').toUpperCase(),
@@ -401,9 +429,11 @@ class RsyncTaskDto {
     required this.mode,
     required this.direction,
     this.remoteHost = '',
+    this.remotePort = 22,
     this.remotePath = '',
     this.remoteModule = '',
     this.sshCredentialsId,
+    this.sshKeyscan = false,
     this.recursive = true,
     this.compress = true,
     this.delete = false,
@@ -420,9 +450,11 @@ class RsyncTaskDto {
   final String mode; // SSH, MODULE
   final String direction; // PUSH, PULL
   final String remoteHost;
+  final int remotePort;
   final String remotePath;
   final String remoteModule;
   final int? sshCredentialsId;
+  final bool sshKeyscan;
   final bool recursive;
   final bool compress;
   final bool delete;
@@ -458,9 +490,11 @@ class RsyncTaskDto {
       mode: (json['mode']?.toString() ?? 'SSH').toUpperCase(),
       direction: (json['direction']?.toString() ?? 'PUSH').toUpperCase(),
       remoteHost: json['remotehost']?.toString() ?? '',
+      remotePort: (json['remoteport'] as num?)?.toInt() ?? 22,
       remotePath: json['remotepath']?.toString() ?? '',
       remoteModule: json['remotemodule']?.toString() ?? '',
       sshCredentialsId: sshCredId,
+      sshKeyscan: json['ssh_keyscan'] as bool? ?? false,
       recursive: json['recursive'] as bool? ?? true,
       compress: json['compress'] as bool? ?? true,
       delete: json['delete'] as bool? ?? false,

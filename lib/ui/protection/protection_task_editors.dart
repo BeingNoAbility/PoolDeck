@@ -1634,6 +1634,8 @@ class _ReplicationTaskEditorSheetState extends State<ReplicationTaskEditorSheet>
   late String _transport;
   late String _direction;
   int? _sshCredId;
+  final Set<int> _selectedSnapshotTaskIds = <int>{};
+  late TextEditingController _namingSchemaCtrl;
   late bool _recursive;
   late bool _auto;
   late bool _enabled;
@@ -1658,6 +1660,25 @@ class _ReplicationTaskEditorSheetState extends State<ReplicationTaskEditorSheet>
     _transport = e?.transport ?? 'LOCAL';
     _direction = e?.direction ?? 'PUSH';
     _sshCredId = e?.sshCredentialsId;
+    if (e != null && e.periodicSnapshotTasks.isNotEmpty) {
+      _selectedSnapshotTaskIds.addAll(e.periodicSnapshotTasks);
+    } else if (e == null && _direction == 'PUSH') {
+      // Auto-select matching periodic snapshot task(s) on the source dataset if any exist.
+      final snapTasks = context.read<DataProtectionViewModel>().snapshotTasks;
+      for (final t in snapTasks) {
+        if (t.dataset == _sourceDataset) {
+          _selectedSnapshotTaskIds.add(t.id);
+        }
+      }
+    }
+    final initialSchema = e != null
+        ? (e.direction == 'PULL'
+            ? (e.namingSchema.isNotEmpty ? e.namingSchema.first : 'auto-%Y-%m-%d_%H-%M')
+            : (e.alsoIncludeNamingSchema.isNotEmpty
+                ? e.alsoIncludeNamingSchema.first
+                : 'auto-%Y-%m-%d_%H-%M'))
+        : 'auto-%Y-%m-%d_%H-%M';
+    _namingSchemaCtrl = TextEditingController(text: initialSchema);
     _recursive = e?.recursive ?? true;
     _auto = e?.auto ?? true;
     _enabled = e?.enabled ?? true;
@@ -1672,6 +1693,7 @@ class _ReplicationTaskEditorSheetState extends State<ReplicationTaskEditorSheet>
   void dispose() {
     _nameCtrl.dispose();
     _targetDatasetCtrl.dispose();
+    _namingSchemaCtrl.dispose();
     _hourCtrl.dispose();
     _minCtrl.dispose();
     _dowCtrl.dispose();
@@ -1687,6 +1709,11 @@ class _ReplicationTaskEditorSheetState extends State<ReplicationTaskEditorSheet>
       customMinute: _minCtrl.text,
       customDow: _dowCtrl.text,
     );
+    final schemaText = _namingSchemaCtrl.text.trim().isEmpty
+        ? 'auto-%Y-%m-%d_%H-%M'
+        : _namingSchemaCtrl.text.trim();
+    final hasBoundSnapshots =
+        _direction == 'PUSH' && _selectedSnapshotTaskIds.isNotEmpty;
     final payload = <String, dynamic>{
       'name': _nameCtrl.text.trim().isEmpty
           ? '$_sourceDataset -> ${_targetDatasetCtrl.text.trim()}'
@@ -1697,10 +1724,16 @@ class _ReplicationTaskEditorSheetState extends State<ReplicationTaskEditorSheet>
       'target_dataset': _targetDatasetCtrl.text.trim(),
       if (_transport != 'LOCAL' && _sshCredId != null)
         'ssh_credentials': _sshCredId,
+      if (hasBoundSnapshots)
+        'periodic_snapshot_tasks': _selectedSnapshotTaskIds.toList(),
+      if (_direction == 'PUSH' && !hasBoundSnapshots)
+        'also_include_naming_schema': [schemaText],
+      if (_direction == 'PULL') 'naming_schema': [schemaText],
       'recursive': _recursive,
       'auto': _auto,
       'retention_policy': 'SOURCE',
-      'schedule': sched.toJson(),
+      // TrueNAS 25.10 forbids `schedule` when `periodic_snapshot_tasks` is bound.
+      if (!hasBoundSnapshots) 'schedule': sched.toJson(),
       'enabled': _enabled,
     };
 
@@ -1825,14 +1858,89 @@ class _ReplicationTaskEditorSheetState extends State<ReplicationTaskEditorSheet>
                   labelText: isZh ? '目标数据集路径' : 'Target Dataset',
                 ),
               ),
-              const SizedBox(height: 14),
-              _buildScheduleSelector(
-                isZh: isZh,
-                preset: _preset,
-                onPresetChanged: (p) => setState(() => _preset = p),
-                hourCtrl: _hourCtrl,
-                minuteCtrl: _minCtrl,
-                dowCtrl: _dowCtrl,
+              const SizedBox(height: 12),
+              Builder(
+                builder: (ctx) {
+                  final snapTasks = ctx.watch<DataProtectionViewModel>().snapshotTasks;
+                  final matchingSnaps = snapTasks
+                      .where((t) =>
+                          t.dataset == _sourceDataset ||
+                          _sourceDataset.startsWith('${t.dataset}/'))
+                      .toList(growable: false);
+                  final bound =
+                      _direction == 'PUSH' && _selectedSnapshotTaskIds.isNotEmpty;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (_direction == 'PUSH' && matchingSnaps.isNotEmpty) ...[
+                        Text(
+                          isZh
+                              ? '绑定定期快照任务（推荐：快照完成自动触发推送）'
+                              : 'Bind Periodic Snapshot Tasks (Recommended)',
+                          style: Theme.of(ctx)
+                              .textTheme
+                              .labelMedium
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final st in matchingSnaps)
+                              FilterChip(
+                                label: Text('${st.dataset} (#${st.id})'),
+                                selected: _selectedSnapshotTaskIds.contains(st.id),
+                                onSelected: (sel) => setState(() {
+                                  if (sel) {
+                                    _selectedSnapshotTaskIds.add(st.id);
+                                  } else {
+                                    _selectedSnapshotTaskIds.remove(st.id);
+                                  }
+                                }),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                      if (!bound) ...[
+                        TextField(
+                          key: const Key('repl_naming_schema_field'),
+                          controller: _namingSchemaCtrl,
+                          decoration: InputDecoration(
+                            labelText: _direction == 'PUSH'
+                                ? (isZh
+                                    ? '匹配快照命名模板 (also_include_naming_schema)'
+                                    : 'Snapshot Naming Schema (also_include_naming_schema)')
+                                : (isZh
+                                    ? '拉取快照命名模板 (naming_schema)'
+                                    : 'Pull Snapshot Naming Schema (naming_schema)'),
+                            helperText: isZh
+                                ? 'TrueNAS 25.10 要求推送任务绑定定期快照或指定命名模板'
+                                : 'Required by TrueNAS 25.10 when no periodic snapshot task is bound',
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        _buildScheduleSelector(
+                          isZh: isZh,
+                          preset: _preset,
+                          onPresetChanged: (p) => setState(() => _preset = p),
+                          hourCtrl: _hourCtrl,
+                          minuteCtrl: _minCtrl,
+                          dowCtrl: _dowCtrl,
+                        ),
+                      ] else
+                        Text(
+                          isZh
+                              ? '已绑定定期快照任务：TrueNAS 25.10 将在所选快照完成后自动触发增量推送（无需单独配置定时计划）。'
+                              : 'Bound to periodic snapshot task(s): TrueNAS 25.10 automatically runs replication after snapshots complete.',
+                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                                color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                              ),
+                        ),
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: 8),
               Material(
@@ -1890,7 +1998,10 @@ class _RsyncTaskEditorSheetState extends State<RsyncTaskEditorSheet> {
   late TextEditingController _pathCtrl;
   late TextEditingController _userCtrl;
   late TextEditingController _remoteHostCtrl;
+  late TextEditingController _remotePortCtrl;
   late TextEditingController _remotePathCtrl;
+  int? _sshCredId;
+  late bool _sshKeyscan;
   late String _mode;
   late String _direction;
   late bool _recursive;
@@ -1906,13 +2017,21 @@ class _RsyncTaskEditorSheetState extends State<RsyncTaskEditorSheet> {
   void initState() {
     super.initState();
     final e = widget.existing;
+    final sshConns = context
+        .read<DataProtectionViewModel>()
+        .keychainCredentials
+        .where((c) => c.isSshConnection)
+        .toList(growable: false);
     _descCtrl = TextEditingController(text: e?.desc ?? '');
     _pathCtrl = TextEditingController(text: e?.path ?? '/mnt/tank/photos');
     _userCtrl = TextEditingController(text: e?.user ?? 'root');
     _remoteHostCtrl = TextEditingController(text: e?.remoteHost ?? '');
+    _remotePortCtrl = TextEditingController(text: (e?.remotePort ?? 22).toString());
     _remotePathCtrl = TextEditingController(
       text: (e?.mode == 'MODULE' ? e?.remoteModule : e?.remotePath) ?? '/backup',
     );
+    _sshCredId = e?.sshCredentialsId ?? (e == null && sshConns.isNotEmpty ? sshConns.first.id : null);
+    _sshKeyscan = e?.sshKeyscan ?? false;
     _mode = e?.mode ?? 'SSH';
     _direction = e?.direction ?? 'PUSH';
     _recursive = e?.recursive ?? true;
@@ -1932,6 +2051,7 @@ class _RsyncTaskEditorSheetState extends State<RsyncTaskEditorSheet> {
     _pathCtrl.dispose();
     _userCtrl.dispose();
     _remoteHostCtrl.dispose();
+    _remotePortCtrl.dispose();
     _remotePathCtrl.dispose();
     _hourCtrl.dispose();
     _minCtrl.dispose();
@@ -1948,13 +2068,19 @@ class _RsyncTaskEditorSheetState extends State<RsyncTaskEditorSheet> {
       customMinute: _minCtrl.text,
       customDow: _dowCtrl.text,
     );
+    final parsedPort =
+        (int.tryParse(_remotePortCtrl.text.trim()) ?? 22).clamp(1, 65535);
+    final useKeychainSsh = _mode == 'SSH' && _sshCredId != null;
     final payload = <String, dynamic>{
       'desc': _descCtrl.text.trim(),
       'path': _pathCtrl.text.trim(),
       'user': _userCtrl.text.trim().isEmpty ? 'root' : _userCtrl.text.trim(),
       'mode': _mode,
       'direction': _direction,
-      'remotehost': _remoteHostCtrl.text.trim(),
+      if (!useKeychainSsh) 'remotehost': _remoteHostCtrl.text.trim(),
+      if (_mode == 'SSH' && !useKeychainSsh) 'remoteport': parsedPort,
+      if (_mode == 'SSH' && useKeychainSsh) 'ssh_credentials': _sshCredId,
+      if (_mode == 'SSH' && !useKeychainSsh) 'ssh_keyscan': _sshKeyscan,
       if (_mode == 'SSH') 'remotepath': _remotePathCtrl.text.trim(),
       if (_mode == 'MODULE') 'remotemodule': _remotePathCtrl.text.trim(),
       'recursive': _recursive,
@@ -2045,24 +2171,105 @@ class _RsyncTaskEditorSheetState extends State<RsyncTaskEditorSheet> {
                 ],
               ),
               const SizedBox(height: 10),
+              if (_mode == 'SSH')
+                Builder(
+                  builder: (ctx) {
+                    final sshConns = ctx
+                        .watch<DataProtectionViewModel>()
+                        .keychainCredentials
+                        .where((c) => c.isSshConnection)
+                        .toList(growable: false);
+                    final effectiveCred = sshConns.any((c) => c.id == _sshCredId)
+                        ? _sshCredId
+                        : null;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        DropdownButtonFormField<int?>(
+                          key: const Key('rsync_ssh_cred_dropdown'),
+                          isExpanded: true,
+                          initialValue: effectiveCred,
+                          decoration: InputDecoration(
+                            labelText: isZh
+                                ? 'SSH 认证方式（推荐选择密钥链凭证）'
+                                : 'SSH Auth (Keychain Credential Recommended)',
+                          ),
+                          items: [
+                            DropdownMenuItem<int?>(
+                              value: null,
+                              child: Text(
+                                isZh
+                                    ? '手动主机 + 执行用户私钥 (Private Key)'
+                                    : 'Manual Host + User Private Key',
+                              ),
+                            ),
+                            for (final c in sshConns)
+                              DropdownMenuItem<int?>(
+                                value: c.id,
+                                child: Text('${c.name} (${c.host})'),
+                              ),
+                          ],
+                          onChanged: (v) => setState(() => _sshCredId = v),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                    );
+                  },
+                ),
               Row(
                 children: [
-                  Expanded(
-                    child: TextField(
-                      key: const Key('rsync_host_field'),
-                      controller: _remoteHostCtrl,
-                      decoration: InputDecoration(labelText: isZh ? '远端主机 IP' : 'Remote Host'),
+                  if (_mode != 'SSH' || _sshCredId == null) ...[
+                    Expanded(
+                      flex: 3,
+                      child: TextField(
+                        key: const Key('rsync_host_field'),
+                        controller: _remoteHostCtrl,
+                        decoration: InputDecoration(
+                          labelText: isZh ? '远端主机 IP' : 'Remote Host',
+                        ),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
+                    const SizedBox(width: 8),
+                  ],
+                  if (_mode == 'SSH' && _sshCredId == null) ...[
+                    Expanded(
+                      flex: 2,
+                      child: TextField(
+                        key: const Key('rsync_port_field'),
+                        controller: _remotePortCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          labelText: isZh ? 'SSH 端口' : 'SSH Port',
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   Expanded(
+                    flex: 2,
                     child: TextField(
                       controller: _userCtrl,
-                      decoration: InputDecoration(labelText: isZh ? '执行用户' : 'User'),
+                      decoration: InputDecoration(
+                        labelText: isZh ? '执行用户' : 'User',
+                      ),
                     ),
                   ),
                 ],
               ),
+              if (_mode == 'SSH' && _sshCredId == null)
+                Material(
+                  type: MaterialType.transparency,
+                  child: SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      isZh
+                          ? '自动扫描远端主机指纹 (ssh_keyscan)'
+                          : 'Auto-scan Remote Host Key (ssh_keyscan)',
+                    ),
+                    value: _sshKeyscan,
+                    onChanged: (v) => setState(() => _sshKeyscan = v),
+                  ),
+                ),
               const SizedBox(height: 10),
               TextField(
                 controller: _remotePathCtrl,

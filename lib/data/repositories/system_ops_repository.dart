@@ -2,6 +2,7 @@ import 'package:pooldeck/data/models/system_ops_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/data/repositories/nas_repository.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
+import 'package:pooldeck/data/services/transport/truenas_job_runner.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/domain/security/totp_verifier.dart';
@@ -136,38 +137,14 @@ class SystemOpsRepository {
     return out;
   }
 
+  TrueNasJobRunner get _jobRunner => TrueNasJobRunner(rpcClient);
+
   Future<dynamic> _callPossiblyAsyncJob(
     String method,
-    List<dynamic> params,
-  ) async {
-    final raw = await rpcClient.call(method, params);
-    if (raw is num) {
-      final jobId = raw.toInt();
-      // Poll until job reaches terminal state (for fast jobs like mail.send,
-      // pool.update, or pool.dataset.unlock/lock).
-      for (var i = 0; i < 120; i++) {
-        final jobs = await rpcClient.call('core.get_jobs', [
-          [
-            ['id', '=', jobId],
-          ],
-        ]);
-        if (jobs is List && jobs.isNotEmpty && jobs.first is Map) {
-          final progress = TrueNasJobProgress.fromJson(
-            Map<String, dynamic>.from(jobs.first as Map),
-          );
-          if (progress.isSuccess) return progress.result;
-          if (progress.isFailed) {
-            throw TrueNasConnectionException(
-              progress.error ?? 'Job $method (#$jobId) ${progress.state}',
-            );
-          }
-        }
-        await Future<void>.delayed(const Duration(milliseconds: 250));
-      }
-      throw TrueNasConnectionException('Job $method (#$jobId) timed out.');
-    }
-    return raw;
-  }
+    List<dynamic> params, {
+    Duration timeout = const Duration(seconds: 90),
+  }) =>
+      _jobRunner.awaitShortJob(method, params, timeout);
 
   // ═══════════════════════════════════════════════════════════════════════════
   // 1. Notifications & Alerts (mail.*, alertservice.*, alertclasses.*)

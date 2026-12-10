@@ -293,6 +293,7 @@ class DashboardViewModel extends ChangeNotifier {
 
   /// Lazily loads ACL metadata for a non-SMB dataset when inspected in detail.
   Future<DatasetSpaceSummary?> hydrateDatasetAcl(String datasetId) async {
+    final gen = _sessionGeneration;
     final snap = _snapshot;
     if (snap == null) return null;
     final idx = snap.datasets.indexWhere((d) => d.dataset.id == datasetId);
@@ -303,54 +304,63 @@ class DashboardViewModel extends ChangeNotifier {
       summary: current,
       localUsers: snap.localUsers,
     );
-    final updatedList = List<DatasetSpaceSummary>.from(snap.datasets);
-    updatedList[idx] = hydrated;
+    if (gen != _sessionGeneration || _disposed) return null;
+    final liveSnap = _snapshot;
+    if (liveSnap == null) return null;
+    final liveIdx = liveSnap.datasets.indexWhere((d) => d.dataset.id == datasetId);
+    if (liveIdx < 0) return hydrated;
+    final updatedList = List<DatasetSpaceSummary>.from(liveSnap.datasets);
+    updatedList[liveIdx] = hydrated;
     _snapshot = DashboardSnapshot(
-      serverProfile: snap.serverProfile,
-      endpoint: snap.endpoint,
-      systemInfo: snap.systemInfo,
-      adapterName: snap.adapterName,
-      pools: snap.pools,
-      disks: snap.disks,
+      serverProfile: liveSnap.serverProfile,
+      endpoint: liveSnap.endpoint,
+      systemInfo: liveSnap.systemInfo,
+      adapterName: liveSnap.adapterName,
+      pools: liveSnap.pools,
+      disks: liveSnap.disks,
       datasets: updatedList,
-      alerts: snap.alerts,
-      localUsers: snap.localUsers,
-      officialUpdate: snap.officialUpdate,
-      dockerStatus: snap.dockerStatus,
-      installedApps: snap.installedApps,
-      usedAppPorts: snap.usedAppPorts,
-      services: snap.services,
-      snapshotTasks: snap.snapshotTasks,
-      zvols: snap.zvols,
-      allSmbShares: snap.allSmbShares,
-      scrubTasks: snap.scrubTasks,
-      upsStatus: snap.upsStatus,
-      replications: snap.replications,
-      cloudSyncs: snap.cloudSyncs,
-      vms: snap.vms,
-      securityPosture: snap.securityPosture,
-      systemPulse: snap.systemPulse,
-      fetchedAt: snap.fetchedAt,
+      alerts: liveSnap.alerts,
+      localUsers: liveSnap.localUsers,
+      officialUpdate: liveSnap.officialUpdate,
+      dockerStatus: liveSnap.dockerStatus,
+      installedApps: liveSnap.installedApps,
+      usedAppPorts: liveSnap.usedAppPorts,
+      services: liveSnap.services,
+      snapshotTasks: liveSnap.snapshotTasks,
+      zvols: liveSnap.zvols,
+      allSmbShares: liveSnap.allSmbShares,
+      scrubTasks: liveSnap.scrubTasks,
+      upsStatus: liveSnap.upsStatus,
+      replications: liveSnap.replications,
+      cloudSyncs: liveSnap.cloudSyncs,
+      vms: liveSnap.vms,
+      securityPosture: liveSnap.securityPosture,
+      systemPulse: liveSnap.systemPulse,
+      fetchedAt: liveSnap.fetchedAt,
     );
     notifyListeners();
     return hydrated;
   }
 
   Future<void> _refreshOfficialUpdateAsync({bool forceRefresh = false}) async {
+    final gen = _sessionGeneration;
     _isCheckingUpdate = true;
     notifyListeners();
     try {
       final update = await repository.fetchOfficialUpdateCached(
         forceRefresh: forceRefresh,
       );
+      if (gen != _sessionGeneration || _disposed) return;
       if (_snapshot != null && update != null) {
         _snapshot = _snapshot!.copyWith(officialUpdate: update);
       }
     } catch (_) {
       // Graceful single-card degradation when offline or check fails.
     } finally {
-      _isCheckingUpdate = false;
-      notifyListeners();
+      if (gen == _sessionGeneration && !_disposed) {
+        _isCheckingUpdate = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -689,17 +699,21 @@ class DashboardViewModel extends ChangeNotifier {
       return;
     }
     if (_isLoadingDeepAudit) return;
+    final gen = _sessionGeneration;
     _isLoadingDeepAudit = true;
     notifyListeners();
     try {
       final ctx = await repository.fetchDeepAuditContext();
+      if (gen != _sessionGeneration || _disposed) return;
       _deepAuditContext = ctx;
       _deepAuditServerId = serverId;
     } catch (_) {
       // Keep graceful degradation if deep endpoints are restricted.
     } finally {
-      _isLoadingDeepAudit = false;
-      notifyListeners();
+      if (gen == _sessionGeneration && !_disposed) {
+        _isLoadingDeepAudit = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -970,11 +984,27 @@ class DashboardViewModel extends ChangeNotifier {
         maxBytes: maxBytes,
       );
 
+  Future<void> uploadFileStreamToSpace({
+    required String parentPath,
+    required String filename,
+    required File file,
+    required String rootBoundary,
+    int maxBytes = 50 * 1024 * 1024,
+  }) =>
+      repository.uploadFileStreamToSpace(
+        parentPath: parentPath,
+        filename: filename,
+        file: file,
+        rootBoundary: rootBoundary,
+        maxBytes: maxBytes,
+      );
+
   // --- v0.6 Official TrueNAS Catalog & Full App Lifecycle ---
 
   Future<void> loadOfficialCatalog({bool forceRefresh = false}) async {
     if (_isCatalogLoading) return;
     if (_catalogLoaded && !forceRefresh) return;
+    final gen = _sessionGeneration;
     _isCatalogLoading = true;
     _catalogError = null;
     notifyListeners();
@@ -983,6 +1013,7 @@ class DashboardViewModel extends ChangeNotifier {
         repository.fetchCatalogApps(),
         repository.fetchAppCategories().catchError((_) => const <String>[]),
       ]);
+      if (gen != _sessionGeneration || _disposed) return;
       final apps = results[0] as List<CatalogAppSummaryDto>;
       final rawCats = results[1] as List<String>;
       // Real TrueNAS 25.10 `app.categories` may return `[]` even when 570 apps
@@ -997,10 +1028,13 @@ class DashboardViewModel extends ChangeNotifier {
       _catalogLoaded = true;
       _catalogError = null;
     } catch (e) {
+      if (gen != _sessionGeneration || _disposed) return;
       _catalogError = e.toString();
     } finally {
-      _isCatalogLoading = false;
-      notifyListeners();
+      if (gen == _sessionGeneration && !_disposed) {
+        _isCatalogLoading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -1114,7 +1148,9 @@ class DashboardViewModel extends ChangeNotifier {
   Future<List<OutdatedAppImageDto>> checkOutdatedAppImages(
     String appName,
   ) async {
+    final gen = _sessionGeneration;
     final outdated = await repository.fetchOutdatedAppImages(appName);
+    if (gen != _sessionGeneration || _disposed) return outdated;
     _outdatedImagesByApp[appName] = outdated;
     notifyListeners();
     return outdated;
@@ -1230,11 +1266,13 @@ class DashboardViewModel extends ChangeNotifier {
         _pulseInFlight != null) {
       return;
     }
+    final gen = _sessionGeneration;
     Future<void> run() async {
       try {
         final nextPulse = await repository.fetchLiveSystemPulse(
           fallbackSystemInfo: snap.systemInfo,
         );
+        if (gen != _sessionGeneration || _disposed) return;
         if (nextPulse != null && _snapshot != null) {
           _snapshot = _snapshot!.copyWith(systemPulse: nextPulse);
           _lastPulseUpdatedAt = DateTime.now();

@@ -838,7 +838,7 @@ class EmbeddedDemoTrueNasServer {
     _upsConfig = {
       'mode': 'MASTER',
       'identifier': 'ups',
-      'driver': 'usbhid-ups',
+      'driver': 'usbhid-ups\$3:APC Back-UPS USB',
       'port': 'auto',
       'description': 'Home UPS',
       'shutdown': 'LOWBATT',
@@ -2718,22 +2718,69 @@ class EmbeddedDemoTrueNasServer {
         replyOk(Map<String, dynamic>.from(_upsConfig));
       case 'ups.driver_choices':
         replyOk({
-          'usbhid-ups': 'APC / CyberPower / Eaton / Santak USB HID (usbhid-ups)',
-          'blazer_usb': 'Santak / Powercom / Mustek Blazer USB (blazer_usb)',
-          'nutdrv_qx': 'Santak / Voltronic / Megatec USB (nutdrv_qx)',
-          'snmp-ups': 'Generic Network SNMP UPS (snmp-ups)',
-          'dummy-ups': 'Dummy / Remote NUT Driver (dummy-ups)',
+          'usbhid-ups\$3:APC Back-UPS USB':
+              'APC / CyberPower / Eaton USB HID (usbhid-ups)',
+          'blazer_usb\$Santak Blazer':
+              'Santak / Powercom Blazer USB (blazer_usb)',
+          'nutdrv_qx\$Santak MP series':
+              'Santak / Voltronic QX USB (nutdrv_qx)',
+          'snmp-ups\$Generic SNMP': 'Generic Network SNMP UPS (snmp-ups)',
+          'dummy-ups\$Dummy NUT': 'Dummy / Remote NUT Driver (dummy-ups)',
         });
       case 'ups.port_choices':
         replyOk(['auto', '/dev/ttyS0', '/dev/ttyUSB0']);
       case 'ups.update':
         final patch = Map<String, dynamic>.from(params.first as Map);
+        final mode = (patch['mode'] ?? _upsConfig['mode'])?.toString() ?? 'MASTER';
+        final driver = patch['driver']?.toString();
+        const validDrivers = {
+          'usbhid-ups\$3:APC Back-UPS USB',
+          'blazer_usb\$Santak Blazer',
+          'nutdrv_qx\$Santak MP series',
+          'snmp-ups\$Generic SNMP',
+          'dummy-ups\$Dummy NUT',
+        };
+        if (mode == 'MASTER' &&
+            driver != null &&
+            driver.isNotEmpty &&
+            !validDrivers.contains(driver)) {
+          replyErr(
+            -32602,
+            "[EINVAL] ups_update.driver: Driver selected does not match local machine's driver list",
+          );
+          return;
+        }
         _upsConfig.addAll(patch);
         replyOk(Map<String, dynamic>.from(_upsConfig));
       case 'replication.query':
         replyOk(List<Map<String, dynamic>>.from(_replicationTasks));
       case 'replication.create':
         final payload = Map<String, dynamic>.from(params.first as Map);
+        final dir = (payload['direction']?.toString() ?? 'PUSH').toUpperCase();
+        final periodic = payload['periodic_snapshot_tasks'] is List
+            ? (payload['periodic_snapshot_tasks'] as List)
+            : const [];
+        final alsoSchemas = payload['also_include_naming_schema'] is List
+            ? (payload['also_include_naming_schema'] as List)
+            : const [];
+        final nameRegex = payload['name_regex']?.toString().trim() ?? '';
+        if (dir == 'PUSH' &&
+            periodic.isEmpty &&
+            alsoSchemas.isEmpty &&
+            nameRegex.isEmpty) {
+          replyErr(
+            -32602,
+            '[EINVAL] replication_create.periodic_snapshot_tasks: You must bind a periodic snapshot task or provide "also_include_naming_schema" or "name_regex"',
+          );
+          return;
+        }
+        if (periodic.isNotEmpty && payload['schedule'] != null) {
+          replyErr(
+            -32602,
+            '[EINVAL] replication_create.schedule: Schedule cannot be set when periodic_snapshot_tasks is bound',
+          );
+          return;
+        }
         final created = {
           'id': _nextReplicationId++,
           'state': {'state': 'PENDING'},
@@ -2955,6 +3002,23 @@ class EmbeddedDemoTrueNasServer {
         replyOk(List<Map<String, dynamic>>.from(_rsyncTasks));
       case 'rsynctask.create':
         final payload = Map<String, dynamic>.from(params.first as Map);
+        if (payload.containsKey('ssh_connect_mode')) {
+          replyErr(
+            -32602,
+            '[EINVAL] rsynctask_create: Additional property ssh_connect_mode not allowed',
+          );
+          return;
+        }
+        final mode = (payload['mode']?.toString() ?? 'MODULE').toUpperCase();
+        if (mode == 'SSH' &&
+            payload['ssh_credentials'] == null &&
+            payload['remoteport'] == null) {
+          replyErr(
+            -32602,
+            '[EINVAL] rsync_task_create.remoteport: This field is required',
+          );
+          return;
+        }
         final created = {
           'id': _nextRsyncId++,
           'job': {'state': 'PENDING'},
@@ -3215,6 +3279,19 @@ class EmbeddedDemoTrueNasServer {
         replyOk(Map<String, dynamic>.from(_ftpConfig));
       case 'ftp.update':
         final patch = Map<String, dynamic>.from(params.first as Map);
+        final nextTls = patch['tls'] is bool
+            ? patch['tls'] as bool
+            : (_ftpConfig['tls'] as bool? ?? false);
+        final nextCert = patch.containsKey('ssltls_certificate')
+            ? patch['ssltls_certificate']
+            : _ftpConfig['ssltls_certificate'];
+        if (nextTls && nextCert == null) {
+          replyErr(
+            -32602,
+            '[EINVAL] ftp_update.ssltls_certificate: Please provide a valid certificate id when TLS is enabled',
+          );
+          return;
+        }
         _ftpConfig.addAll(patch);
         replyOk(Map<String, dynamic>.from(_ftpConfig));
       case 'system.general.config':

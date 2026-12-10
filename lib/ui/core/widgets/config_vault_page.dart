@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -404,13 +405,35 @@ class _ConfigVaultPageState extends State<ConfigVaultPage> {
         ? '$defaultBase${Platform.pathSeparator}${record.filename}'
         : record.filename;
 
-    final confirmedPath = await showDialog<String>(
-      context: context,
-      builder: (_) => _ExportBackupPathDialog(
-        defaultPath: defaultPath,
-        isEncrypted: record.isEncrypted,
-      ),
-    );
+    String? confirmedPath;
+    var usedNativeSavePicker = !Platform.environment.containsKey('FLUTTER_TEST');
+    if (usedNativeSavePicker) {
+      try {
+        final location = await getSaveLocation(
+          suggestedName: record.filename,
+          initialDirectory: defaultBase.isNotEmpty ? defaultBase : null,
+          confirmButtonText: isZh ? '导出备份' : 'Export Backup',
+        );
+        confirmedPath = location?.path;
+      } on MissingPluginException {
+        usedNativeSavePicker = false;
+      } on UnimplementedError {
+        usedNativeSavePicker = false;
+      } catch (_) {
+        usedNativeSavePicker = false;
+      }
+    }
+
+    if (!usedNativeSavePicker) {
+      if (!mounted) return;
+      confirmedPath = await showDialog<String>(
+        context: context,
+        builder: (_) => _ExportBackupPathDialog(
+          defaultPath: defaultPath,
+          isEncrypted: record.isEncrypted,
+        ),
+      );
+    }
     if (confirmedPath == null || confirmedPath.isEmpty || !mounted) return;
     if (!await checkBiometricIfNeeded() || !mounted) return;
 
@@ -499,12 +522,21 @@ class _ConfigVaultPageState extends State<ConfigVaultPage> {
 
     if (Platform.isAndroid) {
       try {
-        final picked = await AndroidPlatformSecurityBridge.pickFileBytesWithSaf(
+        final picked = await AndroidPlatformSecurityBridge.pickFileToCacheWithSaf(
           maxBytes: maxBytes,
         );
         if (picked == null || !mounted) return;
-        uploadName = picked.name;
-        uploadBytes = picked.bytes;
+        final cachedFile = File(picked.path);
+        try {
+          uploadName = picked.name;
+          uploadBytes = await cachedFile.readAsBytes();
+        } finally {
+          try {
+            if (await cachedFile.exists()) {
+              await cachedFile.delete();
+            }
+          } catch (_) {}
+        }
       } catch (e) {
         if (mounted) {
           setState(() => _error = e.toString());
@@ -513,70 +545,114 @@ class _ConfigVaultPageState extends State<ConfigVaultPage> {
         return;
       }
     } else {
-      final pathCtrl = TextEditingController();
-      final localPath = await showDialog<String>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(
-            isZh
-                ? '从本地文件恢复 TrueNAS 配置 (.tar / .db)'
-                : 'Restore TrueNAS Config from File (.tar / .db)',
-          ),
-          content: TextField(
-            key: const Key('config_restore_local_path_input'),
-            controller: pathCtrl,
-            decoration: InputDecoration(
-              labelText: isZh ? '本地配置备份路径' : 'Local Config Archive Path',
-              hintText: '/path/to/freenas-v1.db or truenas-config.tar',
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: Text(isZh ? '取消' : 'Cancel'),
-            ),
-            FilledButton(
-              key: const Key('config_restore_local_next_btn'),
-              onPressed: () => Navigator.of(ctx).pop(pathCtrl.text.trim()),
-              child: Text(isZh ? '下一步' : 'Continue'),
-            ),
-          ],
-        ),
-      );
-      pathCtrl.dispose();
-      if (localPath == null || localPath.isEmpty || !mounted) return;
-      final file = File(localPath);
-      if (!await file.exists()) {
-        if (mounted) {
-          setState(() {
-            _error = isZh
-                ? '找不到指定的本地配置备份文件：$localPath'
-                : 'Config backup file not found: $localPath';
-          });
-          _scrollToBannerIfNeeded();
+      String? localPath;
+      var usedNativeOpenPicker = !Platform.environment.containsKey('FLUTTER_TEST');
+      if (usedNativeOpenPicker) {
+        try {
+          final pickedFile = await openFile(
+            acceptedTypeGroups: const [
+              XTypeGroup(
+                label: 'TrueNAS Config (.tar, .db)',
+                extensions: ['tar', 'db'],
+              ),
+            ],
+            confirmButtonText: isZh ? '选择配置归档' : 'Select Config Archive',
+          );
+          if (pickedFile == null) return;
+          final len = await pickedFile.length();
+          if (len > maxBytes) {
+            if (mounted) {
+              setState(() {
+                _error = isZh
+                    ? '配置文件超过 50 MB 上限。'
+                    : 'Config archive exceeds 50 MB limit.';
+              });
+              _scrollToBannerIfNeeded();
+            }
+            return;
+          }
+          uploadBytes = await pickedFile.readAsBytes();
+          uploadName = pickedFile.name.isNotEmpty
+              ? pickedFile.name
+              : pickedFile.path.split(RegExp(r'[\\/]')).last;
+        } on MissingPluginException {
+          usedNativeOpenPicker = false;
+        } on UnimplementedError {
+          usedNativeOpenPicker = false;
+        } catch (_) {
+          usedNativeOpenPicker = false;
         }
-        return;
       }
-      final len = await file.length();
-      if (len > maxBytes) {
-        if (mounted) {
-          setState(() {
-            _error = isZh
-                ? '配置文件超过 50 MB 上限。'
-                : 'Config archive exceeds 50 MB limit.';
-          });
-          _scrollToBannerIfNeeded();
+
+      if (!usedNativeOpenPicker) {
+        if (!mounted) return;
+        final pathCtrl = TextEditingController();
+        localPath = await showDialog<String>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text(
+              isZh
+                  ? '从本地文件恢复 TrueNAS 配置 (.tar / .db)'
+                  : 'Restore TrueNAS Config from File (.tar / .db)',
+            ),
+            content: TextField(
+              key: const Key('config_restore_local_path_input'),
+              controller: pathCtrl,
+              decoration: InputDecoration(
+                labelText: isZh ? '本地配置备份路径' : 'Local Config Archive Path',
+                hintText: '/path/to/freenas-v1.db or truenas-config.tar',
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: Text(isZh ? '取消' : 'Cancel'),
+              ),
+              FilledButton(
+                key: const Key('config_restore_local_next_btn'),
+                onPressed: () => Navigator.of(ctx).pop(pathCtrl.text.trim()),
+                child: Text(isZh ? '下一步' : 'Continue'),
+              ),
+            ],
+          ),
+        );
+        pathCtrl.dispose();
+        if (localPath == null || localPath.isEmpty || !mounted) return;
+        final file = File(localPath);
+        if (!await file.exists()) {
+          if (mounted) {
+            setState(() {
+              _error = isZh
+                  ? '找不到指定的本地配置备份文件：$localPath'
+                  : 'Config backup file not found: $localPath';
+            });
+            _scrollToBannerIfNeeded();
+          }
+          return;
         }
-        return;
+        final len = await file.length();
+        if (len > maxBytes) {
+          if (mounted) {
+            setState(() {
+              _error = isZh
+                  ? '配置文件超过 50 MB 上限。'
+                  : 'Config archive exceeds 50 MB limit.';
+            });
+            _scrollToBannerIfNeeded();
+          }
+          return;
+        }
+        uploadBytes = await file.readAsBytes();
+        uploadName = file.uri.pathSegments.where((s) => s.isNotEmpty).last;
       }
-      uploadBytes = await file.readAsBytes();
-      uploadName = file.uri.pathSegments.where((s) => s.isNotEmpty).last;
     }
 
-    if (!mounted) return;
+    if (!mounted || uploadName == null || uploadBytes == null) return;
+    final resolvedName = uploadName;
+    final resolvedBytes = uploadBytes;
     final plan = vm.repository.planUploadOfficialConfigBackup(
-      filename: uploadName,
-      byteLength: uploadBytes.length,
+      filename: resolvedName,
+      byteLength: resolvedBytes.length,
       hostname: hostname,
       isZh: isZh,
     );
@@ -585,19 +661,19 @@ class _ConfigVaultPageState extends State<ConfigVaultPage> {
       plan: plan,
       confirmationTextTarget: hostname,
       action: () => vm.repository.uploadOfficialConfigBackup(
-        bytes: uploadBytes!,
-        filename: uploadName!,
+        bytes: resolvedBytes,
+        filename: resolvedName,
       ),
       successMessage: isZh
-          ? '配置归档「$uploadName」已上传至 TrueNAS，系统将自动重启生效'
-          : 'Uploaded "$uploadName" to TrueNAS; system will reboot to apply',
+          ? '配置归档「$resolvedName」已上传至 TrueNAS，系统将自动重启生效'
+          : 'Uploaded "$resolvedName" to TrueNAS; system will reboot to apply',
     );
     if (ok && mounted) {
       setState(() {
         _error = null;
         _statusBanner = isZh
-            ? '已通过官方 config.upload 提交恢复「$uploadName」，TrueNAS 正在重启应用配置。'
-            : 'Submitted official config.upload restore for "$uploadName"; TrueNAS is rebooting.';
+            ? '已通过官方 config.upload 提交恢复「$resolvedName」，TrueNAS 正在重启应用配置。'
+            : 'Submitted official config.upload restore for "$resolvedName"; TrueNAS is rebooting.';
       });
       _scrollToBannerIfNeeded();
     }
