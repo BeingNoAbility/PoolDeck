@@ -1120,4 +1120,13 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get spacesTabAccounts => '用户与用户组';
+
+  @override
+  String get appsTabVms => '虚拟机';
+
+  @override
+  String get opsTabNetwork => '网络管理';
+
+  @override
+  String get opsTabAutomation => '自动化与启动';
 }

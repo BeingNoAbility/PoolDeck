@@ -1173,4 +1173,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get spacesTabAccounts => 'Users & Groups';
+
+  @override
+  String get appsTabVms => 'Virtual Machines';
+
+  @override
+  String get opsTabNetwork => 'Network';
+
+  @override
+  String get opsTabAutomation => 'Automation & Boot';
 }

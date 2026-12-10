@@ -142,7 +142,9 @@ GoRouter createPoolDeckRouter({
               routes: [
                 GoRoute(
                   path: '/apps',
-                  builder: (_, _) => const MobileAppsPage(),
+                  builder: (_, state) => MobileAppsPage(
+                    initialTab: state.uri.queryParameters['tab'],
+                  ),
                 ),
               ],
             ),
@@ -265,7 +267,9 @@ GoRouter createPoolDeckRouter({
               routes: [
                 GoRoute(
                   path: '/apps',
-                  builder: (_, _) => const DesktopAppsPage(),
+                  builder: (_, state) => DesktopAppsPage(
+                    initialTab: state.uri.queryParameters['tab'],
+                  ),
                 ),
               ],
             ),

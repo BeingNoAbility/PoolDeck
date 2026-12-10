@@ -1245,11 +1245,16 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
 }
 
 class MobileAppsPage extends StatelessWidget {
-  const MobileAppsPage({super.key});
+  const MobileAppsPage({super.key, this.initialTab});
+
+  final String? initialTab;
 
   @override
   Widget build(BuildContext context) {
-    return const AppCenterHub(isCompactMobile: true);
+    return AppCenterHub(
+      isCompactMobile: true,
+      initialTab: initialTab,
+    );
   }
 }
 
@@ -1264,6 +1269,7 @@ class MobileDevicePage extends StatelessWidget {
     final dash = context.watch<DashboardViewModel>();
 
     return ListView(
+      scrollCacheExtent: const ScrollCacheExtent.pixels(600),
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
       children: [
         PoolDeckHoverCard(
@@ -1290,6 +1296,7 @@ class MobileDevicePage extends StatelessWidget {
             children: [
               ListTile(
                 key: const Key('mobile_ops_notifications_btn'),
+                dense: true,
                 leading: const Icon(Icons.notifications_active_outlined),
                 title: Text(
                   l10n.opsTabNotifications,
@@ -1299,6 +1306,8 @@ class MobileDevicePage extends StatelessWidget {
                   Localizations.localeOf(context).languageCode == 'zh'
                       ? 'SMTP 邮箱预设、告警通道（邮件/Telegram）与静音策略'
                       : 'SMTP email presets, alert channels & muting rules',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => context.push('/device/ops/notifications'),
@@ -1306,6 +1315,7 @@ class MobileDevicePage extends StatelessWidget {
               const Divider(height: 1),
               ListTile(
                 key: const Key('mobile_ops_services_btn'),
+                dense: true,
                 leading: const Icon(Icons.miscellaneous_services_outlined),
                 title: Text(
                   l10n.opsTabServices,
@@ -1315,6 +1325,8 @@ class MobileDevicePage extends StatelessWidget {
                   Localizations.localeOf(context).languageCode == 'zh'
                       ? 'SMB / SSH / UPS / NFS / FTP 启停、自启与核心配置'
                       : 'Start/stop, autostart & configure SMB / SSH / UPS / NFS / FTP',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => context.push('/device/ops/services'),
@@ -1322,6 +1334,7 @@ class MobileDevicePage extends StatelessWidget {
               const Divider(height: 1),
               ListTile(
                 key: const Key('mobile_ops_security_btn'),
+                dense: true,
                 leading: const Icon(Icons.verified_user_outlined),
                 title: Text(
                   l10n.opsTabSecurity,
@@ -1331,6 +1344,8 @@ class MobileDevicePage extends StatelessWidget {
                   Localizations.localeOf(context).languageCode == 'zh'
                       ? '2FA 动态口令离线二维码绑定与防锁死验证'
                       : '2FA TOTP offline QR setup & anti-lockout verification',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => context.push('/device/ops/security'),
@@ -1338,6 +1353,7 @@ class MobileDevicePage extends StatelessWidget {
               const Divider(height: 1),
               ListTile(
                 key: const Key('mobile_ops_general_btn'),
+                dense: true,
                 leading: const Icon(Icons.tune_rounded),
                 title: Text(
                   l10n.opsTabGeneral,
@@ -1347,9 +1363,49 @@ class MobileDevicePage extends StatelessWidget {
                   Localizations.localeOf(context).languageCode == 'zh'
                       ? '时区、强制 HTTPS 跳转、NTP 校时与 API 密钥管理'
                       : 'Timezone, Force HTTPS redirect, NTP & API keys',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => context.push('/device/ops/general'),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                key: const Key('mobile_ops_network_btn'),
+                dense: true,
+                leading: const Icon(Icons.lan_outlined),
+                title: Text(
+                  l10n.opsTabNetwork,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  Localizations.localeOf(context).languageCode == 'zh'
+                      ? '静态 IP / DNS / 虚拟机网桥 br0 与 60 秒防失联回滚'
+                      : 'Static IP, DNS, VM bridge br0 & 60s anti-lockout rollback',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => context.push('/device/ops/network'),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                key: const Key('mobile_ops_automation_btn'),
+                dense: true,
+                leading: const Icon(Icons.schedule_rounded),
+                title: Text(
+                  l10n.opsTabAutomation,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  Localizations.localeOf(context).languageCode == 'zh'
+                      ? '定时任务 Cron、开关机脚本与系统启动环境回滚'
+                      : 'Cron jobs, Init/Shutdown scripts & Boot Environments',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => context.push('/device/ops/automation'),
               ),
             ],
           ),

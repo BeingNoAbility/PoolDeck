@@ -495,5 +495,8 @@
   "spacesTabSmb": "SMB Shares",
   "spacesTabTree": "All Datasets",
   "spacesTabNfs": "NFS & Block",
-  "spacesTabAccounts": "Users & Groups"
+  "spacesTabAccounts": "Users & Groups",
+  "appsTabVms": "Virtual Machines",
+  "opsTabNetwork": "Network",
+  "opsTabAutomation": "Automation & Boot"
 }

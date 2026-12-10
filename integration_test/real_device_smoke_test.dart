@@ -395,6 +395,22 @@ void main() {
                 '04d_desktop_app_marketplace',
               );
             }
+            // v1.0.0: Capture KVM Virtual Machines & Experimental Incus RO tab
+            final vmsTab = find.byKey(const Key('app_center_tab_vms'));
+            if (vmsTab.evaluate().isNotEmpty) {
+              await tester.tap(vmsTab);
+              await _pumpUntilFound(
+                tester,
+                find.byKey(const Key('virtual_machines_view')),
+              );
+              await tester.pumpAndSettle(const Duration(milliseconds: 400));
+              await _captureBoundaryPng(
+                tester,
+                binding,
+                boundaryKey,
+                'v100_desktop_vms',
+              );
+            }
           }
 
           // On Config Vault tab (idx == 4), trigger a REAL backup download to disk
@@ -476,6 +492,43 @@ void main() {
                 binding,
                 boundaryKey,
                 '05c_desktop_system_ops_services',
+              );
+            }
+            // v1.0.0: Capture Anti-Lockout Network & Automation/Boot tabs
+            final netTabZh = find.text('网络管理');
+            final netTabEn = find.text('Network');
+            final targetNet =
+                netTabZh.evaluate().isNotEmpty ? netTabZh : netTabEn;
+            if (targetNet.evaluate().isNotEmpty) {
+              await tester.tap(targetNet.first);
+              await _pumpUntilFound(
+                tester,
+                find.byKey(const Key('network_ops_view')),
+              );
+              await tester.pumpAndSettle(const Duration(milliseconds: 400));
+              await _captureBoundaryPng(
+                tester,
+                binding,
+                boundaryKey,
+                'v100_desktop_network',
+              );
+            }
+            final autoTabZh = find.text('自动化与启动');
+            final autoTabEn = find.text('Automation & Boot');
+            final targetAuto =
+                autoTabZh.evaluate().isNotEmpty ? autoTabZh : autoTabEn;
+            if (targetAuto.evaluate().isNotEmpty) {
+              await tester.tap(targetAuto.first);
+              await _pumpUntilFound(
+                tester,
+                find.byKey(const Key('automation_and_boot_view')),
+              );
+              await tester.pumpAndSettle(const Duration(milliseconds: 400));
+              await _captureBoundaryPng(
+                tester,
+                binding,
+                boundaryKey,
+                'v100_desktop_automation_boot',
               );
             }
           }

@@ -75,6 +75,25 @@ class EmbeddedDemoTrueNasServer {
   final List<Map<String, dynamic>> _groups = [];
   final List<Map<String, dynamic>> _importablePools = [];
   final Map<int, bool> _poolUpgradedState = {};
+  // v1.0.0 stateful collections (VMs, Incus RO, Anti-Lockout Network, Cron/Init, Boot Envs)
+  final List<Map<String, dynamic>> _vms = [];
+  final List<Map<String, dynamic>> _vmDevices = [];
+  final List<Map<String, dynamic>> _experimentalInstances = [];
+  List<Map<String, dynamic>> _committedInterfaces = [];
+  List<Map<String, dynamic>> _stagedInterfaces = [];
+  bool _hasPendingNetworkChanges = false;
+  DateTime? _networkCheckinDeadline;
+  Map<String, dynamic> _networkGlobalConfig = {};
+  final List<Map<String, dynamic>> _staticRoutes = [];
+  final List<Map<String, dynamic>> _cronJobs = [];
+  final List<Map<String, dynamic>> _initScripts = [];
+  final List<Map<String, dynamic>> _bootEnvs = [];
+  int _nextVmId = 10;
+  int _nextVmDeviceId = 100;
+  int _nextRouteId = 10;
+  int _nextCronId = 10;
+  int _nextInitScriptId = 10;
+  int _configUploadCount = 0;
   Map<String, dynamic> _mailConfig = {};
   Map<String, dynamic> _alertClasses = {};
   Map<String, dynamic> _upsConfig = {};
@@ -1089,7 +1108,215 @@ class EmbeddedDemoTrueNasServer {
         1: false, // tank has pending ZFS feature flag upgrades for demo
         2: true,
       });
+
+    // v1.0.0 fixtures
+    _vms
+      ..clear()
+      ..addAll([
+        {
+          'id': 1,
+          'name': 'HomeAssistantOS',
+          'description': 'Smart home automation controller',
+          'status': {'state': 'RUNNING', 'pid': 4210},
+          'vcpus': 2,
+          'cores': 2,
+          'threads': 1,
+          'memory': 4096,
+          'bootloader': 'UEFI',
+          'cpu_mode': 'HOST-PASSTHROUGH',
+          'autostart': true,
+        },
+        {
+          'id': 2,
+          'name': 'Ubuntu-Lab',
+          'description': 'Ubuntu 24.04 LTS sandbox',
+          'status': {'state': 'STOPPED', 'pid': null},
+          'vcpus': 2,
+          'cores': 1,
+          'threads': 1,
+          'memory': 2048,
+          'bootloader': 'UEFI',
+          'cpu_mode': 'HOST-PASSTHROUGH',
+          'autostart': false,
+        },
+      ]);
+    _vmDevices
+      ..clear()
+      ..addAll([
+        {
+          'id': 10,
+          'vm': 1,
+          'dtype': 'DISK',
+          'order': 1000,
+          'attributes': {'path': '/dev/zvol/tank/vm-haos-disk', 'type': 'VIRTIO'},
+        },
+        {
+          'id': 11,
+          'vm': 1,
+          'dtype': 'NIC',
+          'order': 1001,
+          'attributes': {
+            'type': 'VIRTIO',
+            'mac': '00:a0:98:41:22:01',
+            'nic_attach': 'enp1s0',
+          },
+        },
+        {
+          'id': 12,
+          'vm': 1,
+          'dtype': 'DISPLAY',
+          'order': 1002,
+          'attributes': {
+            'type': 'VNC',
+            'port': 5901,
+            'web': true,
+            'bind': '0.0.0.0',
+            'resolution': '1280x720',
+          },
+        },
+      ]);
+    _experimentalInstances
+      ..clear()
+      ..addAll([
+        {
+          'id': 'debian-sandbox',
+          'name': 'debian-sandbox',
+          'type': 'CONTAINER',
+          'status': 'STOPPED',
+          'autostart': false,
+          'cpu': '2',
+          'memory': 1073741824,
+        },
+      ]);
+    _committedInterfaces = [
+      {
+        'id': 'enp1s0',
+        'name': 'enp1s0',
+        'type': 'PHYSICAL',
+        'description': 'Primary 2.5GbE LAN',
+        'ipv4_dhcp': false,
+        'ipv6_auto': false,
+        'mtu': 1500,
+        'aliases': [
+          {'type': 'INET', 'address': '192.168.1.50', 'netmask': 24},
+        ],
+        'state': {
+          'link_state': 'LINK_STATE_UP',
+          'active_media_subtype': '2500Base-T',
+          'aliases': [
+            {'type': 'INET', 'address': '192.168.1.50', 'netmask': 24},
+          ],
+        },
+      },
+      {
+        'id': 'enp2s0',
+        'name': 'enp2s0',
+        'type': 'PHYSICAL',
+        'description': 'Secondary NIC (Unplugged)',
+        'ipv4_dhcp': true,
+        'ipv6_auto': false,
+        'mtu': 1500,
+        'aliases': <Map<String, dynamic>>[],
+        'state': {
+          'link_state': 'LINK_STATE_DOWN',
+          'active_media_subtype': '',
+          'aliases': <Map<String, dynamic>>[],
+        },
+      },
+    ];
+    _stagedInterfaces = _cloneListOfMaps(_committedInterfaces);
+    _hasPendingNetworkChanges = false;
+    _networkCheckinDeadline = null;
+    _networkGlobalConfig = {
+      'hostname': hostname,
+      'domain': 'local',
+      'ipv4gateway': '192.168.1.1',
+      'ipv6gateway': '',
+      'nameserver1': '223.5.5.5',
+      'nameserver2': '1.1.1.1',
+      'nameserver3': '',
+      'httpproxy': '',
+    };
+    _staticRoutes
+      ..clear()
+      ..addAll([
+        {
+          'id': 1,
+          'destination': '10.88.0.0/16',
+          'gateway': '192.168.1.2',
+          'description': 'Lab Subnet Gateway',
+        },
+      ]);
+    _cronJobs
+      ..clear()
+      ..addAll([
+        {
+          'id': 1,
+          'description': 'Nightly ZFS health report',
+          'command': '/usr/local/bin/check_zfs.sh',
+          'user': 'root',
+          'stdout': true,
+          'stderr': false,
+          'enabled': true,
+          'schedule': {'minute': '00', 'hour': '03', 'dom': '*', 'month': '*', 'dow': '*'},
+        },
+      ]);
+    _initScripts
+      ..clear()
+      ..addAll([
+        {
+          'id': 1,
+          'type': 'COMMAND',
+          'command': 'ethtool -s enp1s0 wol g',
+          'script': '',
+          'when': 'POSTINIT',
+          'timeout': 10,
+          'enabled': true,
+          'comment': 'Enable Wake-on-LAN',
+        },
+      ]);
+    _bootEnvs
+      ..clear()
+      ..addAll([
+        {
+          'id': '25.10.7',
+          'realname': '25.10.7',
+          'active': true,
+          'activated': true,
+          'keep': true,
+          'rawspace': 3435973836,
+          'created': {r'$date': DateTime.now().subtract(const Duration(days: 5)).millisecondsSinceEpoch},
+          'can_activate': true,
+        },
+        {
+          'id': '25.10.6',
+          'realname': '25.10.6',
+          'active': false,
+          'activated': false,
+          'keep': false,
+          'rawspace': 2952790016,
+          'created': {r'$date': DateTime.now().subtract(const Duration(days: 42)).millisecondsSinceEpoch},
+          'can_activate': true,
+        },
+        {
+          'id': '25.04.2',
+          'realname': '25.04.2',
+          'active': false,
+          'activated': false,
+          'keep': false,
+          'rawspace': 2684354560,
+          'created': {r'$date': DateTime.now().subtract(const Duration(days: 120)).millisecondsSinceEpoch},
+          'can_activate': true,
+        },
+      ]);
   }
+
+  static List<Map<String, dynamic>> _cloneListOfMaps(
+    List<Map<String, dynamic>> src,
+  ) =>
+      src
+          .map((m) => jsonDecode(jsonEncode(m)) as Map<String, dynamic>)
+          .toList();
 
   Future<void> start({int port = 0}) async {
     if (_server != null) return;
@@ -1231,6 +1458,28 @@ class EmbeddedDemoTrueNasServer {
     final decoded = jsonDecode(dataJsonStr) as Map<String, dynamic>;
     final rpcMethod = decoded['method']?.toString() ?? '';
     final rpcParams = (decoded['params'] is List) ? decoded['params'] as List : const [];
+    if (rpcMethod == 'config.upload') {
+      _configUploadCount++;
+      final jobId = _nextJobId++;
+      _jobs[jobId] = {
+        'id': jobId,
+        'method': 'config.upload',
+        'state': 'SUCCESS',
+        'progress': {
+          'percent': 100,
+          'description':
+              'Uploaded TrueNAS config archive (${fileBytes.length} bytes, count=$_configUploadCount).',
+        },
+        'result': null,
+        'error': null,
+      };
+      request.response
+        ..statusCode = HttpStatus.ok
+        ..headers.contentType = ContentType.json
+        ..write(jsonEncode({'job_id': jobId}));
+      await request.response.close();
+      return;
+    }
     if (rpcMethod != 'filesystem.put' || rpcParams.isEmpty) {
       request.response
         ..statusCode = HttpStatus.badRequest
@@ -2679,17 +2928,194 @@ class EmbeddedDemoTrueNasServer {
         };
         replyOk(rsJob);
       case 'vm.query':
-        replyOk([
-          {
-            'id': 1,
-            'name': 'HomeAssistantOS',
-            'status': {'state': 'RUNNING'},
-            'vcpus': 2,
-            'cores': 2,
-            'memory': 4096,
-            'autostart': true,
+        replyOk(
+          _vms
+              .map(
+                (v) => {
+                  ...v,
+                  'devices': _vmDevices
+                      .where((d) => d['vm'] == v['id'])
+                      .toList(growable: false),
+                },
+              )
+              .toList(growable: false),
+        );
+      case 'vm.status':
+        final vid = (params.first as num).toInt();
+        final found = _vms.cast<Map<String, dynamic>?>().firstWhere(
+              (v) => v != null && v['id'] == vid,
+              orElse: () => null,
+            );
+        replyOk(found?['status'] ?? {'state': 'STOPPED'});
+      case 'vm.supports_virtualization':
+        replyOk(true);
+      case 'vm.get_available_memory':
+        replyOk(25769803776); // 24 GiB available
+      case 'vm.maximum_supported_vcpus':
+        replyOk(16);
+      case 'vm.bootloader_options':
+        replyOk({'UEFI': 'UEFI', 'UEFI_CSM': 'UEFI-CSM'});
+      case 'vm.cpu_model_choices':
+        replyOk({'Haswell': 'Haswell', 'EPYC': 'EPYC', 'Skylake-Client': 'Skylake'});
+      case 'vm.random_mac':
+        final suffix = (_nextVmDeviceId++ % 250).toRadixString(16).padLeft(2, '0');
+        replyOk('00:a0:98:7a:3c:$suffix');
+      case 'vm.create':
+        final payload = Map<String, dynamic>.from(params.first as Map);
+        final createdVm = {
+          'id': _nextVmId++,
+          'status': {'state': 'STOPPED', 'pid': null},
+          'vcpus': 2,
+          'cores': 1,
+          'threads': 1,
+          'memory': 2048,
+          'bootloader': 'UEFI',
+          'cpu_mode': 'HOST-PASSTHROUGH',
+          'autostart': false,
+          ...payload,
+        };
+        _vms.add(createdVm);
+        replyOk(createdVm);
+      case 'vm.update':
+        final vid = (params.first as num).toInt();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        Map<String, dynamic>? updatedVm;
+        for (final v in _vms) {
+          if (v['id'] == vid) {
+            v.addAll(patch);
+            updatedVm = v;
+            break;
+          }
+        }
+        replyOk(updatedVm ?? true);
+      case 'vm.delete':
+        final vid = (params.first as num).toInt();
+        _vms.removeWhere((v) => v['id'] == vid);
+        _vmDevices.removeWhere((d) => d['vm'] == vid);
+        replyOk(true);
+      case 'vm.clone':
+        final vid = (params.first as num).toInt();
+        final newName = params.length > 1 && params[1] != null
+            ? params[1].toString()
+            : 'vm-clone-$_nextVmId';
+        final src = _vms.cast<Map<String, dynamic>?>().firstWhere(
+              (v) => v != null && v['id'] == vid,
+              orElse: () => null,
+            );
+        if (src != null) {
+          final cloneId = _nextVmId++;
+          _vms.add({
+            ...src,
+            'id': cloneId,
+            'name': newName,
+            'status': {'state': 'STOPPED', 'pid': null},
+          });
+          for (final d in _vmDevices.where((d) => d['vm'] == vid).toList()) {
+            _vmDevices.add({
+              ...d,
+              'id': _nextVmDeviceId++,
+              'vm': cloneId,
+            });
+          }
+        }
+        replyOk(true);
+      case 'vm.start':
+        final vid = (params.first as num).toInt();
+        for (final v in _vms) {
+          if (v['id'] == vid) v['status'] = {'state': 'RUNNING', 'pid': 5000 + vid};
+        }
+        replyOk(true);
+      case 'vm.stop':
+      case 'vm.poweroff':
+        final vid = (params.first as num).toInt();
+        for (final v in _vms) {
+          if (v['id'] == vid) v['status'] = {'state': 'STOPPED', 'pid': null};
+        }
+        final stopJob = _nextJobId++;
+        _jobs[stopJob] = {
+          'id': stopJob,
+          'method': method,
+          'state': 'SUCCESS',
+          'progress': {'percent': 100, 'description': 'VM #$vid stopped.'},
+          'result': true,
+          'error': null,
+        };
+        replyOk(stopJob);
+      case 'vm.restart':
+        final vid = (params.first as num).toInt();
+        for (final v in _vms) {
+          if (v['id'] == vid) v['status'] = {'state': 'RUNNING', 'pid': 6000 + vid};
+        }
+        final rstJob = _nextJobId++;
+        _jobs[rstJob] = {
+          'id': rstJob,
+          'method': 'vm.restart',
+          'state': 'SUCCESS',
+          'progress': {'percent': 100, 'description': 'VM #$vid restarted.'},
+          'result': true,
+          'error': null,
+        };
+        replyOk(rstJob);
+      case 'vm.device.query':
+        var list = List<Map<String, dynamic>>.from(_vmDevices);
+        if (params.isNotEmpty && params.first is List) {
+          for (final f in params.first as List) {
+            if (f is List && f.length == 3 && f[0] == 'vm' && f[1] == '=') {
+              list = list.where((d) => d['vm'] == f[2]).toList();
+            }
+          }
+        }
+        replyOk(list);
+      case 'vm.device.disk_choices':
+        replyOk({
+          '/dev/zvol/tank/vm-haos-disk': 'tank/vm-haos-disk (32 GiB)',
+        });
+      case 'vm.device.nic_attach_choices':
+        replyOk({
+          for (final nic in _stagedInterfaces)
+            nic['name'].toString(): '${nic['name']} (${nic['type']})',
+        });
+      case 'vm.device.create':
+        final payload = Map<String, dynamic>.from(params.first as Map);
+        final createdDev = {'id': _nextVmDeviceId++, 'order': 1005, ...payload};
+        _vmDevices.add(createdDev);
+        replyOk(createdDev);
+      case 'vm.device.update':
+        final did = (params.first as num).toInt();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        Map<String, dynamic>? updatedDev;
+        for (final d in _vmDevices) {
+          if (d['id'] == did) {
+            d.addAll(patch);
+            updatedDev = d;
+            break;
+          }
+        }
+        replyOk(updatedDev ?? true);
+      case 'vm.device.delete':
+        final did = (params.first as num).toInt();
+        _vmDevices.removeWhere((d) => d['id'] == did);
+        replyOk(true);
+      case 'vm.get_display_devices':
+        final vid = (params.first as num).toInt();
+        replyOk(
+          _vmDevices
+              .where((d) => d['vm'] == vid && d['dtype'] == 'DISPLAY')
+              .toList(growable: false),
+        );
+      case 'vm.get_display_web_uri':
+        final vid = (params.first as num).toInt();
+        final host = params.length > 1 && params[1] != null
+            ? params[1].toString()
+            : '127.0.0.1';
+        replyOk({
+          '12': {
+            'error': null,
+            'uri': 'http://$host:590$vid/vnc.html?autoconnect=1',
           },
-        ]);
+        });
+      case 'virt.instance.query':
+        replyOk(List<Map<String, dynamic>>.from(_experimentalInstances));
       case 'auth.twofactor.config':
         replyOk(Map<String, dynamic>.from(_twoFactorConfig));
       case 'auth.twofactor.update':
@@ -2773,43 +3199,278 @@ class EmbeddedDemoTrueNasServer {
           },
         ]);
       case 'interface.query':
-        replyOk([
-          {
-            'id': 'enp1s0',
-            'name': 'enp1s0',
-            'type': 'PHYSICAL',
-            'mtu': 1500,
-            'state': {
-              'link_state': 'LINK_STATE_UP',
-              'active_media_subtype': '2500Base-T',
-              'aliases': [
-                {'type': 'INET', 'address': '192.168.1.50', 'netmask': 24},
-              ],
-            },
+        replyOk(_cloneListOfMaps(_stagedInterfaces));
+      case 'interface.choices':
+        replyOk({
+          for (final nic in _stagedInterfaces)
+            nic['name'].toString(): nic['name'].toString(),
+        });
+      case 'interface.bridge_members_choices':
+        replyOk({
+          for (final nic in _stagedInterfaces.where((n) => n['type'] == 'PHYSICAL'))
+            nic['name'].toString(): nic['name'].toString(),
+        });
+      case 'interface.websocket_interface':
+        replyOk('enp1s0');
+      case 'interface.websocket_local_ip':
+        replyOk('192.168.1.50');
+      case 'interface.has_pending_changes':
+        replyOk(_hasPendingNetworkChanges);
+      case 'interface.checkin_waiting':
+        if (_networkCheckinDeadline == null) {
+          replyOk(null);
+        } else {
+          final rem = _networkCheckinDeadline!
+                  .difference(DateTime.now())
+                  .inMilliseconds /
+              1000.0;
+          if (rem <= 0) {
+            _stagedInterfaces = _cloneListOfMaps(_committedInterfaces);
+            _hasPendingNetworkChanges = false;
+            _networkCheckinDeadline = null;
+            replyOk(null);
+          } else {
+            replyOk(rem);
+          }
+        }
+      case 'interface.create':
+        final payload = Map<String, dynamic>.from(params.first as Map);
+        final name = payload['name']?.toString() ?? 'br0';
+        final createdNic = {
+          'id': name,
+          'name': name,
+          'type': payload['type']?.toString() ?? 'BRIDGE',
+          'description': payload['description']?.toString() ?? '',
+          'ipv4_dhcp': payload['ipv4_dhcp'] as bool? ?? false,
+          'ipv6_auto': payload['ipv6_auto'] as bool? ?? false,
+          'mtu': (payload['mtu'] as num?)?.toInt() ?? 1500,
+          'aliases': payload['aliases'] ?? <Map<String, dynamic>>[],
+          'bridge_members': payload['bridge_members'] ?? <String>[],
+          'state': {
+            'link_state': 'LINK_STATE_UP',
+            'active_media_subtype': 'Bridge',
+            'aliases': payload['aliases'] ?? <Map<String, dynamic>>[],
           },
-        ]);
+        };
+        _stagedInterfaces.add(createdNic);
+        _hasPendingNetworkChanges = true;
+        replyOk(createdNic);
+      case 'interface.update':
+        final nicId = params.first.toString();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        Map<String, dynamic>? updatedNic;
+        for (final n in _stagedInterfaces) {
+          if (n['id'] == nicId || n['name'] == nicId) {
+            n.addAll(patch);
+            if (patch.containsKey('aliases') && n['state'] is Map) {
+              (n['state'] as Map)['aliases'] = patch['aliases'];
+            }
+            updatedNic = n;
+            break;
+          }
+        }
+        _hasPendingNetworkChanges = true;
+        replyOk(updatedNic ?? true);
+      case 'interface.delete':
+        final nicId = params.first.toString();
+        _stagedInterfaces.removeWhere((n) => n['id'] == nicId || n['name'] == nicId);
+        _hasPendingNetworkChanges = true;
+        replyOk(nicId);
+      case 'interface.commit':
+        final opts = params.isNotEmpty && params.first is Map
+            ? Map<String, dynamic>.from(params.first as Map)
+            : const <String, dynamic>{};
+        final rollback = opts['rollback'] as bool? ?? true;
+        final timeoutSec = (opts['checkin_timeout'] as num?)?.toInt() ?? 60;
+        if (rollback) {
+          _networkCheckinDeadline =
+              DateTime.now().add(Duration(seconds: timeoutSec));
+        } else {
+          _committedInterfaces = _cloneListOfMaps(_stagedInterfaces);
+          _hasPendingNetworkChanges = false;
+          _networkCheckinDeadline = null;
+        }
+        replyOk(null);
+      case 'interface.checkin':
+        _committedInterfaces = _cloneListOfMaps(_stagedInterfaces);
+        _hasPendingNetworkChanges = false;
+        _networkCheckinDeadline = null;
+        replyOk(null);
+      case 'interface.rollback':
+        _stagedInterfaces = _cloneListOfMaps(_committedInterfaces);
+        _hasPendingNetworkChanges = false;
+        _networkCheckinDeadline = null;
+        replyOk(null);
+      case 'network.configuration.config':
+        replyOk(Map<String, dynamic>.from(_networkGlobalConfig));
+      case 'network.configuration.update':
+        final patch = Map<String, dynamic>.from(params.first as Map);
+        _networkGlobalConfig.addAll(patch);
+        replyOk(Map<String, dynamic>.from(_networkGlobalConfig));
+      case 'network.general.summary':
+        replyOk({
+          'ips': {
+            'enp1s0': {'IPV4': ['192.168.1.50/24']},
+          },
+          'default_routes': [_networkGlobalConfig['ipv4gateway'] ?? '192.168.1.1'],
+          'nameservers': [
+            if ((_networkGlobalConfig['nameserver1']?.toString() ?? '').isNotEmpty)
+              _networkGlobalConfig['nameserver1'],
+            if ((_networkGlobalConfig['nameserver2']?.toString() ?? '').isNotEmpty)
+              _networkGlobalConfig['nameserver2'],
+          ],
+        });
+      case 'staticroute.query':
+        replyOk(List<Map<String, dynamic>>.from(_staticRoutes));
+      case 'staticroute.create':
+        final payload = Map<String, dynamic>.from(params.first as Map);
+        final createdRoute = {'id': _nextRouteId++, ...payload};
+        _staticRoutes.add(createdRoute);
+        replyOk(createdRoute);
+      case 'staticroute.update':
+        final rid = (params.first as num).toInt();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        Map<String, dynamic>? updatedRoute;
+        for (final r in _staticRoutes) {
+          if (r['id'] == rid) {
+            r.addAll(patch);
+            updatedRoute = r;
+            break;
+          }
+        }
+        replyOk(updatedRoute ?? true);
+      case 'staticroute.delete':
+        final rid = (params.first as num).toInt();
+        _staticRoutes.removeWhere((r) => r['id'] == rid);
+        replyOk(true);
       case 'cronjob.query':
-        replyOk([
-          {
-            'id': 1,
-            'description': 'Nightly ZFS health report',
-            'command': '/usr/local/bin/check_zfs.sh',
-            'user': 'root',
-            'enabled': true,
-            'schedule': {'minute': '0', 'hour': '3', 'dom': '*', 'month': '*', 'dow': '*'},
-          },
-        ]);
+        replyOk(List<Map<String, dynamic>>.from(_cronJobs));
+      case 'cronjob.create':
+        final payload = Map<String, dynamic>.from(params.first as Map);
+        final createdCron = {'id': _nextCronId++, ...payload};
+        _cronJobs.add(createdCron);
+        replyOk(createdCron);
+      case 'cronjob.update':
+        final cid = (params.first as num).toInt();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        Map<String, dynamic>? updatedCron;
+        for (final c in _cronJobs) {
+          if (c['id'] == cid) {
+            c.addAll(patch);
+            updatedCron = c;
+            break;
+          }
+        }
+        replyOk(updatedCron ?? true);
+      case 'cronjob.delete':
+        final cid = (params.first as num).toInt();
+        _cronJobs.removeWhere((c) => c['id'] == cid);
+        replyOk(true);
+      case 'cronjob.run':
+        final cid = (params.first as num).toInt();
+        final cj = _nextJobId++;
+        _jobs[cj] = {
+          'id': cj,
+          'method': 'cronjob.run',
+          'state': 'SUCCESS',
+          'progress': {'percent': 100, 'description': 'Cron job #$cid completed.'},
+          'result': null,
+          'error': null,
+        };
+        replyOk(cj);
       case 'initshutdownscript.query':
-        replyOk([
-          {
-            'id': 1,
-            'type': 'COMMAND',
-            'command': 'ethtool -s enp1s0 wol g',
-            'when': 'POSTINIT',
-            'enabled': true,
-            'comment': 'Enable Wake-on-LAN',
+        replyOk(List<Map<String, dynamic>>.from(_initScripts));
+      case 'initshutdownscript.create':
+        final payload = Map<String, dynamic>.from(params.first as Map);
+        final createdInit = {'id': _nextInitScriptId++, ...payload};
+        _initScripts.add(createdInit);
+        replyOk(createdInit);
+      case 'initshutdownscript.update':
+        final sid = (params.first as num).toInt();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        Map<String, dynamic>? updatedInit;
+        for (final s in _initScripts) {
+          if (s['id'] == sid) {
+            s.addAll(patch);
+            updatedInit = s;
+            break;
+          }
+        }
+        replyOk(updatedInit ?? true);
+      case 'initshutdownscript.delete':
+        final sid = (params.first as num).toInt();
+        _initScripts.removeWhere((s) => s['id'] == sid);
+        replyOk(true);
+      case 'boot.environment.query':
+        replyOk(List<Map<String, dynamic>>.from(_bootEnvs));
+      case 'boot.environment.activate':
+        final arg = Map<String, dynamic>.from(params.first as Map);
+        final targetId = arg['id']?.toString() ?? '';
+        for (final b in _bootEnvs) {
+          b['activated'] = (b['id'] == targetId);
+        }
+        replyOk(true);
+      case 'boot.environment.keep':
+        final arg = Map<String, dynamic>.from(params.first as Map);
+        final targetId = arg['id']?.toString() ?? '';
+        final val = arg['value'] == true;
+        for (final b in _bootEnvs) {
+          if (b['id'] == targetId) b['keep'] = val;
+        }
+        replyOk(true);
+      case 'boot.environment.clone':
+        final arg = Map<String, dynamic>.from(params.first as Map);
+        final targetName = arg['target']?.toString() ?? 'boot-clone';
+        _bootEnvs.add({
+          'id': targetName,
+          'realname': targetName,
+          'active': false,
+          'activated': false,
+          'keep': false,
+          'rawspace': 104857600,
+          'created': {r'$date': DateTime.now().millisecondsSinceEpoch},
+          'can_activate': true,
+        });
+        replyOk(true);
+      case 'boot.environment.destroy':
+        final arg = Map<String, dynamic>.from(params.first as Map);
+        final targetId = arg['id']?.toString() ?? '';
+        _bootEnvs.removeWhere(
+          (b) =>
+              b['id'] == targetId &&
+              b['active'] != true &&
+              b['activated'] != true &&
+              b['keep'] != true,
+        );
+        replyOk(true);
+      case 'boot.get_state':
+        replyOk({
+          'name': 'boot-pool',
+          'status': 'ONLINE',
+          'healthy': true,
+          'size': 256060514304,
+          'groups': {
+            'data': [
+              {
+                'type': 'DISK',
+                'children': [
+                  {'disk': 'nvme0n1p3'},
+                ],
+              },
+            ],
           },
-        ]);
+        });
+      case 'boot.scrub':
+        final bsJob = _nextJobId++;
+        _jobs[bsJob] = {
+          'id': bsJob,
+          'method': 'boot.scrub',
+          'state': 'SUCCESS',
+          'progress': {'percent': 100, 'description': 'boot-pool scrub finished.'},
+          'result': null,
+          'error': null,
+        };
+        replyOk(bsJob);
       case 'sharing.nfs.query':
         replyOk(List<Map<String, dynamic>>.from(_nfsShares));
       case 'sharing.nfs.create':

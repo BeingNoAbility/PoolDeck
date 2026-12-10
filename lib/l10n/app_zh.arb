@@ -334,5 +334,8 @@
   "spacesTabSmb": "SMB 共享",
   "spacesTabTree": "全部数据集",
   "spacesTabNfs": "NFS 与块存储",
-  "spacesTabAccounts": "用户与用户组"
+  "spacesTabAccounts": "用户与用户组",
+  "appsTabVms": "虚拟机",
+  "opsTabNetwork": "网络管理",
+  "opsTabAutomation": "自动化与启动"
 }

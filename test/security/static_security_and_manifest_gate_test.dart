@@ -5,15 +5,20 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/data/models/network_and_automation_dtos.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
+import 'package:pooldeck/data/models/virtualization_dtos.dart';
 import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/network_and_automation_repository.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
+import 'package:pooldeck/data/repositories/virtualization_repository.dart';
 import 'package:pooldeck/data/services/apps/external_app_store_service.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/smb_mounter_service.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
+import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
 import 'package:pooldeck/data/services/transport/tofu_cert_verifier.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
@@ -722,6 +727,173 @@ void main() {
       expect(attrs['public_key'], 'ssh-ed25519 AAAA...');
       expect(attrs['private_key'], '••••••');
       expect(attrs['pass_phrase'], '••••••');
+    });
+
+    test(
+        '17. v1.0.0 Read-Only whitelist isolates all 35 mutating/power/commit/restore RPCs, allows 23 reads, and enforces VM/BootEnv/ConfigUpload red lines',
+        () async {
+      const v100ReadOnlyMethods = <String>[
+        'vm.status',
+        'vm.supports_virtualization',
+        'vm.get_available_memory',
+        'vm.maximum_supported_vcpus',
+        'vm.bootloader_options',
+        'vm.cpu_model_choices',
+        'vm.device.query',
+        'vm.device.disk_choices',
+        'vm.device.nic_attach_choices',
+        'vm.get_display_devices',
+        'vm.get_display_web_uri',
+        'virt.instance.query',
+        'interface.choices',
+        'interface.bridge_members_choices',
+        'interface.has_pending_changes',
+        'interface.checkin_waiting',
+        'interface.websocket_interface',
+        'interface.websocket_local_ip',
+        'network.configuration.config',
+        'network.general.summary',
+        'staticroute.query',
+        'boot.environment.query',
+        'boot.get_state',
+      ];
+      expect(v100ReadOnlyMethods.length, 23);
+      for (final m in v100ReadOnlyMethods) {
+        expect(
+          TrueNasRpcClient.kReadOnlyAllowedMethods.contains(m),
+          isTrue,
+          reason: 'v1.0.0 read-only RPC "$m" must be in kReadOnlyAllowedMethods',
+        );
+      }
+
+      const v100MutatingMethods = <String>[
+        'vm.create',
+        'vm.update',
+        'vm.delete',
+        'vm.start',
+        'vm.stop',
+        'vm.restart',
+        'vm.poweroff',
+        'vm.clone',
+        'vm.random_mac',
+        'vm.device.create',
+        'vm.device.update',
+        'vm.device.delete',
+        'interface.create',
+        'interface.update',
+        'interface.delete',
+        'interface.commit',
+        'interface.checkin',
+        'interface.rollback',
+        'network.configuration.update',
+        'staticroute.create',
+        'staticroute.update',
+        'staticroute.delete',
+        'cronjob.create',
+        'cronjob.update',
+        'cronjob.delete',
+        'cronjob.run',
+        'initshutdownscript.create',
+        'initshutdownscript.update',
+        'initshutdownscript.delete',
+        'boot.environment.activate',
+        'boot.environment.clone',
+        'boot.environment.destroy',
+        'boot.environment.keep',
+        'boot.scrub',
+        'config.upload',
+      ];
+      expect(v100MutatingMethods.length, 35);
+      for (final m in v100MutatingMethods) {
+        expect(
+          TrueNasRpcClient.kReadOnlyAllowedMethods.contains(m),
+          isFalse,
+          reason: 'v1.0.0 write/power/commit/restore RPC "$m" must NEVER be in kReadOnlyAllowedMethods!',
+        );
+      }
+
+      // Red Line 1: vm.delete plan defaults zvols=false
+      final rpc = TrueNasRpcClient();
+      final vault = InMemorySecureVaultService();
+      final nasRepo = NasRepository(
+        rpcClient: rpc,
+        vaultService: vault,
+        endpointResolver: EndpointResolver(),
+      );
+      final virtRepo = VirtualizationRepository(
+        rpcClient: rpc,
+        nasRepository: nasRepo,
+      );
+      final netAutoRepo = NetworkAndAutomationRepository(
+        rpcClient: rpc,
+        nasRepository: nasRepo,
+      );
+      addTearDown(() async {
+        await rpc.dispose();
+      });
+
+      final deletePlan = virtRepo.planDeleteVm(
+        vm: const VirtualMachineDto(id: 7, name: 'TestVM'),
+        isZh: false,
+      );
+      final deleteParams = deletePlan.steps.first.rpcParamsPreview;
+      expect((deleteParams[1] as Map)['zvols'], isFalse);
+
+      // Red Line 2: boot.environment.destroy refuses active, activated, or kept boot envs
+      const activeEnv = BootEnvironmentDto(
+        id: '25.10.7',
+        realname: '25.10.7',
+        active: true,
+      );
+      const nextBootEnv = BootEnvironmentDto(
+        id: '25.10.8',
+        realname: '25.10.8',
+        activated: true,
+      );
+      const keptEnv = BootEnvironmentDto(
+        id: '25.10.6',
+        realname: '25.10.6',
+        keep: true,
+      );
+      expect(activeEnv.canSafelyDelete, isFalse);
+      expect(nextBootEnv.canSafelyDelete, isFalse);
+      expect(keptEnv.canSafelyDelete, isFalse);
+
+      await expectLater(
+        () => netAutoRepo.destroyBootEnv(activeEnv),
+        throwsA(isA<StateError>()),
+      );
+      await expectLater(
+        () => netAutoRepo.destroyBootEnv(keptEnv),
+        throwsA(isA<StateError>()),
+      );
+
+      // Red Line 3: config.upload refuses read-only session
+      final server = EmbeddedDemoTrueNasServer();
+      await server.start();
+      addTearDown(() async {
+        await nasRepo.disconnect();
+        await server.stop();
+      });
+      await nasRepo.connect(
+        profile: NasServerProfile(
+          id: 'gate17-ro',
+          name: 'Gate17 RO',
+          lanHost: '127.0.0.1',
+          lanPort: server.port,
+          useTls: false,
+          isDemo: true,
+        ),
+        apiKey: '1-demo-pooldeck-key',
+        readOnlyMode: true,
+      );
+      await expectLater(
+        () => nasRepo.uploadOfficialConfigBackup(
+          bytes: Uint8List.fromList([1, 2, 3, 4]),
+          filename: 'backup.tar',
+        ),
+        throwsA(isA<ReadOnlySessionException>()),
+      );
     });
   });
 }

@@ -14,27 +14,42 @@ import 'package:pooldeck/ui/core/widgets/official_catalog_install_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/virtualization_view_model.dart';
+import 'package:pooldeck/ui/virtualization/virtual_machines_view.dart';
 import 'package:provider/provider.dart';
 
-/// Top-level 3-segment tabs for the v0.6 Light-Asset App Center.
+/// Top-level 4-segment tabs for the App Center & Virtualization Console.
 enum AppCenterTab {
   installed,
   scenarios,
   marketplace,
+  vms;
+
+  static AppCenterTab? parse(String? raw) {
+    return switch (raw?.trim().toLowerCase()) {
+      'installed' || 'apps' => AppCenterTab.installed,
+      'scenarios' || 'curated' => AppCenterTab.scenarios,
+      'marketplace' || 'catalog' => AppCenterTab.marketplace,
+      'vms' || 'vm' || 'virtualization' => AppCenterTab.vms,
+      _ => null,
+    };
+  }
 }
 
-/// Unified responsive 3-segment App Center shared by Desktop & Mobile shells.
+/// Unified responsive 4-segment App Center shared by Desktop & Mobile shells.
 ///
-/// Smart landing rule:
+/// Smart landing rule (when [initialTab] is omitted):
 /// - 0 installed apps -> defaults to [AppCenterTab.scenarios] (精选场景)
 /// - >=1 installed apps -> defaults to [AppCenterTab.installed] (我的应用)
 class AppCenterHub extends StatefulWidget {
   const AppCenterHub({
     super.key,
     required this.isCompactMobile,
+    this.initialTab,
   });
 
   final bool isCompactMobile;
+  final String? initialTab;
 
   @override
   State<AppCenterHub> createState() => _AppCenterHubState();
@@ -55,11 +70,28 @@ class _AppCenterHubState extends State<AppCenterHub> {
   @override
   void initState() {
     super.initState();
-    final installed =
-        context.read<DashboardViewModel>().snapshot?.installedApps ?? const [];
-    _activeTab =
-        installed.isEmpty ? AppCenterTab.scenarios : AppCenterTab.installed;
+    final parsed = AppCenterTab.parse(widget.initialTab);
+    if (parsed != null) {
+      _activeTab = parsed;
+      _userChoseTab = true;
+    } else {
+      final installed =
+          context.read<DashboardViewModel>().snapshot?.installedApps ?? const [];
+      _activeTab =
+          installed.isEmpty ? AppCenterTab.scenarios : AppCenterTab.installed;
+    }
     CuratedAppsUseCase.ensureExternalScenariosLoaded();
+  }
+
+  @override
+  void didUpdateWidget(covariant AppCenterHub oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialTab != oldWidget.initialTab) {
+      final parsed = AppCenterTab.parse(widget.initialTab);
+      if (parsed != null && parsed != _activeTab) {
+        _selectTab(parsed);
+      }
+    }
   }
 
   @override
@@ -137,6 +169,8 @@ class _AppCenterHubState extends State<AppCenterHub> {
     final l10n = AppLocalizations.of(context);
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.watch<DashboardViewModel>();
+    final hasVirtVm =
+        Provider.of<VirtualizationViewModel?>(context, listen: false) != null;
     final snap = vm.snapshot;
     final docker = snap?.dockerStatus;
     final dockerReady = docker?.isConfigured ?? false;
@@ -146,6 +180,9 @@ class _AppCenterHubState extends State<AppCenterHub> {
     // honor the smart default rule (0 installed -> scenarios; >=1 -> installed).
     if (!_userChoseTab && installedApps.isEmpty && _activeTab == AppCenterTab.installed) {
       _activeTab = AppCenterTab.scenarios;
+    }
+    if (!hasVirtVm && _activeTab == AppCenterTab.vms) {
+      _activeTab = AppCenterTab.installed;
     }
 
     final headerPad = widget.isCompactMobile
@@ -158,7 +195,7 @@ class _AppCenterHubState extends State<AppCenterHub> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Sticky 3-segment App Center Navigation + Quick Tools Bar
+        // Sticky 4-segment App Center & VM Navigation + Quick Tools Bar
         Padding(
           padding: headerPad,
           child: Wrap(
@@ -167,41 +204,68 @@ class _AppCenterHubState extends State<AppCenterHub> {
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              SegmentedButton<AppCenterTab>(
-                key: const Key('app_center_segmented_tabs'),
-                showSelectedIcon: false,
-                segments: [
-                  ButtonSegment<AppCenterTab>(
-                    value: AppCenterTab.installed,
-                    label: Text(
-                      isZh
-                          ? '我的应用 (${installedApps.length})'
-                          : 'My Apps (${installedApps.length})',
-                      key: const Key('app_center_tab_installed'),
-                      overflow: TextOverflow.ellipsis,
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SegmentedButton<AppCenterTab>(
+                  key: const Key('app_center_segmented_tabs'),
+                  showSelectedIcon: false,
+                  style: widget.isCompactMobile
+                      ? ButtonStyle(
+                          visualDensity: VisualDensity.compact,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          padding: WidgetStateProperty.all(
+                            const EdgeInsets.symmetric(horizontal: 10),
+                          ),
+                        )
+                      : null,
+                  segments: [
+                    ButtonSegment<AppCenterTab>(
+                      value: AppCenterTab.installed,
+                      label: Text(
+                        isZh
+                            ? '我的应用 (${installedApps.length})'
+                            : (widget.isCompactMobile
+                                ? 'Apps (${installedApps.length})'
+                                : 'My Apps (${installedApps.length})'),
+                        key: const Key('app_center_tab_installed'),
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                  ),
-                  ButtonSegment<AppCenterTab>(
-                    value: AppCenterTab.scenarios,
-                    label: Text(
-                      isZh ? '精选场景' : 'Curated',
-                      key: const Key('app_center_tab_scenarios'),
-                      overflow: TextOverflow.ellipsis,
+                    ButtonSegment<AppCenterTab>(
+                      value: AppCenterTab.scenarios,
+                      label: Text(
+                        isZh ? '精选场景' : 'Curated',
+                        key: const Key('app_center_tab_scenarios'),
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                  ),
-                  ButtonSegment<AppCenterTab>(
-                    value: AppCenterTab.marketplace,
-                    label: Text(
-                      isZh ? '应用市场' : 'Marketplace',
-                      key: const Key('app_center_tab_marketplace'),
-                      overflow: TextOverflow.ellipsis,
+                    ButtonSegment<AppCenterTab>(
+                      value: AppCenterTab.marketplace,
+                      label: Text(
+                        isZh
+                            ? '应用市场'
+                            : (widget.isCompactMobile ? 'Market' : 'Marketplace'),
+                        key: const Key('app_center_tab_marketplace'),
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                  ),
-                ],
-                selected: {_activeTab},
-                onSelectionChanged: (sel) => _selectTab(sel.first),
+                    if (hasVirtVm)
+                      ButtonSegment<AppCenterTab>(
+                        value: AppCenterTab.vms,
+                        label: Text(
+                          widget.isCompactMobile && !isZh
+                              ? 'VMs'
+                              : l10n.appsTabVms,
+                          key: const Key('app_center_tab_vms'),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  selected: {_activeTab},
+                  onSelectionChanged: (sel) => _selectTab(sel.first),
+                ),
               ),
-              if (dockerReady)
+              if (dockerReady && _activeTab != AppCenterTab.vms)
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
@@ -250,29 +314,32 @@ class _AppCenterHubState extends State<AppCenterHub> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      // 0. Post-Install Connection & Credentials Card (scoped off Marketplace)
-                      if (_activeTab != AppCenterTab.marketplace)
+                      // 0. Post-Install Connection & Credentials Card (scoped off Marketplace & VMs)
+                      if (_activeTab != AppCenterTab.marketplace &&
+                          _activeTab != AppCenterTab.vms)
                         const AppInstallSuccessBanner(),
 
-                      // 1. Docker Engine Status or 1-Click Setup Banner
-                      if (!dockerReady) ...[
-                        const AppsPoolSetupBanner(),
-                        const SizedBox(height: 14),
-                      ] else ...[
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: Chip(
-                            avatar: Icon(
-                              Icons.check_circle_rounded,
-                              size: 16,
-                              color: context.semanticColors.healthy,
-                            ),
-                            label: Text(
-                              l10n.appsEngineRunningBadge(docker?.pool ?? ''),
+                      // 1. Docker Engine Status or 1-Click Setup Banner (not needed on KVM VMs tab)
+                      if (_activeTab != AppCenterTab.vms) ...[
+                        if (!dockerReady) ...[
+                          const AppsPoolSetupBanner(),
+                          const SizedBox(height: 14),
+                        ] else ...[
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Chip(
+                              avatar: Icon(
+                                Icons.check_circle_rounded,
+                                size: 16,
+                                color: context.semanticColors.healthy,
+                              ),
+                              label: Text(
+                                l10n.appsEngineRunningBadge(docker?.pool ?? ''),
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 14),
+                          const SizedBox(height: 14),
+                        ],
                       ],
                     ],
                   ),
@@ -300,7 +367,9 @@ class _AppCenterHubState extends State<AppCenterHub> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (_activeTab == AppCenterTab.installed)
+                        if (_activeTab == AppCenterTab.vms && hasVirtVm)
+                          const VirtualMachinesView()
+                        else if (_activeTab == AppCenterTab.installed)
                           _buildInstalledTab(
                             context,
                             l10n: l10n,

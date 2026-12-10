@@ -12,6 +12,7 @@ import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
+import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
@@ -435,6 +436,173 @@ class _ConfigVaultPageState extends State<ConfigVaultPage> {
     }
   }
 
+  Future<void> _restoreFromSavedBackup(
+    DashboardViewModel vm,
+    OfficialConfigBackupRecord record,
+  ) async {
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final profile = vm.repository.activeProfile;
+    final hostname = vm.snapshot?.systemInfo.hostname ?? 'truenas';
+    if (profile == null) return;
+    try {
+      final rawBytes = await vm.repository.configVaultService
+          .readOfficialBackupBytes(
+        serverId: profile.id,
+        backupId: record.id,
+      );
+      if (!mounted) return;
+      final uploadName = record.filename.endsWith('.pdenc')
+          ? record.filename.substring(0, record.filename.length - 6)
+          : record.filename;
+      final bytes = Uint8List.fromList(rawBytes);
+      final plan = vm.repository.planUploadOfficialConfigBackup(
+        filename: uploadName,
+        byteLength: bytes.length,
+        hostname: hostname,
+        isZh: isZh,
+      );
+      final ok = await confirmAndRunOpsAction(
+        context,
+        plan: plan,
+        confirmationTextTarget: hostname,
+        action: () => vm.repository.uploadOfficialConfigBackup(
+          bytes: bytes,
+          filename: uploadName,
+        ),
+        successMessage: isZh
+            ? '配置归档「$uploadName」已上传至 TrueNAS，系统将按官方流程重启生效'
+            : 'Uploaded "$uploadName" to TrueNAS; system will reboot to apply config',
+      );
+      if (ok && mounted) {
+        setState(() {
+          _error = null;
+          _statusBanner = isZh
+              ? '已通过官方 config.upload 提交恢复「$uploadName」，TrueNAS 正在重启应用配置。'
+              : 'Submitted official config.upload restore for "$uploadName"; TrueNAS is rebooting.';
+        });
+        _scrollToBannerIfNeeded();
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = e.toString());
+        _scrollToBannerIfNeeded();
+      }
+    }
+  }
+
+  Future<void> _restoreFromLocalFile(DashboardViewModel vm) async {
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final hostname = vm.snapshot?.systemInfo.hostname ?? 'truenas';
+    const maxBytes = 50 * 1024 * 1024;
+    String? uploadName;
+    Uint8List? uploadBytes;
+
+    if (Platform.isAndroid) {
+      try {
+        final picked = await AndroidPlatformSecurityBridge.pickFileBytesWithSaf(
+          maxBytes: maxBytes,
+        );
+        if (picked == null || !mounted) return;
+        uploadName = picked.name;
+        uploadBytes = picked.bytes;
+      } catch (e) {
+        if (mounted) {
+          setState(() => _error = e.toString());
+          _scrollToBannerIfNeeded();
+        }
+        return;
+      }
+    } else {
+      final pathCtrl = TextEditingController();
+      final localPath = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(
+            isZh
+                ? '从本地文件恢复 TrueNAS 配置 (.tar / .db)'
+                : 'Restore TrueNAS Config from File (.tar / .db)',
+          ),
+          content: TextField(
+            key: const Key('config_restore_local_path_input'),
+            controller: pathCtrl,
+            decoration: InputDecoration(
+              labelText: isZh ? '本地配置备份路径' : 'Local Config Archive Path',
+              hintText: '/path/to/freenas-v1.db or truenas-config.tar',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(isZh ? '取消' : 'Cancel'),
+            ),
+            FilledButton(
+              key: const Key('config_restore_local_next_btn'),
+              onPressed: () => Navigator.of(ctx).pop(pathCtrl.text.trim()),
+              child: Text(isZh ? '下一步' : 'Continue'),
+            ),
+          ],
+        ),
+      );
+      pathCtrl.dispose();
+      if (localPath == null || localPath.isEmpty || !mounted) return;
+      final file = File(localPath);
+      if (!await file.exists()) {
+        if (mounted) {
+          setState(() {
+            _error = isZh
+                ? '找不到指定的本地配置备份文件：$localPath'
+                : 'Config backup file not found: $localPath';
+          });
+          _scrollToBannerIfNeeded();
+        }
+        return;
+      }
+      final len = await file.length();
+      if (len > maxBytes) {
+        if (mounted) {
+          setState(() {
+            _error = isZh
+                ? '配置文件超过 50 MB 上限。'
+                : 'Config archive exceeds 50 MB limit.';
+          });
+          _scrollToBannerIfNeeded();
+        }
+        return;
+      }
+      uploadBytes = await file.readAsBytes();
+      uploadName = file.uri.pathSegments.where((s) => s.isNotEmpty).last;
+    }
+
+    if (!mounted) return;
+    final plan = vm.repository.planUploadOfficialConfigBackup(
+      filename: uploadName,
+      byteLength: uploadBytes.length,
+      hostname: hostname,
+      isZh: isZh,
+    );
+    final ok = await confirmAndRunOpsAction(
+      context,
+      plan: plan,
+      confirmationTextTarget: hostname,
+      action: () => vm.repository.uploadOfficialConfigBackup(
+        bytes: uploadBytes!,
+        filename: uploadName!,
+      ),
+      successMessage: isZh
+          ? '配置归档「$uploadName」已上传至 TrueNAS，系统将自动重启生效'
+          : 'Uploaded "$uploadName" to TrueNAS; system will reboot to apply',
+    );
+    if (ok && mounted) {
+      setState(() {
+        _error = null;
+        _statusBanner = isZh
+            ? '已通过官方 config.upload 提交恢复「$uploadName」，TrueNAS 正在重启应用配置。'
+            : 'Submitted official config.upload restore for "$uploadName"; TrueNAS is rebooting.';
+      });
+      _scrollToBannerIfNeeded();
+    }
+  }
+
   Future<void> _deleteBackupDialog(
     DashboardViewModel vm,
     OfficialConfigBackupRecord record,
@@ -624,6 +792,22 @@ class _ConfigVaultPageState extends State<ConfigVaultPage> {
           tooltip: isZh ? '编辑备注' : 'Edit note',
           icon: const Icon(Icons.edit_note_rounded, size: 18),
           onPressed: () => _editBackupNoteDialog(vm, b),
+        ),
+        IconButton(
+          key: Key('config_restore_backup_${b.id}'),
+          tooltip: isZh
+              ? '恢复到此备份 (config.upload)'
+              : 'Restore this backup (config.upload)',
+          icon: Icon(
+            Icons.settings_backup_restore_rounded,
+            size: 18,
+            color: vm.canDownloadOfficialConfigBackup
+                ? colors.attention
+                : null,
+          ),
+          onPressed: vm.canDownloadOfficialConfigBackup
+              ? () => _restoreFromSavedBackup(vm, b)
+              : null,
         ),
         IconButton(
           key: Key('config_export_backup_${b.id}'),
@@ -924,24 +1108,47 @@ class _ConfigVaultPageState extends State<ConfigVaultPage> {
                   const SizedBox(height: 10),
                 ],
                 const SizedBox(height: 4),
-                FilledButton.icon(
-                  key: const Key('config_download_backup_btn'),
-                  onPressed: (_downloading ||
-                          snap == null ||
-                          !vm.canDownloadOfficialConfigBackup ||
-                          (_includeSecrets &&
-                              vm.repository.vaultService
-                                  .isUsingVolatileFallback))
-                      ? null
-                      : () => _downloadOfficialBackup(vm),
-                  icon: _downloading
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.download_rounded, size: 18),
-                  label: Text(l10n.configVaultDownloadAction),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton.icon(
+                      key: const Key('config_download_backup_btn'),
+                      onPressed: (_downloading ||
+                              snap == null ||
+                              !vm.canDownloadOfficialConfigBackup ||
+                              (_includeSecrets &&
+                                  vm.repository.vaultService
+                                      .isUsingVolatileFallback))
+                          ? null
+                          : () => _downloadOfficialBackup(vm),
+                      icon: _downloading
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.download_rounded, size: 18),
+                      label: Text(l10n.configVaultDownloadAction),
+                    ),
+                    OutlinedButton.icon(
+                      key: const Key('config_restore_from_file_btn'),
+                      onPressed: (_downloading ||
+                              snap == null ||
+                              !vm.canDownloadOfficialConfigBackup)
+                          ? null
+                          : () => _restoreFromLocalFile(vm),
+                      icon: const Icon(
+                        Icons.settings_backup_restore_rounded,
+                        size: 18,
+                      ),
+                      label: Text(
+                        Localizations.localeOf(context).languageCode == 'zh'
+                            ? '从本地文件恢复配置 (.db / .tar)'
+                            : 'Restore from Local File (.db / .tar)',
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 14),
                 Text(

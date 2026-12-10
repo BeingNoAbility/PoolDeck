@@ -2107,6 +2107,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Users & Groups'**
   String get spacesTabAccounts;
+
+  /// No description provided for @appsTabVms.
+  ///
+  /// In en, this message translates to:
+  /// **'Virtual Machines'**
+  String get appsTabVms;
+
+  /// No description provided for @opsTabNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'Network'**
+  String get opsTabNetwork;
+
+  /// No description provided for @opsTabAutomation.
+  ///
+  /// In en, this message translates to:
+  /// **'Automation & Boot'**
+  String get opsTabAutomation;
 }
 
 class _AppLocalizationsDelegate

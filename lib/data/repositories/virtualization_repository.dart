@@ -1,0 +1,441 @@
+import 'package:pooldeck/data/models/virtualization_dtos.dart';
+import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
+import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
+import 'package:pooldeck/domain/models/execution_plan.dart';
+
+/// Dedicated modular repository for v1.0.0 Virtualization Console:
+/// - KVM Virtual Machines & Devices (`vm.*`, `vm.device.*`)
+/// - Experimental TrueNAS 25.10 Incus Instances read-only preview (`virt.instance.query`)
+class VirtualizationRepository {
+  VirtualizationRepository({
+    required this.rpcClient,
+    required this.nasRepository,
+  });
+
+  final TrueNasRpcClient rpcClient;
+  final NasRepository nasRepository;
+
+  bool get isReadOnlySession => nasRepository.isReadOnlySession;
+  bool get isConnected => nasRepository.isConnected;
+
+  void _requireWritable(String action) {
+    if (isReadOnlySession) {
+      throw ReadOnlySessionException(action);
+    }
+  }
+
+  Future<dynamic> _callPossiblyAsyncJob(
+    String method,
+    List<dynamic> params,
+  ) async {
+    final raw = await rpcClient.call(method, params);
+    if (raw is num) {
+      final jobId = raw.toInt();
+      for (var i = 0; i < 120; i++) {
+        final jobs = await rpcClient.call('core.get_jobs', [
+          [
+            ['id', '=', jobId],
+          ],
+        ]);
+        if (jobs is List && jobs.isNotEmpty && jobs.first is Map) {
+          final progress = TrueNasJobProgress.fromJson(
+            Map<String, dynamic>.from(jobs.first as Map),
+          );
+          if (progress.isSuccess) return progress.result;
+          if (progress.isFailed) {
+            throw TrueNasConnectionException(
+              progress.error ?? 'Job $method (#$jobId) ${progress.state}',
+            );
+          }
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+      throw TrueNasConnectionException('Job $method (#$jobId) timed out.');
+    }
+    return raw;
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 1. Queries & Capabilities (Read-Only)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  Future<List<VirtualMachineDto>> fetchVms() async {
+    final raw = await rpcClient.call('vm.query');
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((e) => VirtualMachineDto.fromJson(Map<String, dynamic>.from(e)))
+        .toList(growable: false);
+  }
+
+  Future<List<VmDeviceDto>> fetchVmDevices(int vmId) async {
+    final raw = await rpcClient.call('vm.device.query', [
+      [
+        ['vm', '=', vmId],
+      ],
+    ]);
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((e) => VmDeviceDto.fromJson(Map<String, dynamic>.from(e)))
+        .toList(growable: false);
+  }
+
+  Future<VmHostCapabilitiesDto> fetchHostCapabilities() async {
+    Future<T> safeCall<T>(String method, T fallback, T Function(dynamic) parse) async {
+      try {
+        final raw = await rpcClient.call(method);
+        return parse(raw);
+      } catch (_) {
+        return fallback;
+      }
+    }
+
+    final results = await Future.wait<dynamic>([
+      safeCall<bool>('vm.supports_virtualization', true, (r) => r == true),
+      safeCall<int>('vm.get_available_memory', 0, (r) => (r as num?)?.toInt() ?? 0),
+      safeCall<int>('vm.maximum_supported_vcpus', 16, (r) => (r as num?)?.toInt() ?? 16),
+      safeCall<Map<String, String>>(
+        'vm.bootloader_options',
+        const {'UEFI': 'UEFI', 'UEFI_CSM': 'UEFI-CSM'},
+        (r) => r is Map ? r.map((k, v) => MapEntry(k.toString(), v.toString())) : const {'UEFI': 'UEFI'},
+      ),
+      safeCall<Map<String, String>>(
+        'vm.device.disk_choices',
+        const {},
+        (r) => r is Map ? r.map((k, v) => MapEntry(k.toString(), v.toString())) : const {},
+      ),
+      safeCall<Map<String, String>>(
+        'vm.device.nic_attach_choices',
+        const {},
+        (r) => r is Map ? r.map((k, v) => MapEntry(k.toString(), v.toString())) : const {},
+      ),
+    ]);
+
+    return VmHostCapabilitiesDto(
+      supportsVirtualization: results[0] as bool,
+      availableMemoryBytes: results[1] as int,
+      maxSupportedVcpus: results[2] as int,
+      bootloaders: results[3] as Map<String, String>,
+      diskChoices: results[4] as Map<String, String>,
+      nicAttachChoices: results[5] as Map<String, String>,
+    );
+  }
+
+  /// Resolves the live noVNC / SPICE web console URL via `vm.get_display_web_uri`.
+  Future<String?> fetchDisplayWebUri(int vmId, {String host = ''}) async {
+    try {
+      final raw = await rpcClient.call(
+        'vm.get_display_web_uri',
+        [
+          vmId,
+          host.isNotEmpty ? host : (nasRepository.activeEndpoint?.wsUri.host ?? '127.0.0.1'),
+          const <String, dynamic>{},
+        ],
+      );
+      if (raw is Map) {
+        for (final v in raw.values) {
+          if (v is Map && v['uri'] != null && v['uri'].toString().isNotEmpty) {
+            return v['uri'].toString();
+          }
+          if (v is String && v.startsWith('http')) {
+            return v;
+          }
+        }
+      }
+      if (raw is String && raw.startsWith('http')) return raw;
+    } catch (_) {}
+    return null;
+  }
+
+  /// Strictly read-only observation of TrueNAS 25.10 experimental Incus Instances.
+  Future<List<VirtInstanceReadOnlyDto>> fetchExperimentalIncusInstances() async {
+    try {
+      final raw = await rpcClient.call('virt.instance.query');
+      if (raw is! List) return const [];
+      return raw
+          .whereType<Map>()
+          .map((e) => VirtInstanceReadOnlyDto.fromJson(Map<String, dynamic>.from(e)))
+          .toList(growable: false);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<String> generateRandomMac() async {
+    _requireWritable('vm.random_mac');
+    final raw = await rpcClient.call('vm.random_mac');
+    return raw?.toString() ?? '00:a0:98:11:22:33';
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 2. VM Power & Lifecycle (`vm.*`)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  ExecutionPlan planPowerAction({
+    required VirtualMachineDto vm,
+    required String action, // start, stop, restart, poweroff
+    bool force = false,
+    required bool isZh,
+  }) {
+    final isPowerOff = action == 'poweroff' || (action == 'stop' && force);
+    final label = switch (action) {
+      'start' => isZh ? '启动虚拟机' : 'Start VM',
+      'stop' => isZh ? '优雅关机 (ACPI)' : 'Graceful Shutdown (ACPI)',
+      'restart' => isZh ? '重启虚拟机' : 'Restart VM',
+      'poweroff' => isZh ? '强行断电 (Power Off)' : 'Force Power Off',
+      _ => action,
+    };
+    final params = action == 'stop'
+        ? <dynamic>[
+            vm.id,
+            {'force': force, 'force_after_timeout': false},
+          ]
+        : <dynamic>[vm.id];
+
+    return ExecutionPlan(
+      title: '$label「${vm.name}」',
+      summary: isZh
+          ? (isPowerOff
+              ? '强行切断虚拟机电源，相当于直接拔插头，可能导致客户机内未落盘数据损坏。'
+              : '向虚拟机「${vm.name}」发送 $label 指令。')
+          : (isPowerOff
+              ? 'Immediately cuts power to "${vm.name}" — unsaved guest data may be lost.'
+              : 'Sends $label command to "${vm.name}".'),
+      warnings: [
+        if (isPowerOff)
+          isZh
+              ? '高危：优先建议使用「优雅关机 (ACPI)」，仅在系统卡死无响应时使用强行断电。'
+              : 'Warning: Prefer Graceful Shutdown (ACPI); use Force Power Off only when the guest is hung.',
+      ],
+      steps: [
+        ExecutionStep(
+          plainTitle: '$label #${vm.id}',
+          rpcMethod: 'vm.$action',
+          rpcParamsPreview: params,
+          isDestructive: isPowerOff,
+        ),
+      ],
+    );
+  }
+
+  Future<void> executePowerAction({
+    required int vmId,
+    required String action,
+    bool force = false,
+  }) async {
+    final method = 'vm.$action';
+    _requireWritable(method);
+    if (action == 'stop') {
+      await _callPossiblyAsyncJob(method, [
+        vmId,
+        {'force': force, 'force_after_timeout': false},
+      ]);
+    } else {
+      await _callPossiblyAsyncJob(method, [vmId]);
+    }
+  }
+
+  ExecutionPlan planSaveVm({
+    int? vmId,
+    required Map<String, dynamic> payload,
+    List<Map<String, dynamic>> initialDevices = const [],
+    required bool isZh,
+  }) {
+    final isEdit = vmId != null;
+    final name = payload['name']?.toString() ?? 'VM';
+    return ExecutionPlan(
+      title: isZh
+          ? (isEdit ? '更新虚拟机「$name」配置' : '创建虚拟机「$name」')
+          : (isEdit ? 'Update VM "$name"' : 'Create VM "$name"'),
+      summary: isZh
+          ? (isEdit
+              ? '更新虚拟机 CPU、内存、引导模式与开机自启设置（部分硬件更改需重启生效）。'
+              : '创建 KVM 虚拟机「$name」${initialDevices.isNotEmpty ? " 并附加 ${initialDevices.length} 个虚拟设备" : ""}。')
+          : (isEdit
+              ? 'Updates VM CPU, memory, bootloader, and autostart settings.'
+              : 'Creates KVM VM "$name" with ${initialDevices.length} initial device(s).'),
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh
+              ? (isEdit ? '更新虚拟机 #$vmId' : '创建虚拟机「$name」')
+              : (isEdit ? 'Update VM #$vmId' : 'Create VM "$name"'),
+          rpcMethod: isEdit ? 'vm.update' : 'vm.create',
+          rpcParamsPreview: isEdit ? [vmId, payload] : [payload],
+        ),
+        for (final dev in initialDevices)
+          ExecutionStep(
+            plainTitle: isZh
+                ? '挂载虚拟设备 (${dev['dtype']})'
+                : 'Attach virtual device (${dev['dtype']})',
+            rpcMethod: 'vm.device.create',
+            rpcParamsPreview: [dev],
+          ),
+      ],
+    );
+  }
+
+  Future<int?> saveVm({
+    int? vmId,
+    required Map<String, dynamic> payload,
+    List<Map<String, dynamic>> initialDevices = const [],
+  }) async {
+    if (vmId != null) {
+      _requireWritable('vm.update');
+      await rpcClient.call('vm.update', [vmId, payload]);
+      return vmId;
+    } else {
+      _requireWritable('vm.create');
+      final created = await rpcClient.call('vm.create', [payload]);
+      final newId = created is Map
+          ? (created['id'] as num?)?.toInt()
+          : (created as num?)?.toInt();
+      if (newId != null) {
+        for (final dev in initialDevices) {
+          _requireWritable('vm.device.create');
+          await rpcClient.call('vm.device.create', [
+            {...dev, 'vm': newId},
+          ]);
+        }
+      }
+      return newId;
+    }
+  }
+
+  ExecutionPlan planCloneVm({
+    required VirtualMachineDto vm,
+    required String newName,
+    required bool isZh,
+  }) {
+    return ExecutionPlan(
+      title: isZh ? '克隆虚拟机「${vm.name}」' : 'Clone VM "${vm.name}"',
+      summary: isZh
+          ? '完整复制虚拟机配置与磁盘快照为新虚拟机「$newName」。'
+          : 'Clones "${vm.name}" into new VM "$newName".',
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '克隆虚拟机 #${vm.id} → $newName' : 'Clone VM #${vm.id} -> $newName',
+          rpcMethod: 'vm.clone',
+          rpcParamsPreview: [vm.id, newName],
+        ),
+      ],
+    );
+  }
+
+  Future<void> cloneVm({required int vmId, required String newName}) async {
+    _requireWritable('vm.clone');
+    await rpcClient.call('vm.clone', [vmId, newName]);
+  }
+
+  ExecutionPlan planDeleteVm({
+    required VirtualMachineDto vm,
+    bool deleteZvols = false,
+    required bool isZh,
+  }) {
+    final opts = {'zvols': deleteZvols, 'force': false};
+    return ExecutionPlan(
+      title: isZh ? '删除虚拟机「${vm.name}」' : 'Delete VM "${vm.name}"',
+      summary: isZh
+          ? (deleteZvols
+              ? '高危：删除虚拟机「${vm.name}」并永久销毁关联的 ZVOL 虚拟磁盘！'
+              : '删除虚拟机定义「${vm.name}」（安全默认：保留底层 ZVOL 虚拟磁盘以防误丢数据）。')
+          : (deleteZvols
+              ? 'DANGER: Deletes "${vm.name}" AND permanently destroys attached ZVOL disks!'
+              : 'Deletes VM definition "${vm.name}" (safe default: attached ZVOL disks are kept).'),
+      warnings: [
+        if (deleteZvols)
+          isZh
+              ? '已勾选 zvols=true：关联的虚拟磁盘数据将被永久摧毁且无法找回！'
+              : 'zvols=true is enabled: all data on attached ZVOL disks will be permanently erased!',
+      ],
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '删除虚拟机 #${vm.id}' : 'Delete VM #${vm.id}',
+          rpcMethod: 'vm.delete',
+          rpcParamsPreview: [vm.id, opts],
+          isDestructive: true,
+        ),
+      ],
+    );
+  }
+
+  Future<void> deleteVm({
+    required int vmId,
+    bool deleteZvols = false,
+  }) async {
+    _requireWritable('vm.delete');
+    await rpcClient.call('vm.delete', [
+      vmId,
+      {'zvols': deleteZvols, 'force': false},
+    ]);
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 3. VM Devices (`vm.device.*`)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  ExecutionPlan planSaveVmDevice({
+    int? deviceId,
+    required Map<String, dynamic> payload,
+    required bool isZh,
+  }) {
+    final isEdit = deviceId != null;
+    final dtype = payload['dtype']?.toString() ?? 'DEVICE';
+    return ExecutionPlan(
+      title: isZh
+          ? (isEdit ? '更新虚拟设备 ($dtype)' : '挂载新虚拟设备 ($dtype)')
+          : (isEdit ? 'Update VM Device ($dtype)' : 'Add VM Device ($dtype)'),
+      summary: isZh
+          ? '配置虚拟机的硬件设备（更改通常在虚拟机下次启动后生效）。'
+          : 'Configures VM virtual hardware (takes effect on next VM boot).',
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh
+              ? (isEdit ? '更新设备 #$deviceId' : '创建 $dtype 设备')
+              : (isEdit ? 'Update device #$deviceId' : 'Create $dtype device'),
+          rpcMethod: isEdit ? 'vm.device.update' : 'vm.device.create',
+          rpcParamsPreview: isEdit ? [deviceId, payload] : [payload],
+        ),
+      ],
+    );
+  }
+
+  Future<void> saveVmDevice({
+    int? deviceId,
+    required Map<String, dynamic> payload,
+  }) async {
+    if (deviceId != null) {
+      _requireWritable('vm.device.update');
+      await rpcClient.call('vm.device.update', [deviceId, payload]);
+    } else {
+      _requireWritable('vm.device.create');
+      await rpcClient.call('vm.device.create', [payload]);
+    }
+  }
+
+  ExecutionPlan planDeleteVmDevice({
+    required VmDeviceDto device,
+    required bool isZh,
+  }) {
+    return ExecutionPlan(
+      title: isZh ? '移除虚拟设备 (${device.dtype})' : 'Remove VM Device (${device.dtype})',
+      summary: isZh
+          ? '从虚拟机解除挂载 ${device.summaryLine()}（不销毁底层 ZVOL 数据）。'
+          : 'Detaches ${device.summaryLine()} from the VM (underlying ZVOL data stays intact).',
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '移除设备 #${device.id}' : 'Delete device #${device.id}',
+          rpcMethod: 'vm.device.delete',
+          rpcParamsPreview: [device.id],
+          isDestructive: true,
+        ),
+      ],
+    );
+  }
+
+  Future<void> deleteVmDevice(int deviceId) async {
+    _requireWritable('vm.device.delete');
+    await rpcClient.call('vm.device.delete', [deviceId]);
+  }
+}

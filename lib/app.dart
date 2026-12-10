@@ -2,8 +2,10 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/repositories/data_protection_repository.dart';
 import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/network_and_automation_repository.dart';
 import 'package:pooldeck/data/repositories/sharing_and_pool_repository.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
+import 'package:pooldeck/data/repositories/virtualization_repository.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
@@ -16,8 +18,10 @@ import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/data_protection_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/virtualization_view_model.dart';
 import 'package:provider/provider.dart';
 
 class PoolDeckApp extends StatefulWidget {
@@ -52,12 +56,16 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   late final SystemOpsRepository _opsRepository;
   late final DataProtectionRepository _protectionRepository;
   late final SharingAndPoolRepository _sharingAndPoolRepository;
+  late final VirtualizationRepository _virtualizationRepository;
+  late final NetworkAndAutomationRepository _networkAndAutomationRepository;
   late final AppPreferencesViewModel _prefsVm;
   late final ConnectionViewModel _connectionVm;
   late final DashboardViewModel _dashboardVm;
   late final SystemOpsViewModel _opsVm;
   late final DataProtectionViewModel _protectionVm;
   late final SharingAndPoolViewModel _sharingAndPoolVm;
+  late final VirtualizationViewModel _virtualizationVm;
+  late final NetworkAndAutomationViewModel _networkAndAutomationVm;
   late UiFormFactor _activeFormFactor;
   late GoRouter _router;
 
@@ -147,11 +155,15 @@ class _PoolDeckAppState extends State<PoolDeckApp>
       _opsVm.clear();
       _protectionVm.clear();
       _sharingAndPoolVm.clear();
+      _virtualizationVm.clear();
+      _networkAndAutomationVm.clear();
     } else if (nowConnected && nowReadOnly != _wasReadOnly) {
       _dashboardVm.notifySessionChanged();
       _opsVm.clear();
       _protectionVm.clear();
       _sharingAndPoolVm.clear();
+      _virtualizationVm.clear();
+      _networkAndAutomationVm.clear();
     }
     _wasConnected = nowConnected;
     _wasActiveSession = nowActiveSession;
@@ -183,6 +195,14 @@ class _PoolDeckAppState extends State<PoolDeckApp>
       rpcClient: _rpcClient,
       nasRepository: _repository,
     );
+    _virtualizationRepository = VirtualizationRepository(
+      rpcClient: _rpcClient,
+      nasRepository: _repository,
+    );
+    _networkAndAutomationRepository = NetworkAndAutomationRepository(
+      rpcClient: _rpcClient,
+      nasRepository: _repository,
+    );
     _prefsVm = AppPreferencesViewModel(
       vaultService: _vaultService,
       initialLocale: widget.initialLocale,
@@ -202,6 +222,14 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     );
     _sharingAndPoolVm = SharingAndPoolViewModel(
       repository: _sharingAndPoolRepository,
+      dashboardViewModel: _dashboardVm,
+    );
+    _virtualizationVm = VirtualizationViewModel(
+      repository: _virtualizationRepository,
+      dashboardViewModel: _dashboardVm,
+    );
+    _networkAndAutomationVm = NetworkAndAutomationViewModel(
+      repository: _networkAndAutomationRepository,
       dashboardViewModel: _dashboardVm,
     );
     _initBiometricGate();
@@ -276,6 +304,8 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     _router.dispose();
     _protectionVm.dispose();
     _sharingAndPoolVm.dispose();
+    _virtualizationVm.dispose();
+    _networkAndAutomationVm.dispose();
     _opsVm.dispose();
     _dashboardVm.dispose();
     _connectionVm.dispose();
@@ -294,6 +324,8 @@ class _PoolDeckAppState extends State<PoolDeckApp>
         ChangeNotifierProvider.value(value: _opsVm),
         ChangeNotifierProvider.value(value: _protectionVm),
         ChangeNotifierProvider.value(value: _sharingAndPoolVm),
+        ChangeNotifierProvider.value(value: _virtualizationVm),
+        ChangeNotifierProvider.value(value: _networkAndAutomationVm),
       ],
       child: Consumer<AppPreferencesViewModel>(
         builder: (context, prefs, _) {

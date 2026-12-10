@@ -1549,11 +1549,16 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
 }
 
 class DesktopAppsPage extends StatelessWidget {
-  const DesktopAppsPage({super.key});
+  const DesktopAppsPage({super.key, this.initialTab});
+
+  final String? initialTab;
 
   @override
   Widget build(BuildContext context) {
-    return const AppCenterHub(isCompactMobile: false);
+    return AppCenterHub(
+      isCompactMobile: false,
+      initialTab: initialTab,
+    );
   }
 }
 

@@ -376,7 +376,7 @@ class ConfigAuditUseCase {
       keyPrefix: 'vm:',
       prev: previous.vmSummaries,
       curr: current.vmSummaries,
-      nativePath: '/vm',
+      route: '/apps?tab=vms',
     );
     _diffMap(
       diffs: diffs,
@@ -385,7 +385,7 @@ class ConfigAuditUseCase {
       keyPrefix: 'iface:',
       prev: previous.interfaceSummaries,
       curr: current.interfaceSummaries,
-      nativePath: '/network',
+      route: '/system?tab=network',
     );
     _diffMap(
       diffs: diffs,
@@ -394,7 +394,7 @@ class ConfigAuditUseCase {
       keyPrefix: 'cron:',
       prev: previous.cronJobSummaries,
       curr: current.cronJobSummaries,
-      nativePath: '/system/cron',
+      route: '/system?tab=automation',
     );
     _diffMap(
       diffs: diffs,
@@ -403,7 +403,7 @@ class ConfigAuditUseCase {
       keyPrefix: 'init:',
       prev: previous.initScriptSummaries,
       curr: current.initScriptSummaries,
-      nativePath: '/system/initshutdown',
+      route: '/system?tab=automation',
     );
     _diffMap(
       diffs: diffs,
@@ -983,7 +983,7 @@ class ConfigAuditUseCase {
               : (isChinese
                   ? '全部 ${current.vmSummaries.length} 台虚拟机状态正常'
                   : 'All ${current.vmSummaries.length} VMs normal'),
-          nativeWebUiPath: '/vm',
+          recommendedRoute: '/apps?tab=vms',
         ),
       );
     }
@@ -1013,7 +1013,7 @@ class ConfigAuditUseCase {
               : (isChinese
                   ? '活动物理网卡均处于正常高速协商状态'
                   : 'Active physical interfaces negotiating normally'),
-          nativeWebUiPath: '/network',
+          recommendedRoute: '/system?tab=network',
         ),
       );
     }

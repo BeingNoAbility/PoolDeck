@@ -1852,13 +1852,95 @@ class NasRepository {
       );
     }
 
+    await _uploadMultipartToTrueNas(
+      rpcMethod: 'filesystem.put',
+      rpcParams: [targetPath, const <String, dynamic>{}],
+      filename: cleanName,
+      bytes: bytes,
+    );
+  }
+
+  /// Builds a high-risk Dry-Run plan for restoring an official TrueNAS
+  /// configuration archive (`.db` or `.tar`) via `POST /_upload` (`config.upload`).
+  ExecutionPlan planUploadOfficialConfigBackup({
+    required String filename,
+    required int byteLength,
+    required String hostname,
+    required bool isZh,
+  }) {
+    final kb = (byteLength / 1024).toStringAsFixed(1);
+    return ExecutionPlan(
+      title: isZh ? '上传并恢复 TrueNAS 整机配置' : 'Upload & Restore TrueNAS Configuration',
+      summary: isZh
+          ? '将配置归档「$filename」($kb KB) 上传至 TrueNAS「$hostname」并覆盖当前全部系统配置。上传完成后 TrueNAS 将自动重启生效！'
+          : 'Uploads "$filename" ($kb KB) to "$hostname", replacing all TrueNAS system configuration and triggering an automatic reboot.',
+      warnings: [
+        isZh
+            ? '极高危：整机配置恢复会覆盖当前用户、共享、网络、服务与任务配置并立即重启 TrueNAS，请确认备份文件来自匹配版本且已完成二次核对。'
+            : 'CRITICAL: Config restore overwrites users, shares, networking, services, and tasks, then reboots TrueNAS automatically.',
+      ],
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh
+              ? '经 TOFU HTTPS 上传配置归档 ($filename)'
+              : 'Upload config archive ($filename) via TOFU HTTPS',
+          rpcMethod: 'config.upload',
+          rpcParamsPreview: [
+            {'filename': filename, 'size_bytes': byteLength},
+          ],
+          isDestructive: true,
+        ),
+      ],
+    );
+  }
+
+  /// Uploads a TrueNAS configuration archive (`.db` or `.tar`, <= 50 MB) via
+  /// official HTTP `POST /_upload` (`config.upload`) over TOFU-pinned HTTPS.
+  Future<void> uploadOfficialConfigBackup({
+    required Uint8List bytes,
+    required String filename,
+    int maxBytes = 50 * 1024 * 1024,
+  }) async {
+    if (isReadOnlySession) {
+      throw const ReadOnlySessionException('config.upload');
+    }
+    if (bytes.isEmpty) {
+      throw const TrueNasConnectionException('Config archive cannot be empty.');
+    }
+    if (bytes.length > maxBytes) {
+      throw TrueNasConnectionException(
+        'Config archive exceeds the ${(maxBytes / (1024 * 1024)).round()} MB limit.',
+      );
+    }
+    final cleanName = filename.trim().isEmpty ? 'truenas-config.tar' : filename.trim();
+    await _uploadMultipartToTrueNas(
+      rpcMethod: 'config.upload',
+      rpcParams: const <dynamic>[],
+      filename: cleanName,
+      bytes: bytes,
+    );
+  }
+
+  Future<void> _uploadMultipartToTrueNas({
+    required String rpcMethod,
+    required List<dynamic> rpcParams,
+    required String filename,
+    required Uint8List bytes,
+  }) async {
+    final profile = _activeProfile;
+    final endpoint = _activeEndpoint;
+    if (_adapter == null || profile == null || endpoint == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    if (isReadOnlySession) {
+      throw ReadOnlySessionException(rpcMethod);
+    }
+
     var bearerKey = _activeSessionApiKey ?? await vaultService.getApiKey(profile.id);
     if ((bearerKey == null || bearerKey.isEmpty) && profile.isDemo) {
       bearerKey = '1-demo-pooldeck-key';
     }
     if (bearerKey == null || bearerKey.isEmpty) {
-      // Session was unlocked from a Read-Only password login — provision a
-      // device API key cleanly over the authenticated Full Admin WebSocket.
       final created = await rpcClient.call('api_key.create', [
         {
           'name': 'PoolDeck-Upload-${DateTime.now().millisecondsSinceEpoch}',
@@ -1892,10 +1974,10 @@ class NasRepository {
 
     final boundary = '----PoolDeckUpload${DateTime.now().microsecondsSinceEpoch}';
     final metaJson = jsonEncode({
-      'method': 'filesystem.put',
-      'params': [targetPath, const <String, dynamic>{}],
+      'method': rpcMethod,
+      'params': rpcParams,
     });
-    final safeHeaderFile = cleanName.replaceAll('"', '_');
+    final safeHeaderFile = filename.replaceAll('"', '_');
     final bodyBuilder = BytesBuilder(copy: false)
       ..add(utf8.encode('--$boundary\r\n'))
       ..add(utf8.encode('Content-Disposition: form-data; name="data"\r\n\r\n'))
@@ -1965,7 +2047,7 @@ class NasRepository {
         );
       }
       throw TrueNasConnectionException(
-        'TLS handshake failed uploading $cleanName: ${e.message}',
+        'TLS handshake failed uploading $filename: ${e.message}',
         cause: e,
       );
     } finally {

@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/ops/automation_and_boot_view.dart';
+import 'package:pooldeck/ui/ops/network_ops_view.dart';
 import 'package:pooldeck/ui/ops/notifications_ops_view.dart';
 import 'package:pooldeck/ui/ops/security_2fa_ops_view.dart';
 import 'package:pooldeck/ui/ops/services_ops_view.dart';
@@ -9,12 +11,16 @@ import 'package:pooldeck/ui/ops/system_general_and_keys_view.dart';
 enum SystemOpsTab {
   notifications,
   services,
+  network,
+  automation,
   security,
   general;
 
   static SystemOpsTab parse(String? raw) {
     return switch (raw?.trim().toLowerCase()) {
       'services' => SystemOpsTab.services,
+      'network' || 'interfaces' || 'dns' => SystemOpsTab.network,
+      'automation' || 'cron' || 'boot' => SystemOpsTab.automation,
       'security' || '2fa' => SystemOpsTab.security,
       'general' || 'keys' => SystemOpsTab.general,
       _ => SystemOpsTab.notifications,
@@ -22,11 +28,13 @@ enum SystemOpsTab {
   }
 }
 
-/// Unified Desktop System Operations Hub hosting 4 focused TrueNAS OS tabs:
+/// Unified Desktop System Operations Hub hosting 6 focused TrueNAS OS tabs:
 /// 1. Notifications & Alerts (`mail.*` + `alertservice.*` + `alertclasses.*`)
 /// 2. System Services (`service.*` + UPS / SSH / SMB / NFS / FTP configs)
-/// 3. 2FA & Account Security (`auth.twofactor.*` + `user.renew_2fa_secret`)
-/// 4. General Settings, NTP & API Keys (`system.general.*` + `system.ntpserver.*` + `api_key.*`)
+/// 3. Anti-Lockout Network (`interface.*` + `network.configuration.*` + `staticroute.*`)
+/// 4. Automation & Boot Environments (`cronjob.*` + `initshutdownscript.*` + `boot.*`)
+/// 5. 2FA & Account Security (`auth.twofactor.*` + `user.renew_2fa_secret`)
+/// 6. General Settings, NTP & API Keys (`system.general.*` + `system.ntpserver.*` + `api_key.*`)
 class SystemOpsHubPage extends StatefulWidget {
   const SystemOpsHubPage({
     super.key,
@@ -84,6 +92,16 @@ class _SystemOpsHubPageState extends State<SystemOpsHubPage> {
                   label: Text(l10n.opsTabServices),
                 ),
                 ButtonSegment(
+                  value: SystemOpsTab.network,
+                  icon: const Icon(Icons.lan_outlined, size: 17),
+                  label: Text(l10n.opsTabNetwork),
+                ),
+                ButtonSegment(
+                  value: SystemOpsTab.automation,
+                  icon: const Icon(Icons.schedule_rounded, size: 17),
+                  label: Text(l10n.opsTabAutomation),
+                ),
+                ButtonSegment(
                   value: SystemOpsTab.security,
                   icon: const Icon(Icons.verified_user_outlined, size: 17),
                   label: Text(l10n.opsTabSecurity),
@@ -104,6 +122,8 @@ class _SystemOpsHubPageState extends State<SystemOpsHubPage> {
           child: switch (_activeTab) {
             SystemOpsTab.notifications => const NotificationsOpsView(),
             SystemOpsTab.services => const ServicesOpsView(),
+            SystemOpsTab.network => const NetworkOpsView(),
+            SystemOpsTab.automation => const AutomationAndBootView(),
             SystemOpsTab.security => const Security2faOpsView(),
             SystemOpsTab.general => const SystemGeneralAndKeysView(),
           },
@@ -128,6 +148,8 @@ class MobileSingleSystemOpsBody extends StatelessWidget {
     return switch (tab) {
       SystemOpsTab.notifications => l10n.opsTabNotifications,
       SystemOpsTab.services => l10n.opsTabServices,
+      SystemOpsTab.network => l10n.opsTabNetwork,
+      SystemOpsTab.automation => l10n.opsTabAutomation,
       SystemOpsTab.security => l10n.opsTabSecurity,
       SystemOpsTab.general => l10n.opsTabGeneral,
     };
@@ -138,6 +160,8 @@ class MobileSingleSystemOpsBody extends StatelessWidget {
     return switch (tab) {
       SystemOpsTab.notifications => const NotificationsOpsView(),
       SystemOpsTab.services => const ServicesOpsView(),
+      SystemOpsTab.network => const NetworkOpsView(),
+      SystemOpsTab.automation => const AutomationAndBootView(),
       SystemOpsTab.security => const Security2faOpsView(),
       SystemOpsTab.general => const SystemGeneralAndKeysView(),
     };
