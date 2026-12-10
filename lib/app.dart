@@ -1,6 +1,7 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/system_ops_repository.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
@@ -12,6 +13,7 @@ import 'package:pooldeck/ui/router/app_router.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
 
 class PoolDeckApp extends StatefulWidget {
@@ -43,9 +45,11 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   late final TrueNasRpcClient _rpcClient;
   late final SecureVaultService _vaultService;
   late final NasRepository _repository;
+  late final SystemOpsRepository _opsRepository;
   late final AppPreferencesViewModel _prefsVm;
   late final ConnectionViewModel _connectionVm;
   late final DashboardViewModel _dashboardVm;
+  late final SystemOpsViewModel _opsVm;
   late UiFormFactor _activeFormFactor;
   late GoRouter _router;
 
@@ -130,10 +134,12 @@ class _PoolDeckAppState extends State<PoolDeckApp>
         _dashboardVm.refresh();
       }
     } else if (!nowActiveSession && _wasActiveSession) {
-      // Explicit logout / return to onboarding: clear cached dashboard state.
+      // Explicit logout / return to onboarding: clear cached dashboard & ops state.
       _dashboardVm.clear();
+      _opsVm.clear();
     } else if (nowConnected && nowReadOnly != _wasReadOnly) {
       _dashboardVm.notifySessionChanged();
+      _opsVm.clear();
     }
     _wasConnected = nowConnected;
     _wasActiveSession = nowActiveSession;
@@ -153,6 +159,10 @@ class _PoolDeckAppState extends State<PoolDeckApp>
       endpointResolver: EndpointResolver(),
       configVaultService: widget.configVaultServiceOverride,
     );
+    _opsRepository = SystemOpsRepository(
+      rpcClient: _rpcClient,
+      nasRepository: _repository,
+    );
     _prefsVm = AppPreferencesViewModel(
       vaultService: _vaultService,
       initialLocale: widget.initialLocale,
@@ -161,6 +171,10 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     _dashboardVm = DashboardViewModel(
       repository: _repository,
       initialRefreshPreset: _prefsVm.refreshPreset,
+    );
+    _opsVm = SystemOpsViewModel(
+      repository: _opsRepository,
+      dashboardViewModel: _dashboardVm,
     );
     _initBiometricGate();
     _connectionVm = ConnectionViewModel(
@@ -182,9 +196,14 @@ class _PoolDeckAppState extends State<PoolDeckApp>
       if (current == '/storage') return '/overview';
       if (current == '/settings') return '/device';
       if (current == '/config-vault') return '/device/config-vault';
+      if (current == '/system') return '/device/ops/notifications';
     } else {
       if (current == '/device') return '/settings';
       if (current == '/device/config-vault') return '/config-vault';
+      if (current.startsWith('/device/ops/')) {
+        final tab = current.substring('/device/ops/'.length);
+        return '/system?tab=$tab';
+      }
     }
     return current;
   }
@@ -219,6 +238,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     _prefsVm.removeListener(_onPrefsChanged);
     _connectionVm.removeListener(_onConnectionChanged);
     _router.dispose();
+    _opsVm.dispose();
     _dashboardVm.dispose();
     _connectionVm.dispose();
     _prefsVm.dispose();
@@ -233,6 +253,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
         ChangeNotifierProvider.value(value: _prefsVm),
         ChangeNotifierProvider.value(value: _connectionVm),
         ChangeNotifierProvider.value(value: _dashboardVm),
+        ChangeNotifierProvider.value(value: _opsVm),
       ],
       child: Consumer<AppPreferencesViewModel>(
         builder: (context, prefs, _) {

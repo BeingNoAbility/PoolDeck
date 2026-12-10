@@ -12,6 +12,7 @@ import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/zh_plan_localizer.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
 
 /// Reusable visual Family Member permission matrix editor (`Hidden` / `ReadOnly` / `ReadWrite`).
@@ -154,6 +155,7 @@ class _PoolCreationWizardDialogState extends State<PoolCreationWizardDialog> {
   bool _showDangerStripe = false;
   bool _userPickedProfile = false;
   bool _wipeDataAcked = false;
+  bool _enableAutoTrimForSsd = true;
 
   @override
   void initState() {
@@ -228,6 +230,24 @@ class _PoolCreationWizardDialogState extends State<PoolCreationWizardDialog> {
     );
     if (ok == true && mounted) {
       await vm.refresh();
+      final allSsd = selectedDisks.isNotEmpty &&
+          selectedDisks.every((d) => d.type.toUpperCase() == 'SSD');
+      if (allSsd && _enableAutoTrimForSsd && mounted) {
+        final opsVm = Provider.of<SystemOpsViewModel?>(context, listen: false);
+        final createdPool = vm.snapshot?.pools
+            .where((p) => p.dto.name == _nameCtrl.text.trim())
+            .firstOrNull;
+        if (opsVm != null && createdPool != null && !opsVm.isReadOnlySession) {
+          try {
+            await opsVm.executeUpdatePoolAutoTrim(
+              poolId: createdPool.dto.id,
+              enable: true,
+            );
+          } catch (_) {
+            // Non-fatal: pool creation already succeeded.
+          }
+        }
+      }
       if (mounted) Navigator.of(context).pop(true);
     }
   }
@@ -476,6 +496,35 @@ class _PoolCreationWizardDialogState extends State<PoolCreationWizardDialog> {
                 ),
               ),
               const SizedBox(height: 12),
+              if (selectedDisks.isNotEmpty &&
+                  selectedDisks.every((d) => d.type.toUpperCase() == 'SSD')) ...[
+                Material(
+                  color: Theme.of(context)
+                      .colorScheme
+                      .primaryContainer
+                      .withValues(alpha: 0.35),
+                  borderRadius: BorderRadius.circular(12),
+                  clipBehavior: Clip.antiAlias,
+                  child: CheckboxListTile(
+                    key: const Key('pool_wizard_ssd_autotrim_checkbox'),
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+                    controlAffinity: ListTileControlAffinity.leading,
+                    value: _enableAutoTrimForSsd,
+                    onChanged: (v) =>
+                        setState(() => _enableAutoTrimForSsd = v ?? true),
+                    title: Text(
+                      isZh
+                          ? '检测到全 SSD/NVMe 盘：建池后自动开启 ZFS Auto-TRIM 优化（推荐）'
+                          : 'All-SSD/NVMe pool detected: enable ZFS Auto-TRIM after creation (Recommended)',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
               Material(
                 color: context.semanticColors.critical.withValues(alpha: 0.08),
                 shape: RoundedRectangleBorder(

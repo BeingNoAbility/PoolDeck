@@ -58,6 +58,7 @@ class _DesktopShellState extends State<DesktopShell> {
       (Icons.folder_shared_rounded, l10n.navSpaces),
       (Icons.cloud_done_rounded, l10n.navCloudServices),
       (Icons.archive_rounded, l10n.navConfigVault),
+      (Icons.tune_rounded, l10n.navSystemOps),
       (Icons.settings_rounded, l10n.navSettings),
     ];
 
@@ -84,6 +85,8 @@ class _DesktopShellState extends State<DesktopShell> {
           _selectBranch(4),
       const SingleActivator(LogicalKeyboardKey.digit6, control: true): () =>
           _selectBranch(5),
+      const SingleActivator(LogicalKeyboardKey.digit7, control: true): () =>
+          _selectBranch(6),
       const SingleActivator(LogicalKeyboardKey.digit1, meta: true): () =>
           _selectBranch(0),
       const SingleActivator(LogicalKeyboardKey.digit2, meta: true): () =>
@@ -96,6 +99,8 @@ class _DesktopShellState extends State<DesktopShell> {
           _selectBranch(4),
       const SingleActivator(LogicalKeyboardKey.digit6, meta: true): () =>
           _selectBranch(5),
+      const SingleActivator(LogicalKeyboardKey.digit7, meta: true): () =>
+          _selectBranch(6),
     };
 
     final sidebarSurface = theme.brightness == Brightness.dark

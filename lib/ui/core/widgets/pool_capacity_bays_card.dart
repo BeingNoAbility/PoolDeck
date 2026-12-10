@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/data/models/system_ops_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/domain/models/domain_messages.dart';
@@ -14,7 +15,10 @@ import 'package:pooldeck/ui/core/widgets/m3_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/zh_plan_localizer.dart';
+import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
+import 'package:pooldeck/ui/ops/pool_maintenance_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
 
 /// Smooth animated circular capacity gauge for a ZFS storage pool.
@@ -480,6 +484,29 @@ class PoolCapacityAndBaysCard extends StatelessWidget {
                                   style: const TextStyle(fontSize: 11.5),
                                 ),
                                 onPressed: onRunScrub,
+                              ),
+                            if (Provider.of<SystemOpsViewModel?>(
+                                  context,
+                                  listen: false,
+                                ) !=
+                                null)
+                              ActionChip(
+                                key: Key('pool_maintenance_btn_${pool.dto.name}'),
+                                visualDensity: VisualDensity.compact,
+                                avatar: const Icon(
+                                  Icons.tune_rounded,
+                                  size: 14,
+                                ),
+                                label: Text(
+                                  isZh ? '维护 / TRIM / 计划' : 'Scrub & TRIM',
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                                onPressed: () => PoolMaintenanceSheet.show(
+                                  context,
+                                  pool: pool,
+                                  allDisks: allDisks,
+                                  scrubTask: scrubTask,
+                                ),
                               ),
                             if (pool.guardrail.isReadOnly &&
                                 onOpenNativeWebUi != null)
@@ -1486,6 +1513,15 @@ class _DriveHardwareDetailDialogState
                     ],
                   ),
                 ),
+              if (disk != null &&
+                  Provider.of<SystemOpsViewModel?>(context, listen: false) !=
+                      null) ...[
+                const SizedBox(height: 12),
+                _DrivePowerAndLabelEditorCard(
+                  disk: disk,
+                  deviceName: widget.deviceName,
+                ),
+              ],
               if (widget.onWipeDisk != null && disk != null) ...[
                 const SizedBox(height: 12),
                 PoolDeckCollapsibleCard(
@@ -1906,6 +1942,187 @@ class PoolDeckDashboardSkeleton extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _DrivePowerAndLabelEditorCard extends StatefulWidget {
+  const _DrivePowerAndLabelEditorCard({
+    required this.disk,
+    required this.deviceName,
+  });
+
+  final DiskDto disk;
+  final String deviceName;
+
+  @override
+  State<_DrivePowerAndLabelEditorCard> createState() =>
+      _DrivePowerAndLabelEditorCardState();
+}
+
+class _DrivePowerAndLabelEditorCardState
+    extends State<_DrivePowerAndLabelEditorCard> {
+  late String _standby;
+  late String _apm;
+  late final TextEditingController _descCtrl;
+
+  static const _standbyOptions = [
+    'ALWAYS ON',
+    '5',
+    '10',
+    '20',
+    '30',
+    '60',
+    '120',
+    '180',
+  ];
+
+  static const _apmOptions = [
+    'DISABLED',
+    '1',
+    '64',
+    '127',
+    '128',
+    '192',
+    '254',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    final curStandby = widget.disk.hddStandby.trim().toUpperCase();
+    _standby = _standbyOptions.contains(curStandby) ? curStandby : 'ALWAYS ON';
+    final curApm = widget.disk.advPowerMgmt.trim().toUpperCase();
+    _apm = _apmOptions.contains(curApm) ? curApm : 'DISABLED';
+    _descCtrl = TextEditingController(text: widget.disk.description);
+  }
+
+  @override
+  void dispose() {
+    _descCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save(BuildContext context, SystemOpsViewModel vm) async {
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final spec = DiskUpdateSpec(
+      identifier: widget.disk.replaceIdentifier,
+      diskName: widget.deviceName,
+      hddStandby: _standby,
+      advPowerMgmt: _apm,
+      description: _descCtrl.text.trim(),
+    );
+    final plan = vm.planUpdateDiskPower(spec: spec, isZh: isZh);
+    final ok = await confirmAndRunOpsAction(
+      context,
+      plan: plan,
+      action: () => vm.executeUpdateDiskPower(spec),
+      successMessage: isZh
+          ? '硬盘 ${widget.deviceName} 的休眠与备注设置已保存。'
+          : 'Saved power & label settings for ${widget.deviceName}.',
+    );
+    if (ok && context.mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final vm = context.watch<SystemOpsViewModel>();
+    final theme = Theme.of(context);
+    return PoolDeckCollapsibleCard(
+      key: Key('drive_power_edit_card_${widget.deviceName}'),
+      headerKey: Key('drive_power_edit_header_${widget.deviceName}'),
+      embedded: true,
+      leadingIcon: Icons.power_settings_new_rounded,
+      title: isZh ? '电源、休眠与盘位备注设置' : 'Power, Standby & Bay Label',
+      summaryText: isZh
+          ? '待机：$_standby · APM：$_apm'
+          : 'Standby: $_standby • APM: $_apm',
+      initiallyExpanded: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            key: Key('drive_desc_input_${widget.deviceName}'),
+            controller: _descCtrl,
+            enabled: !vm.isReadOnlySession,
+            decoration: InputDecoration(
+              labelText: isZh ? '盘位备注（如 前置第 2 槽）' : 'Drive Description / Bay Label',
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String>(
+            key: Key('drive_standby_dropdown_${widget.deviceName}'),
+            initialValue: _standby,
+            decoration: InputDecoration(
+              labelText: isZh ? '机械盘休眠时间 (HDD Standby)' : 'HDD Standby Timer',
+              isDense: true,
+            ),
+            items: [
+              for (final opt in _standbyOptions)
+                DropdownMenuItem(
+                  value: opt,
+                  child: Text(
+                    opt == 'ALWAYS ON'
+                        ? (isZh ? '常转不休眠（推荐，防频繁启停）' : 'Always On (Recommended)')
+                        : (isZh ? '$opt 分钟后休眠' : 'After $opt min'),
+                  ),
+                ),
+            ],
+            onChanged: vm.isReadOnlySession
+                ? null
+                : (v) {
+                    if (v != null) setState(() => _standby = v);
+                  },
+          ),
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String>(
+            key: Key('drive_apm_dropdown_${widget.deviceName}'),
+            initialValue: _apm,
+            decoration: InputDecoration(
+              labelText: isZh ? '高级电源管理 (APM)' : 'Advanced Power Management (APM)',
+              isDense: true,
+            ),
+            items: [
+              for (final opt in _apmOptions)
+                DropdownMenuItem(
+                  value: opt,
+                  child: Text(
+                    opt == 'DISABLED'
+                        ? (isZh ? '禁用 (默认)' : 'Disabled (Default)')
+                        : 'Level $opt',
+                  ),
+                ),
+            ],
+            onChanged: vm.isReadOnlySession
+                ? null
+                : (v) {
+                    if (v != null) setState(() => _apm = v);
+                  },
+          ),
+          const SizedBox(height: 10),
+          if (vm.isReadOnlySession)
+            Text(
+              isZh ? '只读模式下已锁定修改。' : 'Locked in Read-Only Mode.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            )
+          else
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.tonalIcon(
+                key: Key('drive_power_save_btn_${widget.deviceName}'),
+                onPressed: vm.isBusy ? null : () => _save(context, vm),
+                icon: const Icon(Icons.save_rounded, size: 16),
+                label: Text(isZh ? '预览并保存' : 'Preview & Save'),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

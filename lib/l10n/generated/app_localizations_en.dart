@@ -1140,4 +1140,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingPillReadOnlySafe => 'Read-Only Safe';
+
+  @override
+  String get navSystemOps => 'System Ops';
+
+  @override
+  String get opsTabNotifications => 'Alerts & Mail';
+
+  @override
+  String get opsTabServices => 'Services';
+
+  @override
+  String get opsTabSecurity => '2FA & Security';
+
+  @override
+  String get opsTabGeneral => 'General & Keys';
 }

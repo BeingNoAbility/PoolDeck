@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
+import 'package:pooldeck/domain/models/domain_messages.dart';
 import 'package:pooldeck/domain/use_cases/share_space_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
@@ -16,9 +17,11 @@ import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/space_file_browser_sheet.dart';
+import 'package:pooldeck/ui/ops/dataset_edit_and_unlock_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
 
 /// Dedicated Mobile Spaces view with quick Create Space, Family Member add,
@@ -341,6 +344,30 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
                     icon: const Icon(Icons.history_rounded, size: 16),
                     label: Text(l10n.timeMachineAction),
                   ),
+                  if (Provider.of<SystemOpsViewModel?>(context, listen: false) !=
+                          null &&
+                      !isSystemInternalDatasetName(space.dataset.name))
+                    if (space.dataset.locked && space.dataset.isEncryptionRoot)
+                      FilledButton.icon(
+                        key: Key('dataset_unlock_btn_${space.dataset.id}'),
+                        onPressed: () => DatasetEditAndUnlockSheet.show(
+                          context,
+                          dataset: space.dataset,
+                          initialFocusUnlock: true,
+                        ),
+                        icon: const Icon(Icons.lock_open_rounded, size: 16),
+                        label: Text(isZh ? '解锁加密卷' : 'Unlock'),
+                      )
+                    else
+                      OutlinedButton.icon(
+                        key: Key('dataset_edit_btn_${space.dataset.id}'),
+                        onPressed: () => DatasetEditAndUnlockSheet.show(
+                          context,
+                          dataset: space.dataset,
+                        ),
+                        icon: const Icon(Icons.tune_rounded, size: 16),
+                        label: Text(isZh ? '属性' : 'Properties'),
+                      ),
                   if (share != null)
                     OutlinedButton.icon(
                       onPressed: () => _openFamilyCard(
@@ -795,6 +822,46 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
                               icon: const Icon(Icons.history_rounded, size: 16),
                               label: Text(l10n.timeMachineAction),
                             ),
+                            if (Provider.of<SystemOpsViewModel?>(
+                                      context,
+                                      listen: false,
+                                    ) !=
+                                    null &&
+                                !isSystemInternalDatasetName(space.dataset.name))
+                              if (space.dataset.locked &&
+                                  space.dataset.isEncryptionRoot)
+                                FilledButton.icon(
+                                  key: Key(
+                                    'mobile_dataset_unlock_btn_${space.dataset.id}',
+                                  ),
+                                  onPressed: () =>
+                                      DatasetEditAndUnlockSheet.show(
+                                    context,
+                                    dataset: space.dataset,
+                                    initialFocusUnlock: true,
+                                  ),
+                                  icon: const Icon(
+                                    Icons.lock_open_rounded,
+                                    size: 16,
+                                  ),
+                                  label: Text(isZh ? '解锁加密卷' : 'Unlock'),
+                                )
+                              else
+                                OutlinedButton.icon(
+                                  key: Key(
+                                    'mobile_dataset_edit_btn_${space.dataset.id}',
+                                  ),
+                                  onPressed: () =>
+                                      DatasetEditAndUnlockSheet.show(
+                                    context,
+                                    dataset: space.dataset,
+                                  ),
+                                  icon: const Icon(
+                                    Icons.tune_rounded,
+                                    size: 16,
+                                  ),
+                                  label: Text(isZh ? '属性' : 'Properties'),
+                                ),
                             if (snap != null)
                               OutlinedButton.icon(
                                 onPressed: () => vm.openNativeWebUi(
@@ -853,6 +920,46 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
                               icon: const Icon(Icons.history_rounded, size: 16),
                               label: Text(l10n.timeMachineAction),
                             ),
+                            if (Provider.of<SystemOpsViewModel?>(
+                                      context,
+                                      listen: false,
+                                    ) !=
+                                    null &&
+                                !isSystemInternalDatasetName(space.dataset.name))
+                              if (space.dataset.locked &&
+                                  space.dataset.isEncryptionRoot)
+                                FilledButton.icon(
+                                  key: Key(
+                                    'mobile_dataset_unlock_btn_${space.dataset.id}',
+                                  ),
+                                  onPressed: () =>
+                                      DatasetEditAndUnlockSheet.show(
+                                    context,
+                                    dataset: space.dataset,
+                                    initialFocusUnlock: true,
+                                  ),
+                                  icon: const Icon(
+                                    Icons.lock_open_rounded,
+                                    size: 16,
+                                  ),
+                                  label: Text(isZh ? '解锁加密卷' : 'Unlock'),
+                                )
+                              else
+                                OutlinedButton.icon(
+                                  key: Key(
+                                    'mobile_dataset_edit_btn_${space.dataset.id}',
+                                  ),
+                                  onPressed: () =>
+                                      DatasetEditAndUnlockSheet.show(
+                                    context,
+                                    dataset: space.dataset,
+                                  ),
+                                  icon: const Icon(
+                                    Icons.tune_rounded,
+                                    size: 16,
+                                  ),
+                                  label: Text(isZh ? '属性' : 'Properties'),
+                                ),
                             if (share != null)
                               OutlinedButton.icon(
                                 key: Key(
@@ -924,6 +1031,46 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
                               icon: const Icon(Icons.history_rounded, size: 16),
                               label: Text(l10n.timeMachineAction),
                             ),
+                            if (Provider.of<SystemOpsViewModel?>(
+                                      context,
+                                      listen: false,
+                                    ) !=
+                                    null &&
+                                !isSystemInternalDatasetName(space.dataset.name))
+                              if (space.dataset.locked &&
+                                  space.dataset.isEncryptionRoot)
+                                FilledButton.icon(
+                                  key: Key(
+                                    'mobile_dataset_unlock_btn_${space.dataset.id}',
+                                  ),
+                                  onPressed: () =>
+                                      DatasetEditAndUnlockSheet.show(
+                                    context,
+                                    dataset: space.dataset,
+                                    initialFocusUnlock: true,
+                                  ),
+                                  icon: const Icon(
+                                    Icons.lock_open_rounded,
+                                    size: 16,
+                                  ),
+                                  label: Text(isZh ? '解锁加密卷' : 'Unlock'),
+                                )
+                              else
+                                OutlinedButton.icon(
+                                  key: Key(
+                                    'mobile_dataset_edit_btn_${space.dataset.id}',
+                                  ),
+                                  onPressed: () =>
+                                      DatasetEditAndUnlockSheet.show(
+                                    context,
+                                    dataset: space.dataset,
+                                  ),
+                                  icon: const Icon(
+                                    Icons.tune_rounded,
+                                    size: 16,
+                                  ),
+                                  label: Text(isZh ? '属性' : 'Properties'),
+                                ),
                             if (share != null)
                               OutlinedButton.icon(
                                 onPressed: () => _openFamilyCard(
@@ -1011,6 +1158,77 @@ class MobileDevicePage extends StatelessWidget {
             subtitle: Text(l10n.configVaultBackupCardTitle),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => context.push('/device/config-vault'),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          key: const Key('mobile_system_ops_launcher_card'),
+          child: Column(
+            children: [
+              ListTile(
+                key: const Key('mobile_ops_notifications_btn'),
+                leading: const Icon(Icons.notifications_active_outlined),
+                title: Text(
+                  l10n.opsTabNotifications,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  Localizations.localeOf(context).languageCode == 'zh'
+                      ? 'SMTP 邮箱预设、告警通道（邮件/Telegram）与静音策略'
+                      : 'SMTP email presets, alert channels & muting rules',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => context.push('/device/ops/notifications'),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                key: const Key('mobile_ops_services_btn'),
+                leading: const Icon(Icons.miscellaneous_services_outlined),
+                title: Text(
+                  l10n.opsTabServices,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  Localizations.localeOf(context).languageCode == 'zh'
+                      ? 'SMB / SSH / UPS / NFS / FTP 启停、自启与核心配置'
+                      : 'Start/stop, autostart & configure SMB / SSH / UPS / NFS / FTP',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => context.push('/device/ops/services'),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                key: const Key('mobile_ops_security_btn'),
+                leading: const Icon(Icons.verified_user_outlined),
+                title: Text(
+                  l10n.opsTabSecurity,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  Localizations.localeOf(context).languageCode == 'zh'
+                      ? '2FA 动态口令离线二维码绑定与防锁死验证'
+                      : '2FA TOTP offline QR setup & anti-lockout verification',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => context.push('/device/ops/security'),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                key: const Key('mobile_ops_general_btn'),
+                leading: const Icon(Icons.tune_rounded),
+                title: Text(
+                  l10n.opsTabGeneral,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  Localizations.localeOf(context).languageCode == 'zh'
+                      ? '时区、强制 HTTPS 跳转、NTP 校时与 API 密钥管理'
+                      : 'Timezone, Force HTTPS redirect, NTP & API keys',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => context.push('/device/ops/general'),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 12),

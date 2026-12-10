@@ -532,6 +532,13 @@ class DatasetDto {
     this.locked = false,
     this.recordSize = '',
     this.compression = '',
+    this.quotaBytes = 0,
+    this.refQuotaBytes = 0,
+    this.atime = '',
+    this.sync = '',
+    this.encryptionRoot = '',
+    this.keyFormat = '',
+    this.keyLoaded = false,
   });
 
   final String id;
@@ -548,8 +555,25 @@ class DatasetDto {
   final bool locked;
   final String recordSize;
   final String compression;
+  final int quotaBytes;
+  final int refQuotaBytes;
+  final String atime;
+  final String sync;
+  final String encryptionRoot;
+  final String keyFormat; // PASSPHRASE, HEX, or empty
+  final bool keyLoaded;
 
   bool get isZvol => type.toUpperCase() == 'VOLUME';
+
+  /// True when this dataset owns its own encryption root (i.e. can be directly
+  /// unlocked/locked via `pool.dataset.unlock` / `pool.dataset.lock`).
+  bool get isEncryptionRoot =>
+      isEncrypted &&
+      (encryptionRoot.isEmpty ||
+          encryptionRoot == name ||
+          encryptionRoot == id);
+
+  bool get isPassphraseEncrypted => keyFormat.toUpperCase() == 'PASSPHRASE';
 
   int get nestingDepth => name.split('/').length - 1;
 
@@ -585,6 +609,13 @@ class DatasetDto {
       locked: json['locked'] as bool? ?? false,
       recordSize: _extractValueString(json['recordsize']),
       compression: _extractValueString(json['compression']),
+      quotaBytes: _extractParsedInt(json['quota']),
+      refQuotaBytes: _extractParsedInt(json['refquota']),
+      atime: _extractValueString(json['atime']).toUpperCase(),
+      sync: _extractValueString(json['sync']).toUpperCase(),
+      encryptionRoot: json['encryption_root']?.toString() ?? '',
+      keyFormat: _extractValueString(json['key_format']).toUpperCase(),
+      keyLoaded: json['key_loaded'] as bool? ?? false,
     );
   }
 }
@@ -766,6 +797,9 @@ class NasUserDto {
     this.builtin = false,
     this.locked = false,
     this.roles = const [],
+    this.email = '',
+    this.sshPubKey = '',
+    this.twoFactorConfigured = false,
   });
 
   final int id;
@@ -776,6 +810,11 @@ class NasUserDto {
   final bool builtin;
   final bool locked;
   final List<String> roles;
+  final String email;
+  final String sshPubKey;
+  final bool twoFactorConfigured;
+
+  bool get hasSshPubKey => sshPubKey.trim().isNotEmpty;
 
   bool get isAdmin => roles.contains('FULL_ADMIN');
 
@@ -806,6 +845,9 @@ class NasUserDto {
       builtin: json['builtin'] as bool? ?? false,
       locked: json['locked'] as bool? ?? false,
       roles: roles,
+      email: json['email']?.toString() ?? '',
+      sshPubKey: json['sshpubkey']?.toString() ?? '',
+      twoFactorConfigured: json['twofactor_auth_configured'] as bool? ?? false,
     );
   }
 }
@@ -1144,61 +1186,121 @@ class ScrubTaskDto {
     required this.poolName,
     required this.thresholdDays,
     required this.enabled,
+    this.poolId = 0,
+    this.description = '',
+    this.scheduleMinute = '00',
+    this.scheduleHour = '03',
+    this.scheduleDom = '1',
+    this.scheduleMonth = '*',
+    this.scheduleDow = '*',
     this.scheduleSummary = '',
   });
 
   final int id;
+  final int poolId;
   final String poolName;
   final int thresholdDays;
   final bool enabled;
+  final String description;
+  final String scheduleMinute;
+  final String scheduleHour;
+  final String scheduleDom;
+  final String scheduleMonth;
+  final String scheduleDow;
   final String scheduleSummary;
 
   factory ScrubTaskDto.fromJson(Map<String, dynamic> json) {
     final sched = json['schedule'];
+    var minute = '00';
+    var hour = '03';
+    var dom = '*';
+    var month = '*';
+    var dow = '*';
     var summary = '';
     if (sched is Map) {
-      final dom = sched['dom']?.toString() ?? '*';
-      final dow = sched['dow']?.toString() ?? '*';
-      final hour = (sched['hour']?.toString() ?? '0').padLeft(2, '0');
-      final minute = (sched['minute']?.toString() ?? '0').padLeft(2, '0');
+      minute = sched['minute']?.toString() ?? '00';
+      hour = sched['hour']?.toString() ?? '00';
+      dom = sched['dom']?.toString() ?? '*';
+      month = sched['month']?.toString() ?? '*';
+      dow = sched['dow']?.toString() ?? '*';
+      final hPad = hour.padLeft(2, '0');
+      final mPad = minute.padLeft(2, '0');
       if (dom != '*') {
-        summary = 'Day $dom at $hour:$minute';
+        summary = 'Day $dom at $hPad:$mPad';
       } else if (dow != '*') {
-        summary = 'Weekday $dow at $hour:$minute';
+        summary = 'Weekday $dow at $hPad:$mPad';
       } else {
-        summary = 'Every ${json['threshold'] ?? 35}d at $hour:$minute';
+        summary = 'Every ${json['threshold'] ?? 35}d at $hPad:$mPad';
       }
     }
     return ScrubTaskDto(
       id: (json['id'] as num?)?.toInt() ?? 0,
+      poolId: (json['pool'] as num?)?.toInt() ?? 0,
       poolName: json['pool_name']?.toString() ?? '',
       thresholdDays: (json['threshold'] as num?)?.toInt() ?? 35,
       enabled: json['enabled'] as bool? ?? true,
+      description: json['description']?.toString() ?? '',
+      scheduleMinute: minute,
+      scheduleHour: hour,
+      scheduleDom: dom,
+      scheduleMonth: month,
+      scheduleDow: dow,
       scheduleSummary: summary,
     );
   }
 }
 
-/// Read-only UPS battery backup configuration summary (`ups.config`).
+/// UPS battery backup configuration summary & full settings (`ups.config`).
 class UpsStatusDto {
   const UpsStatusDto({
     required this.configured,
-    this.mode = '',
-    this.shutdownMode = '',
+    this.mode = 'MASTER',
+    this.shutdownMode = 'LOWBATT',
+    this.identifier = 'ups',
+    this.driver = '',
+    this.port = '',
+    this.description = '',
+    this.shutdownTimerSeconds = 30,
+    this.remoteHost = '',
+    this.remotePort = 3493,
+    this.monUser = 'upsmon',
+    this.hasMonPwd = false,
+    this.powerdown = true,
   });
 
   final bool configured;
   final String mode; // MASTER, SLAVE
   final String shutdownMode; // LOWBATT, BATT
+  final String identifier;
+  final String driver;
+  final String port;
+  final String description;
+  final int shutdownTimerSeconds;
+  final String remoteHost;
+  final int remotePort;
+  final String monUser;
+  final bool hasMonPwd;
+  final bool powerdown;
 
   factory UpsStatusDto.fromJson(Map<String, dynamic> json) {
     final driver = json['driver']?.toString().trim() ?? '';
     final remoteHost = json['remotehost']?.toString().trim() ?? '';
-    final mode = (json['mode']?.toString() ?? '').toUpperCase();
+    final mode = (json['mode']?.toString() ?? 'MASTER').toUpperCase();
+    final monpwd = json['monpwd']?.toString() ?? '';
     return UpsStatusDto(
       configured: driver.isNotEmpty || (mode == 'SLAVE' && remoteHost.isNotEmpty),
-      mode: mode,
-      shutdownMode: (json['shutdown']?.toString() ?? '').toUpperCase(),
+      mode: mode.isEmpty ? 'MASTER' : mode,
+      shutdownMode: (json['shutdown']?.toString() ?? 'LOWBATT').toUpperCase(),
+      identifier: json['identifier']?.toString() ?? 'ups',
+      driver: driver,
+      port: json['port']?.toString() ?? '',
+      description: json['description']?.toString() ?? '',
+      shutdownTimerSeconds: (json['shutdowntimer'] as num?)?.toInt() ?? 30,
+      remoteHost: remoteHost,
+      remotePort: (json['remoteport'] as num?)?.toInt() ?? 3493,
+      monUser: json['monuser']?.toString() ?? 'upsmon',
+      hasMonPwd: monpwd.isNotEmpty,
+      powerdown: json['powerdown'] as bool? ?? true,
     );
   }
 }

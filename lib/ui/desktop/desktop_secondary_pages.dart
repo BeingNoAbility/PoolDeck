@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
+import 'package:pooldeck/domain/models/domain_messages.dart';
 import 'package:pooldeck/domain/use_cases/share_space_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
@@ -15,8 +16,10 @@ import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/space_file_browser_sheet.dart';
+import 'package:pooldeck/ui/ops/dataset_edit_and_unlock_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
 
 class DesktopStoragePage extends StatelessWidget {
@@ -954,6 +957,52 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                             icon: const Icon(Icons.history_rounded, size: 16),
                             label: Text(l10n.timeMachineAction),
                           ),
+                          if (Provider.of<SystemOpsViewModel?>(
+                                    context,
+                                    listen: false,
+                                  ) !=
+                                  null &&
+                              !isSystemInternalDatasetName(
+                                selected.dataset.name,
+                              ))
+                            if (selected.dataset.locked &&
+                                selected.dataset.isEncryptionRoot)
+                              FilledButton.icon(
+                                key: Key(
+                                  'dataset_unlock_btn_${selected.dataset.id}',
+                                ),
+                                onPressed: () =>
+                                    DatasetEditAndUnlockSheet.show(
+                                  context,
+                                  dataset: selected.dataset,
+                                  initialFocusUnlock: true,
+                                ),
+                                icon: const Icon(
+                                  Icons.lock_open_rounded,
+                                  size: 16,
+                                ),
+                                label: Text(
+                                  isZh ? '解锁加密卷' : 'Unlock Dataset',
+                                ),
+                              )
+                            else
+                              OutlinedButton.icon(
+                                key: Key(
+                                  'dataset_edit_btn_${selected.dataset.id}',
+                                ),
+                                onPressed: () =>
+                                    DatasetEditAndUnlockSheet.show(
+                                  context,
+                                  dataset: selected.dataset,
+                                ),
+                                icon: const Icon(
+                                  Icons.tune_rounded,
+                                  size: 16,
+                                ),
+                                label: Text(
+                                  isZh ? '数据集属性' : 'Dataset Properties',
+                                ),
+                              ),
                           if (selectedShare != null)
                             OutlinedButton.icon(
                               key: const Key('desktop_family_card_btn'),

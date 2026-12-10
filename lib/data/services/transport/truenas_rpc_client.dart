@@ -165,6 +165,20 @@ class TrueNasRpcClient {
     'cronjob.query',
     'initshutdownscript.query',
     'sharing.nfs.query',
+    // v0.8 Daily Maintenance, Notifications, Services & Security (strictly read-only)
+    'mail.config',
+    'alertclasses.config',
+    'smb.config',
+    'nfs.config',
+    'ftp.config',
+    'ups.driver_choices',
+    'ups.port_choices',
+    'system.general.timezone_choices',
+    'system.ntpserver.query',
+    'api_key.query',
+    'api_key.my_keys',
+    'pool.dataset.compression_choices',
+    'pool.dataset.recordsize_choices',
   };
 
   /// Verifies [method] (and optional [params]) is allowed under the current

@@ -11,6 +11,7 @@ import 'package:pooldeck/ui/mobile/mobile_dashboard_page.dart';
 import 'package:pooldeck/ui/mobile/mobile_onboarding_page.dart';
 import 'package:pooldeck/ui/mobile/mobile_secondary_pages.dart';
 import 'package:pooldeck/ui/mobile/mobile_shell.dart';
+import 'package:pooldeck/ui/ops/system_ops_hub_page.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 
 /// Shared width breakpoint separating wide multi-column desktop/tablet shells
@@ -69,10 +70,18 @@ GoRouter createPoolDeckRouter({
       if (connectionViewModel.isConnected && isOnboarding) {
         return '/overview';
       }
-      // Mobile shell merges storage pools into `/overview`; map `/storage`
-      // cleanly so deep links (e.g. from Config Vault baseline fixes) never 404.
+      // Mobile shell merges storage pools into `/overview`; map `/storage` &
+      // `/system?tab=...` cleanly so deep links from Config Vault baseline
+      // fixes work identically across Desktop and Mobile with zero 404s.
       if (isMobile && state.matchedLocation == '/storage') {
         return '/overview';
+      }
+      if (isMobile && state.uri.path == '/system') {
+        final tab = SystemOpsTab.parse(state.uri.queryParameters['tab']).name;
+        return '/device/ops/$tab';
+      }
+      if (isMobile && state.uri.path == '/config-vault') {
+        return '/device/config-vault';
       }
       return null;
     },
@@ -87,6 +96,17 @@ GoRouter createPoolDeckRouter({
         GoRoute(
           path: '/storage',
           redirect: (_, _) => '/overview',
+        ),
+        GoRoute(
+          path: '/system',
+          redirect: (_, state) {
+            final tab = SystemOpsTab.parse(state.uri.queryParameters['tab']).name;
+            return '/device/ops/$tab';
+          },
+        ),
+        GoRoute(
+          path: '/config-vault',
+          redirect: (_, _) => '/device/config-vault',
         ),
         StatefulShellRoute.indexedStack(
           builder: (context, state, navigationShell) =>
@@ -144,6 +164,32 @@ GoRouter createPoolDeckRouter({
                         body: const ConfigVaultPage(),
                       ),
                     ),
+                    GoRoute(
+                      path: 'ops/:tab',
+                      parentNavigatorKey: rootNavigatorKey,
+                      builder: (ctx, state) {
+                        final tab =
+                            SystemOpsTab.parse(state.pathParameters['tab']);
+                        return Scaffold(
+                          appBar: AppBar(
+                            leading: BackButton(
+                              key: Key('mobile_ops_${tab.name}_back_btn'),
+                              onPressed: () {
+                                if (ctx.canPop()) {
+                                  ctx.pop();
+                                } else {
+                                  ctx.go('/device');
+                                }
+                              },
+                            ),
+                            title: Text(
+                              MobileSingleSystemOpsBody.titleFor(ctx, tab),
+                            ),
+                          ),
+                          body: MobileSingleSystemOpsBody(tab: tab),
+                        );
+                      },
+                    ),
                   ],
                 ),
               ],
@@ -192,6 +238,16 @@ GoRouter createPoolDeckRouter({
                 GoRoute(
                   path: '/config-vault',
                   builder: (_, _) => const ConfigVaultPage(),
+                ),
+              ],
+            ),
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: '/system',
+                  builder: (_, state) => SystemOpsHubPage(
+                    initialTab: state.uri.queryParameters['tab'],
+                  ),
                 ),
               ],
             ),

@@ -2041,6 +2041,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Read-Only Safe'**
   String get onboardingPillReadOnlySafe;
+
+  /// No description provided for @navSystemOps.
+  ///
+  /// In en, this message translates to:
+  /// **'System Ops'**
+  String get navSystemOps;
+
+  /// No description provided for @opsTabNotifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Alerts & Mail'**
+  String get opsTabNotifications;
+
+  /// No description provided for @opsTabServices.
+  ///
+  /// In en, this message translates to:
+  /// **'Services'**
+  String get opsTabServices;
+
+  /// No description provided for @opsTabSecurity.
+  ///
+  /// In en, this message translates to:
+  /// **'2FA & Security'**
+  String get opsTabSecurity;
+
+  /// No description provided for @opsTabGeneral.
+  ///
+  /// In en, this message translates to:
+  /// **'General & Keys'**
+  String get opsTabGeneral;
 }
 
 class _AppLocalizationsDelegate

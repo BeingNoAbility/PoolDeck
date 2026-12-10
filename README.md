@@ -31,13 +31,13 @@ It brings a clean, warm, plain-language personal cloud experience to TrueNAS —
 ## Key Features
 
 ### Storage, Health & System Pulse
-- **Visual Pool Capacity & Drive Bays**: Animated circular capacity gauges paired with collapsible color-coded drive bay racks (`Data`, `Special`, `L2ARC`, `SLOG`, `Spare`), drive temperatures, deep hardware detail sheets (24h min/avg/max thermal stats via `disk.temperature_agg`/`disk.temperature_alerts`, spindle RPM, standby/APM policy, correlated drive alerts), and 1-click online **ZFS Scrub**.
-- **Guided ZFS Pool Wizard**: Smart drive grouping (never mixing HDD and NVMe automatically), clear redundancy explanations, mixed-drive bottleneck calculations with zero-waste recommendations, and old-signature drive wipe (`disk.wipe`).
+- **Visual Pool Capacity & Drive Bays**: Animated circular capacity gauges paired with collapsible color-coded drive bay racks (`Data`, `Special`, `L2ARC`, `SLOG`, `Spare`), drive temperatures, deep hardware detail sheets (24h min/avg/max thermal stats via `disk.temperature_agg`/`disk.temperature_alerts`, spindle RPM, standby/APM & bay label editing via `disk.update`, correlated drive alerts), 1-click online **ZFS Scrub**, **Scheduled Scrub CRUD** (`pool.scrub.*`), and **SSD Auto-TRIM** (`pool.update`).
+- **Guided ZFS Pool Wizard**: Smart drive grouping (never mixing HDD and NVMe automatically), clear redundancy explanations, mixed-drive bottleneck calculations with zero-waste recommendations, automatic SSD Auto-TRIM recommendation on all-SSD pools, and old-signature drive wipe (`disk.wipe`).
 - **4-Step Guided Disk Replacement**: Identifies failing drives by **last-6 serial number** (immune to drive-letter drift across reboots), filters replacement candidates by capacity, and guides offline → swap → live ZFS Resilver.
 - **Live System Pulse & Configurable Two-Tier Auto-Refresh**: Real-time CPU sparkline, load averages, Memory vs. ZFS ARC breakdown, and active NIC RX/TX throughput (`reporting.get_data`), with 5 persisted refresh presets (Real-Time 5s / Balanced 15s / Eco 30s / Low Power 60s / Manual Only) that pause automatically in the background to save battery and resume on foreground return.
 
 ### Family Shared Spaces, Snapshots & File Browser
-- **Shared-First & Collapsible Dataset Tree**: Displays all SMB shares (including subdirectory shares) flat for 1-click access, or switches to a nested collapsible parent-child **All-Datasets Tree** with automatic isolation of `ix-apps`/`.system` into a collapsed read-only group.
+- **Shared-First & Collapsible Dataset Tree**: Displays all SMB shares (including subdirectory shares) flat for 1-click access, or switches to a nested collapsible parent-child **All-Datasets Tree** with automatic isolation of `ix-apps`/`.system` into a collapsed read-only group, inline **Dataset Properties Editing** (quota, compression, recordsize, atime/sync, comments), and **Encrypted Dataset Passphrase/Hex Unlock & Lock** (`pool.dataset.unlock/lock`).
 - **4-in-1 Shared Space Wizard**: Creates an isolated ZFS dataset, applies family Read/Write/Hidden NFSv4 ACLs (preserving system/app ACLs), publishes the SMB share, enables SMB service, and schedules daily snapshots in one step.
 - **Family Connection Cards & 1-Click SMB Mount**: Generates copy-ready Windows/macOS/mobile connection instructions and mounts SMB shares directly on desktop.
 - **Time Machine Snapshots**: Automated snapshot presets, instant manual snapshots, non-destructive **Safe Clone Recovery** (with optional temporary SMB share), strong-confirmation Rollback, and single-snapshot deletion (`pool.snapshot.delete`).
@@ -49,10 +49,15 @@ It brings a clean, warm, plain-language personal cloud experience to TrueNAS —
 - **Universal Docker Compose Importer & Community Stores**: Paste any `docker-compose.yml` or subscribe opt-in to `x-casaos` ZIP community stores (zero external sources enabled by default). Automatically adapts paths, checks TrueNAS reserved ports (`22/53/80/139/443/445/5353`), flags privileged/risky containers, and protects complex-ACL datasets from automatic `setacl` via a 3-layer **Dataset Write Policy**.
 - **Online App Config & Real-Time Container Logs**: Inspect live installed app configs (`app.config`, even in Read-Only mode), edit Custom Compose YAML online with security linting and Dry-Run preview (`app.update`), and stream live container logs (`app.container_log_follow`) with multi-container switching, keyword filtering, pause, and copy.
 
+### System Operations Hub: Alerts, Services, 2FA & General Settings
+- **Unified Alerts & Mail Center**: 3-step live notification pipeline check (Outbound SMTP → Admin Recipient Email → Active Alert Channels) with quick SMTP presets (QQ / 163 / Gmail / Outlook / Custom), test email delivery (`mail.send`), external channel CRUD & testing (`alertservice.*`: Email, Telegram, Slack, Mattermost, custom JSON), and per-class alert muting/frequency rules (`alertclasses.*`).
+- **System Services Console**: Start, stop, restart, and configure autostart for all TrueNAS daemons (`service.*`), plus native guided & pro configuration sheets for **UPS** (brand quick-filter, USB/NUT driver & port choices), **SSH** (with anti-lockout SSH public-key guard before disabling password login), **SMB Global**, **NFS Global**, and **FTP**.
+- **Anti-Lockout 2FA, System General, NTP & API Keys**: Offline QR code provisioning (`user.renew_2fa_secret`) with mandatory local **RFC 6238 6-digit TOTP verification** before activating global 2FA (`auth.twofactor.update`), system timezone & **Force HTTP→HTTPS Redirect** (`system.general.*`), NTP server management (`system.ntpserver.*`), and an **API Keys Manager** (`api_key.*`) with one-time secret reveal and active-session self-revocation protection.
+
 ### Security, Config Vault & Safety Baseline
 - **TOFU TLS Pinning & 2FA**: Pins self-signed TrueNAS certificates by SHA-256 fingerprint (including built-in expired self-signed certs with a friendly notice), detects certificate rotation with side-by-side fingerprint diff, and supports full **2FA (TOTP)** login.
 - **Encrypted Config Vault**: Downloads official TrueNAS configuration backups (`config.save`), encrypts sensitive archives locally with Keychain-backed **AES-256-GCM (`PDV2` with AAD)**, and supports decrypt-on-export to USB / offline storage (including native Android SAF) for cross-device disaster recovery.
-- **4-Domain 18-Check Pro Security Audit & Custom Config Diff**: Lazily audits Storage & Hardware, Data Protection & Backup, Identity & Network Security (TLS cert expiry, HTTPS redirect, alert channels, SMB guest exposure, 2FA, SSH hardening), and Apps/VMs/NIC Runtime — presented in compact single-line collapsible rows with per-check persisted "Ignore", plus deep configuration Diff across VMs, NICs, Cron jobs, Init/Shutdown scripts, NFS shares, and Compose images/ports.
+- **4-Domain 18-Check Pro Security Audit & 1-Click In-App Remediation**: Lazily audits Storage & Hardware, Data Protection & Backup, Identity & Network Security (TLS cert expiry, HTTPS redirect, alert channels, SMB guest exposure, 2FA, SSH hardening), and Apps/VMs/NIC Runtime — presented in compact single-line collapsible rows with per-check persisted "Ignore", direct 1-click jump into PoolDeck's native remediation pages (14/18 checks closed in-app), and deep configuration Diff across VMs, NICs, Cron jobs, Init/Shutdown scripts, NFS shares, and Compose images/ports.
 
 ---
 
@@ -97,7 +102,7 @@ dart run tool/api_contract_test/check_contracts.dart --fixture test/fixtures/tru
 flutter run -d linux   # or windows / macos / android
 
 # Build reproducible local Linux + split-ABI Android release packages
-bash tool/release/build_release.sh v0.7.0
+bash tool/release/build_release.sh v0.8.0
 ```
 
 ---

@@ -323,5 +323,10 @@
   "bayRoleSpecial": "元数据盘",
   "onboardingPillZeroMod": "零系统改动",
   "onboardingPillLocalFirst": "100% 本地直连",
-  "onboardingPillReadOnlySafe": "只读安全巡检"
+  "onboardingPillReadOnlySafe": "只读安全巡检",
+  "navSystemOps": "系统运维",
+  "opsTabNotifications": "通知与警报",
+  "opsTabServices": "系统服务",
+  "opsTabSecurity": "安全与 2FA",
+  "opsTabGeneral": "常规与密钥"
 }

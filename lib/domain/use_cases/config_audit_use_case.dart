@@ -421,7 +421,7 @@ class ConfigAuditUseCase {
       keyPrefix: 'service:',
       prev: previous.serviceSummaries,
       curr: current.serviceSummaries,
-      route: '/overview',
+      route: '/system?tab=services',
     );
 
     return diffs;
@@ -664,7 +664,7 @@ class ConfigAuditUseCase {
             : (isChinese
                 ? '未检测到 UPS 配置（若有市电波动风险建议接入 USB/网络 UPS）'
                 : 'No UPS configured'),
-        nativeWebUiPath: '/services',
+        recommendedRoute: '/system?tab=services',
       ),
     );
 
@@ -721,7 +721,7 @@ class ConfigAuditUseCase {
               : (isChinese
                   ? '未开启 HTTP→HTTPS 自动跳转'
                   : 'HTTP -> HTTPS redirect is disabled'),
-          nativeWebUiPath: '/system/general',
+          recommendedRoute: '/system?tab=general',
         ),
       );
     }
@@ -752,7 +752,7 @@ class ConfigAuditUseCase {
               : (isChinese
                   ? '未启用任何外部告警推送通道'
                   : 'No external alert notification service enabled'),
-          nativeWebUiPath: '/system/alert-settings',
+          recommendedRoute: '/system?tab=notifications',
         ),
       );
     }
@@ -829,9 +829,9 @@ class ConfigAuditUseCase {
           afterValue: current.twoFactorEnabled!
               ? (isChinese ? '已在 TrueNAS 全局开启' : 'Enabled globally on TrueNAS')
               : (isChinese
-                  ? '尚未开启（可在 TrueNAS Credentials > 2FA 开启）'
-                  : 'Disabled (enable in TrueNAS WebUI > Credentials > 2FA)'),
-          nativeWebUiPath: '/credentials/two-factor',
+                  ? '尚未开启（可前往「系统运维 → 安全与 2FA」扫码开启）'
+                  : 'Disabled (enable in System Ops > 2FA & Security)'),
+          recommendedRoute: '/system?tab=security',
         ),
       );
     }
@@ -870,7 +870,7 @@ class ConfigAuditUseCase {
               : (isChinese
                   ? '已禁用 SSH 密码登录与 root 直连'
                   : 'SSH password auth & root login disabled'),
-          nativeWebUiPath: '/services',
+          recommendedRoute: '/system?tab=services',
         ),
       );
     }
@@ -1073,7 +1073,7 @@ class ConfigAuditUseCase {
           afterValue: cifsStatus.isEmpty
               ? (isChinese ? '未知' : 'Unknown')
               : cifsStatus,
-          recommendedRoute: '/spaces',
+          recommendedRoute: '/system?tab=services',
         ),
       );
     }

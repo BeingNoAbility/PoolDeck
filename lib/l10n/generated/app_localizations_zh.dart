@@ -1087,4 +1087,19 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get onboardingPillReadOnlySafe => '只读安全巡检';
+
+  @override
+  String get navSystemOps => '系统运维';
+
+  @override
+  String get opsTabNotifications => '通知与警报';
+
+  @override
+  String get opsTabServices => '系统服务';
+
+  @override
+  String get opsTabSecurity => '安全与 2FA';
+
+  @override
+  String get opsTabGeneral => '常规与密钥';
 }

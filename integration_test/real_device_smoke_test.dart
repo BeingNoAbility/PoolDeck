@@ -248,8 +248,8 @@ void main() {
           '02_desktop_overview',
         );
 
-        // Navigate across all 6 desktop tabs
-        for (var idx = 1; idx <= 5; idx++) {
+        // Navigate across all 7 desktop tabs (0=Overview .. 5=System Ops, 6=Settings)
+        for (var idx = 1; idx <= 6; idx++) {
           final navItem = find.byKey(Key('desktop_nav_item_$idx'));
           await tester.ensureVisible(navItem);
           await tester.tap(navItem);
@@ -392,8 +392,38 @@ void main() {
             }
           }
 
-          // On Settings tab (idx == 5), open Saved Servers & TOFU sheet
+          // On System Ops tab (idx == 5), capture Notifications & Services tabs
           if (idx == 5) {
+            await _pumpUntilFound(
+              tester,
+              find.byKey(const Key('notifications_pipeline_card')),
+            );
+            await tester.pumpAndSettle(const Duration(milliseconds: 300));
+            await _captureBoundaryPng(
+              tester,
+              binding,
+              boundaryKey,
+              '05b_desktop_system_ops_notifications',
+            );
+            final svcTab = find.text('系统服务');
+            if (svcTab.evaluate().isNotEmpty) {
+              await tester.tap(svcTab);
+              await _pumpUntilFound(
+                tester,
+                find.byKey(const Key('service_row_ups')),
+              );
+              await tester.pumpAndSettle(const Duration(milliseconds: 300));
+              await _captureBoundaryPng(
+                tester,
+                binding,
+                boundaryKey,
+                '05c_desktop_system_ops_services',
+              );
+            }
+          }
+
+          // On Settings tab (idx == 6), open Saved Servers & TOFU sheet
+          if (idx == 6) {
             final tofuBtn =
                 find.byKey(const Key('open_servers_tofu_manager_btn'));
             if (tofuBtn.evaluate().isNotEmpty) {

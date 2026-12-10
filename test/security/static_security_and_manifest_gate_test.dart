@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/system_ops_repository.dart';
 import 'package:pooldeck/data/services/apps/external_app_store_service.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
@@ -574,6 +575,67 @@ void main() {
         mountPath: '/mnt/tank/photos',
         uid: 568,
       );
+    });
+
+    test(
+        '15. v0.8.0 Read-Only whitelist strictly excludes ALL mutating/trigger RPCs & secret redactor masks credentials',
+        () {
+      const forbiddenSuffixes = [
+        '.create',
+        '.update',
+        '.delete',
+        '.start',
+        '.stop',
+        '.restart',
+        '.reload',
+        '.unlock',
+        '.lock',
+        '.send',
+        '.test',
+        '.wipe',
+        '.replace',
+        '.offline',
+        '.rollback',
+        '.clone',
+        '.reboot',
+        '.shutdown',
+        '.renew_2fa_secret',
+        '.unset_2fa_secret',
+        '.ui_restart',
+      ];
+      for (final method in TrueNasRpcClient.kReadOnlyAllowedMethods) {
+        for (final bad in forbiddenSuffixes) {
+          expect(
+            method.endsWith(bad),
+            isFalse,
+            reason:
+                'Mutating or trigger RPC "$method" must NEVER be in kReadOnlyAllowedMethods!',
+          );
+        }
+      }
+
+      // Verify Dry-Run secret redactor masks every sensitive credential field
+      final redacted = SystemOpsRepository.redactSensitivePreview({
+        'user': 'alerts@example.com',
+        'pass': 'super-secret-smtp-code',
+        'attributes': {
+          'bot_token': '999999:AAH-real-telegram-token',
+          'email': 'admin@example.com',
+        },
+        'datasets': [
+          {'name': 'tank/PrivateVault', 'passphrase': 'my-vault-passphrase'},
+          {'name': 'tank/HexVault', 'key': '0123456789abcdef'},
+        ],
+        'monpwd': 'ups-secret-pw',
+      }) as Map<String, dynamic>;
+
+      expect(redacted['user'], 'alerts@example.com');
+      expect(redacted['pass'], '••••••');
+      expect((redacted['attributes'] as Map)['bot_token'], '••••••');
+      expect((redacted['attributes'] as Map)['email'], 'admin@example.com');
+      expect(((redacted['datasets'] as List)[0] as Map)['passphrase'], '••••••');
+      expect(((redacted['datasets'] as List)[1] as Map)['key'], '••••••');
+      expect(redacted['monpwd'], '••••••');
     });
   });
 }

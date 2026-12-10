@@ -484,5 +484,10 @@
   "bayRoleSpecial": "Special",
   "onboardingPillZeroMod": "Zero OS Changes",
   "onboardingPillLocalFirst": "100% Local Direct",
-  "onboardingPillReadOnlySafe": "Read-Only Safe"
+  "onboardingPillReadOnlySafe": "Read-Only Safe",
+  "navSystemOps": "System Ops",
+  "opsTabNotifications": "Alerts & Mail",
+  "opsTabServices": "Services",
+  "opsTabSecurity": "2FA & Security",
+  "opsTabGeneral": "General & Keys"
 }

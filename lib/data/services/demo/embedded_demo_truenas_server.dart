@@ -58,6 +58,24 @@ class EmbeddedDemoTrueNasServer {
   final Map<String, List<String>> _appRollbackVersions = {};
   final Map<String, Map<String, dynamic>> _appConfigs = {};
   final Set<String> _upToDateImageApps = {};
+  final List<Map<String, dynamic>> _services = [];
+  final List<Map<String, dynamic>> _scrubTasks = [];
+  final List<Map<String, dynamic>> _alertServices = [];
+  final List<Map<String, dynamic>> _ntpServers = [];
+  final List<Map<String, dynamic>> _apiKeyRecords = [];
+  Map<String, dynamic> _mailConfig = {};
+  Map<String, dynamic> _alertClasses = {};
+  Map<String, dynamic> _upsConfig = {};
+  Map<String, dynamic> _sshConfig = {};
+  Map<String, dynamic> _smbConfig = {};
+  Map<String, dynamic> _nfsConfig = {};
+  Map<String, dynamic> _ftpConfig = {};
+  Map<String, dynamic> _twoFactorConfig = {};
+  Map<String, dynamic> _systemGeneralConfig = {};
+  int _nextScrubId = 10;
+  int _nextAlertServiceId = 10;
+  int _nextNtpId = 10;
+  int _nextApiKeyId = 10;
   final Set<WebSocket> _clients = {};
   final Map<WebSocket, Set<String>> _subscriptions = {};
   final Map<String, String> _subIdToCollection = {};
@@ -220,6 +238,7 @@ class EmbeddedDemoTrueNasServer {
             'cache': [],
             'log': [],
           },
+          'autotrim': {'value': 'on'},
         },
       ]);
 
@@ -356,6 +375,9 @@ class EmbeddedDemoTrueNasServer {
           'builtin': false,
           'locked': false,
           'roles': ['FULL_ADMIN'],
+          'email': '',
+          'sshpubkey': '',
+          'twofactor_auth_configured': requireTwoFactor,
         },
         {
           'id': 34,
@@ -390,9 +412,38 @@ class EmbeddedDemoTrueNasServer {
           'comments': {'value': '[PoolDeck] Family Photos'},
           'used': {'parsed': 2400000000000},
           'available': {'parsed': 15360000000000},
+          'quota': {'parsed': 0},
+          'refquota': {'parsed': 0},
+          'compression': {'value': 'LZ4'},
+          'recordsize': {'value': '128K'},
+          'atime': {'value': 'OFF'},
+          'sync': {'value': 'STANDARD'},
           'acltype': {'value': 'NFSV4'},
           'aclmode': {'value': 'RESTRICTED'},
           'encrypted': false,
+        },
+        {
+          'id': 'tank/PrivateVault',
+          'name': 'tank/PrivateVault',
+          'pool': 'tank',
+          'mountpoint': '/mnt/tank/PrivateVault',
+          'comments': {'value': 'Encrypted private records (demo passphrase: demo-unlock-123)'},
+          'used': {'parsed': 128000000000},
+          'available': {'parsed': 15360000000000},
+          'quota': {'parsed': 0},
+          'refquota': {'parsed': 0},
+          'compression': {'value': 'ZSTD'},
+          'recordsize': {'value': '128K'},
+          'atime': {'value': 'OFF'},
+          'sync': {'value': 'STANDARD'},
+          'acltype': {'value': 'NFSV4'},
+          'aclmode': {'value': 'RESTRICTED'},
+          'type': 'FILESYSTEM',
+          'encrypted': true,
+          'locked': true,
+          'key_loaded': false,
+          'encryption_root': 'tank/PrivateVault',
+          'key_format': {'value': 'PASSPHRASE'},
         },
         {
           'id': 'tank/photos/2026-trips',
@@ -671,6 +722,164 @@ class EmbeddedDemoTrueNasServer {
         '/mnt/tank/app-configs/Archive',
       });
     _downloadPayloadsByJobId.clear();
+
+    // v0.8.0 Stateful Daily Operations fixtures
+    _services
+      ..clear()
+      ..addAll([
+        {'id': 4, 'service': 'cifs', 'enable': true, 'state': 'RUNNING'},
+        {'id': 6, 'service': 'ssh', 'enable': false, 'state': 'STOPPED'},
+        {'id': 9, 'service': 'nfs', 'enable': false, 'state': 'STOPPED'},
+        {'id': 11, 'service': 'ftp', 'enable': false, 'state': 'STOPPED'},
+        {'id': 12, 'service': 'smartd', 'enable': true, 'state': 'RUNNING'},
+        {'id': 14, 'service': 'ups', 'enable': true, 'state': 'RUNNING'},
+        {'id': 15, 'service': 'iscsitarget', 'enable': false, 'state': 'STOPPED'},
+        {'id': 16, 'service': 'nvmet', 'enable': false, 'state': 'STOPPED'},
+      ]);
+    _scrubTasks
+      ..clear()
+      ..addAll([
+        {
+          'id': 1,
+          'pool': 1,
+          'pool_name': 'tank',
+          'description': 'Monthly integrity check',
+          'threshold': 35,
+          'enabled': true,
+          'schedule': {
+            'minute': '00',
+            'hour': '02',
+            'dom': '15',
+            'month': '*',
+            'dow': '*',
+          },
+        },
+      ]);
+    _mailConfig = {
+      'fromemail': '',
+      'fromname': 'TrueNAS Demo',
+      'outgoingserver': '',
+      'port': 587,
+      'security': 'TLS',
+      'smtp': true,
+      'user': '',
+      'pass': '',
+    };
+    _alertServices
+      ..clear()
+      ..addAll([
+        {
+          'id': 1,
+          'name': 'Home Email Alert',
+          'type': 'Mail',
+          'enabled': true,
+          'level': 'WARNING',
+          'attributes': {'email': ''},
+        },
+      ]);
+    _alertClasses = {
+      'classes': <String, dynamic>{},
+    };
+    _upsConfig = {
+      'mode': 'MASTER',
+      'identifier': 'ups',
+      'driver': 'usbhid-ups',
+      'port': 'auto',
+      'description': 'Home UPS',
+      'shutdown': 'LOWBATT',
+      'shutdowntimer': 30,
+      'remotehost': '',
+      'remoteport': 3493,
+      'monuser': 'upsmon',
+      'monpwd': 'demo-ups-secret',
+      'powerdown': true,
+    };
+    _sshConfig = {
+      'passwordauth': false,
+      'rootlogin': false,
+      'tcpport': 22,
+      'tcpfwd': false,
+      'sftp_log_level': 'ERROR',
+      'bindiface': <String>[],
+    };
+    _smbConfig = {
+      'netbiosname': 'truenas-demo',
+      'workgroup': 'WORKGROUP',
+      'description': 'PoolDeck Demo NAS',
+      'enable_smb1': false,
+      'aapl_extensions': true,
+      'multichannel': false,
+      'localmaster': true,
+    };
+    _nfsConfig = {
+      'protocols': ['NFSV3', 'NFSV4'],
+      'allow_nonroot': false,
+      'v4_krb': false,
+      'mountd_port': null,
+      'bindip': <String>[],
+    };
+    _ftpConfig = {
+      'port': 21,
+      'clients': 32,
+      'ipconnections': 0,
+      'timeout': 600,
+      'tls': false,
+      'onlyanonymous': false,
+      'onlylocal': true,
+    };
+    _twoFactorConfig = {
+      'enabled': requireTwoFactor,
+      'window': 1,
+      'services': {'ssh': false},
+    };
+    _systemGeneralConfig = {
+      'timezone': 'Asia/Shanghai',
+      'language': 'en',
+      'kbdmap': 'us',
+      'ui_port': 80,
+      'ui_httpsport': 443,
+      'ui_httpsredirect': true,
+      'ui_certificate': {'id': 1, 'name': 'truenas_default'},
+      'crash_reporting': false,
+    };
+    _ntpServers
+      ..clear()
+      ..addAll([
+        {
+          'id': 1,
+          'address': '0.debian.pool.ntp.org',
+          'burst': false,
+          'iburst': true,
+          'prefer': false,
+          'minpoll': 6,
+          'maxpoll': 10,
+        },
+        {
+          'id': 2,
+          'address': 'ntp.aliyun.com',
+          'burst': false,
+          'iburst': true,
+          'prefer': true,
+          'minpoll': 6,
+          'maxpoll': 10,
+        },
+      ]);
+    _apiKeyRecords
+      ..clear()
+      ..addAll([
+        {
+          'id': 1,
+          'name': 'PoolDeck Demo Key',
+          'username': validUsername,
+          'created_at': {
+            r'$date': DateTime.now()
+                .subtract(const Duration(days: 7))
+                .millisecondsSinceEpoch,
+          },
+          'revoked': false,
+          'local': true,
+        },
+      ]);
   }
 
   Future<void> start({int port = 0}) async {
@@ -1058,18 +1267,37 @@ class EmbeddedDemoTrueNasServer {
             },
           },
         });
+      case 'api_key.query':
+      case 'api_key.my_keys':
+        replyOk(List<Map<String, dynamic>>.from(_apiKeyRecords));
       case 'api_key.create':
+        final payload = params.isNotEmpty && params.first is Map
+            ? Map<String, dynamic>.from(params.first as Map)
+            : <String, dynamic>{};
+        final newId = _nextApiKeyId++;
+        final keyName = payload['name']?.toString() ?? 'PoolDeck';
+        final keyUser = payload['username']?.toString() ?? validUsername;
         final minted =
-            '1-minted-${DateTime.now().millisecondsSinceEpoch}-pooldeck';
+            '1-minted-$newId-${DateTime.now().millisecondsSinceEpoch}-pooldeck';
         _apiKeys.add(minted);
+        _apiKeyRecords.add({
+          'id': newId,
+          'name': keyName,
+          'username': keyUser,
+          'created_at': {r'$date': DateTime.now().millisecondsSinceEpoch},
+          'revoked': false,
+          'local': true,
+        });
         replyOk({
-          'id': _apiKeys.length,
-          'name': params.isNotEmpty && params.first is Map
-              ? (params.first as Map)['name']
-              : 'PoolDeck',
+          'id': newId,
+          'name': keyName,
           'key': minted,
         });
       case 'api_key.delete':
+        final keyId = params.isNotEmpty ? (params.first as num?)?.toInt() : null;
+        if (keyId != null) {
+          _apiKeyRecords.removeWhere((k) => k['id'] == keyId);
+        }
         replyOk(true);
       case 'core.subscribe':
         if (params.isNotEmpty) {
@@ -1339,7 +1567,47 @@ class EmbeddedDemoTrueNasServer {
         });
         replyOk(newId);
       case 'user.update':
+        if (params.length >= 2 && params[1] is Map) {
+          final targetId = (params.first as num?)?.toInt();
+          final patch = Map<String, dynamic>.from(params[1] as Map);
+          for (final u in _users) {
+            if (u['id'] == targetId) {
+              if (patch.containsKey('email')) u['email'] = patch['email'];
+              if (patch.containsKey('sshpubkey')) {
+                u['sshpubkey'] = patch['sshpubkey'];
+              }
+              if (patch.containsKey('full_name')) {
+                u['full_name'] = patch['full_name'];
+              }
+              if (patch.containsKey('locked')) u['locked'] = patch['locked'];
+            }
+          }
+        }
         replyOk(params.isNotEmpty ? params.first : true);
+      case 'user.renew_2fa_secret':
+        final uname = params.isNotEmpty ? params.first.toString() : validUsername;
+        // Standard RFC 4648 Base32 demo secret (160-bit) compatible with RFC 6238 TOTP.
+        const demoSecret = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+        for (final u in _users) {
+          if (u['username'] == uname) {
+            u['twofactor_auth_configured'] = true;
+          }
+        }
+        replyOk({
+          'secret': demoSecret,
+          'interval': 30,
+          'otp_digits': 6,
+          'provisioning_uri':
+              'otpauth://totp/TrueNAS%20($hostname):$uname?secret=$demoSecret&issuer=TrueNAS%20($hostname)&algorithm=SHA1&digits=6&period=30',
+        });
+      case 'user.unset_2fa_secret':
+        final uname = params.isNotEmpty ? params.first.toString() : validUsername;
+        for (final u in _users) {
+          if (u['username'] == uname) {
+            u['twofactor_auth_configured'] = false;
+          }
+        }
+        replyOk(true);
       case 'user.delete':
         final targetId = params.isNotEmpty ? params.first : null;
         _users.removeWhere((u) => u['id'] == targetId);
@@ -1467,12 +1735,7 @@ class EmbeddedDemoTrueNasServer {
         };
         replyOk(jobId);
       case 'service.query':
-        replyOk([
-          {'id': 4, 'service': 'cifs', 'enable': true, 'state': 'RUNNING'},
-          {'id': 6, 'service': 'ssh', 'enable': false, 'state': 'STOPPED'},
-          {'id': 9, 'service': 'nfs', 'enable': false, 'state': 'STOPPED'},
-          {'id': 12, 'service': 'smartd', 'enable': true, 'state': 'RUNNING'},
-        ]);
+        replyOk(List<Map<String, dynamic>>.from(_services));
       case 'core.download':
         final dlMethod = params.isNotEmpty ? params.first.toString() : 'config.save';
         if (simulateReadOnlyUser && dlMethod == 'config.save') {
@@ -1502,7 +1765,41 @@ class EmbeddedDemoTrueNasServer {
         };
         replyOk([jobId, '/_download/$jobId?auth_token=demo-token-$jobId']);
       case 'service.update':
+        if (params.length >= 2 && params[1] is Map) {
+          final target = params.first;
+          final patch = params[1] as Map;
+          for (final s in _services) {
+            if (s['id'] == target || s['service'] == target) {
+              if (patch.containsKey('enable')) {
+                s['enable'] = patch['enable'] == true;
+              }
+            }
+          }
+        }
+        replyOk(true);
       case 'service.start':
+        if (params.isNotEmpty) {
+          final name = params.first.toString();
+          for (final s in _services) {
+            if (s['service'] == name) s['state'] = 'RUNNING';
+          }
+        }
+        replyOk(true);
+      case 'service.stop':
+        if (params.isNotEmpty) {
+          final name = params.first.toString();
+          for (final s in _services) {
+            if (s['service'] == name) s['state'] = 'STOPPED';
+          }
+        }
+        replyOk(true);
+      case 'service.restart':
+        if (params.isNotEmpty) {
+          final name = params.first.toString();
+          for (final s in _services) {
+            if (s['service'] == name) s['state'] = 'RUNNING';
+          }
+        }
         replyOk(true);
       case 'pool.snapshottask.query':
         var tasks = List<Map<String, dynamic>>.from(_snapshotTasks);
@@ -1541,21 +1838,271 @@ class EmbeddedDemoTrueNasServer {
         }
         replyOk(snaps);
       case 'pool.scrub.query':
-        replyOk([
-          {
-            'id': 1,
-            'pool_name': 'tank',
-            'threshold': 35,
-            'enabled': true,
-            'schedule': {'minute': '0', 'hour': '2', 'dom': '15', 'month': '*', 'dow': '*'},
-          },
-        ]);
-      case 'ups.config':
+        replyOk(List<Map<String, dynamic>>.from(_scrubTasks));
+      case 'pool.scrub.create':
+        final payload = Map<String, dynamic>.from(params.first as Map);
+        final poolId = (payload['pool'] as num?)?.toInt() ?? 1;
+        var poolName = 'tank';
+        for (final p in _pools) {
+          if (p['id'] == poolId) {
+            poolName = p['name']?.toString() ?? poolName;
+            break;
+          }
+        }
+        final created = {
+          'id': _nextScrubId++,
+          'pool': poolId,
+          'pool_name': poolName,
+          'description': payload['description']?.toString() ?? '',
+          'threshold': (payload['threshold'] as num?)?.toInt() ?? 35,
+          'enabled': payload['enabled'] as bool? ?? true,
+          'schedule': payload['schedule'] is Map
+              ? Map<String, dynamic>.from(payload['schedule'] as Map)
+              : {'minute': '00', 'hour': '03', 'dom': '1', 'month': '*', 'dow': '*'},
+        };
+        _scrubTasks.add(created);
+        replyOk(created);
+      case 'pool.scrub.update':
+        final sid = (params.first as num).toInt();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        Map<String, dynamic>? updated;
+        for (final s in _scrubTasks) {
+          if (s['id'] == sid) {
+            s.addAll(patch);
+            updated = s;
+            break;
+          }
+        }
+        replyOk(updated ?? true);
+      case 'pool.scrub.delete':
+        final sid = (params.first as num).toInt();
+        _scrubTasks.removeWhere((s) => s['id'] == sid);
+        replyOk(true);
+      case 'pool.update':
+        final pid = (params.first as num).toInt();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        for (final p in _pools) {
+          if (p['id'] == pid) {
+            if (patch.containsKey('autotrim')) {
+              p['autotrim'] = {'value': patch['autotrim'].toString().toLowerCase()};
+            }
+          }
+        }
+        final jobId = _nextJobId++;
+        _jobs[jobId] = {
+          'id': jobId,
+          'method': 'pool.update',
+          'state': 'SUCCESS',
+          'progress': {'percent': 100, 'description': 'Pool updated'},
+          'result': true,
+          'error': null,
+        };
+        replyOk(jobId);
+      case 'disk.update':
+        final diskKey = params.first.toString();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        Map<String, dynamic>? updatedDisk;
+        for (final d in _disks) {
+          if (d['identifier'] == diskKey || d['name'] == diskKey) {
+            if (patch.containsKey('hddstandby')) {
+              d['hddstandby'] = patch['hddstandby'];
+            }
+            if (patch.containsKey('advpowermgmt')) {
+              d['advpowermgmt'] = patch['advpowermgmt'];
+            }
+            if (patch.containsKey('description')) {
+              d['description'] = patch['description'];
+            }
+            updatedDisk = d;
+          }
+        }
+        replyOk(updatedDisk ?? true);
+      case 'pool.dataset.compression_choices':
         replyOk({
-          'mode': 'MASTER',
-          'driver': 'usbhid-ups',
-          'shutdown': 'LOWBATT',
+          'LZ4': 'LZ4',
+          'ZSTD': 'ZSTD',
+          'ZSTD-FAST': 'ZSTD-FAST',
+          'OFF': 'OFF',
+          'GZIP': 'GZIP',
         });
+      case 'pool.dataset.recordsize_choices':
+        replyOk({
+          '16K': '16K',
+          '32K': '32K',
+          '64K': '64K',
+          '128K': '128K',
+          '256K': '256K',
+          '512K': '512K',
+          '1M': '1M',
+        });
+      case 'pool.dataset.update':
+        final dsId = params.first.toString();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        Map<String, dynamic>? updatedDs;
+        for (final ds in _datasets) {
+          if (ds['id'] == dsId || ds['name'] == dsId) {
+            if (patch.containsKey('comments')) {
+              ds['comments'] = {'value': patch['comments'].toString()};
+            }
+            if (patch.containsKey('quota')) {
+              ds['quota'] = {'parsed': (patch['quota'] as num?)?.toInt() ?? 0};
+            }
+            if (patch.containsKey('refquota')) {
+              ds['refquota'] = {'parsed': (patch['refquota'] as num?)?.toInt() ?? 0};
+            }
+            if (patch.containsKey('compression')) {
+              ds['compression'] = {'value': patch['compression'].toString()};
+            }
+            if (patch.containsKey('recordsize')) {
+              ds['recordsize'] = {'value': patch['recordsize'].toString()};
+            }
+            if (patch.containsKey('atime')) {
+              ds['atime'] = {'value': patch['atime'].toString()};
+            }
+            if (patch.containsKey('sync')) {
+              ds['sync'] = {'value': patch['sync'].toString()};
+            }
+            updatedDs = ds;
+            break;
+          }
+        }
+        replyOk(updatedDs ?? true);
+      case 'pool.dataset.unlock':
+        final dsId = params.first.toString();
+        final opts = params.length >= 2 && params[1] is Map
+            ? Map<String, dynamic>.from(params[1] as Map)
+            : const <String, dynamic>{};
+        final dsList = opts['datasets'] is List ? opts['datasets'] as List : const [];
+        String providedPass = '';
+        String providedKey = '';
+        if (dsList.isNotEmpty && dsList.first is Map) {
+          final firstEntry = dsList.first as Map;
+          providedPass = firstEntry['passphrase']?.toString() ?? '';
+          providedKey = firstEntry['key']?.toString() ?? '';
+        }
+        final jobId = _nextJobId++;
+        if (dsId == 'tank/PrivateVault' &&
+            providedPass != 'demo-unlock-123' &&
+            providedKey.isEmpty) {
+          _jobs[jobId] = {
+            'id': jobId,
+            'method': 'pool.dataset.unlock',
+            'state': 'FAILED',
+            'progress': {'percent': 100, 'description': 'Invalid passphrase'},
+            'result': null,
+            'error': 'Failed to unlock tank/PrivateVault: incorrect passphrase (hint: demo-unlock-123).',
+          };
+        } else {
+          for (final ds in _datasets) {
+            if (ds['id'] == dsId || ds['name'] == dsId) {
+              ds['locked'] = false;
+              ds['key_loaded'] = true;
+            }
+          }
+          _jobs[jobId] = {
+            'id': jobId,
+            'method': 'pool.dataset.unlock',
+            'state': 'SUCCESS',
+            'progress': {'percent': 100, 'description': 'Dataset unlocked'},
+            'result': {'unlocked': [dsId], 'failed': {}},
+            'error': null,
+          };
+        }
+        replyOk(jobId);
+      case 'pool.dataset.lock':
+        final dsId = params.first.toString();
+        for (final ds in _datasets) {
+          if (ds['id'] == dsId || ds['name'] == dsId) {
+            ds['locked'] = true;
+            ds['key_loaded'] = false;
+          }
+        }
+        final jobId = _nextJobId++;
+        _jobs[jobId] = {
+          'id': jobId,
+          'method': 'pool.dataset.lock',
+          'state': 'SUCCESS',
+          'progress': {'percent': 100, 'description': 'Dataset locked'},
+          'result': true,
+          'error': null,
+        };
+        replyOk(jobId);
+      case 'mail.config':
+        replyOk(Map<String, dynamic>.from(_mailConfig));
+      case 'mail.update':
+        final patch = Map<String, dynamic>.from(params.first as Map);
+        _mailConfig.addAll(patch);
+        replyOk(Map<String, dynamic>.from(_mailConfig));
+      case 'mail.send':
+        final jobId = _nextJobId++;
+        final server = _mailConfig['outgoingserver']?.toString().trim() ?? '';
+        if (server.isEmpty) {
+          _jobs[jobId] = {
+            'id': jobId,
+            'method': 'mail.send',
+            'state': 'FAILED',
+            'progress': {'percent': 100, 'description': 'SMTP not configured'},
+            'result': null,
+            'error': 'Outgoing SMTP server is not configured yet.',
+          };
+        } else {
+          _jobs[jobId] = {
+            'id': jobId,
+            'method': 'mail.send',
+            'state': 'SUCCESS',
+            'progress': {'percent': 100, 'description': 'Test email delivered'},
+            'result': true,
+            'error': null,
+          };
+        }
+        replyOk(jobId);
+      case 'alertclasses.config':
+        replyOk(Map<String, dynamic>.from(_alertClasses));
+      case 'alertclasses.update':
+        final patch = Map<String, dynamic>.from(params.first as Map);
+        _alertClasses = patch;
+        replyOk(Map<String, dynamic>.from(_alertClasses));
+      case 'alertservice.query':
+        replyOk(List<Map<String, dynamic>>.from(_alertServices));
+      case 'alertservice.create':
+        final payload = Map<String, dynamic>.from(params.first as Map);
+        final created = {'id': _nextAlertServiceId++, ...payload};
+        _alertServices.add(created);
+        replyOk(created);
+      case 'alertservice.update':
+        final aid = (params.first as num).toInt();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        Map<String, dynamic>? updated;
+        for (final a in _alertServices) {
+          if (a['id'] == aid) {
+            a.addAll(patch);
+            updated = a;
+            break;
+          }
+        }
+        replyOk(updated ?? true);
+      case 'alertservice.delete':
+        final aid = (params.first as num).toInt();
+        _alertServices.removeWhere((a) => a['id'] == aid);
+        replyOk(true);
+      case 'alertservice.test':
+        replyOk(true);
+      case 'ups.config':
+        replyOk(Map<String, dynamic>.from(_upsConfig));
+      case 'ups.driver_choices':
+        replyOk({
+          'usbhid-ups': 'APC / CyberPower / Eaton / Santak USB HID (usbhid-ups)',
+          'blazer_usb': 'Santak / Powercom / Mustek Blazer USB (blazer_usb)',
+          'nutdrv_qx': 'Santak / Voltronic / Megatec USB (nutdrv_qx)',
+          'snmp-ups': 'Generic Network SNMP UPS (snmp-ups)',
+          'dummy-ups': 'Dummy / Remote NUT Driver (dummy-ups)',
+        });
+      case 'ups.port_choices':
+        replyOk(['auto', '/dev/ttyS0', '/dev/ttyUSB0']);
+      case 'ups.update':
+        final patch = Map<String, dynamic>.from(params.first as Map);
+        _upsConfig.addAll(patch);
+        replyOk(Map<String, dynamic>.from(_upsConfig));
       case 'replication.query':
         replyOk([
           {
@@ -1582,15 +2129,78 @@ class EmbeddedDemoTrueNasServer {
           },
         ]);
       case 'auth.twofactor.config':
-        replyOk({'enabled': requireTwoFactor});
+        replyOk(Map<String, dynamic>.from(_twoFactorConfig));
+      case 'auth.twofactor.update':
+        final patch = Map<String, dynamic>.from(params.first as Map);
+        _twoFactorConfig.addAll(patch);
+        replyOk(Map<String, dynamic>.from(_twoFactorConfig));
       case 'ssh.config':
-        replyOk({'passwordauth': false, 'rootlogin': false, 'tcpport': 22});
+        replyOk(Map<String, dynamic>.from(_sshConfig));
+      case 'ssh.update':
+        final patch = Map<String, dynamic>.from(params.first as Map);
+        _sshConfig.addAll(patch);
+        replyOk(Map<String, dynamic>.from(_sshConfig));
+      case 'smb.config':
+        replyOk(Map<String, dynamic>.from(_smbConfig));
+      case 'smb.update':
+        final patch = Map<String, dynamic>.from(params.first as Map);
+        _smbConfig.addAll(patch);
+        replyOk(Map<String, dynamic>.from(_smbConfig));
+      case 'nfs.config':
+        replyOk(Map<String, dynamic>.from(_nfsConfig));
+      case 'nfs.update':
+        final patch = Map<String, dynamic>.from(params.first as Map);
+        _nfsConfig.addAll(patch);
+        replyOk(Map<String, dynamic>.from(_nfsConfig));
+      case 'ftp.config':
+        replyOk(Map<String, dynamic>.from(_ftpConfig));
+      case 'ftp.update':
+        final patch = Map<String, dynamic>.from(params.first as Map);
+        _ftpConfig.addAll(patch);
+        replyOk(Map<String, dynamic>.from(_ftpConfig));
       case 'system.general.config':
+        replyOk(Map<String, dynamic>.from(_systemGeneralConfig));
+      case 'system.general.update':
+        final patch = Map<String, dynamic>.from(params.first as Map);
+        _systemGeneralConfig.addAll(patch);
+        replyOk(Map<String, dynamic>.from(_systemGeneralConfig));
+      case 'system.general.timezone_choices':
         replyOk({
-          'ui_httpsredirect': true,
-          'ui_httpsport': 443,
-          'ui_certificate': {'id': 1, 'name': 'truenas_default'},
+          'Asia/Shanghai': 'Asia/Shanghai',
+          'Asia/Hong_Kong': 'Asia/Hong_Kong',
+          'Asia/Tokyo': 'Asia/Tokyo',
+          'Asia/Singapore': 'Asia/Singapore',
+          'UTC': 'UTC',
+          'America/New_York': 'America/New_York',
+          'America/Los_Angeles': 'America/Los_Angeles',
+          'Europe/London': 'Europe/London',
+          'Europe/Berlin': 'Europe/Berlin',
         });
+      case 'system.general.ui_restart':
+        replyOk(true);
+      case 'system.ntpserver.query':
+        replyOk(List<Map<String, dynamic>>.from(_ntpServers));
+      case 'system.ntpserver.create':
+        final payload = Map<String, dynamic>.from(params.first as Map);
+        final created = {'id': _nextNtpId++, ...payload};
+        _ntpServers.add(created);
+        replyOk(created);
+      case 'system.ntpserver.update':
+        final nid = (params.first as num).toInt();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        Map<String, dynamic>? updated;
+        for (final n in _ntpServers) {
+          if (n['id'] == nid) {
+            n.addAll(patch);
+            updated = n;
+            break;
+          }
+        }
+        replyOk(updated ?? true);
+      case 'system.ntpserver.delete':
+        final nid = (params.first as num).toInt();
+        _ntpServers.removeWhere((n) => n['id'] == nid);
+        replyOk(true);
       case 'certificate.query':
         final futureExpiry = DateTime.now().add(const Duration(days: 180));
         replyOk([
@@ -1598,16 +2208,6 @@ class EmbeddedDemoTrueNasServer {
             'id': 1,
             'name': 'truenas_default',
             'until': futureExpiry.toUtc().toIso8601String(),
-          },
-        ]);
-      case 'alertservice.query':
-        replyOk([
-          {
-            'id': 1,
-            'name': 'Home Email Alert',
-            'type': 'Mail',
-            'enabled': true,
-            'level': 'WARNING',
           },
         ]);
       case 'interface.query':
