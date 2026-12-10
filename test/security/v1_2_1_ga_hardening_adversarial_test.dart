@@ -26,6 +26,7 @@ import 'package:pooldeck/data/services/transport/truenas_job_runner.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
 import 'package:pooldeck/domain/models/api_compatibility_models.dart';
+import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/domain/models/smart_test_models.dart';
 import 'package:pooldeck/domain/security/x509_self_signed_generator.dart';
 import 'package:pooldeck/domain/use_cases/api_compatibility_diff_use_case.dart';
@@ -33,6 +34,7 @@ import 'package:pooldeck/domain/use_cases/compose_adapter_and_linter.dart';
 import 'package:pooldeck/domain/use_cases/smart_test_schedule_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/system_pulse_card.dart';
 import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
 import 'package:provider/provider.dart';
@@ -1282,6 +1284,184 @@ services:
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('api_compat_rbac_notice_banner')), findsOneWidget);
       expect(find.byKey(const Key('api_compat_filter_rbac')), findsOneWidget);
+    });
+
+    test('SystemMetricsPulseDto.resolveMemoryBreakdown splits Apps / ZFS ARC / Free without double-counting ARC', () {
+      const gib = 1024 * 1024 * 1024;
+      const total = 64 * gib;
+      const avail = 8 * gib; // 12.5% Free
+      const arc = 32 * gib; // 50.0% ZFS ARC -> Services must be 24 GiB (37.5%), NOT 56 GiB!
+
+      // Simulate parallel fetch where reporting.get_data finishes before system.info
+      final rawPulse = SystemMetricsPulseDto.fromReportingData(
+        [
+          {
+            'name': 'memory',
+            'legend': ['time', 'available'],
+            'data': [
+              [1796800860, avail.toDouble()],
+            ],
+          },
+          {
+            'name': 'arcsize',
+            'legend': ['time', 'size'],
+            'data': [
+              [1796800860, arc.toDouble()],
+            ],
+          },
+        ],
+        loadAvg: const [0.4, 0.3, 0.2],
+        physMemBytes: 0,
+        graphUnits: const {'memory': 'Bytes', 'arcsize': 'bytes'},
+      );
+      expect(rawPulse.hasLiveCharts, isTrue);
+
+      final enriched = rawPulse.withSystemInfo(
+        const SystemInfoDto(
+          hostname: 'nas-test',
+          version: 'TrueNAS-25.10.8',
+          uptimeSeconds: 3600,
+          physMemBytes: total,
+          cores: 8,
+          cpuModel: 'Test CPU',
+          loadAvg: [0.4, 0.3, 0.2],
+        ),
+      );
+      final b = enriched.resolveMemoryBreakdown(total);
+      expect(b.totalBytes, total);
+      expect(b.servicesBytes, 24 * gib);
+      expect(b.arcBytes, 32 * gib);
+      expect(b.freeBytes, 8 * gib);
+      expect(b.servicesBytes + b.arcBytes + b.freeBytes, total);
+
+      // Incremental refresh updating available RAM must recompute memUsedBytes consistently
+      final merged = enriched.mergeIncremental(
+        const SystemMetricsPulseDto(
+          memAvailableBytes: 12 * gib,
+          memArcBytes: 30 * gib,
+        ),
+      );
+      expect(merged.memUsedBytes, 52 * gib);
+      final bm = merged.resolveMemoryBreakdown(total);
+      expect(bm.servicesBytes, 22 * gib);
+      expect(bm.arcBytes, 30 * gib);
+      expect(bm.freeBytes, 12 * gib);
+      expect(bm.servicesBytes + bm.arcBytes + bm.freeBytes, total);
+
+      // RRD timestamp skew where arc slightly exceeds (total - available) clamps safely
+      const skewed = SystemMetricsPulseDto(
+        memTotalBytes: 16 * gib,
+        memAvailableBytes: 10 * gib,
+        memArcBytes: 7 * gib,
+      );
+      final bs = skewed.resolveMemoryBreakdown(16 * gib);
+      expect(bs.servicesBytes, 0);
+      expect(bs.arcBytes, 6 * gib);
+      expect(bs.freeBytes, 10 * gib);
+      expect(bs.servicesBytes + bs.arcBytes + bs.freeBytes, 16 * gib);
+
+      // Fallback when only memUsedBytes + memArcBytes are present (memAvailableBytes == null)
+      const legacy = SystemMetricsPulseDto(
+        memTotalBytes: 16 * gib,
+        memUsedBytes: 12 * gib,
+        memArcBytes: 4 * gib,
+      );
+      final bl = legacy.resolveMemoryBreakdown(16 * gib);
+      expect(bl.servicesBytes, 8 * gib);
+      expect(bl.arcBytes, 4 * gib);
+      expect(bl.freeBytes, 4 * gib);
+      expect(bl.servicesBytes + bl.arcBytes + bl.freeBytes, 16 * gib);
+    });
+
+    testWidgets('SystemPulseCard renders proportional 3-segment memory bar (System/Apps, ZFS ARC, Free) cleanly on narrow viewport', (tester) async {
+      const gib = 1024 * 1024 * 1024;
+      const total = 64 * gib;
+      const avail = 8 * gib; // 12.5%
+      const arc = 32 * gib; // 50.0%
+      // Services = 24 GiB (37.5%)
+
+      final snapshot = DashboardSnapshot(
+        serverProfile: const NasServerProfile(
+          id: 'mem-test',
+          name: 'Test NAS',
+          lanHost: '198.51.100.10',
+          lanPort: 443,
+          useTls: true,
+        ),
+        endpoint: ResolvedEndpoint(
+          wsUri: Uri.parse('wss://198.51.100.10:443/api/current'),
+          nativeWebUiUri: Uri.parse('https://198.51.100.10:443/'),
+          type: ActiveEndpointType.lan,
+          displayHost: '198.51.100.10',
+        ),
+        systemInfo: const SystemInfoDto(
+          hostname: 'test-nas',
+          version: 'TrueNAS-25.10.8',
+          uptimeSeconds: 86400,
+          physMemBytes: total,
+          cores: 8,
+          cpuModel: 'Test CPU',
+          loadAvg: [0.5, 0.4, 0.3],
+        ),
+        pools: const [],
+        disks: const [],
+        datasets: const [],
+        alerts: const [],
+        fetchedAt: DateTime(2026, 12, 10, 12, 0),
+        adapterName: 'TrueNAS 25.x',
+        systemPulse: const SystemMetricsPulseDto(
+          cpuHistory: [10, 15, 12, 18],
+          currentCpuPercent: 18,
+          memTotalBytes: total,
+          memUsedBytes: total - avail,
+          memAvailableBytes: avail,
+          memArcBytes: arc,
+        ),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          theme: PoolDeckTheme.light(),
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 340,
+                child: SingleChildScrollView(
+                  child: SystemPulseCard(snapshot: snapshot, compact: true),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final servicesSeg = tester.widget<Expanded>(
+        find.byKey(const Key('system_pulse_mem_services_seg')),
+      );
+      final arcSeg = tester.widget<Expanded>(
+        find.byKey(const Key('system_pulse_mem_arc_seg')),
+      );
+      final freeSeg = tester.widget<Expanded>(
+        find.byKey(const Key('system_pulse_mem_free_seg')),
+      );
+      expect(servicesSeg.flex, 375);
+      expect(arcSeg.flex, 500);
+      expect(freeSeg.flex, 125);
+      expect(servicesSeg.flex + arcSeg.flex + freeSeg.flex, 1000);
+
+      expect(find.byKey(const Key('system_pulse_mem_services_legend')), findsOneWidget);
+      expect(find.byKey(const Key('system_pulse_mem_arc_legend')), findsOneWidget);
+      expect(find.byKey(const Key('system_pulse_mem_free_legend')), findsOneWidget);
+      expect(find.text('系统/应用 24.0 GiB'), findsOneWidget);
+      expect(find.text('ZFS ARC 32.0 GiB'), findsOneWidget);
+      expect(find.text('空闲 8.0 GiB'), findsOneWidget);
     });
   });
 }

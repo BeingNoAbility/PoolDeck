@@ -25,10 +25,11 @@ class PoolDeckFormatters {
     return '${value.toStringAsFixed(digits)} ${units[unitIdx]}';
   }
 
-  static String formatGiB(int bytes) {
+  static String formatGiB(int bytes, {int? decimals}) {
     if (bytes <= 0) return '0 GiB';
     final gib = bytes / (1024 * 1024 * 1024);
-    return '${gib.toStringAsFixed(gib >= 10 ? 0 : 1)} GiB';
+    final places = decimals ?? (gib >= 10 ? 0 : 1);
+    return '${gib.toStringAsFixed(places)} GiB';
   }
 
   static String formatUptime(double seconds, {required bool isChinese}) {

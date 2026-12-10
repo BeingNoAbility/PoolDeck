@@ -67,13 +67,19 @@ class SystemPulseCard extends StatelessWidget {
     final cpuHistory = pulse?.cpuHistory ?? const <double>[];
     final currentCpu = pulse?.currentCpuPercent;
 
-    final totalMem = math.max(1, info.physMemBytes);
-    final memUsed = (pulse?.memUsedBytes ?? 0).clamp(0, totalMem);
-    final memArc = (pulse?.memArcBytes ?? 0).clamp(0, totalMem);
-    // Avoid overlapping ARC & Used visually: treat ARC as distinct slice up to remaining RAM.
-    final arcDisplay = math.min(memArc, math.max(0, totalMem - memUsed));
-    final usedRatio = memUsed / totalMem;
-    final arcRatio = arcDisplay / totalMem;
+    final memBreakdown = pulse?.resolveMemoryBreakdown(info.physMemBytes);
+    final totalMem = math.max(1, memBreakdown?.totalBytes ?? info.physMemBytes);
+    final memServices = memBreakdown?.servicesBytes ?? 0;
+    final memArc = memBreakdown?.arcBytes ?? 0;
+    final memFree = memBreakdown?.freeBytes ?? 0;
+    final servicesRatio = memServices / totalMem;
+    final arcRatio = memArc / totalMem;
+    final freeRatio = memFree / totalMem;
+    final hasMemoryMetrics = pulse != null &&
+        (pulse.memUsedBytes != null ||
+            pulse.memAvailableBytes != null ||
+            pulse.memArcBytes != null) &&
+        totalMem > 1;
 
     return PoolDeckHoverCard(
       key: const Key('system_pulse_card'),
@@ -294,14 +300,14 @@ class SystemPulseCard extends StatelessWidget {
             ),
           ],
 
-          // Memory + ZFS ARC Stacked Breakdown Bar
-          if (pulse?.memUsedBytes != null || pulse?.memArcBytes != null) ...[
+          // Memory + ZFS ARC + Free 3-Way Stacked Breakdown Bar
+          if (hasMemoryMetrics) ...[
             const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
                   child: Text(
-                    isZh ? '内存与 ZFS 加速缓存 (ARC)' : 'Memory & ZFS ARC Cache',
+                    isZh ? '内存分布 (系统/应用 · ZFS ARC · 空闲)' : 'Memory (Apps · ZFS ARC · Free)',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelSmall?.copyWith(
@@ -312,7 +318,7 @@ class SystemPulseCard extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  PoolDeckFormatters.formatGiB(info.physMemBytes),
+                  PoolDeckFormatters.formatGiB(totalMem, decimals: 1),
                   style: theme.textTheme.labelSmall?.copyWith(
                     fontWeight: FontWeight.w600,
                     fontFeatures: const [FontFeature.tabularFigures()],
@@ -324,31 +330,35 @@ class SystemPulseCard extends StatelessWidget {
             ClipRRect(
               key: const Key('system_pulse_mem_arc_bar'),
               borderRadius: BorderRadius.circular(999),
-              child: SizedBox(
-                height: 8,
-                child: Row(
-                  children: [
-                    if (usedRatio > 0.005)
-                      Expanded(
-                        flex: math.max(1, (usedRatio * 1000).round()),
-                        child: Container(color: theme.colorScheme.primary),
-                      ),
-                    if (arcRatio > 0.005)
-                      Expanded(
-                        flex: math.max(1, (arcRatio * 1000).round()),
-                        child: Container(color: colors.healthy),
-                      ),
-                    Expanded(
-                      flex: math.max(
-                        1,
-                        ((1.0 - usedRatio - arcRatio).clamp(0.0, 1.0) * 1000)
-                            .round(),
-                      ),
-                      child: Container(
-                        color: theme.colorScheme.surfaceContainerHighest,
-                      ),
-                    ),
-                  ],
+              child: ColoredBox(
+                color: theme.colorScheme.surfaceContainerHighest,
+                child: SizedBox(
+                  height: 8,
+                  child: Row(
+                    children: [
+                      if (servicesRatio > 0.002)
+                        Expanded(
+                          key: const Key('system_pulse_mem_services_seg'),
+                          flex: math.max(1, (servicesRatio * 1000).round()),
+                          child: Container(color: theme.colorScheme.primary),
+                        ),
+                      if (arcRatio > 0.002)
+                        Expanded(
+                          key: const Key('system_pulse_mem_arc_seg'),
+                          flex: math.max(1, (arcRatio * 1000).round()),
+                          child: Container(color: colors.healthy),
+                        ),
+                      if (freeRatio > 0.002)
+                        Expanded(
+                          key: const Key('system_pulse_mem_free_seg'),
+                          flex: math.max(1, (freeRatio * 1000).round()),
+                          child: Container(
+                            color: theme.colorScheme.outlineVariant
+                                .withValues(alpha: 0.65),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -357,20 +367,27 @@ class SystemPulseCard extends StatelessWidget {
               spacing: 10,
               runSpacing: 4,
               children: [
-                if (pulse?.memUsedBytes != null)
+                _LegendDot(
+                  key: const Key('system_pulse_mem_services_legend'),
+                  color: theme.colorScheme.primary,
+                  label: isZh
+                      ? '系统/应用 ${PoolDeckFormatters.formatGiB(memServices, decimals: 1)}'
+                      : 'System/Apps ${PoolDeckFormatters.formatGiB(memServices, decimals: 1)}',
+                ),
+                if (memArc > 0 || pulse.memArcBytes != null)
                   _LegendDot(
-                    color: theme.colorScheme.primary,
-                    label: isZh
-                        ? '系统/应用 ${PoolDeckFormatters.formatGiB(memUsed)}'
-                        : 'Apps ${PoolDeckFormatters.formatGiB(memUsed)}',
-                  ),
-                if (pulse?.memArcBytes != null && memArc > 0)
-                  _LegendDot(
+                    key: const Key('system_pulse_mem_arc_legend'),
                     color: colors.healthy,
-                    label: isZh
-                        ? 'ZFS ARC ${PoolDeckFormatters.formatGiB(memArc)}'
-                        : 'ZFS ARC ${PoolDeckFormatters.formatGiB(memArc)}',
+                    label:
+                        'ZFS ARC ${PoolDeckFormatters.formatGiB(memArc, decimals: 1)}',
                   ),
+                _LegendDot(
+                  key: const Key('system_pulse_mem_free_legend'),
+                  color: theme.colorScheme.outlineVariant,
+                  label: isZh
+                      ? '空闲 ${PoolDeckFormatters.formatGiB(memFree, decimals: 1)}'
+                      : 'Free ${PoolDeckFormatters.formatGiB(memFree, decimals: 1)}',
+                ),
               ],
             ),
           ],
@@ -475,7 +492,7 @@ class SystemPulseCard extends StatelessWidget {
 }
 
 class _LegendDot extends StatelessWidget {
-  const _LegendDot({required this.color, required this.label});
+  const _LegendDot({super.key, required this.color, required this.label});
 
   final Color color;
   final String label;

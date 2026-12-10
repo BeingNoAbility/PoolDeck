@@ -1642,15 +1642,47 @@ class SystemMetricsPulseDto {
   bool get hasLiveCharts =>
       cpuHistory.isNotEmpty ||
       memUsedBytes != null ||
+      memAvailableBytes != null ||
       memArcBytes != null ||
       netRxBytesPerSec != null;
+
+  /// Resolves a mutually-exclusive 3-way RAM distribution matching TrueNAS
+  /// SCALE's official dashboard breakdown (`reporting.realtime` / `reporting.get_data`):
+  /// - `freeBytes`: available / free RAM (`available` from `reporting.get_data(memory)`).
+  /// - `arcBytes`: ZFS ARC cache (`size` / `arc_size` from `reporting.get_data(arcsize)`),
+  ///   clamped to `total - free` to guard against minor RRD timestamp skew.
+  /// - `servicesBytes`: `total - free - arc` (kernel + OS + apps + VMs).
+  ///
+  /// Always preserves `servicesBytes + arcBytes + freeBytes == totalBytes` when
+  /// `totalBytes > 0`, eliminating ZFS ARC double-counting in Linux `total - available`.
+  ({int totalBytes, int servicesBytes, int arcBytes, int freeBytes})
+      resolveMemoryBreakdown(int physMemBytes) {
+    final total = physMemBytes > 0 ? physMemBytes : memTotalBytes;
+    if (total <= 0) {
+      return (totalBytes: 0, servicesBytes: 0, arcBytes: 0, freeBytes: 0);
+    }
+    final free = memAvailableBytes != null
+        ? memAvailableBytes!.clamp(0, total)
+        : memUsedBytes != null
+            ? (total - memUsedBytes!).clamp(0, total)
+            : (total - (memArcBytes ?? 0)).clamp(0, total);
+    final nonFree = (total - free).clamp(0, total);
+    final arc = (memArcBytes ?? 0).clamp(0, nonFree);
+    final services = (nonFree - arc).clamp(0, total);
+    return (
+      totalBytes: total,
+      servicesBytes: services,
+      arcBytes: arc,
+      freeBytes: free,
+    );
+  }
 
   /// Enriches a parallel-fetched pulse with [SystemInfoDto] (`loadAvg` and
   /// `physMemBytes`) without requiring a sequential round-trip.
   SystemMetricsPulseDto withSystemInfo(SystemInfoDto info) {
     final total = info.physMemBytes > 0 ? info.physMemBytes : memTotalBytes;
     int? resolvedUsed = memUsedBytes;
-    if (resolvedUsed == null && memAvailableBytes != null && total > 0) {
+    if (memAvailableBytes != null && total > 0) {
       resolvedUsed = (total - memAvailableBytes!).clamp(0, total);
     } else if (resolvedUsed != null && total > 0 && resolvedUsed > total) {
       resolvedUsed = total;
@@ -1689,12 +1721,19 @@ class SystemMetricsPulseDto {
         mergedCpu.removeRange(0, mergedCpu.length - maxHistoryPoints);
       }
     }
+    final nextTotal =
+        delta.memTotalBytes > 0 ? delta.memTotalBytes : memTotalBytes;
+    final nextAvail = delta.memAvailableBytes ?? memAvailableBytes;
+    int? nextUsed = delta.memUsedBytes ?? memUsedBytes;
+    if (delta.memAvailableBytes != null && nextTotal > 0) {
+      nextUsed = (nextTotal - delta.memAvailableBytes!).clamp(0, nextTotal);
+    }
     return SystemMetricsPulseDto(
       cpuHistory: List<double>.unmodifiable(mergedCpu),
       currentCpuPercent: delta.currentCpuPercent ?? currentCpuPercent,
-      memTotalBytes: delta.memTotalBytes > 0 ? delta.memTotalBytes : memTotalBytes,
-      memUsedBytes: delta.memUsedBytes ?? memUsedBytes,
-      memAvailableBytes: delta.memAvailableBytes ?? memAvailableBytes,
+      memTotalBytes: nextTotal,
+      memUsedBytes: nextUsed,
+      memAvailableBytes: nextAvail,
       memArcBytes: delta.memArcBytes ?? memArcBytes,
       netRxBytesPerSec: delta.netRxBytesPerSec ?? netRxBytesPerSec,
       netTxBytesPerSec: delta.netTxBytesPerSec ?? netTxBytesPerSec,
