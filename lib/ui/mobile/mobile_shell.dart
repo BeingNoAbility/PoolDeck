@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/config_vault_page.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/server_switcher_menu.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -54,26 +55,7 @@ class MobileShell extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Container(
-                        width: 28,
-                        height: 28,
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              colors.heroGradientStart,
-                              colors.heroGradientEnd,
-                            ],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                          ),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: const Icon(
-                          Icons.dns_rounded,
-                          color: Colors.white,
-                          size: 16,
-                        ),
-                      ),
+                      const PoolDeckLogo(size: 30),
                       const SizedBox(width: 8),
                       Flexible(
                         child: Text(

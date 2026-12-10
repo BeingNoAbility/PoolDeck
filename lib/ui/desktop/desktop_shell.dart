@@ -7,6 +7,7 @@ import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/command_palette_dialog.dart';
 import 'package:pooldeck/ui/core/widgets/config_vault_page.dart';
 import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/server_switcher_menu.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
@@ -653,29 +654,6 @@ class _BrandLogoMark extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [colors.heroGradientStart, colors.heroGradientEnd],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(size * 0.30),
-        boxShadow: [
-          BoxShadow(
-            color: colors.heroGradientStart.withValues(alpha: 0.25),
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
-      ),
-      child: Icon(
-        Icons.dns_rounded,
-        color: Colors.white,
-        size: size * 0.56,
-      ),
-    );
+    return PoolDeckLogo(size: size, showShadow: true);
   }
 }

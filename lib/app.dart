@@ -15,6 +15,7 @@ import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
 import 'package:pooldeck/ui/router/app_router.dart';
 import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -462,12 +463,14 @@ class _PoolDeckAppState extends State<PoolDeckApp>
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
+                                  const PoolDeckLogo(size: 68, showShadow: true),
+                                  const SizedBox(height: 16),
                                   Icon(
                                     Icons.fingerprint_rounded,
-                                    size: 64,
+                                    size: 36,
                                     color: theme.colorScheme.primary,
                                   ),
-                                  const SizedBox(height: 16),
+                                  const SizedBox(height: 10),
                                   Text(
                                     isZh ? 'PoolDeck 已锁定' : 'PoolDeck is Locked',
                                     style: theme.textTheme.headlineSmall?.copyWith(

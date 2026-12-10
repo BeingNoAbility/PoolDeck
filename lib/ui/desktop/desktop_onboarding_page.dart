@@ -5,6 +5,7 @@ import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/config_vault_page.dart';
 import 'package:pooldeck/ui/core/widgets/connection_form_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
@@ -189,22 +190,7 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                       children: [
                         Row(
                           children: [
-                            Container(
-                              width: 52,
-                              height: 52,
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.18),
-                                borderRadius: BorderRadius.circular(15),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.24),
-                                ),
-                              ),
-                              child: const Icon(
-                                Icons.dns_rounded,
-                                size: 30,
-                                color: Colors.white,
-                              ),
-                            ),
+                            const PoolDeckLogo(size: 54, showShadow: true),
                             const SizedBox(width: 14),
                             Expanded(
                               child: Column(

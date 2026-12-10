@@ -10,7 +10,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT_DIR"
 
-VERSION="${1:-v0.6.1}"
+VERSION="${1:-v1.2.1}"
 OUT_DIR="$ROOT_DIR/dist/$VERSION"
 mkdir -p "$OUT_DIR"
 
@@ -20,9 +20,9 @@ flutter analyze
 echo "==> [2/6] Full Automated Test Suite (flutter test)"
 flutter test
 
-echo "==> [3/6] TrueNAS 25.10 API Contract Gate"
+echo "==> [3/6] TrueNAS 25.10.7 API Contract & Parameter Schema Gate"
 dart run tool/api_contract_test/check_contracts.dart \
-  --fixture test/fixtures/truenas_25_10_live_schema.json
+  --fixture test/fixtures/truenas_25_10_7_contracts_schema.json
 
 echo "==> [4/6] Building Linux x64 Release Bundle"
 flutter build linux --release

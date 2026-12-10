@@ -4,6 +4,7 @@ import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/connection_form_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
@@ -170,26 +171,7 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
               // Compact Top Bar: Brand + Dynamic Demo Pill + Language Switcher
               Row(
                 children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [
-                          colors.heroGradientStart,
-                          colors.heroGradientEnd,
-                        ],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(
-                      Icons.dns_rounded,
-                      color: Colors.white,
-                      size: 19,
-                    ),
-                  ),
+                  const PoolDeckLogo(size: 36, showShadow: true),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(

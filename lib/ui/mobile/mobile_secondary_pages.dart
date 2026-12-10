@@ -16,6 +16,7 @@ import 'package:pooldeck/ui/core/widgets/m2_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/m3_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/space_file_browser_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
@@ -1795,7 +1796,7 @@ class MobileDevicePage extends StatelessWidget {
         const SizedBox(height: 16),
         Card(
           child: ListTile(
-            leading: const Icon(Icons.info_outline_rounded),
+            leading: const PoolDeckLogo(size: 32),
             title: Text(l10n.settingsAbout),
             subtitle: Text(l10n.settingsAboutBody),
           ),

@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release tag/version label (e.g. v0.6.1)'
+        description: 'Release tag/version label (e.g. v1.2.1)'
         required: true
-        default: 'v0.6.1'
+        default: 'v1.2.1'
 
 permissions:
   contents: write
@@ -92,7 +92,7 @@ jobs:
             echo "::error::Missing Android production signing secrets (see docs/RELEASE_SIGNING.md). Refusing to publish debug-signed APKs."
             exit 1
           fi
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/pooldeck-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "${RUNNER_TEMP}/pooldeck-release.jks"
           echo "POOLDECK_KEYSTORE_PATH=${RUNNER_TEMP}/pooldeck-release.jks" >> "$GITHUB_ENV"
       - name: Build Production Signed & Obfuscated Split APKs
         shell: bash
