@@ -14,7 +14,7 @@ import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/core/widgets/m2_wizards.dart';
+import 'package:pooldeck/ui/core/widgets/pool_and_space_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/router/app_router.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';

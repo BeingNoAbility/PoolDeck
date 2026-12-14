@@ -15,7 +15,7 @@ import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/installed_app_edit_sheet.dart';
-import 'package:pooldeck/ui/core/widgets/m2_wizards.dart';
+import 'package:pooldeck/ui/core/widgets/pool_and_space_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pool_capacity_bays_card.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/system_pulse_card.dart';

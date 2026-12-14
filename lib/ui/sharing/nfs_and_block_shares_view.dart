@@ -44,6 +44,8 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
     final unrestrictedCount =
         vm.nfsShares.where((s) => s.isUnrestricted).length;
     final block = vm.blockMonitor;
+    final supportsNvmeOf =
+        context.watch<DashboardViewModel>().repository.capabilities.supportsNvmeOf;
 
     return ListView(
       key: const Key('nfs_and_block_view_list'),
@@ -130,9 +132,11 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
         // ── 2. iSCSI & NVMe-oF Read-Only Block Storage Monitor ──
         PoolDeckCollapsibleCard(
           key: const Key('block_storage_monitor_card'),
-          title: isZh
-              ? '块存储只读监控 (iSCSI / NVMe-oF)'
-              : 'Block Storage Monitor (iSCSI & NVMe-oF)',
+          title: supportsNvmeOf
+              ? (isZh
+                  ? '块存储只读监控 (iSCSI / NVMe-oF)'
+                  : 'Block Storage Monitor (iSCSI & NVMe-oF)')
+              : (isZh ? '块存储只读监控 (iSCSI)' : 'Block Storage Monitor (iSCSI)'),
           summaryText: isZh
               ? '活跃会话 ${block.totalActiveSessions} 个 • 已配置目标 ${block.totalTargets} 个'
               : '${block.totalActiveSessions} active sessions • ${block.totalTargets} targets',
@@ -180,36 +184,38 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
                     style: const TextStyle(fontSize: 11),
                   ),
                 ),
-              const Divider(height: 18),
-              // NVMe-oF summary
-              Text(
-                isZh
-                    ? 'NVMe-oF：${block.nvmetSubsysNames.length} 个 Subsystem / ${block.nvmetNamespaceCount} 个 Namespace / ${block.nvmetSessions.length} 个实时连接'
-                    : 'NVMe-oF: ${block.nvmetSubsysNames.length} subsystems / ${block.nvmetNamespaceCount} namespaces / ${block.nvmetSessions.length} sessions',
-                style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
-              ),
-              if (block.nvmetSubsysNames.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4, bottom: 6),
-                  child: Text(
-                    block.nvmetSubsysNames.join(' • '),
-                    style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
-                  ),
+              if (supportsNvmeOf) ...[
+                const Divider(height: 18),
+                // NVMe-oF summary
+                Text(
+                  isZh
+                      ? 'NVMe-oF：${block.nvmetSubsysNames.length} 个 Subsystem / ${block.nvmetNamespaceCount} 个 Namespace / ${block.nvmetSessions.length} 个实时连接'
+                      : 'NVMe-oF: ${block.nvmetSubsysNames.length} subsystems / ${block.nvmetNamespaceCount} namespaces / ${block.nvmetSessions.length} sessions',
+                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
                 ),
-              for (final sess in block.nvmetSessions)
-                ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.bolt_rounded, size: 18, color: colors.healthy),
-                  title: Text(
-                    sess.initiator,
-                    style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+                if (block.nvmetSubsysNames.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4, bottom: 6),
+                    child: Text(
+                      block.nvmetSubsysNames.join(' • '),
+                      style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
+                    ),
                   ),
-                  subtitle: Text(
-                    '${sess.clientAddress.isNotEmpty ? "${sess.clientAddress} → " : ""}${sess.target}',
-                    style: const TextStyle(fontSize: 11),
+                for (final sess in block.nvmetSessions)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.bolt_rounded, size: 18, color: colors.healthy),
+                    title: Text(
+                      sess.initiator,
+                      style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+                    ),
+                    subtitle: Text(
+                      '${sess.clientAddress.isNotEmpty ? "${sess.clientAddress} → " : ""}${sess.target}',
+                      style: const TextStyle(fontSize: 11),
+                    ),
                   ),
-                ),
+              ],
               const SizedBox(height: 10),
               Text(
                 isZh

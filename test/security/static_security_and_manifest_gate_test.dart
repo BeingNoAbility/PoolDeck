@@ -239,7 +239,7 @@ void main() {
     test('11. v0.6.1 all 3 app deployment wizards enforce DatasetWritePolicy & PoolDeckStorageMountPicker', () {
       const wizardPaths = [
         'lib/ui/core/widgets/official_catalog_install_sheet.dart',
-        'lib/ui/core/widgets/m4_apps_wizards.dart',
+        'lib/ui/core/widgets/app_deployment_wizards.dart',
         'lib/ui/core/widgets/compose_import_and_adapt_sheet.dart',
       ];
       for (final path in wizardPaths) {

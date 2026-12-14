@@ -17,7 +17,7 @@ import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/tofu_cert_verifier.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
-import 'package:pooldeck/ui/core/widgets/m4_apps_wizards.dart';
+import 'package:pooldeck/ui/core/widgets/app_deployment_wizards.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 const String _screenshotDir = String.fromEnvironment('SCREENSHOT_DIR');

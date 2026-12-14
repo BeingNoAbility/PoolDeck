@@ -196,7 +196,7 @@ class ApiCompatibilityDiffUseCase {
       if (!props.containsKey(sentKey)) {
         if (additionalProps == false) {
           breakingReasons.add(
-            'Parameter "$sentKey" is no longer accepted by $serverVersion.',
+            'Parameter "$sentKey" is not accepted by $serverVersion.',
           );
         }
         continue;
@@ -222,7 +222,7 @@ class ApiCompatibilityDiffUseCase {
               .toList(growable: false);
           if (missingEnums.isNotEmpty) {
             breakingReasons.add(
-              'Parameter "$sentKey" no longer allows enum value(s) ${missingEnums.join(", ")} on $serverVersion.',
+              'Parameter "$sentKey" does not allow enum value(s) ${missingEnums.join(", ")} on $serverVersion.',
             );
           }
         }

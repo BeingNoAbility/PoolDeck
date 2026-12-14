@@ -10,18 +10,29 @@ import '../../fakes/fake_truenas_server.dart';
 
 void main() {
   group('TrueNasVersion, TrueNasApiDialectFactory & TrueNasAdapterFactory', () {
-    test('routes 25.10 / 26.x / 27.0 / 28.0-BETA to versioned dialects and rejects 25.04 & 24.10',
+    test('routes 25.10 / 26.x / 27.0 / 28.0-BETA cleanly, connects <25.10 with upgrade flag, and rejects unparseable strings',
         () {
       final rpc = TrueNasRpcClient();
       const factory = TrueNasAdapterFactory();
 
-      expect(
-        () => factory.forVersionString(
-          rpcClient: rpc,
-          rawVersion: 'TrueNAS-SCALE-25.04.2',
-        ),
-        throwsA(isA<TrueNasUnsupportedVersionException>()),
+      // Servers < 25.10 that expose /api/current connect gracefully with
+      // isBelowRecommendedVersion = true so the UI displays an upgrade notice
+      // while live schema introspection auto-hides/locks unsupported features.
+      final v2504 = factory.forVersionString(
+        rpcClient: rpc,
+        rawVersion: 'TrueNAS-SCALE-25.04.2',
       );
+      expect(v2504.dialect, isA<TrueNasDialectV2510>());
+      expect(v2504.capabilities.version.shortLabel, equals('25.04.2'));
+      expect(v2504.capabilities.isBelowRecommendedVersion, isTrue);
+      v2504.refineCapabilitiesWithLiveMethods(
+        const {'system.version', 'pool.query', 'disk.query'},
+        callerIsFullAdmin: false,
+      );
+      expect(v2504.capabilities.supportsNvmeOf, isFalse);
+      expect(v2504.capabilities.supportsOfficialUpdateCheck, isFalse);
+      expect(v2504.capabilities.supportsDiskTemperatures, isFalse);
+      expect(v2504.capabilities.supportsLxcContainers, isFalse);
 
       final v2510 = factory.forVersionString(
         rpcClient: rpc,
@@ -31,6 +42,7 @@ void main() {
       expect(v2510.dialect, isA<TrueNasDialectV2510>());
       expect(v2510.dialect.id, equals('v25_10'));
       expect(v2510.capabilities.version.shortLabel, equals('25.10.1'));
+      expect(v2510.capabilities.isBelowRecommendedVersion, isFalse);
       expect(v2510.capabilities.supportsSmbMinimumProtocol, isFalse);
       expect(v2510.capabilities.supportsBulkAppUpgrade, isFalse);
 
@@ -40,6 +52,7 @@ void main() {
       );
       expect(v270.dialect, isA<TrueNasDialectV270>());
       expect(v270.dialect.id, equals('v27_0'));
+      expect(v270.capabilities.isBelowRecommendedVersion, isFalse);
       expect(v270.capabilities.supportsDatasetUserProperties, isTrue);
       expect(v270.capabilities.supportsSmbMinimumProtocol, isTrue);
       expect(v270.capabilities.supportsReplicationRunOptions, isTrue);
@@ -55,11 +68,13 @@ void main() {
       );
       expect(v280.dialect, isA<TrueNasDialectV270>());
       expect(v280.capabilities.version.shortLabel, equals('28.0.0'));
+      expect(v280.capabilities.isBelowRecommendedVersion, isFalse);
 
+      // Unparseable / non-TrueNAS version strings are still rejected.
       expect(
         () => factory.forVersionString(
           rpcClient: rpc,
-          rawVersion: 'TrueNAS-SCALE-24.10.2',
+          rawVersion: 'Unknown-Server-Build',
         ),
         throwsA(isA<TrueNasUnsupportedVersionException>()),
       );

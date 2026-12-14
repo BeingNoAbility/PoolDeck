@@ -5,7 +5,7 @@ import 'package:pooldeck/domain/use_cases/catalog_schema_extractor.dart';
 import 'package:pooldeck/domain/use_cases/curated_apps_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/core/widgets/m4_apps_wizards.dart';
+import 'package:pooldeck/ui/core/widgets/app_deployment_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/storage_mount_picker.dart';
@@ -693,7 +693,7 @@ class _OfficialCatalogInstallSheetState
                             title: Text(
                               isZh
                                   ? '只读挂载（不修改目录权限，适合影音/归档资料库）'
-                                  : 'Read-only mount (never touches ACLs; ideal for media libraries)',
+                                  : 'Read-only mount (keeps existing ACLs unchanged; ideal for media libraries)',
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                             value: row.readOnly,

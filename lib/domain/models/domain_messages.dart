@@ -1,10 +1,9 @@
 /// Single-source-of-truth domain naming markers, typed failure codes, and
-/// exhaustive bilingual localizers (Root Cause #2 immunity).
+/// exhaustive bilingual localizers.
 ///
 /// Using sealed classes and enums with exhaustive Dart 3 `switch` expressions
 /// ensures that adding any new guardrail reason, auth failure, or validation
-/// failure without a Chinese translation is a COMPILE-TIME error instead of a
-/// silent English leak in production.
+/// failure without a Chinese translation is a compile-time error.
 library;
 
 /// Marker embedded in dataset/SMB comments to identify PoolDeck-managed spaces.
@@ -287,8 +286,8 @@ class DomainMessageLocalizer {
           'API key was rejected by TrueNAS. Verify the key is active and valid.',
         AuthFailureCode.unsupportedTrueNasVersion => version != null &&
                 version.isNotEmpty
-            ? 'TrueNAS $version is older than 25.10. PoolDeck requires TrueNAS 25.10+ (JSON-RPC 2.0 WebSocket API).'
-            : 'TrueNAS server version is older than 25.10 (or missing /api/current). Upgrade to TrueNAS 25.10+ to use PoolDeck.',
+            ? 'TrueNAS $version does not expose a compatible /api/current JSON-RPC interface. Upgrading to TrueNAS 25.10 or newer is recommended.'
+            : 'TrueNAS JSON-RPC endpoint (/api/current) was not found. Check the address or upgrade to TrueNAS 25.10 or newer.',
         AuthFailureCode.permissionDenied =>
           'Permission denied by TrueNAS for this account.',
         AuthFailureCode.connectionRefused =>
@@ -312,8 +311,8 @@ class DomainMessageLocalizer {
         'API Key 认证被 TrueNAS 拒绝，请确认密钥未吊销且复制完整。',
       AuthFailureCode.unsupportedTrueNasVersion => version != null &&
               version.isNotEmpty
-          ? '检测到 TrueNAS 版本 $version 低于 25.10。PoolDeck 仅支持 TrueNAS 25.10+ 的标准 JSON-RPC 2.0 WebSocket 接口，建议先在原版后台升级系统。'
-          : '检测到当前 TrueNAS 版本过旧（低于 25.10 或未开放 /api/current 接口）。PoolDeck 需要 TrueNAS 25.10+，请先升级后连接。',
+          ? '当前 TrueNAS 版本（$version）未提供兼容的 /api/current 接口，建议升级至 TrueNAS 25.10 及以上版本。'
+          : '未检测到 TrueNAS 标准接口（/api/current），请确认地址正确或升级至 TrueNAS 25.10 及以上版本。',
       AuthFailureCode.permissionDenied => '当前账号权限不足，操作被 TrueNAS 拒绝。',
       AuthFailureCode.connectionRefused =>
         '无法连接到 TrueNAS（端口拒绝连接），请确认 IP、端口及是否开启 HTTPS。',
@@ -450,11 +449,12 @@ class DomainMessageLocalizer {
   ) {
     final lower = raw.toLowerCase();
     final verMatch = RegExp(
-      r'truenas version\s+([^\s]+)\s+is older than',
+      r'truenas version\s+([^\s]+)\s+(?:is older than|does not expose)',
       caseSensitive: false,
     ).firstMatch(raw);
     if (verMatch != null ||
         lower.contains('older than minimum supported') ||
+        lower.contains('does not expose a compatible 25.10+') ||
         (lower.contains('/api/current') &&
             (lower.contains('404') || lower.contains('not upgraded')))) {
       return (

@@ -3,9 +3,18 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/app.dart';
+import 'package:pooldeck/data/models/server_profile.dart';
+import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
+import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
+import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
+import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/router/app_router.dart';
+import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
+import 'package:provider/provider.dart';
 
 class _NoopDiscoveryService implements LanDiscoveryService {
   @override
@@ -86,5 +95,67 @@ void main() {
       () => Future<void>.delayed(const Duration(milliseconds: 50)),
     );
     await tester.pump(const Duration(seconds: 30));
+  });
+
+  testWidgets(
+      'SessionConnectionStatusBanner shows dismissible upgrade notice for TrueNAS < 25.10 without blocking login',
+      (tester) async {
+    final server = EmbeddedDemoTrueNasServer(
+      versionString: 'TrueNAS-SCALE-25.04.2',
+    );
+    await tester.runAsync(server.start);
+    addTearDown(() => tester.runAsync(server.stop));
+
+    final rpc = TrueNasRpcClient();
+    final vault = InMemorySecureVaultService();
+    final repo = NasRepository(
+      rpcClient: rpc,
+      vaultService: vault,
+      endpointResolver: EndpointResolver(),
+    );
+    final conn = ConnectionViewModel(
+      repository: repo,
+      vaultService: vault,
+      discoveryService: _NoopDiscoveryService(),
+    );
+    addTearDown(() async {
+      conn.dispose();
+      await tester.runAsync(rpc.dispose);
+    });
+
+    await tester.runAsync(
+      () => conn.connectServer(
+        profile: NasServerProfile(
+          id: 'legacy-2504',
+          name: 'Legacy NAS',
+          lanHost: '127.0.0.1',
+          lanPort: server.port,
+          useTls: false,
+        ),
+        apiKey: '1-demo-pooldeck-key',
+      ),
+    );
+    expect(conn.isConnected, isTrue);
+    expect(repo.capabilities.isBelowRecommendedVersion, isTrue);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<ConnectionViewModel>.value(
+        value: conn,
+        child: MaterialApp(
+          locale: const Locale('zh'),
+          theme: PoolDeckTheme.light(),
+          home: const Scaffold(body: SessionConnectionStatusBanner()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('legacy_truenas_version_notice_banner')), findsOneWidget);
+    expect(find.textContaining('25.04.2'), findsOneWidget);
+    expect(find.textContaining('25.10'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('legacy_version_notice_dismiss_btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('legacy_truenas_version_notice_banner')), findsNothing);
   });
 }

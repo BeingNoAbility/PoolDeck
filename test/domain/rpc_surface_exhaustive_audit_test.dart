@@ -242,5 +242,87 @@ void main() {
             'PoolDeck minimum baseline is TrueNAS 25.10.0; lib/ must contain zero stale 25.04 references.',
       );
     });
+
+    test('Invariant 7: lib/ & l10n stay strictly present-tense with zero unused ARB keys or defensive copy', () {
+      // 7a. No legacy milestone filenames (m2_, m3_, m4_) inside lib/
+      final milestoneFiles = <String>[];
+      final archaeologyHits = <String>[];
+      final defensiveCopyHits = <String>[];
+
+      final archaeologyPattern = RegExp(
+        r'(?://[^\n]*(?:\bv[01]\.\d+\b|\bPhase\s+\d+\b|Root Cause #\d+)|PoolDeck\s+v[01]\.\d+)',
+      );
+      final defensivePatterns = <RegExp>[
+        RegExp(r'绝不修改[^\n]*SQLite'),
+        RegExp(r'零系统篡改'),
+        RegExp(r'零云端绑架'),
+        RegExp(r'绝不静默联网'),
+        RegExp(r'绝不经由任何云端'),
+        RegExp(r'零系统入侵'),
+        RegExp(r'零侵入'),
+        RegExp(r'TrueNAS\s+25\.10\+?\s*(?:已原生)?移除'),
+        RegExp(r'TrueNAS\s+25\.10\+?\s+removed'),
+        RegExp(r'M[24]\s+将交付'),
+      ];
+
+      final dartCorpus = StringBuffer();
+      for (final entity in Directory('lib').listSync(recursive: true)) {
+        if (entity is! File) continue;
+        final rel = entity.path.replaceAll('\\', '/');
+        final basename = rel.split('/').last;
+        if (RegExp(r'^m[1-9]_').hasMatch(basename)) {
+          milestoneFiles.add(rel);
+        }
+        if (!rel.endsWith('.dart') && !rel.endsWith('.arb')) continue;
+        final content = entity.readAsStringSync();
+        if (rel.endsWith('.dart') && !rel.startsWith('lib/l10n/generated/')) {
+          dartCorpus.writeln(content);
+          for (final line in content.split('\n')) {
+            if (line.contains('Scrutiny') || line.contains('scrutiny')) {
+              continue;
+            }
+            if (archaeologyPattern.hasMatch(line)) {
+              archaeologyHits.add('$rel: ${line.trim()}');
+            }
+          }
+        }
+        for (final pat in defensivePatterns) {
+          if (pat.hasMatch(content)) {
+            defensiveCopyHits.add('$rel matched ${pat.pattern}');
+          }
+        }
+      }
+
+      for (final entity in Directory('test').listSync(recursive: true)) {
+        if (entity is File && entity.path.endsWith('.dart')) {
+          dartCorpus.writeln(entity.readAsStringSync());
+        }
+      }
+
+      expect(milestoneFiles, isEmpty,
+          reason: 'lib/ must use domain-named files rather than milestone prefixes.');
+      expect(archaeologyHits, isEmpty,
+          reason: 'lib/ comments/strings must be written in present tense without internal version/phase archaeology.');
+      expect(defensiveCopyHits, isEmpty,
+          reason: 'User-facing copy must stay calm and present-tense without defensive or historical-removal phrasing.');
+
+      // 7b. ARB key parity & zero unused localization keys
+      final enArb = jsonDecode(File('lib/l10n/app_en.arb').readAsStringSync())
+          as Map<String, dynamic>;
+      final zhArb = jsonDecode(File('lib/l10n/app_zh.arb').readAsStringSync())
+          as Map<String, dynamic>;
+      final enKeys = enArb.keys.where((k) => !k.startsWith('@')).toSet();
+      final zhKeys = zhArb.keys.where((k) => !k.startsWith('@')).toSet();
+      expect(zhKeys, equals(enKeys),
+          reason: 'app_zh.arb and app_en.arb must declare the exact same key set.');
+
+      final corpusText = dartCorpus.toString();
+      final unusedArbKeys = enKeys
+          .where((k) => !RegExp('\\b${RegExp.escape(k)}\\b').hasMatch(corpusText))
+          .toList()
+        ..sort();
+      expect(unusedArbKeys, isEmpty,
+          reason: 'Remove unused ARB localization keys so l10n stays clean: $unusedArbKeys');
+    });
   });
 }

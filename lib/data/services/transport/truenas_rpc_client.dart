@@ -142,7 +142,7 @@ class TrueNasRpcClient {
     'core.subscribe',
     'core.unsubscribe',
     'core.get_jobs',
-    // v0.5 security hardening: 'core.download' is intentionally excluded from
+    // Security boundary: 'core.download' is intentionally excluded from
     // the read-only whitelist because core.download can invoke arbitrary
     // internal methods such as config.save (secretseed + ZFS pool keys).
     'auth.login_ex',
@@ -192,7 +192,7 @@ class TrueNasRpcClient {
     'ssh.config',
     'reporting.graphs',
     'reporting.get_data',
-    // v0.7 Deep Security & Custom Configuration Audit (strictly read-only)
+    // Security & Configuration Audit (strictly read-only)
     'certificate.query',
     'system.general.config',
     'alertservice.query',
@@ -200,7 +200,7 @@ class TrueNasRpcClient {
     'cronjob.query',
     'initshutdownscript.query',
     'sharing.nfs.query',
-    // v0.8 Daily Maintenance, Notifications, Services & Security (strictly read-only)
+    // Daily Maintenance, Notifications, Services & Security (strictly read-only)
     'mail.config',
     'alertclasses.config',
     'smb.config',
@@ -214,7 +214,7 @@ class TrueNasRpcClient {
     'api_key.my_keys',
     'pool.dataset.compression_choices',
     'pool.dataset.recordsize_choices',
-    // v0.9 Data Protection, Sharing, Accounts & Pool Lifecycle (strictly read-only)
+    // Data Protection, Sharing, Accounts & Pool Lifecycle (strictly read-only)
     'cloudsync.providers',
     'cloudsync.credentials.query',
     'cloud_backup.query',
@@ -232,7 +232,7 @@ class TrueNasRpcClient {
     'group.query',
     'pool.import_find',
     'pool.is_upgraded',
-    // v1.0 VMs, Experimental Instances RO, Network Inspection & Boot Environments (strictly read-only)
+    // VMs, Experimental Instances RO, Network Inspection & Boot Environments (strictly read-only)
     'vm.status',
     'vm.supports_virtualization',
     'vm.get_available_memory',
@@ -257,14 +257,14 @@ class TrueNasRpcClient {
     'staticroute.query',
     'boot.environment.query',
     'boot.get_state',
-    // v1.1 Runtime API Compatibility Introspection & TLS/ACME Inspection (strictly read-only)
+    // Runtime API Compatibility Introspection & TLS/ACME Inspection (strictly read-only)
     'core.get_methods',
     'certificate.get_instance',
     'certificate.acme_server_choices',
     'system.general.ui_certificate_choices',
     'acme.dns.authenticator.query',
     'acme.dns.authenticator.authenticator_schemas',
-    // v1.3–v1.4 TrueNAS 27.0+ Read-Only Downgrade, Live SMB, LXC, TrueSearch, WebShare & S3 (strictly safe/read-only)
+    // TrueNAS 27.0+ Read-Only Downgrade, Live SMB, LXC, TrueSearch, WebShare & S3 (read-only)
     'privilege.become_readonly',
     'smb.status',
     'container.query',
@@ -1134,7 +1134,7 @@ class TrueNasRpcClient {
     RpcConnectionState nextState = RpcConnectionState.disconnected,
     Object? failError,
   }) async {
-    // Phase 1 (synchronous, before any await): increment epoch, detach all
+    // Step 1 (synchronous, before any await): increment epoch, detach all
     // transport handles, transition state, and fail all pending calls. This
     // closes the async teardown race where background/unawaited calls could
     // pass `isConnected` and insert orphaned entries into `_pending` while
@@ -1158,7 +1158,7 @@ class TrueNasRpcClient {
     final subCancel = _socketSub?.cancel();
     _socketSub = null;
 
-    // Phase 2 (async): release underlying stream & socket handles.
+    // Step 2 (async): release underlying stream & socket handles.
     try {
       await subCancel;
     } catch (_) {}

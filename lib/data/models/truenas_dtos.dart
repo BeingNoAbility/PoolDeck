@@ -2032,7 +2032,7 @@ class FileEntryDto {
   }
 }
 
-// --- v0.6 Official TrueNAS Catalog, Container Logs & File Operations DTOs ---
+// --- Official TrueNAS Catalog, Container Logs & File Operations DTOs ---
 
 /// Summary of an official TrueNAS Catalog application returned by `app.available`.
 class CatalogAppSummaryDto {

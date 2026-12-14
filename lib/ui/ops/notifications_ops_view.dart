@@ -11,7 +11,7 @@ import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
 
-/// Unified Notifications & Alerts Center (Phase 2):
+/// Unified Notifications & Alerts Center:
 /// - 3-step live notification pipeline status (SMTP -> Admin Email -> Alert Channels)
 /// - Plain-language SMTP presets (QQ / 163 / Gmail / Outlook / Custom) + Test Email
 /// - Collapsible Alert Services CRUD (Email / Telegram / Slack / Mattermost / Custom JSON)

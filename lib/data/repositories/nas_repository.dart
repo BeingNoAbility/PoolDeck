@@ -104,8 +104,14 @@ class NasRepository {
 
   /// Refines the active adapter's [ServerCapabilities] with the live method
   /// set returned by `core.get_methods`.
-  void refineLiveCapabilities(Set<String> liveMethods) {
-    _adapter?.refineCapabilitiesWithLiveMethods(liveMethods);
+  void refineLiveCapabilities(
+    Set<String> liveMethods, {
+    bool callerIsFullAdmin = true,
+  }) {
+    _adapter?.refineCapabilitiesWithLiveMethods(
+      liveMethods,
+      callerIsFullAdmin: callerIsFullAdmin,
+    );
   }
 
   void _clearActiveSessionState() {
@@ -655,7 +661,7 @@ class NasRepository {
       filesystemDatasets.addAll(rootFallbackDatasets.values);
     }
 
-    // v0.5 performance optimization: ONLY fetch `filesystem.getacl` eagerly for
+    // Performance optimization: ONLY fetch `filesystem.getacl` eagerly for
     // datasets that back at least one SMB share, are unlocked, and have a valid
     // mounted path (not 'none'/'legacy'), using bounded concurrency (6) so
     // 30+ dataset NAS systems load in ~5ms instead of N+1 sequential calls.
@@ -1145,7 +1151,7 @@ class NasRepository {
     if (adapter == null) {
       throw const TrueNasConnectionException('Not connected to TrueNAS.');
     }
-    // v0.5 atomic ordering: create replacement snapshot schedules FIRST before
+    // Atomic ordering: create replacement snapshot schedules FIRST before
     // deleting old tasks so a mid-flight network error never leaves a dataset
     // completely unprotected with 0 snapshot schedules.
     for (final spec in timeMachineUseCase.specsForPreset(preset)) {
@@ -1467,7 +1473,7 @@ class NasRepository {
     return adapter.fetchAppContainerIds(appName);
   }
 
-  // --- v0.6 Official TrueNAS Catalog, Full App Lifecycle & Container Logs ---
+  // --- Official TrueNAS Catalog, Full App Lifecycle & Container Logs ---
 
   Future<List<String>> fetchAppCategories() async {
     final adapter = _adapter;
@@ -1694,7 +1700,7 @@ class NasRepository {
     return updated;
   }
 
-  // --- v0.2 Official Config Backup Vault, Declarative Audit & Local Notes ---
+  // --- Official Config Backup Vault, Declarative Audit & Local Notes ---
 
   /// Downloads an official TrueNAS configuration archive (`config.save` via
   /// `core.download`) using TOFU-pinned HTTPS/HTTP and saves it into

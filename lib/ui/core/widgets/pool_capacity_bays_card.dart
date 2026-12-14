@@ -12,7 +12,7 @@ import 'package:pooldeck/domain/use_cases/disk_replacement_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/core/widgets/m3_wizards.dart';
+import 'package:pooldeck/ui/core/widgets/time_machine_and_replace_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/zh_plan_localizer.dart';
@@ -1550,8 +1550,8 @@ class _DriveHardwareDetailDialogState
                     const SizedBox(height: 6),
                     Text(
                       isZh
-                          ? '以上汇总自 TrueNAS 官方原生遥测（ZFS 校验错误、24h 温度区间与系统级 SMART/硬件告警，零侵入且只读可用）。如需查看通电小时数、05/C5/C6 坏道明细或 NVMe 剩余寿命曲线，可配合「定时 SMART 自检」或在应用市场一键部署 Scrutiny。'
-                          : 'Aggregated purely from official TrueNAS telemetry (ZFS I/O errors, 24h thermals & system SMART alerts; zero OS changes). For power-on hours, raw 05/C5/C6 attributes, or NVMe wear charts, pair with Scheduled SMART Self-Tests or deploy Scrutiny from the App Center.',
+                          ? '以上汇总自 TrueNAS 原生遥测（ZFS 校验错误、24 小时温度区间与系统 SMART/硬件告警）。如需查看通电小时数、05/C5/C6 坏道明细或 NVMe 剩余寿命曲线，可配合「定时 SMART 自检」或在应用中心部署 Scrutiny。'
+                          : 'Aggregated from official TrueNAS telemetry (ZFS I/O errors, 24h thermals & system SMART alerts). For power-on hours, raw 05/C5/C6 attributes, or NVMe wear charts, pair with Scheduled SMART Self-Tests or deploy Scrutiny from the App Center.',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                         fontSize: 11.5,

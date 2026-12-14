@@ -5,7 +5,7 @@ import 'package:pooldeck/data/services/transport/truenas_job_runner.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
 
-/// Dedicated modular repository for v1.0.0:
+/// Modular repository for networking, automation, and boot environments:
 /// - Anti-Lockout Network (`interface.*`, `network.configuration.*`, `staticroute.*`)
 /// - Advanced Automation (`cronjob.*`, `initshutdownscript.*`)
 /// - Boot Environments & Boot Pool (`boot.environment.*`, `boot.get_state`, `boot.scrub`)

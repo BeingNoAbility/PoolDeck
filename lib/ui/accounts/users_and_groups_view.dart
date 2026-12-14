@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/sharing_and_accounts_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/core/widgets/m2_wizards.dart';
+import 'package:pooldeck/ui/core/widgets/pool_and_space_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -13,9 +13,9 @@ import 'package:provider/provider.dart';
 /// Unified Local Users & Groups Management View (`/spaces?tab=accounts`).
 ///
 /// Preserves the beginner-friendly "Add Family Member" quick action while
-/// exposing full user editing (email, SSH public key — directly closing v0.8.0's
-/// SSH anti-lockout guard!, shell, SMB, lock, auxiliary groups, password reset)
-/// and full local Group CRUD (including custom GID for Docker PGID alignment).
+/// exposing full user editing (email, SSH public key, shell, SMB, lock,
+/// auxiliary groups, and password reset) and full local Group CRUD
+/// (including custom GID for Docker PGID alignment).
 class UsersAndGroupsView extends StatefulWidget {
   const UsersAndGroupsView({super.key});
 

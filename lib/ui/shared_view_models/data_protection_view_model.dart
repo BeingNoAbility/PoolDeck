@@ -5,7 +5,7 @@ import 'package:pooldeck/data/repositories/data_protection_repository.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 
-/// Lazy-loaded ViewModel for v0.9.0 3-2-1 Data Protection Hub.
+/// Lazy-loaded ViewModel for the 3-2-1 Data Protection Hub.
 ///
 /// Decoupled from [DashboardViewModel] so initial overview boot has zero extra
 /// RPC overhead; loads all 5 protection pipelines + Cloud/SSH credential vaults

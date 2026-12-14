@@ -12,8 +12,8 @@ import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/app_center_hub.dart';
 import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
 import 'package:pooldeck/ui/core/widgets/first_launch_welcome_view.dart';
-import 'package:pooldeck/ui/core/widgets/m2_wizards.dart';
-import 'package:pooldeck/ui/core/widgets/m3_wizards.dart';
+import 'package:pooldeck/ui/core/widgets/pool_and_space_wizards.dart';
+import 'package:pooldeck/ui/core/widgets/time_machine_and_replace_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pool_capacity_bays_card.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
@@ -310,7 +310,7 @@ class _DesktopStoragePageState extends State<DesktopStoragePage> {
 
 /// Master-Detail Desktop Spaces view with 4-in-1 Creation, live Family
 /// Permission Matrix, Family Connection Cards, Guardrails, 1-Click SMB Mount,
-/// plus v0.9.0 NFS/Block Storage & Full Users/Groups tabs.
+/// plus NFS/Block Storage & Users/Groups tabs.
 class DesktopSpacesPage extends StatefulWidget {
   const DesktopSpacesPage({super.key, this.initialTab});
 

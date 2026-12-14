@@ -7,7 +7,7 @@ import 'package:pooldeck/data/services/transport/truenas_job_runner.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
 
-/// Dedicated modular repository for v0.9.0 3-2-1 Data Protection Hub:
+/// Modular repository for the 3-2-1 Data Protection Hub:
 /// - Periodic Snapshot Tasks (`pool.snapshottask.*`)
 /// - Cloud Sync & Credentials (`cloudsync.*`, `cloudsync.credentials.*`)
 /// - Encrypted Deduplicated Cloud Backup / Restic (`cloud_backup.*`)

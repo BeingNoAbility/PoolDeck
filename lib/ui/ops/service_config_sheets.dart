@@ -672,8 +672,8 @@ class _SshConfigSheetState extends State<SshConfigSheet> {
             padding: const EdgeInsets.only(bottom: 4),
             child: Text(
               isZh
-                  ? '安全说明：TrueNAS 25.10 已原生移除 root 密码直连开关，改由用户账号与密码登录组 (password_login_groups) 细粒度管控。'
-                  : 'Note: TrueNAS 25.10 removed the legacy rootlogin toggle; SSH access is governed per-user and via password_login_groups.',
+                  ? 'SSH 登录权限由用户账号与密码登录用户组（password_login_groups）统一控制。'
+                  : 'SSH access is governed per user and through password_login_groups.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -861,8 +861,8 @@ class _SmbGlobalConfigSheetState extends State<SmbGlobalConfigSheet> {
               initialValue: _minimumProtocol,
               decoration: InputDecoration(
                 labelText: isZh
-                    ? '最低 SMB 协议版本 (TrueNAS 27.0+)'
-                    : 'Minimum SMB Protocol (TrueNAS 27.0+)',
+                    ? '最低 SMB 协议版本'
+                    : 'Minimum SMB Protocol',
                 helperText: isZh
                     ? '默认 SMB2 兼顾安全与兼容性；SMB1 存在高危漏洞仅限极老设备。'
                     : 'SMB2 is recommended; SMB1 is insecure and SMB3 may block legacy devices.',

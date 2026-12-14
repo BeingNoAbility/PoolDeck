@@ -4,7 +4,7 @@ import 'package:pooldeck/data/repositories/virtualization_repository.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 
-/// Lazy-loaded ViewModel for v1.0.0 KVM Virtual Machines & Experimental Incus
+/// Lazy-loaded ViewModel for KVM Virtual Machines, LXC Containers & Incus
 /// Read-Only Preview (`/apps?tab=vms`).
 class VirtualizationViewModel extends ChangeNotifier {
   VirtualizationViewModel({
@@ -25,7 +25,7 @@ class VirtualizationViewModel extends ChangeNotifier {
   List<VirtualMachineDto> _vms = const [];
   VmHostCapabilitiesDto _capabilities = const VmHostCapabilitiesDto();
   List<VirtInstanceReadOnlyDto> _experimentalInstances = const [];
-  // v1.4.0 TrueNAS 27.0+ Production LXC Containers
+  // TrueNAS 27.0+ Production LXC Containers
   List<LxcContainerDto> _lxcContainers = const [];
   LxcGlobalConfigDto? _lxcConfig;
   List<String> _lxcPoolChoices = const [];

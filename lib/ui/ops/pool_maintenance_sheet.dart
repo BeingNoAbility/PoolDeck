@@ -11,7 +11,7 @@ import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:pooldeck/ui/storage/pool_lifecycle_sheets.dart';
 import 'package:provider/provider.dart';
 
-/// Pool Maintenance Sheet (Phase 3.1):
+/// Pool Maintenance Sheet:
 /// - Scheduled ZFS Scrub CRUD (`pool.scrub.create / update / delete`) with plain presets & pro Cron
 /// - SSD Auto-TRIM toggle (`pool.update(id, {'autotrim': 'ON' | 'OFF'})`) with media-type advisor
 class PoolMaintenanceSheet extends StatefulWidget {
@@ -477,8 +477,8 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
                               ? '检测到此存储池为纯机械硬盘（${media.hddCount} 块 HDD）。机械硬盘不支持 TRIM，建议保持关闭。'
                               : 'All-HDD pool detected (${media.hddCount} drive(s)). Spinning HDDs do not benefit from TRIM; keep OFF.')
                           : (isZh
-                              ? 'TrueNAS 25.10 通过 ZFS 池属性 autotrim 控制 SSD 块回收（无需单独定时任务）。'
-                              : 'TrueNAS 25.10 manages SSD TRIM natively via the ZFS pool autotrim property.'),
+                              ? '通过 ZFS 存储池属性 autotrim 自动执行 SSD 块回收。'
+                              : 'Manages SSD TRIM natively via the ZFS pool autotrim property.'),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -503,7 +503,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
           ),
           const SizedBox(height: 12),
 
-          // 3. v0.9.0 Storage Pool Lifecycle Operations (Expand / Attach / ZFS Upgrade / Export)
+          // 3. Storage Pool Lifecycle Operations (Expand / Attach / ZFS Upgrade / Export)
           PoolLifecycleSectionCard(
             pool: widget.pool.dto,
             allDisks: widget.allDisks,

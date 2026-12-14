@@ -155,8 +155,8 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
             ),
             child: Text(
               isZh
-                  ? '100% 本地优先：默认不启用任何第三方商店源、绝不静默联网。按需订阅后仅下载单个 ZIP 包并缓存在本机，后续搜索 0ms 离线响应。'
-                  : '100% Local-First: Zero third-party stores enabled by default and zero silent background network calls. Subscribing fetches one ZIP archive cached locally for 0ms offline browsing.',
+                  ? '默认不包含第三方商店源。手动订阅后将下载商店索引并缓存在本机，支持离线检索。'
+                  : 'No third-party stores are enabled by default. Subscribing downloads one ZIP index cached locally for offline browsing.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),

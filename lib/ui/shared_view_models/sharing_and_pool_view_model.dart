@@ -5,7 +5,7 @@ import 'package:pooldeck/data/repositories/sharing_and_pool_repository.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 
-/// Lazy-loaded ViewModel for v0.9.0:
+/// Lazy-loaded ViewModel for sharing, accounts, and pool lifecycle:
 /// - SMB Share Edit / Presets / Share ACL
 /// - NFS Share CRUD + iSCSI/NVMe-oF Read-Only Monitoring
 /// - Full Local Users & Groups CRUD
@@ -48,7 +48,7 @@ class SharingAndPoolViewModel extends ChangeNotifier {
   List<ImportablePoolDto> _importablePools = const [];
   final Map<int, bool> _poolUpgradedCache = {};
 
-  // v1.4.0 TrueNAS 27.0+ TrueSearch & WebShare
+  // TrueNAS 27.0+ TrueSearch & WebShare
   TrueSearchStatusDto? _trueSearchStatus;
   bool _loadingWebShare = false;
   bool _webShareLoaded = false;
@@ -56,7 +56,7 @@ class SharingAndPoolViewModel extends ChangeNotifier {
   WebShareConfigDto? _webShareConfig;
   List<WebShareEntryDto> _webShares = const [];
 
-  // v1.4.0 TrueNAS 27.0+ Native S3 Object Storage
+  // TrueNAS 27.0+ Native S3 Object Storage
   bool _loadingS3 = false;
   bool _s3Loaded = false;
   String? _s3Error;

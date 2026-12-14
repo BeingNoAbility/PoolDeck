@@ -9,7 +9,7 @@ import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
 
-/// System Services Control Console (Phase 4):
+/// System Services Control Console:
 /// - Start / Stop / Restart / Start-Automatically toggles for all TrueNAS daemons
 /// - Native dual-track configuration sheets for UPS, SSH (anti-lockout), SMB, NFS, FTP
 class ServicesOpsView extends StatefulWidget {
@@ -88,8 +88,8 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
       'nvmet' => (
           titleZh: 'NVMe-oF 块存储',
           titleEn: 'NVMe-oF Target',
-          descZh: 'TrueNAS 25.10 高速 NVMe 网络块存储',
-          descEn: 'TrueNAS 25.10 NVMe over Fabrics target',
+          descZh: '高速 NVMe 网络块存储（NVMe-oF）',
+          descEn: 'High-speed NVMe over Fabrics target',
           icon: Icons.memory_rounded,
         ),
       _ => (

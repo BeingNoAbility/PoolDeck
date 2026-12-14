@@ -430,7 +430,7 @@ Future<void> main(List<String> args) async {
     final baseSw = Stopwatch()..start();
     final baselineProc = await Process.run(
       'flutter',
-      ['test', '--no-pub', ...uniqueTestFiles],
+      ['test', '--no-pub', '-r', 'compact', ...uniqueTestFiles],
       workingDirectory: sandboxes.first.path,
     );
     baseSw.stop();
@@ -464,14 +464,17 @@ Future<void> main(List<String> args) async {
           targetFile.writeAsStringSync(mutated, flush: true);
           final proc = await Process.run(
             'flutter',
-            ['test', '--no-pub', ...m.testFiles],
+            ['test', '--no-pub', '-r', 'compact', ...m.testFiles],
             workingDirectory: sandbox.path,
           );
           final out = '${proc.stdout}\n${proc.stderr}';
-          // Guard against toolchain crash masquerading as a mutant kill
+          // Guard against toolchain crash masquerading as a mutant kill.
+          // Using `-r compact` guarantees deterministic output locally and on
+          // GitHub Actions (`GITHUB_ACTIONS=true` otherwise switches to `-r github`).
           final isGenuineTestFailure = proc.exitCode != 0 &&
               (out.contains('Some tests failed.') ||
                   out.contains('Expected:') ||
+                  out.contains('package:matcher') ||
                   out.contains('Compilation failed'));
           if (proc.exitCode != 0 && !isGenuineTestFailure) {
             throw StateError(

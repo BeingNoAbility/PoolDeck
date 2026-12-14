@@ -1,4 +1,4 @@
-/// Strongly-typed DTOs for PoolDeck v0.9.0 Sharing (SMB Edit/Presets/Share ACL,
+/// Strongly-typed DTOs for Sharing (SMB Edit/Presets/Share ACL,
 /// NFS CRUD, iSCSI/NVMe-oF Read-Only Monitoring), Full Users & Groups, and
 /// Storage Pool Lifecycle (Import / Expand / Attach / Export / Upgrade).
 library;
@@ -320,7 +320,7 @@ class SmbLiveStatusDto {
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
-// v1.4.0 TrueNAS 27.0+ TrueSearch & WebShare DTOs
+// TrueNAS 27.0+ TrueSearch & WebShare DTOs
 // ═════════════════════════════════════════════════════════════════════════════
 
 class TrueSearchDatasetStatusDto {
@@ -520,7 +520,7 @@ class WebShareEntryDto {
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
-// v1.4.0 TrueNAS 27.0+ Native S3 Object Storage DTOs
+// TrueNAS 27.0+ Native S3 Object Storage DTOs
 // ═════════════════════════════════════════════════════════════════════════════
 
 class S3ListenerDto {

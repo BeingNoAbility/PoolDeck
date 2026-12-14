@@ -6,7 +6,7 @@ import 'package:pooldeck/data/repositories/network_and_automation_repository.dar
 import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 
-/// Lazy-loaded ViewModel for v1.0.0:
+/// Lazy-loaded ViewModel for networking, automation, and boot environments:
 /// - Anti-Lockout Network (Interfaces, br0 Bridge Wizard, 60s Check-in Countdown, DNS/Gateway, Static Routes)
 /// - Advanced Automation (Cron Jobs, Init/Shutdown Scripts)
 /// - Boot Environments & Boot Pool Scrub

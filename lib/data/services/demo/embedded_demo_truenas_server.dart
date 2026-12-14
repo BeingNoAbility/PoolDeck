@@ -170,7 +170,7 @@ class EmbeddedDemoTrueNasServer {
   final List<Map<String, dynamic>> _alertServices = [];
   final List<Map<String, dynamic>> _ntpServers = [];
   final List<Map<String, dynamic>> _apiKeyRecords = [];
-  // v0.9.0 stateful collections (Data Protection, Sharing, Accounts, Pool Lifecycle)
+  // Stateful collections (Data Protection, Sharing, Accounts, Pool Lifecycle)
   final List<Map<String, dynamic>> _cloudCredentials = [];
   final List<Map<String, dynamic>> _cloudSyncTasks = [];
   final List<Map<String, dynamic>> _cloudBackupTasks = [];
@@ -182,7 +182,7 @@ class EmbeddedDemoTrueNasServer {
   final List<Map<String, dynamic>> _groups = [];
   final List<Map<String, dynamic>> _importablePools = [];
   final Map<int, bool> _poolUpgradedState = {};
-  // v1.0.0 stateful collections (VMs, Incus RO, Anti-Lockout Network, Cron/Init, Boot Envs)
+  // Stateful collections (VMs, Incus RO, Anti-Lockout Network, Cron/Init, Boot Envs)
   final List<Map<String, dynamic>> _vms = [];
   final List<Map<String, dynamic>> _vmDevices = [];
   final List<Map<String, dynamic>> _experimentalInstances = [];
@@ -201,12 +201,12 @@ class EmbeddedDemoTrueNasServer {
   int _nextCronId = 10;
   int _nextInitScriptId = 10;
   int _configUploadCount = 0;
-  // v1.1.0 stateful collections (TLS Certificates & ACME DNS Authenticators)
+  // Stateful collections (TLS Certificates & ACME DNS Authenticators)
   final List<Map<String, dynamic>> _certificates = [];
   final List<Map<String, dynamic>> _acmeAuthenticators = [];
   int _nextCertId = 10;
   int _nextAcmeId = 10;
-  // v1.4.0 TrueNAS 27.0+ stateful collections (LXC Containers, WebShare, Native S3)
+  // TrueNAS 27.0+ stateful collections (LXC Containers, WebShare, Native S3)
   final List<Map<String, dynamic>> _lxcContainers = [];
   Map<String, dynamic> _lxcConfig = {};
   Map<String, dynamic> _webShareConfig = {};
@@ -911,7 +911,7 @@ class EmbeddedDemoTrueNasServer {
       });
     _downloadPayloadsByJobId.clear();
 
-    // v0.8.0 Stateful Daily Operations fixtures
+    // Stateful Daily Operations fixtures
     _services
       ..clear()
       ..addAll([
@@ -1069,7 +1069,7 @@ class EmbeddedDemoTrueNasServer {
         },
       ]);
 
-    // v0.9.0 fixtures
+    // Data Protection, Sharing & Accounts fixtures
     _cloudCredentials
       ..clear()
       ..addAll([
@@ -1255,7 +1255,7 @@ class EmbeddedDemoTrueNasServer {
         2: true,
       });
 
-    // v1.0.0 fixtures
+    // Virtualization, Networking & Automation fixtures
     _vms
       ..clear()
       ..addAll([
@@ -1456,7 +1456,7 @@ class EmbeddedDemoTrueNasServer {
         },
       ]);
 
-    // v1.1.0 fixtures: TLS Certificates & ACME DNS Authenticators
+    // TLS Certificates & ACME DNS Authenticators fixtures
     final now = DateTime.now();
     _certificates
       ..clear()
@@ -1501,7 +1501,7 @@ class EmbeddedDemoTrueNasServer {
         },
       ]);
 
-    // v1.4.0 TrueNAS 27.0+ fixtures (LXC Containers, WebShare, Native S3)
+    // TrueNAS 27.0+ fixtures (LXC Containers, WebShare, Native S3)
     _lxcConfig = {
       'id': 1,
       'preferred_pool': 'tank',

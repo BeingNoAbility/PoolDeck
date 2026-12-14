@@ -59,7 +59,7 @@ class _WebShareCardState extends State<WebShareCard> {
         headerKey: const Key('webshare_card_header'),
         leadingIcon: Icons.language_rounded,
         accentColor: theme.colorScheme.primary,
-        title: isZh ? 'WebShare 网页文件共享 (27.0+)' : 'WebShare Browser Shares (27.0+)',
+        title: isZh ? 'WebShare 网页文件共享' : 'WebShare Browser Shares',
         summaryText: summaryText,
         trailingBadge: SoftBadgePill(
           label: '${shares.length}',

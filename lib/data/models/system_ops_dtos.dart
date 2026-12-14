@@ -1,4 +1,4 @@
-/// Strongly-typed DTOs & update specifications for PoolDeck v0.8.0 Daily
+/// Strongly-typed DTOs & update specifications for Daily
 /// Maintenance, Notifications, Services, Storage Tuning, 2FA & General System Ops.
 library;
 
@@ -148,7 +148,7 @@ class AlertServiceDto {
         ? Map<String, dynamic>.from(json['attributes'] as Map)
         : const <String, dynamic>{};
     // TrueNAS 25.10 places the discriminated-union channel type inside
-    // `attributes['type']`; legacy fixtures may also emit top-level `type`.
+    // `attributes['type']`; also supports top-level `type` when present.
     final resolvedType = attrsMap['type']?.toString().trim().isNotEmpty == true
         ? attrsMap['type'].toString().trim()
         : (json['type']?.toString().trim().isNotEmpty == true
@@ -757,7 +757,7 @@ class TlsCertificateDto {
   }
 
   factory TlsCertificateDto.fromJson(Map<String, dynamic> json) {
-    // TrueNAS 25.10 returns lowercase `san`; keep fallback to `SAN` for older builds.
+    // Accepts both lowercase `san` and uppercase `SAN` keys.
     final rawSan = json['san'] ?? json['SAN'];
     final sans = rawSan is List
         ? rawSan

@@ -14,7 +14,7 @@ class TrueNasVersion implements Comparable<TrueNasVersion> {
   final int patch;
   final String raw;
 
-  /// PoolDeck's minimum baseline: TrueNAS 25.10 (Goldeye, Pydantic JSON-RPC 2.0 WSS).
+  /// PoolDeck's recommended baseline: TrueNAS 25.10 (Pydantic JSON-RPC 2.0 WSS).
   static const TrueNasVersion minimumSupported = TrueNasVersion(
     major: 25,
     minor: 10,
@@ -23,6 +23,7 @@ class TrueNasVersion implements Comparable<TrueNasVersion> {
   );
 
   bool get isSupported => compareTo(minimumSupported) >= 0;
+  bool get isBelowRecommended => !isSupported;
 
   bool isAtLeast(int targetMajor, [int targetMinor = 0, int targetPatch = 0]) {
     if (major != targetMajor) return major > targetMajor;
@@ -93,6 +94,7 @@ class ServerCapabilities {
     this.supportsCustomComposeString = true,
     this.supportsDiskTemperatures = true,
     this.supportsOfficialUpdateCheck = true,
+    this.supportsNvmeOf = true,
     this.supportsDatasetUserProperties = false,
     this.supportsSmbMinimumProtocol = false,
     this.supportsReplicationRunOptions = false,
@@ -115,6 +117,12 @@ class ServerCapabilities {
   final bool supportsCustomComposeString;
   final bool supportsDiskTemperatures;
   final bool supportsOfficialUpdateCheck;
+  final bool supportsNvmeOf;
+
+  /// True when connected to a TrueNAS release older than [TrueNasVersion.minimumSupported].
+  /// PoolDeck still connects gracefully, displays a dismissible upgrade notice,
+  /// hides unavailable feature modules, and locks incompatible write RPCs.
+  bool get isBelowRecommendedVersion => version.isBelowRecommended;
 
   /// TrueNAS 27.0+ (dataset `comments` & custom ZFS props moved under `user_properties`).
   final bool supportsDatasetUserProperties;
@@ -150,9 +158,16 @@ class ServerCapabilities {
   final bool supportsNativeS3;
 
   /// Refines version-negotiated capabilities against the live method set
-  /// returned by `core.get_methods` (handling restricted or custom builds
-  /// without ever enabling an unsupported dialect feature).
-  ServerCapabilities refineWithLiveMethods(Set<String> liveMethods) {
+  /// returned by `core.get_methods` so unsupported features are automatically
+  /// hidden on older or restricted TrueNAS builds.
+  ///
+  /// Read-only query capabilities are refined for all sessions; write-only
+  /// capabilities are only refined when [callerIsFullAdmin] is true so RBAC
+  /// filtering under `READONLY_ADMIN` does not misclassify write capabilities.
+  ServerCapabilities refineWithLiveMethods(
+    Set<String> liveMethods, {
+    bool callerIsFullAdmin = true,
+  }) {
     if (liveMethods.isEmpty) return this;
     return ServerCapabilities(
       version: version,
@@ -164,15 +179,19 @@ class ServerCapabilities {
       supportsCustomComposeString: supportsCustomComposeString,
       supportsDiskTemperatures: supportsDiskTemperatures &&
           liveMethods.contains('disk.temperatures'),
-      supportsOfficialUpdateCheck: supportsOfficialUpdateCheck,
+      supportsOfficialUpdateCheck: supportsOfficialUpdateCheck &&
+          liveMethods.contains('update.available_versions'),
+      supportsNvmeOf: supportsNvmeOf &&
+          liveMethods.contains('nvmet.subsys.query'),
       supportsDatasetUserProperties: supportsDatasetUserProperties,
       supportsSmbMinimumProtocol: supportsSmbMinimumProtocol,
       supportsReplicationRunOptions: supportsReplicationRunOptions,
       supportsPrivilegeBecomeReadOnly: supportsPrivilegeBecomeReadOnly &&
-          liveMethods.contains('privilege.become_readonly'),
+          (!callerIsFullAdmin ||
+              liveMethods.contains('privilege.become_readonly')),
       supportsReconnectToken: supportsReconnectToken,
       supportsBulkAppUpgrade: supportsBulkAppUpgrade &&
-          liveMethods.contains('app.upgrade_bulk'),
+          (!callerIsFullAdmin || liveMethods.contains('app.upgrade_bulk')),
       supportsSmbStatus:
           supportsSmbStatus && liveMethods.contains('smb.status'),
       supportsLxcContainers:

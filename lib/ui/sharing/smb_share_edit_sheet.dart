@@ -298,8 +298,8 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
                             Expanded(
                               child: Text(
                                 isZh
-                                    ? 'TrueNAS 25.10 要求先开启全局 SMB「Apple SMB2/3 协议扩展 (aapl_extensions)」才能保存时间机器共享。'
-                                    : 'TrueNAS 25.10 requires global SMB Apple SMB2/3 extensions (aapl_extensions) before saving a Time Machine share.',
+                                    ? '开启时间机器共享前，需先在全局 SMB 设置中启用 Apple SMB2/3 扩展 (aapl_extensions)。'
+                                    : 'Enable global SMB Apple SMB2/3 extensions (aapl_extensions) before saving a Time Machine share.',
                                 style: const TextStyle(fontSize: 12),
                               ),
                             ),
@@ -347,8 +347,8 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
                             ? '关闭可消除局域网免密读写安全隐患（推荐关闭）'
                             : 'Disable to prevent unauthenticated LAN access (recommended)')
                         : (isZh
-                            ? 'TrueNAS 25.10 仅在用途预设为 LEGACY_SHARE 时允许开启匿名访客访问'
-                            : 'On TrueNAS 25.10+, Guest OK is only available under the LEGACY_SHARE preset'),
+                            ? '仅在用途预设为 LEGACY_SHARE 时允许开启匿名访客访问'
+                            : 'Guest OK is available under the LEGACY_SHARE preset only'),
                     style: const TextStyle(fontSize: 12),
                   ),
                   value: _purpose == 'LEGACY_SHARE' ? _guestOk : false,

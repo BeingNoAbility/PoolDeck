@@ -463,8 +463,8 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
           PoolDeckCollapsibleCard(
           headerKey: const Key('incus_ro_card_header'),
           title: isZh
-              ? 'Incus 实例只读观测（TrueNAS 25.10 实验性）'
-              : 'Incus Instances Read-Only (TrueNAS 25.10 Experimental)',
+              ? 'Incus 实例（只读）'
+              : 'Incus Instances (Read-Only)',
           summaryText: isZh
               ? '检测到 ${vm.experimentalInstances.length} 个实验性实例 · 仅记录与只读观测，不执行写入'
               : '${vm.experimentalInstances.length} experimental instance(s) · strictly read-only',
@@ -480,8 +480,8 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
             children: [
               Text(
                 isZh
-                    ? 'TrueNAS 25.10 中的 Incus 实例组仍处于实验阶段，为避免上游接口变动风险，PoolDeck v1.0 仅通过只读接口 virt.instance.query 观测状态，严禁写入操作。'
-                    : 'Incus Instances in TrueNAS 25.10 are still experimental. PoolDeck v1.0 observes them strictly via read-only virt.instance.query with zero writes.',
+                    ? '当前系统的 Incus 实例处于实验阶段，此处以只读方式展示运行状态。'
+                    : 'Incus instances on this TrueNAS host are experimental and shown in read-only mode.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),

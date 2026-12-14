@@ -5,7 +5,7 @@ import 'package:pooldeck/data/repositories/system_ops_repository.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 
-/// Lazy-loaded ViewModel for v0.8.0 Daily Operations (Notifications, Services,
+/// Lazy-loaded ViewModel for Daily Operations (Notifications, Services,
 /// Storage Maintenance, 2FA, General System, NTP & API Keys).
 ///
 /// Decoupled from [DashboardViewModel] so initial overview boot stays fast and
@@ -880,7 +880,7 @@ class SystemOpsViewModel extends ChangeNotifier {
         await loadGeneralAndKeys(force: true);
       });
 
-  // --- v1.1.0 TLS Certificates & ACME DNS Authenticators ---
+  // --- TLS Certificates & ACME DNS Authenticators ---
 
   ExecutionPlan planCreateSelfSignedCertificate({
     required String name,

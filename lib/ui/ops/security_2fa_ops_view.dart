@@ -15,7 +15,7 @@ import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
 
-/// Account Security & 2FA TOTP Management View (Phase 5.1).
+/// Account Security & 2FA TOTP Management View.
 ///
 /// Enforces an Anti-Lockout 3-Step Guard:
 /// 1. Provision or rotate personal TOTP secret (`user.renew_2fa_secret`) -> render offline QR
@@ -373,8 +373,8 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                       const SizedBox(height: 8),
                       Text(
                         isZh
-                            ? '请使用身份验证器 App 扫描上方离线二维码（绝不经由任何云端服务）'
-                            : 'Scan this offline QR code with your authenticator app',
+                            ? '请使用身份验证器 App 扫描上方二维码（本地生成）'
+                            : 'Scan this locally generated QR code with your authenticator app',
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),

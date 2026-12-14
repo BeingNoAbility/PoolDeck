@@ -4,12 +4,9 @@
   "appTagline": "Plain-language local control deck for TrueNAS",
   "navOverview": "Overview",
   "navSpaces": "Spaces",
-  "navApps": "Apps",
-  "navDevice": "Manage",
   "navStorage": "Storage",
-  "navSettings": "Preferences",
   "onboardingWelcomeTitle": "Meet PoolDeck",
-  "onboardingWelcomeSubtitle": "Manage your official TrueNAS 25.10+ server in plain English — 100% local, zero OS changes, full official updates.",
+  "onboardingWelcomeSubtitle": "Manage your TrueNAS 25.10+ server directly on your network with clear guided workflows and official APIs.",
   "onboardingScanLan": "Scan Local Network",
   "onboardingScanning": "Scanning your local network for TrueNAS...",
   "onboardingNoDevicesFound": "No TrueNAS discovered automatically. You can enter its IP or hostname directly.",
@@ -17,8 +14,6 @@
   "onboardingManualEntry": "Connect Manually",
   "onboardingHostLabel": "LAN IP or Hostname",
   "onboardingHostHint": "e.g. 192.168.1.50 or truenas.local",
-  "onboardingRemoteHostLabel": "Remote Address (Optional — VPN IP / Domain / DDNS)",
-  "onboardingRemoteHostHint": "e.g. 100.x.x.x or nas.example.com:8443",
   "onboardingUseHttps": "Use encrypted HTTPS / WSS (recommended)",
   "onboardingAuthModePassword": "Password Login",
   "onboardingAuthModeApiKey": "API Key",
@@ -26,10 +21,10 @@
   "onboardingPasswordLabel": "Password",
   "onboardingApiKeyLabel": "TrueNAS API Key",
   "onboardingApiKeyHint": "1-xxxxxxxxxxxxxxxx...",
-  "onboardingPasswordNote": "Your password is used once to mint a dedicated API key for this device and is never stored.",
+  "onboardingPasswordNote": "Used once at sign-in to create a dedicated device API key on TrueNAS; the password is not stored.",
   "onboardingConnectButton": "Connect to NAS",
   "onboardingTryDemoButton": "Try Built-in Demo NAS",
-  "onboardingDemoSubtitle": "Explore PoolDeck instantly against a local simulated TrueNAS 25.10 server — zero risk.",
+  "onboardingDemoSubtitle": "Explore PoolDeck immediately with a local simulated TrueNAS server — no hardware required.",
   "tofuTitle": "Trust This NAS Certificate?",
   "tofuMismatchTitle": "Warning: NAS Certificate Changed!",
   "tofuBody": "TrueNAS uses a self-signed certificate by default. Confirm that this server belongs to your network before saving its fingerprint.",
@@ -48,7 +43,6 @@
   "connBadgeLan": "Local LAN",
   "connBadgeRemote": "Encrypted Remote",
   "connBadgeDemo": "Demo Sandbox",
-  "connBadgeOffline": "Reconnecting...",
   "healthAllGoodTitle": "Everything Looks Healthy",
   "healthAllGoodSubtitle": "All storage pools and drives are operating normally.",
   "healthAttentionTitle": "Needs Your Attention",
@@ -77,11 +71,10 @@
       }
     }
   },
-  "dashboardDrivesTitle": "Drives & Temperatures",
   "dashboardAlertsTitle": "Health Alerts",
   "dashboardNoAlerts": "No active alerts. Your NAS is quiet and happy.",
   "dashboardUpdateAvailableTitle": "Official TrueNAS Update Available",
-  "dashboardUpdateAvailableBody": "Version {version} is ready from official iXsystems servers. PoolDeck never modifies your OS, so official updates stay safe.",
+  "dashboardUpdateAvailableBody": "Official TrueNAS {version} is ready to preview and install.",
   "@dashboardUpdateAvailableBody": {
     "placeholders": {
       "version": {
@@ -96,63 +89,46 @@
   "poolStatusHealthy": "Healthy",
   "poolStatusDegraded": "Protected (1+ Drive Issue)",
   "poolStatusFaulted": "Offline / Faulted",
-  "poolStatusUnknown": "Unknown",
   "poolUsedOfTotal": "{used} used of {total}",
   "@poolUsedOfTotal": {
     "placeholders": {
-      "used": { "type": "String" },
-      "total": { "type": "String" }
+      "used": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
     }
   },
   "poolTermHint": "Underlying: ZFS Storage Pool",
-  "driveTempUnknown": "N/A",
-  "driveStatusHealthy": "Healthy",
-  "driveStatusHot": "Warm",
   "driveStatusUnused": "Ready to Use",
   "guardrailManagedLabel": "PoolDeck Managed",
   "guardrailEditableLabel": "Standard Editable",
   "guardrailReadOnlyLabel": "Read-Only Protected",
   "guardrailReadOnlyTooltip": "Complex native configuration detected. PoolDeck protects it in read-only mode to avoid overwriting advanced rules.",
   "dryRunTitle": "Preview Underlying TrueNAS Actions",
-  "dryRunSubtitle": "Transparency first: inspect the exact JSON-RPC calls PoolDeck will send before anything changes.",
+  "dryRunSubtitle": "Review the exact TrueNAS JSON-RPC actions before applying changes.",
   "dryRunStepCount": "{count, plural, =1{1 TrueNAS action} other{{count} TrueNAS actions}}",
   "@dryRunStepCount": {
     "placeholders": {
-      "count": { "type": "int" }
+      "count": {
+        "type": "int"
+      }
     }
   },
   "dryRunConfirm": "Run Now",
   "dryRunCancel": "Cancel",
-  "transparencyToggleLabel": "Pro Mode",
-  "transparencyToggleHint": "Reveal full TrueNAS admin consoles, ZFS/network/automation tools, and technical internals.",
-  "milestoneComingSoonTitle": "Coming in Next Milestone",
-  "spacesPreviewSubtitle": "M2 delivers the 4-in-1 Shared Space wizard (Dataset + Family Permissions + SMB + 1-Click Desktop Mount) and Read-Only Guardrails.",
-  "appsPreviewSubtitle": "M4 delivers 1-click Tailscale remote networking and audited Immich / Jellyfin / FileBrowser orchestration.",
   "settingsAppearance": "Appearance",
   "settingsThemeSystem": "System",
   "settingsThemeLight": "Light",
   "settingsThemeDark": "Dark",
   "settingsLanguage": "Language",
-  "settingsSecurity": "Security & Connection",
   "settingsBiometricLock": "Biometric App Lock",
   "settingsSavedServers": "Saved NAS Profiles",
   "settingsAbout": "About PoolDeck",
-  "settingsAboutBody": "Apache-2.0 open-source local-first client for TrueNAS 25.10+. Zero cloud lock-in.",
+  "settingsAboutBody": "Open-source local client for TrueNAS under the Apache-2.0 license.",
   "alertDismiss": "Dismiss",
   "actionOpenNative": "Open in Native WebUI",
-  "errorConnectionFailed": "Could not reach TrueNAS: {details}",
-  "@errorConnectionFailed": {
-    "placeholders": {
-      "details": { "type": "String" }
-    }
-  },
-  "errorUnsupportedVersion": "TrueNAS {version} is older than 25.10. PoolDeck requires TrueNAS 25.10+ (JSON-RPC 2.0 WebSocket API).",
-  "@errorUnsupportedVersion": {
-    "placeholders": {
-      "version": { "type": "String" }
-    }
-  },
-  "errorInvalidCredentials": "Login failed. Check your username/password or API key.",
   "poolCreateAction": "Create Storage Pool",
   "poolWizardTitle": "Guided Storage Pool Wizard",
   "poolWizardNameLabel": "Pool Name",
@@ -171,17 +147,29 @@
   "poolMixedDriveWarning": "Mixed drive sizes detected: {wasted} cannot be used because ZFS matches the smallest drive ({smallest}).",
   "@poolMixedDriveWarning": {
     "placeholders": {
-      "wasted": { "type": "String" },
-      "smallest": { "type": "String" }
+      "wasted": {
+        "type": "String"
+      },
+      "smallest": {
+        "type": "String"
+      }
     }
   },
   "poolUsableCapacity": "Usable Space: {usable}",
   "@poolUsableCapacity": {
-    "placeholders": { "usable": { "type": "String" } }
+    "placeholders": {
+      "usable": {
+        "type": "String"
+      }
+    }
   },
   "poolRedundancyCapacity": "Protection Overhead: {overhead}",
   "@poolRedundancyCapacity": {
-    "placeholders": { "overhead": { "type": "String" } }
+    "placeholders": {
+      "overhead": {
+        "type": "String"
+      }
+    }
   },
   "poolPreviewAndCreate": "Preview & Create Pool",
   "spaceCreateAction": "New Shared Space",
@@ -213,7 +201,11 @@
   "timeMachineAction": "Time Machine",
   "timeMachineTitle": "Time Machine — {space}",
   "@timeMachineTitle": {
-    "placeholders": { "space": { "type": "String" } }
+    "placeholders": {
+      "space": {
+        "type": "String"
+      }
+    }
   },
   "timeMachinePolicyTitle": "Automatic Protection Schedule",
   "timeMachinePresetOff": "Off",
@@ -225,30 +217,52 @@
   "timeMachineLabelHint": "Optional note (e.g. before-cleanup)",
   "timeMachineSnapshotsTitle": "Recovery Points ({count})",
   "@timeMachineSnapshotsTitle": {
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "timeMachineNoSnapshots": "No snapshots yet. Take an instant snapshot or enable an automatic schedule above.",
   "timeMachineSafeCloneAction": "Safe Clone Recovery",
   "timeMachineSafeCloneSuccess": "Cloned to isolated folder \"{dataset}\". Browse and copy back files safely.",
   "@timeMachineSafeCloneSuccess": {
-    "placeholders": { "dataset": { "type": "String" } }
+    "placeholders": {
+      "dataset": {
+        "type": "String"
+      }
+    }
   },
   "timeMachineRollbackAction": "Rollback (Danger)",
   "timeMachineRollbackSuccess": "Rolled back \"{dataset}\" to selected snapshot.",
   "@timeMachineRollbackSuccess": {
-    "placeholders": { "dataset": { "type": "String" } }
+    "placeholders": {
+      "dataset": {
+        "type": "String"
+      }
+    }
   },
   "timeMachineShareRecoveryToggle": "Also share cloned recovery folder over SMB",
   "faultyDriveBannerTitle": "Drive Attention Needed in \"{pool}\"",
   "@faultyDriveBannerTitle": {
-    "placeholders": { "pool": { "type": "String" } }
+    "placeholders": {
+      "pool": {
+        "type": "String"
+      }
+    }
   },
   "faultyDriveBannerBody": "Drive {disk} (S/N …{serial}) is {status}. Redundancy is degraded; replace soon to restore full protection.",
   "@faultyDriveBannerBody": {
     "placeholders": {
-      "disk": { "type": "String" },
-      "serial": { "type": "String" },
-      "status": { "type": "String" }
+      "disk": {
+        "type": "String"
+      },
+      "serial": {
+        "type": "String"
+      },
+      "status": {
+        "type": "String"
+      }
     }
   },
   "faultyDriveReplaceAction": "Guided Drive Replacement",
@@ -259,17 +273,29 @@
   "replaceStep2Title": "2. Safely Offline & Physical Swap",
   "replaceAlreadyOfflineHint": "TrueNAS already marks this drive as {status} — no software offline step needed. Once the new drive is connected, continue to Step 3.",
   "@replaceAlreadyOfflineHint": {
-    "placeholders": { "status": { "type": "String" } }
+    "placeholders": {
+      "status": {
+        "type": "String"
+      }
+    }
   },
   "replaceOfflineNowAction": "Safely Offline Drive First",
   "replaceStep3Title": "3. Choose a Replacement Drive",
   "replaceMinSizeHint": "Minimum required capacity: {minSize}",
   "@replaceMinSizeHint": {
-    "placeholders": { "minSize": { "type": "String" } }
+    "placeholders": {
+      "minSize": {
+        "type": "String"
+      }
+    }
   },
   "replaceNoEligibleDrives": "No unused drives meet the minimum size ({minSize}). Connect a spare drive and tap Refresh.",
   "@replaceNoEligibleDrives": {
-    "placeholders": { "minSize": { "type": "String" } }
+    "placeholders": {
+      "minSize": {
+        "type": "String"
+      }
+    }
   },
   "replaceEligibleBadge": "Compatible",
   "replaceIneligibleBadge": "Too Small",
@@ -277,7 +303,11 @@
   "replaceStartAction": "Preview & Start Rebuild",
   "replaceSuccessBanner": "Drive replacement complete! Pool \"{pool}\" is rebuilding or back to healthy.",
   "@replaceSuccessBanner": {
-    "placeholders": { "pool": { "type": "String" } }
+    "placeholders": {
+      "pool": {
+        "type": "String"
+      }
+    }
   },
   "appsPoolUnconfiguredTitle": "Set Up Docker Apps Engine",
   "appsPoolUnconfiguredBody": "Choose which storage pool will host TrueNAS Docker apps (creates a hidden system dataset \"ix-apps\").",
@@ -285,36 +315,38 @@
   "appsPoolEnableAction": "Initialize Apps Engine",
   "appsEngineRunningBadge": "Apps Engine Ready ({pool})",
   "@appsEngineRunningBadge": {
-    "placeholders": { "pool": { "type": "String" } }
+    "placeholders": {
+      "pool": {
+        "type": "String"
+      }
+    }
   },
-  "appsRemoteHeroTitle": "Encrypted Remote Access Anywhere",
-  "appsRemoteHeroSubtitle": "Reach your NAS securely outside home via Tailscale, ZeroTier, WireGuard, or your own domain with automatic LAN/Remote failover.",
   "appsRemoteConfiguredBadge": "Remote Endpoint: {host}",
   "@appsRemoteConfiguredBadge": {
-    "placeholders": { "host": { "type": "String" } }
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
   },
-  "appsRemoteSetupAction": "Configure Remote Access",
   "appsRemoteManageAction": "Edit Remote Endpoint",
-  "appsInstalledSectionTitle": "Installed Apps ({count})",
-  "@appsInstalledSectionTitle": {
-    "placeholders": { "count": { "type": "int" } }
-  },
   "appsInstalledEmpty": "No Docker apps installed yet. Pick an audited app below to deploy in one click.",
-  "appsCuratedSectionTitle": "Audited Custom Compose Apps",
-  "appsCuratedSubtitle": "Version-pinned official Docker Compose templates — zero unstable third-party catalogs. Your photos and media stay safely in your ZFS Shared Spaces.",
   "appsInstallAction": "Install",
-  "appsInstalledBadge": "Installed",
   "appsStartAction": "Start",
   "appsStopAction": "Stop",
   "appsOpenWebUiAction": "Open App",
   "appsRemoveAction": "Remove",
-  "appsDescTailscale": "Zero-config encrypted P2P Mesh VPN (zero relay cost) to reach your NAS from anywhere.",
+  "appsDescTailscale": "Encrypted peer-to-peer mesh VPN to reach your NAS from anywhere without port forwarding.",
   "appsDescImmich": "Self-hosted family AI photo & video backup — an open-source Google Photos alternative.",
   "appsDescJellyfin": "Private home theater poster wall & hardware-accelerated streaming for all devices.",
   "appsDescFilebrowser": "Lightweight web file explorer to browse, upload, and manage NAS folders in any browser.",
   "appWizardTitle": "Install {appName}",
   "@appWizardTitle": {
-    "placeholders": { "appName": { "type": "String" } }
+    "placeholders": {
+      "appName": {
+        "type": "String"
+      }
+    }
   },
   "appWizardNameLabel": "App Instance Name (lowercase)",
   "appWizardFolderLabel": "Shared Space Folder to Mount",
@@ -335,11 +367,14 @@
   "tailscaleSaveRemoteBtn": "Save Remote Endpoint",
   "tailscaleSavedNotice": "Remote endpoint saved! PoolDeck will automatically switch to {host} when outside home Wi-Fi.",
   "@tailscaleSavedNotice": {
-    "placeholders": { "host": { "type": "String" } }
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
   },
   "loginAccessModeTitle": "Access Mode",
-  "loginModeReadOnlyTitle": "Read-Only Inspection (Zero Writes)",
-  "loginModeReadOnlyDesc": "Recommended for TrueNAS veterans: blocks every write API at transport level and skips creating an API key.",
+  "loginModeReadOnlyDesc": "Allows read-only queries only, blocks all write requests on the client, and skips creating an API key.",
   "loginModeFullAdminTitle": "Full Management",
   "loginModeFullAdminDesc": "Enable pool, space, snapshot, disk swap, and app wizards (every write still shows an action preview confirmation).",
   "readOnlyBadgeClient": "Read-Only Safe Mode",
@@ -348,16 +383,18 @@
   "readOnlyLockAction": "Lock Read-Only",
   "readOnlyUnlockDialogTitle": "Switch to Full Management?",
   "readOnlyUnlockDialogBody": "You are currently in Read-Only Inspection Mode. Unlocking enables guided write operations (every write still requires action preview confirmation).",
-  "readOnlyBlockedTooltip": "Disabled in Read-Only Mode",
   "navConfigVault": "Config Vault",
-  "configVaultTitle": "Config Backup & Audit Vault",
   "configVaultBackupCardTitle": "Official TrueNAS Config Backup",
-  "configVaultBackupCardBody": "Downloads the 100% official TrueNAS archive (via core.download + config.save) for disaster recovery without ever touching TrueNAS internal SQLite.",
+  "configVaultBackupCardBody": "Downloads the official TrueNAS configuration archive via core.download for disaster recovery.",
   "configVaultIncludeSecrets": "Include password secret seed & pool encryption keys (recommended)",
   "configVaultDownloadAction": "Back Up Official Config",
   "configVaultBackupsListTitle": "Saved Official Backups ({count})",
   "@configVaultBackupsListTitle": {
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "configVaultNoBackups": "No official config backups saved on this device yet. Back up before system upgrades or major changes.",
   "configVaultAuditTitle": "Declarative Config Audit & Diff",
@@ -368,13 +405,16 @@
   "configVaultNeedSnapshotHint": "Capture at least 1 audit snapshot to track TrueNAS configuration changes over time.",
   "configVaultNotesTitle": "Local Plain-Language Notes ({count})",
   "@configVaultNotesTitle": {
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "configVaultAddNoteAction": "Add / Edit Note",
   "configVaultNoteHint": "e.g. Family media library for living room TV — do not delete",
   "configVaultFixSafelyAction": "Open Guided View",
   "navCloudServices": "App Center",
-  "catAllInstalled": "Installed",
   "catRemoteAccess": "Remote Home",
   "catPhotoLibrary": "Family Photos",
   "catMediaCenter": "Media & Downloads",
@@ -382,10 +422,14 @@
   "catWebFiles": "Files & Cloud",
   "appsDetectedExistingBadge": "Detected Existing ({source})",
   "@appsDetectedExistingBadge": {
-    "placeholders": { "source": { "type": "String" } }
+    "placeholders": {
+      "source": {
+        "type": "String"
+      }
+    }
   },
   "appsDescZerotier": "Flexible virtual LAN VPN supporting self-hosted Moon relays for complex home networks.",
-  "appsDescSyncthing": "Zero-cost off-site 3-2-1 backup with a friend's NAS — client-side content encryption & filename obfuscation.",
+  "appsDescSyncthing": "Off-site 3-2-1 peer backup with client-side content encryption and filename obfuscation.",
   "appWizardZeroTierNetLabel": "ZeroTier 16-char Network ID",
   "appWizardClientCardTitle": "Official Client App Info",
   "syncthingPairAction": "Encrypted Friend Pairing",
@@ -405,7 +449,11 @@
   "otpDialogTitle": "Two-Factor Authentication (2FA)",
   "otpDialogBody": "Enter the 6-digit code from your authenticator app for \"{username}\" to finish signing in.",
   "@otpDialogBody": {
-    "placeholders": { "username": { "type": "String" } }
+    "placeholders": {
+      "username": {
+        "type": "String"
+      }
+    }
   },
   "otpCodeLabel": "6-Digit Authenticator Code",
   "otpSubmitAction": "Verify & Sign In",
@@ -414,76 +462,119 @@
   "opsStripTitle": "System Protection & Virtualization",
   "opsUpsConfigured": "UPS Protected ({mode})",
   "@opsUpsConfigured": {
-    "placeholders": { "mode": { "type": "String" } }
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      }
+    }
   },
   "opsReplicationStatus": "Replication: {count} task(s)",
   "@opsReplicationStatus": {
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "opsCloudSyncStatus": "Cloud Sync: {count} task(s)",
   "@opsCloudSyncStatus": {
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "opsVmsSummary": "VMs: {running}/{total} running",
   "@opsVmsSummary": {
     "placeholders": {
-      "running": { "type": "int" },
-      "total": { "type": "int" }
+      "running": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
     }
   },
   "opsVmErrorAlert": "{count} VM Error — Open WebUI",
   "@opsVmErrorAlert": {
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "storageZvolsTitle": "Block Storage Volumes (ZVOLs for VMs / iSCSI)",
   "storageScrubScheduled": "Scrub: {schedule}",
   "@storageScrubScheduled": {
-    "placeholders": { "schedule": { "type": "String" } }
+    "placeholders": {
+      "schedule": {
+        "type": "String"
+      }
+    }
   },
   "storageAutoTrimBadge": "Auto-TRIM ON",
   "spacesViewSharedFirst": "Shared Spaces",
   "spacesViewAllTree": "All Datasets",
   "spacesHiddenShareBadge": "Hidden Share",
-  "spacesSubpathShareBadge": "Subfolder Share",
   "tmInheritedBannerTitle": "Protected by Recursive Pool Snapshot Schedule",
   "tmInheritedBannerBody": "Covered by {count} inherited parent/pool task(s): {summary}",
   "@tmInheritedBannerBody": {
     "placeholders": {
-      "count": { "type": "int" },
-      "summary": { "type": "String" }
+      "count": {
+        "type": "int"
+      },
+      "summary": {
+        "type": "String"
+      }
     }
   },
   "catOpsAndSecurity": "Ops & Proxy",
   "appBindCustomUrlAction": "Bind Custom URL",
   "appCustomUrlDialogTitle": "Custom Web URL for {appName}",
   "@appCustomUrlDialogTitle": {
-    "placeholders": { "appName": { "type": "String" } }
+    "placeholders": {
+      "appName": {
+        "type": "String"
+      }
+    }
   },
   "appCustomUrlInputHint": "e.g. https://photos.home.arpa or http://192.168.1.50:2283 (leave blank to clear)",
-  "appCustomUrlSavedNotice": "Saved local access URL for {appName} (stored locally in PoolDeck, zero NAS writes).",
+  "appCustomUrlSavedNotice": "Saved local access URL for {appName} on this device.",
   "@appCustomUrlSavedNotice": {
-    "placeholders": { "appName": { "type": "String" } }
+    "placeholders": {
+      "appName": {
+        "type": "String"
+      }
+    }
   },
   "appUpdateAvailableBadge": "Image Update Available",
   "sidebarCollapseTooltip": "Collapse Sidebar",
   "sidebarExpandTooltip": "Expand Sidebar",
   "unusedBaysTitle": "Available Drive Bays ({count})",
   "@unusedBaysTitle": {
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "unusedBaysSubtitle": "Unassigned drives ready for a new storage pool or hot replacement.",
   "poolBaysSectionLabel": "Pool Drive Bays ({count})",
   "@poolBaysSectionLabel": {
-    "placeholders": { "count": { "type": "int" } }
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "bayRoleData": "Data",
   "bayRoleCache": "L2ARC",
   "bayRoleLog": "SLOG",
   "bayRoleSpare": "Spare",
   "bayRoleSpecial": "Special",
-  "onboardingPillZeroMod": "Zero OS Changes",
-  "onboardingPillLocalFirst": "100% Local Direct",
-  "onboardingPillReadOnlySafe": "Read-Only Safe",
+  "onboardingPillZeroMod": "Official API",
+  "onboardingPillLocalFirst": "Local Direct",
+  "onboardingPillReadOnlySafe": "Read-Only Mode",
   "navSystemOps": "System Ops",
   "opsTabNotifications": "Alerts & Mail",
   "opsTabServices": "Services",

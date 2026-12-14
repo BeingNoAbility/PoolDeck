@@ -8,7 +8,7 @@ import 'package:pooldeck/data/services/transport/truenas_job_runner.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
 
-/// Dedicated modular repository for v1.0.0 Virtualization Console:
+/// Modular repository for the Virtualization Console:
 /// - KVM Virtual Machines & Devices (`vm.*`, `vm.device.*`)
 /// - Experimental TrueNAS 25.10 Incus Instances read-only preview (`virt.instance.query`)
 class VirtualizationRepository {

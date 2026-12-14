@@ -189,7 +189,7 @@ class LxcContainersSection extends StatelessWidget {
         headerKey: const Key('lxc_containers_header'),
         leadingIcon: Icons.widgets_rounded,
         accentColor: colors.protected,
-        title: isZh ? 'LXC 系统容器 (TrueNAS 27.0+)' : 'LXC System Containers (27.0+)',
+        title: isZh ? 'LXC 系统容器' : 'LXC System Containers',
         summaryText: isZh
             ? '共 ${containers.length} 个容器 • ${vm.runningContainerCount} 个运行中${cfg?.preferredPool != null ? " • 默认池 ${cfg!.preferredPool}" : ""}'
             : '${containers.length} container(s) • ${vm.runningContainerCount} running${cfg?.preferredPool != null ? " • Pool ${cfg!.preferredPool}" : ""}',
@@ -238,8 +238,8 @@ class LxcContainersSection extends StatelessWidget {
             if (containers.isEmpty)
               Text(
                 isZh
-                    ? '当前 TrueNAS 27.0 上尚无 LXC 系统容器。可点击上方前往原生 WebUI 从镜像库创建后回到此处统一运维。'
-                    : 'No LXC system containers on this TrueNAS 27.0 host yet.',
+                    ? '当前尚未创建 LXC 系统容器。可点击上方前往原生 WebUI 从镜像库创建后回到此处统一运维。'
+                    : 'No LXC system containers on this TrueNAS host yet.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),

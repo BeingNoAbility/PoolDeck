@@ -22,23 +22,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get navSpaces => 'Spaces';
 
   @override
-  String get navApps => 'Apps';
-
-  @override
-  String get navDevice => 'Manage';
-
-  @override
   String get navStorage => 'Storage';
-
-  @override
-  String get navSettings => 'Preferences';
 
   @override
   String get onboardingWelcomeTitle => 'Meet PoolDeck';
 
   @override
   String get onboardingWelcomeSubtitle =>
-      'Manage your official TrueNAS 25.10+ server in plain English — 100% local, zero OS changes, full official updates.';
+      'Manage your TrueNAS 25.10+ server directly on your network with clear guided workflows and official APIs.';
 
   @override
   String get onboardingScanLan => 'Scan Local Network';
@@ -63,14 +54,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get onboardingHostHint => 'e.g. 192.168.1.50 or truenas.local';
 
   @override
-  String get onboardingRemoteHostLabel =>
-      'Remote Address (Optional — VPN IP / Domain / DDNS)';
-
-  @override
-  String get onboardingRemoteHostHint =>
-      'e.g. 100.x.x.x or nas.example.com:8443';
-
-  @override
   String get onboardingUseHttps => 'Use encrypted HTTPS / WSS (recommended)';
 
   @override
@@ -93,7 +76,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingPasswordNote =>
-      'Your password is used once to mint a dedicated API key for this device and is never stored.';
+      'Used once at sign-in to create a dedicated device API key on TrueNAS; the password is not stored.';
 
   @override
   String get onboardingConnectButton => 'Connect to NAS';
@@ -103,7 +86,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingDemoSubtitle =>
-      'Explore PoolDeck instantly against a local simulated TrueNAS 25.10 server — zero risk.';
+      'Explore PoolDeck immediately with a local simulated TrueNAS server — no hardware required.';
 
   @override
   String get tofuTitle => 'Trust This NAS Certificate?';
@@ -140,9 +123,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get connBadgeDemo => 'Demo Sandbox';
-
-  @override
-  String get connBadgeOffline => 'Reconnecting...';
 
   @override
   String get healthAllGoodTitle => 'Everything Looks Healthy';
@@ -199,9 +179,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get dashboardDrivesTitle => 'Drives & Temperatures';
-
-  @override
   String get dashboardAlertsTitle => 'Health Alerts';
 
   @override
@@ -214,7 +191,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String dashboardUpdateAvailableBody(String version) {
-    return 'Version $version is ready from official iXsystems servers. PoolDeck never modifies your OS, so official updates stay safe.';
+    return 'Official TrueNAS $version is ready to preview and install.';
   }
 
   @override
@@ -239,24 +216,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get poolStatusFaulted => 'Offline / Faulted';
 
   @override
-  String get poolStatusUnknown => 'Unknown';
-
-  @override
   String poolUsedOfTotal(String used, String total) {
     return '$used used of $total';
   }
 
   @override
   String get poolTermHint => 'Underlying: ZFS Storage Pool';
-
-  @override
-  String get driveTempUnknown => 'N/A';
-
-  @override
-  String get driveStatusHealthy => 'Healthy';
-
-  @override
-  String get driveStatusHot => 'Warm';
 
   @override
   String get driveStatusUnused => 'Ready to Use';
@@ -279,7 +244,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get dryRunSubtitle =>
-      'Transparency first: inspect the exact JSON-RPC calls PoolDeck will send before anything changes.';
+      'Review the exact TrueNAS JSON-RPC actions before applying changes.';
 
   @override
   String dryRunStepCount(int count) {
@@ -299,24 +264,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get dryRunCancel => 'Cancel';
 
   @override
-  String get transparencyToggleLabel => 'Pro Mode';
-
-  @override
-  String get transparencyToggleHint =>
-      'Reveal full TrueNAS admin consoles, ZFS/network/automation tools, and technical internals.';
-
-  @override
-  String get milestoneComingSoonTitle => 'Coming in Next Milestone';
-
-  @override
-  String get spacesPreviewSubtitle =>
-      'M2 delivers the 4-in-1 Shared Space wizard (Dataset + Family Permissions + SMB + 1-Click Desktop Mount) and Read-Only Guardrails.';
-
-  @override
-  String get appsPreviewSubtitle =>
-      'M4 delivers 1-click Tailscale remote networking and audited Immich / Jellyfin / FileBrowser orchestration.';
-
-  @override
   String get settingsAppearance => 'Appearance';
 
   @override
@@ -332,9 +279,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsLanguage => 'Language';
 
   @override
-  String get settingsSecurity => 'Security & Connection';
-
-  @override
   String get settingsBiometricLock => 'Biometric App Lock';
 
   @override
@@ -345,27 +289,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsAboutBody =>
-      'Apache-2.0 open-source local-first client for TrueNAS 25.10+. Zero cloud lock-in.';
+      'Open-source local client for TrueNAS under the Apache-2.0 license.';
 
   @override
   String get alertDismiss => 'Dismiss';
 
   @override
   String get actionOpenNative => 'Open in Native WebUI';
-
-  @override
-  String errorConnectionFailed(String details) {
-    return 'Could not reach TrueNAS: $details';
-  }
-
-  @override
-  String errorUnsupportedVersion(String version) {
-    return 'TrueNAS $version is older than 25.10. PoolDeck requires TrueNAS 25.10+ (JSON-RPC 2.0 WebSocket API).';
-  }
-
-  @override
-  String get errorInvalidCredentials =>
-      'Login failed. Check your username/password or API key.';
 
   @override
   String get poolCreateAction => 'Create Storage Pool';
@@ -663,44 +593,19 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get appsRemoteHeroTitle => 'Encrypted Remote Access Anywhere';
-
-  @override
-  String get appsRemoteHeroSubtitle =>
-      'Reach your NAS securely outside home via Tailscale, ZeroTier, WireGuard, or your own domain with automatic LAN/Remote failover.';
-
-  @override
   String appsRemoteConfiguredBadge(String host) {
     return 'Remote Endpoint: $host';
   }
 
   @override
-  String get appsRemoteSetupAction => 'Configure Remote Access';
-
-  @override
   String get appsRemoteManageAction => 'Edit Remote Endpoint';
-
-  @override
-  String appsInstalledSectionTitle(int count) {
-    return 'Installed Apps ($count)';
-  }
 
   @override
   String get appsInstalledEmpty =>
       'No Docker apps installed yet. Pick an audited app below to deploy in one click.';
 
   @override
-  String get appsCuratedSectionTitle => 'Audited Custom Compose Apps';
-
-  @override
-  String get appsCuratedSubtitle =>
-      'Version-pinned official Docker Compose templates — zero unstable third-party catalogs. Your photos and media stay safely in your ZFS Shared Spaces.';
-
-  @override
   String get appsInstallAction => 'Install';
-
-  @override
-  String get appsInstalledBadge => 'Installed';
 
   @override
   String get appsStartAction => 'Start';
@@ -716,7 +621,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appsDescTailscale =>
-      'Zero-config encrypted P2P Mesh VPN (zero relay cost) to reach your NAS from anywhere.';
+      'Encrypted peer-to-peer mesh VPN to reach your NAS from anywhere without port forwarding.';
 
   @override
   String get appsDescImmich =>
@@ -801,11 +706,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get loginAccessModeTitle => 'Access Mode';
 
   @override
-  String get loginModeReadOnlyTitle => 'Read-Only Inspection (Zero Writes)';
-
-  @override
   String get loginModeReadOnlyDesc =>
-      'Recommended for TrueNAS veterans: blocks every write API at transport level and skips creating an API key.';
+      'Allows read-only queries only, blocks all write requests on the client, and skips creating an API key.';
 
   @override
   String get loginModeFullAdminTitle => 'Full Management';
@@ -834,20 +736,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'You are currently in Read-Only Inspection Mode. Unlocking enables guided write operations (every write still requires action preview confirmation).';
 
   @override
-  String get readOnlyBlockedTooltip => 'Disabled in Read-Only Mode';
-
-  @override
   String get navConfigVault => 'Config Vault';
-
-  @override
-  String get configVaultTitle => 'Config Backup & Audit Vault';
 
   @override
   String get configVaultBackupCardTitle => 'Official TrueNAS Config Backup';
 
   @override
   String get configVaultBackupCardBody =>
-      'Downloads the 100% official TrueNAS archive (via core.download + config.save) for disaster recovery without ever touching TrueNAS internal SQLite.';
+      'Downloads the official TrueNAS configuration archive via core.download for disaster recovery.';
 
   @override
   String get configVaultIncludeSecrets =>
@@ -904,9 +800,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get navCloudServices => 'App Center';
 
   @override
-  String get catAllInstalled => 'Installed';
-
-  @override
   String get catRemoteAccess => 'Remote Home';
 
   @override
@@ -932,7 +825,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appsDescSyncthing =>
-      'Zero-cost off-site 3-2-1 backup with a friend\'s NAS — client-side content encryption & filename obfuscation.';
+      'Off-site 3-2-1 peer backup with client-side content encryption and filename obfuscation.';
 
   @override
   String get appWizardZeroTierNetLabel => 'ZeroTier 16-char Network ID';
@@ -1059,9 +952,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get spacesHiddenShareBadge => 'Hidden Share';
 
   @override
-  String get spacesSubpathShareBadge => 'Subfolder Share';
-
-  @override
   String get tmInheritedBannerTitle =>
       'Protected by Recursive Pool Snapshot Schedule';
 
@@ -1087,7 +977,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String appCustomUrlSavedNotice(String appName) {
-    return 'Saved local access URL for $appName (stored locally in PoolDeck, zero NAS writes).';
+    return 'Saved local access URL for $appName on this device.';
   }
 
   @override
@@ -1129,13 +1019,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bayRoleSpecial => 'Special';
 
   @override
-  String get onboardingPillZeroMod => 'Zero OS Changes';
+  String get onboardingPillZeroMod => 'Official API';
 
   @override
-  String get onboardingPillLocalFirst => '100% Local Direct';
+  String get onboardingPillLocalFirst => 'Local Direct';
 
   @override
-  String get onboardingPillReadOnlySafe => 'Read-Only Safe';
+  String get onboardingPillReadOnlySafe => 'Read-Only Mode';
 
   @override
   String get navSystemOps => 'System Ops';

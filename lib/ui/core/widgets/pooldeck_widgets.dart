@@ -1891,6 +1891,7 @@ class _SessionConnectionStatusBannerState
     extends State<SessionConnectionStatusBanner> {
   String? _promptedChallengeFp;
   bool _tofuDialogOpen = false;
+  int? _dismissedLegacyNoticeSessionId;
 
   Future<void> _openReconnectTofuDialog(
     ConnectionViewModel conn,
@@ -1942,14 +1943,67 @@ class _SessionConnectionStatusBannerState
     final showPhaseBanner = phase == SessionPhase.reconnecting ||
         phase == SessionPhase.reconnectingNeedsTofu ||
         phase == SessionPhase.disconnected;
+    final activeSessionId = conn.repository.activeSessionId;
+    final caps = conn.repository.capabilities;
+    final showLegacyVersionNotice = conn.isConnected &&
+        caps.isBelowRecommendedVersion &&
+        _dismissedLegacyNoticeSessionId != activeSessionId;
 
-    if (!showPhaseBanner && !showVolatileWarning) {
+    if (!showPhaseBanner && !showVolatileWarning && !showLegacyVersionNotice) {
       return const SizedBox.shrink();
     }
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (showLegacyVersionNotice)
+          Container(
+            key: const Key('legacy_truenas_version_notice_banner'),
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            decoration: BoxDecoration(
+              color: colors.attention.withValues(alpha: 0.12),
+              border: Border(
+                bottom: BorderSide(color: colors.attention.withValues(alpha: 0.35)),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.info_outline_rounded,
+                  size: 16,
+                  color: colors.attention,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    isZh
+                        ? '当前 TrueNAS 版本（${caps.version.shortLabel}）低于推荐的 25.10，部分功能可能受限或不可用，建议升级系统。'
+                        : 'TrueNAS ${caps.version.shortLabel} is older than the recommended 25.10 baseline. Some features may be limited or unavailable; upgrading is recommended.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: colors.attention,
+                          fontWeight: FontWeight.w600,
+                        ),
+                  ),
+                ),
+                IconButton(
+                  key: const Key('legacy_version_notice_dismiss_btn'),
+                  tooltip: isZh ? '关闭提示' : 'Dismiss',
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                  onPressed: () => setState(
+                    () => _dismissedLegacyNoticeSessionId = activeSessionId,
+                  ),
+                  icon: Icon(
+                    Icons.close_rounded,
+                    size: 16,
+                    color: colors.attention,
+                  ),
+                ),
+              ],
+            ),
+          ),
         if (showVolatileWarning)
           Container(
             key: const Key('volatile_keychain_warning_banner'),

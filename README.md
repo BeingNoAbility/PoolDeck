@@ -4,7 +4,7 @@
 
 # PoolDeck
 
-**A calm, local-first, plain-language control deck for official TrueNAS 25.10+ / 26.x / 27.x / 28.x**
+**A calm, local-first, plain-language control deck for TrueNAS 25.10+ (25.10 / 26.x / 27.x / 28.x)**
 
 **English** · [简体中文](README.zh-CN.md)
 
@@ -24,21 +24,21 @@
 
 ## What Is PoolDeck?
 
-**PoolDeck** is an open-source, 100% local-first desktop and mobile client for **vanilla TrueNAS** (Linux, Windows, macOS, and Android). It brings the clarity of a modern personal cloud — visual drive bays, live System Pulse, family shared spaces, Time Machine snapshots, 3-2-1 backup, curated apps, KVM VMs, and day-to-day server administration — to TrueNAS **without modifying a single byte of the TrueNAS OS** and **without any cloud account, relay server, or telemetry**.
+**PoolDeck** is an open-source, local-first desktop and mobile client for **TrueNAS** (Linux, Windows, macOS, and Android). It brings a clear, everyday control surface — visual drive bays, live System Pulse, family shared spaces, Time Machine snapshots, 3-2-1 backup, curated apps, KVM VMs, LXC containers, and system operations — directly over TrueNAS's official JSON-RPC 2.0 WebSocket API (`/api/current`).
 
-### Why PoolDeck?
+### Highlights
 
-- **Zero OS Changes & Future-Proof API Guard**: Speaks exclusively to TrueNAS's official JSON-RPC 2.0 WebSocket API (`/api/current`). On connect, PoolDeck runs a local semantic diff against `core.get_methods` (cached by server version, zero external calls): compatible additions stay green, while any breaking write-RPC drift in a future TrueNAS release is automatically greyed out, locked at the transport layer, and paired with a 1-click native TrueNAS WebUI escape hatch.
-- **Simple / Pro Dual-Mode Workspace**: Opens in a calm **Simple Mode** by default, while **Smart Presence Auto-Reveal** automatically surfaces existing VMs, NFS shares, or replication tasks with live counters so veterans never lose visibility. Press **`Ctrl/⌘ + K`** anytime to jump to any feature or switch to **Pro Mode** in one click.
-- **Safe by Default**: Starts in **Read-Only Inspection Mode** (transport-layer write lock, supports native `READONLY_ADMIN` accounts), lets you decouple credentials freely (revocable Device API Key, OS Keychain password with zero NAS writes, or session-only), guards complex ZFS ACLs automatically, and previews every write in a transparent **Dry-Run** sheet.
-- **100% Local-First & Hardened**: mDNS LAN discovery, TOFU SHA-256 TLS certificate pinning, seamless LAN ↔ remote failover (Tailscale, ZeroTier, WireGuard, DDNS, custom ports), biometric app lock, HMAC-protected AES-256-GCM encrypted Config Vault, and a zero-port in-memory Demo NAS sandbox.
+- **Official API & Adaptive Version Guard**: Connects directly to `/api/current` using versioned protocol dialects (`TrueNAS 25.10` and `27.0+`). On connect, PoolDeck inspects the server's live `core.get_methods` JSON Schema locally: features unavailable on the connected TrueNAS release are automatically hidden, and any write RPC with an incompatible schema is greyed out, locked on the client, and paired with a direct link to the native TrueNAS WebUI.
+- **Simple / Pro Dual-Mode Workspace**: Starts in a focused **Simple Mode**, while **Smart Presence** automatically surfaces active VMs, LXC containers, NFS shares, or replication tasks with live counts so existing setups stay immediately visible. Press **`Ctrl/⌘ + K`** anytime to jump to any screen or switch to **Pro Mode** in one click.
+- **Safe Operational Defaults**: Defaults to **Read-Only Mode** on initial sign-in (with native `READONLY_ADMIN` and server-side read-only session support), lets you choose credential storage explicitly (revocable Device API Key, OS Keychain password, or session-only), protects complex ZFS ACLs automatically, and shows an explicit **Dry-Run** action preview before every write.
+- **Local-First Security**: mDNS LAN discovery, TOFU SHA-256 TLS certificate pinning, automatic LAN ↔ remote endpoint failover (Tailscale, ZeroTier, WireGuard, DDNS, custom ports), biometric app lock, AES-256-GCM encrypted Config Vault with HMAC index verification, and an in-memory Demo NAS sandbox.
 
 ---
 
 ## Screenshots
 
 ### Visual Storage, Drive Bays & 3-2-1 Data Protection
-Monitor ZFS pool health, expandable color-coded drive bays (`Data`, `Special`, `L2ARC`, `SLOG`, `Spare`), thermal telemetry, scheduled Scrub / Auto-TRIM / S.M.A.R.T. self-tests, and all five backup engines (Periodic Snapshots, Cloud Sync, Encrypted Restic, ZFS Replication, Rsync).
+Monitor ZFS pool health, expandable color-coded drive bays (`Data`, `Special`, `L2ARC`, `SLOG`, `Spare`), 24-hour thermal telemetry, native + optional Scrutiny S.M.A.R.T. health fusion, scheduled Scrub / Auto-TRIM / S.M.A.R.T. self-tests, and all five backup engines (Periodic Snapshots, Cloud Sync, Encrypted Restic, ZFS Replication, Rsync).
 
 <table>
   <tr>
@@ -54,7 +54,7 @@ Monitor ZFS pool health, expandable color-coded drive bays (`Data`, `Special`, `
 </table>
 
 ### Family Shared Spaces & Unified App Center
-Create isolated SMB spaces with family permissions, Time Machine snapshots, 1-click SMB mounting, and a lightweight file browser — alongside Curated Home Apps, the 570+ Official TrueNAS Catalog, a security-linted Docker Compose importer, live container logs, and KVM VMs.
+Create isolated SMB spaces with family permissions, Time Machine snapshots, 1-click SMB mounting, live SMB session inspection, WebShare, Native S3, TrueSearch, and a lightweight file browser — alongside Curated Home Apps, the 570+ Official TrueNAS Catalog, a security-linted Docker Compose importer, live container logs, KVM VMs, and LXC containers.
 
 <table>
   <tr>
@@ -64,13 +64,13 @@ Create isolated SMB spaces with family permissions, Time Machine snapshots, 1-cl
     </td>
     <td width="50%">
       <img src="docs/images/en/desktop_apps.png" alt="Unified App Center" width="100%" />
-      <p align="center"><sub>Curated Scenarios, Official Catalog, Compose & KVM VMs</sub></p>
+      <p align="center"><sub>Curated Scenarios, Official Catalog, Compose & Virtualization</sub></p>
     </td>
   </tr>
 </table>
 
 ### Pro Operations Hub & Global `Ctrl/⌘ + K` Command Palette
-Manage alerts, SMTP/UPS/SSH/SMB/NFS/FTP services, 60-second anti-lockout networking (with 1-click VM Bridge `br0`), Cron & Init/Shutdown scripts, Boot Environments, 2FA, TLS/ACME certificates, and 21/21 in-app Security Audit checks.
+Manage alerts, SMTP/UPS/SSH/SMB/NFS/FTP services, 60-second anti-lockout networking (with 1-click VM Bridge `br0`), Cron & Init/Shutdown scripts, Boot Environments, 2FA, TLS/ACME certificates, and 21 in-app Security Audit checks.
 
 <table>
   <tr>
@@ -96,15 +96,15 @@ Thumb-friendly 4-tab layout with instant server switching, live status & alerts,
 
 ## Feature Overview
 
-| Area | Highlights |
+| Area | Capabilities |
 | :--- | :--- |
-| **Storage & Drive Health** | Animated pool gauges, expandable drive bays with 24h thermal telemetry & `disk.update` settings, guided Pool Wizard & 4-step Serial-Number Disk Replacement, Scrub schedules, SSD Auto-TRIM, Pool Lifecycle (Import / Expand / Attach Mirror / ZFS Upgrade / Safe Export), and **Scheduled S.M.A.R.T. Self-Tests** (Short / Long / Conveyance via official `cronjob.*` + serial-pinned `smartctl`). |
-| **Live System Pulse** | Real-time CPU sparkline, Memory vs. ZFS ARC breakdown, and NIC RX/TX throughput via 2-minute incremental `reporting.get_data` polling (~95% lower bandwidth) with 5 configurable refresh presets and automatic background pause. |
-| **3-2-1 Data Protection** | Unified 3-2-1 posture dashboard, plain-language backup wizard, Periodic Snapshots, Cloud Sync (with inline credential creation & verification), Encrypted Restic Cloud Backup, ZFS Replication (local & SSH), Rsync Tasks, and SSH Keychain (Ed25519 generation & host-key scan). |
-| **Spaces, Sharing & Accounts** | 4-in-1 SMB Shared Space Wizard, SMB Share & Share-ACL editor, All-Datasets parent-child tree with inline property editor & encrypted dataset unlock/lock, Time Machine snapshots (safe clone & rollback), lightweight File Browser (preview, TOFU HTTPS download, 64 KB streaming upload), NFS CRUD, iSCSI/NVMe-oF read-only monitor, and full local Users & Groups (with SSH public key & custom GID). |
-| **Apps & Virtualization** | Curated Home Scenarios (Immich, Jellyfin, Tailscale/ZeroTier, qBittorrent, Syncthing, FileBrowser, OpenList), 570+ Official TrueNAS Catalog with multi-mount storage & GPU toggles, security-linted Docker Compose importer + opt-in community stores, live container logs (`app.container_log_follow`), **KVM Virtual Machines** (presets, noVNC/SPICE console, hardware devices, clone, safe delete), and read-only experimental Incus preview. |
-| **System Operations** | One-Click **Recommended Care Pack** (timezone/NTP/HTTPS + monthly Scrub + Auto-TRIM + SMART in one Dry-Run), unified SMTP/Alerts & USB **UPS** protection, System Services console (SSH anti-lockout guard, SMB/NFS/FTP), **60s Anti-Lockout Network Console** & `br0` VM Bridge Wizard, Cron & Init/Shutdown scripts, OS Boot Environments, offline-verified 2FA (RFC 6238), TLS Certificates & ACME DNS-01 authenticators, and API Keys manager. |
-| **Security & Config Vault** | TOFU SHA-256 certificate pinning, biometric app lock with strict focus/semantics isolation, OS Keychain-backed **AES-256-GCM (`PDV2`) Config Vault** with HMAC-verified index & official `config.upload` full-system restore, and **21-Check Security Audit** with 100% native in-app remediation. |
+| **Storage & Drive Health** | Animated pool gauges, expandable drive bays with 24h thermal telemetry & `disk.update` settings, layered native + optional **Scrutiny S.M.A.R.T.** health inspection, guided Pool Wizard & 4-step Serial-Number Disk Replacement, Scrub schedules, SSD Auto-TRIM, Pool Lifecycle (Import / Expand / Attach Mirror / ZFS Upgrade / Safe Export), and **Scheduled S.M.A.R.T. Self-Tests** (Short / Long / Conveyance via official `cronjob.*` + serial-pinned `smartctl`). |
+| **Live System Pulse** | Real-time CPU sparkline, 3-segment Memory breakdown (Services / ZFS ARC / Free), and active NIC RX/TX throughput via incremental 2-minute `reporting.get_data` polling with 5 configurable refresh presets and automatic background pause. |
+| **3-2-1 Data Protection** | Unified 3-2-1 posture dashboard, guided backup wizard, Periodic Snapshots, Cloud Sync (with inline credential creation & verification), Encrypted Restic Cloud Backup, ZFS Replication (local & SSH), Rsync Tasks, and SSH Keychain (Ed25519 generation & host-key scan). |
+| **Spaces, Sharing & Accounts** | 4-in-1 SMB Shared Space Wizard, SMB Share & Share-ACL editor, live **SMB sessions & open file locks** (`smb.status`), **WebShare**, **Native S3** buckets & access keys, **TrueSearch** file search, All-Datasets parent-child tree with inline property editor & encrypted dataset unlock/lock, Time Machine snapshots (safe clone & rollback), lightweight File Browser (preview, TOFU HTTPS download, 64 KB streaming upload), NFS CRUD, iSCSI/NVMe-oF read-only monitor, and local Users & Groups (with SSH public key & custom GID). |
+| **Apps & Virtualization** | Curated Home Scenarios (Immich, Jellyfin, Tailscale/ZeroTier, qBittorrent, Syncthing, FileBrowser, OpenList), 570+ Official TrueNAS Catalog with multi-mount storage, GPU toggles & sequential bulk upgrades, security-linted Docker Compose importer + opt-in community stores, live container logs (`app.container_log_follow`), **KVM Virtual Machines** (presets, noVNC/SPICE console, hardware devices, clone, safe delete), and **LXC System Containers**. |
+| **System Operations** | One-Click **Recommended Care Pack** (timezone/NTP/HTTPS + monthly Scrub + Auto-TRIM + SMART in one Dry-Run), unified SMTP/Alerts & USB **UPS** protection, System Services console (`service.control`, SSH key guard, SMB/NFS/FTP), **60s Anti-Lockout Network Console** & `br0` VM Bridge Wizard, Cron & Init/Shutdown scripts, OS Boot Environments, locally verified 2FA (RFC 6238), TLS Certificates & ACME DNS-01 authenticators, and API Keys manager. |
+| **Security & Config Vault** | TOFU SHA-256 certificate pinning, biometric app lock with strict focus/semantics isolation, OS Keychain-backed **AES-256-GCM (`PDV2`) Config Vault** with HMAC-verified index & official `config.upload` full-system restore, and **21-Check Security Audit** with in-app guided remediation. |
 
 ---
 
@@ -117,20 +117,20 @@ Pre-built binaries and `SHA256SUMS.txt` are published on [GitHub Releases](https
 | **Linux (x64)** | `pooldeck-*-linux-x64.tar.gz` | Extract and run `./pooldeck` (requires GTK 3 & `libsecret`) |
 | **Windows (x64)** | `pooldeck-*-windows-x64.zip` | Extract and run `pooldeck.exe` |
 | **macOS** | `pooldeck-*-macos-*.zip` | Extract `pooldeck.app` to Applications |
-| **Android (ARM64)** | `pooldeck-*-android-arm64-v8a.apk` | Recommended for modern 64-bit Android devices (R8-optimized, ~24 MB) |
-| **Android (ARMv7)** | `pooldeck-*-android-armeabi-v7a.apk` | For older 32-bit ARM Android devices (~22 MB) |
+| **Android (ARM64)** | `pooldeck-*-android-arm64-v8a.apk` | Recommended for 64-bit Android devices (R8-optimized, ~24 MB) |
+| **Android (ARMv7)** | `pooldeck-*-android-armeabi-v7a.apk` | For 32-bit ARM Android devices (~22 MB) |
 
-> **Compatibility**: Requires **TrueNAS 25.10+ (Goldeye) or 26.x / 27.x / 28.x** with the official Pydantic JSON-RPC 2.0 WebSocket API (`/api/current`). TrueNAS 25.04 and earlier are not supported.
+> **System Requirements**: Recommended for **TrueNAS 25.10 or newer (25.10 / 26.x / 27.x / 28.x)** via `/api/current`. Older releases that expose `/api/current` can still connect with a version notice, while unsupported features are automatically hidden or locked; upgrading to TrueNAS 25.10+ is recommended.
 
 ---
 
 ## Quick Start
 
-1. **Try Instantly — No NAS Needed**: Launch PoolDeck and click **Try Built-in Demo NAS** to explore every screen, guardrail, App Center, and Time Machine against a zero-port in-memory TrueNAS 25.10 simulator.
+1. **Try Without Hardware**: Launch PoolDeck and click **Try Built-in Demo NAS** to explore every screen, guardrail, App Center, and Time Machine against a local in-memory TrueNAS simulator.
 2. **Connect Your TrueNAS**:
-   - Pick your server from LAN mDNS auto-discovery or enter its LAN IP/hostname (custom ports like `192.168.1.50:8443` and optional remote VPN/DDNS endpoints are fully supported).
+   - Pick your server from LAN mDNS auto-discovery or enter its LAN IP/hostname (custom ports such as `192.168.1.50:8443` and optional remote VPN/DDNS endpoints are supported).
    - Verify and pin the SHA-256 TLS certificate fingerprint on first connect (TOFU).
-   - Start safely in **Read-Only Mode**, or unlock **Full Management Mode** whenever you are ready to make changes.
+   - Start in **Read-Only Mode**, or switch to **Full Management Mode** whenever you are ready to make changes.
 
 ---
 
@@ -144,6 +144,7 @@ flutter gen-l10n
 flutter analyze
 flutter test
 dart run tool/api_contract_test/check_contracts.dart --fixture test/fixtures/truenas_25_10_7_contracts_schema.json
+dart run tool/api_contract_test/check_contracts.dart --fixture test/fixtures/truenas_27_0_0_contracts_schema.json
 
 # Run locally
 flutter run -d linux   # or windows / macos / android
@@ -155,7 +156,7 @@ For production Android release signing configuration, see [docs/RELEASE_SIGNING.
 
 ## Support the Project
 
-PoolDeck is free, open-source, and has zero telemetry, ads, or paid paywalls. If PoolDeck saves you time managing your TrueNAS server, you can support ongoing development on [Afdian](https://afdian.com/a/BeingNoAbility) or via the GitHub **Sponsor** button.
+PoolDeck is free and open-source under the Apache-2.0 license. If PoolDeck saves you time managing your TrueNAS server, you can support ongoing development on [Afdian](https://afdian.com/a/BeingNoAbility) or via the GitHub **Sponsor** button.
 
 ---
 

@@ -71,9 +71,9 @@ void main() {
     await tester.pumpAndSettle();
 
     // 1. Warm Onboarding Brand Hero with 3 trust pills
-    expect(find.text('Zero OS Changes'), findsOneWidget);
-    expect(find.text('100% Local Direct'), findsOneWidget);
-    expect(find.text('Read-Only Safe'), findsOneWidget);
+    expect(find.text('Official API'), findsOneWidget);
+    expect(find.text('Local Direct'), findsOneWidget);
+    expect(find.text('Read-Only Mode'), findsOneWidget);
 
     await _connectDemoAndWait(
       tester,
@@ -160,7 +160,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('零系统改动'), findsOneWidget);
+    expect(find.text('官方接口'), findsOneWidget);
     await _connectDemoAndWait(
       tester,
       demoBtnKey: const Key('mobile_demo_connect_btn'),

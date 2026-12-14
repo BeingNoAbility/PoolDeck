@@ -8,7 +8,7 @@ import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/data_protection_view_model.dart';
 import 'package:provider/provider.dart';
 
-/// Shared plain-language schedule preset helper for all v0.9.0 protection tasks.
+/// Shared plain-language schedule preset helper for data protection tasks.
 enum _SchedulePreset { hourly, dailyNight, weeklySun, custom }
 
 CronScheduleDto _scheduleFromPreset(
@@ -1916,8 +1916,8 @@ class _ReplicationTaskEditorSheetState extends State<ReplicationTaskEditorSheet>
                                     ? '拉取快照命名模板 (naming_schema)'
                                     : 'Pull Snapshot Naming Schema (naming_schema)'),
                             helperText: isZh
-                                ? 'TrueNAS 25.10 要求推送任务绑定定期快照或指定命名模板'
-                                : 'Required by TrueNAS 25.10 when no periodic snapshot task is bound',
+                                ? '推送任务需绑定定期快照或指定命名模板'
+                                : 'Required when no periodic snapshot task is bound',
                           ),
                         ),
                         const SizedBox(height: 14),
@@ -1932,8 +1932,8 @@ class _ReplicationTaskEditorSheetState extends State<ReplicationTaskEditorSheet>
                       ] else
                         Text(
                           isZh
-                              ? '已绑定定期快照任务：TrueNAS 25.10 将在所选快照完成后自动触发增量推送（无需单独配置定时计划）。'
-                              : 'Bound to periodic snapshot task(s): TrueNAS 25.10 automatically runs replication after snapshots complete.',
+                              ? '已绑定定期快照任务：所选快照完成后将自动触发增量推送（无需单独配置定时计划）。'
+                              : 'Bound to periodic snapshot task(s): replication runs automatically after snapshots complete.',
                           style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                                 color: Theme.of(ctx).colorScheme.onSurfaceVariant,
                               ),

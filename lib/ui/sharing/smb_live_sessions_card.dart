@@ -77,8 +77,8 @@ class _SmbLiveSessionsCardState extends State<SmbLiveSessionsCard> {
                 Expanded(
                   child: Text(
                     isZh
-                        ? '来自 TrueNAS 27.0+ 官方 smb.status 实时只读查询，排查“文件被占用无法删除”一目了然。'
-                        : 'Live read-only TrueNAS 27.0+ smb.status view showing active LAN mounts and open file locks.',
+                        ? '通过官方 smb.status 实时查询局域网挂载会话与占用文件，方便排查“文件被占用无法删除”。'
+                        : 'Live read-only smb.status view showing active LAN mounts and open file locks.',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),

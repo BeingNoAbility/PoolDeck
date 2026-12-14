@@ -8,7 +8,7 @@ import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/domain/security/totp_verifier.dart';
 import 'package:pooldeck/domain/security/x509_self_signed_generator.dart';
 
-/// Dedicated modular repository for v0.8.0 Daily Operations:
+/// Modular repository for Daily Operations:
 /// - Notifications (Mail SMTP + Alert Services + Alert Classes)
 /// - Storage Maintenance (Scrub CRUD + Pool Auto-TRIM + Disk Power + Dataset Edit & Unlock)
 /// - System Services (Start/Stop/Restart/Autostart + UPS/SSH/SMB/NFS/FTP configs)
@@ -1453,7 +1453,7 @@ class SystemOpsRepository {
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // 5. v1.1.0 TLS Certificates & ACME DNS Authenticators (`certificate.*`, `acme.*`)
+  // 5. TLS Certificates & ACME DNS Authenticators (`certificate.*`, `acme.*`)
   // ═══════════════════════════════════════════════════════════════════════════
 
   /// Safe projection fields for `certificate.query` that explicitly exclude

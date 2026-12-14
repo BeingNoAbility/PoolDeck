@@ -277,8 +277,8 @@ class CuratedAppsUseCase {
       officialClientHint:
           'Connect via Infuse, Swiftfin, Findroid, or Jellyfin TV at http://<NAS-IP>:30013',
       bestForEn:
-          '100% open-source home theater with hardware transcoding — powered by Official TrueNAS Catalog',
-      bestForZh: '100% 开源免费核显硬解家庭影院，底层走 TrueNAS 官方目录，适配 Infuse 与智能电视',
+          'Open-source home theater with hardware transcoding — powered by the Official TrueNAS Catalog',
+      bestForZh: '开源核显硬解家庭影院，基于 TrueNAS 官方目录，适配 Infuse 与智能电视',
     ),
     CuratedAppTemplate(
       id: CuratedAppId.qbittorrent,
@@ -312,7 +312,7 @@ class CuratedAppsUseCase {
       officialClientHint:
           'Install Tailscale on iOS/Android/Mac/Windows & sign in with the same account.',
       bestForEn: 'Easiest 1-click P2P setup & smoothest mobile apps',
-      bestForZh: '开箱最省心、手机端体验最顺滑（零中转费）',
+      bestForZh: '开箱省心、手机端体验顺滑（点对点直连）',
     ),
     CuratedAppTemplate(
       id: CuratedAppId.zerotier,

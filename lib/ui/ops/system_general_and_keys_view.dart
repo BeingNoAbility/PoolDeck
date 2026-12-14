@@ -12,7 +12,7 @@ import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
 
 /// System General Settings (Timezone / Force HTTPS / WebUI Ports),
-/// NTP Time Servers, and API Key Manager (Phase 5.2).
+/// NTP Time Servers, and API Key Manager.
 class SystemGeneralAndKeysView extends StatefulWidget {
   const SystemGeneralAndKeysView({super.key});
 

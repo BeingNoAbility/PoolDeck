@@ -152,7 +152,7 @@ class ReadOnlyModePill extends StatelessWidget {
       ),
     );
     if (confirmed == true) {
-      // v0.5 security hardening: when Biometric Lock is enabled, require real
+      // Security gate: when Biometric Lock is enabled, require real
       // biometric / OS-credential authentication before elevating from
       // Read-Only Inspection Mode to Full Management.
       if (await conn.vaultService.isBiometricLockEnabled()) {
@@ -223,7 +223,7 @@ class ReadOnlyModePill extends StatelessWidget {
         : (isServerRo
             ? l10n.readOnlyBadgeServer
             : (isServerDowngraded
-                ? (isZh ? '服务端只读隔离 (27.0+)' : 'Server Read-Only (27.0+)')
+                ? (isZh ? '服务端只读隔离' : 'Server Read-Only')
                 : l10n.readOnlyBadgeClient));
 
     return ActionChip(

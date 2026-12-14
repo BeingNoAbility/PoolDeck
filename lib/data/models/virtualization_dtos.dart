@@ -1,4 +1,4 @@
-/// Strongly-typed DTOs for PoolDeck v1.0.0 Virtualization Console:
+/// Strongly-typed DTOs for the Virtualization Console:
 /// - KVM Virtual Machines & Devices (`vm.*`, `vm.device.*`)
 /// - Experimental TrueNAS 25.10 Incus Instances read-only preview (`virt.instance.query`)
 library;
@@ -48,7 +48,7 @@ class VmDeviceDto {
         ? Map<String, dynamic>.from(json['attributes'] as Map)
         : const <String, dynamic>{};
     // TrueNAS 25.10 stores `dtype` inside `attributes['dtype']` (Pydantic
-    // discriminated union); fall back to top-level `dtype` for legacy / mocks.
+    // discriminated union); also accepts flat top-level `dtype` payloads.
     final rawDtype = attrs['dtype']?.toString().trim().isNotEmpty == true
         ? attrs['dtype'].toString().trim()
         : (json['dtype']?.toString().trim().isNotEmpty == true
@@ -192,7 +192,7 @@ class VirtInstanceReadOnlyDto {
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
-// v1.4.0 TrueNAS 27.0+ Production LXC Containers (`container.*` / `lxc.*`)
+// TrueNAS 27.0+ Production LXC Containers (`container.*` / `lxc.*`)
 // ═════════════════════════════════════════════════════════════════════════════
 
 class LxcContainerDeviceDto {

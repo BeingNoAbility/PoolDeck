@@ -1104,7 +1104,7 @@ class _VmBridgeWizardSheetState extends State<_VmBridgeWizardSheet> {
                     ),
                     child: Text(
                       isZh
-                          ? '安全流程：向导先将「清空物理口 IP + 创建网桥」写入暂存队列（不会立即断网）。关闭向导后点击顶部「测试应用更改 (60 秒自动回滚)」即可零风险验证切换。'
+                          ? '操作流程：向导先将「清空物理口 IP + 创建网桥」写入暂存队列（不会立即断网）。关闭向导后点击顶部「测试应用更改 (60 秒自动回滚)」即可安全验证切换。'
                           : 'Safety flow: this wizard stages both steps without dropping your connection. Then click "Test Changes (60s auto-rollback)" to verify safely.',
                       style: theme.textTheme.bodySmall,
                     ),

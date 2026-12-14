@@ -256,7 +256,7 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
               : 'App Configuration: ${widget.app.name}'),
       subtitle: isCustom
           ? (isZh
-              ? '读取自官方 app.config · 保存前自动执行安全体检与操作确认（零修改系统）'
+              ? '读取自当前应用配置 · 保存前将展示变更确认清单'
               : 'Loaded via official app.config · Linted & previewed before app.update')
           : (isZh
               ? '官方目录应用实时配置透视（敏感密码已自动脱敏）'

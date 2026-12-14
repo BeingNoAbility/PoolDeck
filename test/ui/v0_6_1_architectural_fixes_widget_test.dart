@@ -13,7 +13,7 @@ import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/config_vault_page.dart';
-import 'package:pooldeck/ui/core/widgets/m3_wizards.dart';
+import 'package:pooldeck/ui/core/widgets/time_machine_and_replace_wizards.dart';
 import 'package:pooldeck/ui/desktop/desktop_onboarding_page.dart';
 import 'package:pooldeck/ui/desktop/desktop_secondary_pages.dart';
 import 'package:pooldeck/ui/mobile/mobile_onboarding_page.dart';
@@ -284,7 +284,7 @@ void main() {
         final roNote = tester.widget<Text>(
           find.byKey(const Key('onboarding_password_mode_note')),
         );
-        expect(roNote.data, contains('不生成 API Key'));
+        expect(roNote.data, contains('不创建 API Key'));
 
         // Saved server card preserves both :8443 and :28443
         expect(find.textContaining('10.0.0.50:8443'), findsOneWidget);
@@ -373,7 +373,7 @@ void main() {
         final mobileNote = tester.widget<Text>(
           find.byKey(const Key('mobile_onboarding_password_mode_note')),
         );
-        expect(mobileNote.data, contains('不生成 API Key'));
+        expect(mobileNote.data, contains('不创建 API Key'));
         expect(
           find.byKey(const Key('mobile_onboarding_reconnect_notice')),
           findsOneWidget,

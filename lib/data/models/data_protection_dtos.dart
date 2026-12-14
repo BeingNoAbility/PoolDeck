@@ -1,4 +1,4 @@
-/// Strongly-typed DTOs for PoolDeck v0.9.0 3-2-1 Data Protection Hub:
+/// Strongly-typed DTOs for the 3-2-1 Data Protection Hub:
 /// - Cloud Sync (`cloudsync.*` & `cloudsync.credentials.*`)
 /// - Encrypted Cloud Backup / Restic (`cloud_backup.*`)
 /// - ZFS Replication (`replication.*`) & SSH Keychain (`keychaincredential.*`)

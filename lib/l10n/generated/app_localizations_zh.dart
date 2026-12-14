@@ -13,7 +13,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appTitle => 'PoolDeck';
 
   @override
-  String get appTagline => '面向 TrueNAS 的开源纯本地大白话控制台';
+  String get appTagline => '面向 TrueNAS 的开源本地控制台';
 
   @override
   String get navOverview => '总览';
@@ -22,23 +22,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get navSpaces => '共享空间';
 
   @override
-  String get navApps => '精选应用';
-
-  @override
-  String get navDevice => '管理';
-
-  @override
   String get navStorage => '存储与盘位';
-
-  @override
-  String get navSettings => '偏好设置';
 
   @override
   String get onboardingWelcomeTitle => '你好，PoolDeck';
 
   @override
   String get onboardingWelcomeSubtitle =>
-      '用大白话轻松驾驭官方原版 TrueNAS 25.10+ —— 100% 纯本地运行、零系统篡改、随时直吃官方更新。';
+      '清晰、直观地管理你的 TrueNAS 25.10+ —— 本地直连，使用官方接口，轻松驾驭存储、共享与应用。';
 
   @override
   String get onboardingScanLan => '扫描局域网 NAS';
@@ -60,12 +51,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get onboardingHostHint => '例如 192.168.1.50 或 truenas.local';
-
-  @override
-  String get onboardingRemoteHostLabel => '远程地址（可选 — VPN IP / 域名 / DDNS）';
-
-  @override
-  String get onboardingRemoteHostHint => '例如 100.x.x.x 或 nas.example.com:8443';
 
   @override
   String get onboardingUseHttps => '使用加密连接 HTTPS / WSS（推荐）';
@@ -90,7 +75,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get onboardingPasswordNote =>
-      '密码仅在首次登录时用于向 TrueNAS 申请本设备专属 API Key，随后立即丢弃，绝不落地保存。';
+      '登录时使用密码向 TrueNAS 申请本设备专属 API Key，密码本身不保存。';
 
   @override
   String get onboardingConnectButton => '连接我的 NAS';
@@ -99,8 +84,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get onboardingTryDemoButton => '体验内置模拟 TrueNAS';
 
   @override
-  String get onboardingDemoSubtitle =>
-      '一键连接本地模拟的 TrueNAS 25.10 沙盒，零风险体验完整界面与安全围栏。';
+  String get onboardingDemoSubtitle => '一键连接内置 TrueNAS 模拟环境，免硬件体验完整界面与向导流程。';
 
   @override
   String get tofuTitle => '是否信任这台 NAS 的安全证书？';
@@ -137,9 +121,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get connBadgeDemo => '本地模拟沙盒';
-
-  @override
-  String get connBadgeOffline => '重连中...';
 
   @override
   String get healthAllGoodTitle => '一切健康，数据安心';
@@ -188,9 +169,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get dashboardDrivesTitle => '硬盘健康与温度';
-
-  @override
   String get dashboardAlertsTitle => '健康提醒';
 
   @override
@@ -201,7 +179,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String dashboardUpdateAvailableBody(String version) {
-    return '官方版本 $version 已就绪。由于 PoolDeck 零侵入系统底层，你可以放心直接应用官方升级。';
+    return 'TrueNAS 官方版本 $version 已就绪，可在线预览并直接应用更新。';
   }
 
   @override
@@ -226,24 +204,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get poolStatusFaulted => '离线 / 故障';
 
   @override
-  String get poolStatusUnknown => '状态未知';
-
-  @override
   String poolUsedOfTotal(String used, String total) {
     return '已用 $used / 共 $total';
   }
 
   @override
   String get poolTermHint => '底层概念：ZFS Storage Pool';
-
-  @override
-  String get driveTempUnknown => '暂无';
-
-  @override
-  String get driveStatusHealthy => '健康';
-
-  @override
-  String get driveStatusHot => '偏热';
 
   @override
   String get driveStatusUnused => '空闲可用';
@@ -265,8 +231,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get dryRunTitle => '执行前预览底层操作';
 
   @override
-  String get dryRunSubtitle =>
-      '透明可控：在真正改动 NAS 前，你可以逐条审阅 PoolDeck 即将发送的 TrueNAS JSON-RPC 指令。';
+  String get dryRunSubtitle => '执行前可逐条确认即将发送给 TrueNAS 的操作。';
 
   @override
   String dryRunStepCount(int count) {
@@ -278,24 +243,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get dryRunCancel => '取消';
-
-  @override
-  String get transparencyToggleLabel => '专业模式';
-
-  @override
-  String get transparencyToggleHint =>
-      '展示完整 TrueNAS 专业运维面板、ZFS/网络/自动化高阶项与底层术语。';
-
-  @override
-  String get milestoneComingSoonTitle => '下一里程碑即将解锁';
-
-  @override
-  String get spacesPreviewSubtitle =>
-      'M2 将交付“共享空间四步合一向导”（Dataset + 家庭成员权限 + SMB + 桌面一键挂载）及完整只读安全围栏。';
-
-  @override
-  String get appsPreviewSubtitle =>
-      'M4 将交付 Tailscale 一键远程组网，以及 Immich / Jellyfin / FileBrowser 审计模板自动编排。';
 
   @override
   String get settingsAppearance => '外观与主题';
@@ -313,9 +260,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsLanguage => '显示语言';
 
   @override
-  String get settingsSecurity => '安全与连接';
-
-  @override
   String get settingsBiometricLock => '生物识别应用锁';
 
   @override
@@ -325,27 +269,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsAbout => '关于 PoolDeck';
 
   @override
-  String get settingsAboutBody =>
-      '基于 Apache-2.0 协议的 TrueNAS 25.10+ 纯本地开源客户端。零云端绑架。';
+  String get settingsAboutBody => '基于 Apache-2.0 协议的开源本地 TrueNAS 客户端。';
 
   @override
   String get alertDismiss => '忽略';
 
   @override
   String get actionOpenNative => '前往原生 WebUI 编辑';
-
-  @override
-  String errorConnectionFailed(String details) {
-    return '无法连接到 TrueNAS：$details';
-  }
-
-  @override
-  String errorUnsupportedVersion(String version) {
-    return '检测到 TrueNAS 版本 $version 低于 25.10。PoolDeck 仅支持 TrueNAS 25.10+ 的标准 JSON-RPC 2.0 WebSocket 接口。';
-  }
-
-  @override
-  String get errorInvalidCredentials => '登录验证失败，请检查管理员账号密码或 API Key。';
 
   @override
   String get poolCreateAction => '新建存储池';
@@ -633,43 +563,18 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get appsRemoteHeroTitle => '零中转安全远程回家';
-
-  @override
-  String get appsRemoteHeroSubtitle =>
-      '通过 Tailscale / ZeroTier / WireGuard 或自有域名实现端到端加密访问。离家后 PoolDeck 将自动切换至远程连接。';
-
-  @override
   String appsRemoteConfiguredBadge(String host) {
     return '已绑定远程地址：$host';
   }
 
   @override
-  String get appsRemoteSetupAction => '配置远程访问';
-
-  @override
   String get appsRemoteManageAction => '修改远程地址';
-
-  @override
-  String appsInstalledSectionTitle(int count) {
-    return '已安装应用（$count）';
-  }
 
   @override
   String get appsInstalledEmpty => '尚未安装任何 Docker 应用，可从下方挑选安全审计过的精选应用一键部署。';
 
   @override
-  String get appsCuratedSectionTitle => '精选安全审计应用（免第三方源依赖）';
-
-  @override
-  String get appsCuratedSubtitle =>
-      '锁定官方版本镜像的 Custom Docker Compose 模板；所有照片与影音数据均原生保存在你的 ZFS 共享空间中。';
-
-  @override
   String get appsInstallAction => '一键安装';
-
-  @override
-  String get appsInstalledBadge => '已安装';
 
   @override
   String get appsStartAction => '启动';
@@ -684,7 +589,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appsRemoveAction => '卸载';
 
   @override
-  String get appsDescTailscale => '零公网 IP 加密组网回家，0 元中转成本，手机电脑随时安全连回 NAS。';
+  String get appsDescTailscale => '无需公网 IP，点对点加密组网随时连回家中 NAS。';
 
   @override
   String get appsDescImmich =>
@@ -763,11 +668,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get loginAccessModeTitle => '登录权限模式';
 
   @override
-  String get loginModeReadOnlyTitle => '只读巡检模式（零写入 · 老用户推荐）';
-
-  @override
-  String get loginModeReadOnlyDesc =>
-      '安心体检：传输层硬锁拦截一切写 API，不生成 API Key，绝不触碰 ZFS 与 ACL。';
+  String get loginModeReadOnlyDesc => '仅允许只读查询，客户端自动拦截全部写入请求，不创建 API Key。';
 
   @override
   String get loginModeFullAdminTitle => '完整管理模式';
@@ -795,20 +696,14 @@ class AppLocalizationsZh extends AppLocalizations {
       '当前处于只读巡检保护状态。解锁后将开放引导式写入操作（所有高影响变更仍会先经执行前操作预览确认）。';
 
   @override
-  String get readOnlyBlockedTooltip => '只读模式下已锁定写操作';
-
-  @override
   String get navConfigVault => '配置保险箱';
-
-  @override
-  String get configVaultTitle => 'TrueNAS 配置备份与审计保险箱';
 
   @override
   String get configVaultBackupCardTitle => '官方整机配置加密备份';
 
   @override
   String get configVaultBackupCardBody =>
-      '走 100% 官方接口（core.download + config.save）下载整机灾备归档，绝不修改 TrueNAS 内部 SQLite 数据库，完美兼容官方升级。';
+      '通过 TrueNAS 官方接口（core.download）下载完整系统配置归档，便于灾备与迁移恢复。';
 
   @override
   String get configVaultIncludeSecrets =>
@@ -862,9 +757,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get navCloudServices => '应用中心';
 
   @override
-  String get catAllInstalled => '已装总览';
-
-  @override
   String get catRemoteAccess => '远程回家';
 
   @override
@@ -888,7 +780,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appsDescZerotier => '灵活虚拟局域网组网，支持自建 Moon 节点，适合国内复杂宽带环境。';
 
   @override
-  String get appsDescSyncthing => '零云费好友异地互助容灾：客户端端到端内容加密 + 文件名混淆，对方完全看不见文件。';
+  String get appsDescSyncthing => '与好友 NAS 异地互助容灾：客户端端到端内容加密并混淆文件名，对方磁盘仅存密文。';
 
   @override
   String get appWizardZeroTierNetLabel => 'ZeroTier 16 位网络 ID';
@@ -1009,9 +901,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get spacesHiddenShareBadge => '隐藏共享';
 
   @override
-  String get spacesSubpathShareBadge => '子目录共享';
-
-  @override
   String get tmInheritedBannerTitle => '已受存储池递归快照策略保护';
 
   @override
@@ -1036,7 +925,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String appCustomUrlSavedNotice(String appName) {
-    return '已本地保存 $appName 的快捷访问网址（仅存本机 PoolDeck，零写入 NAS）。';
+    return '已在本机保存 $appName 的快捷访问网址。';
   }
 
   @override
@@ -1077,13 +966,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get bayRoleSpecial => '元数据盘';
 
   @override
-  String get onboardingPillZeroMod => '零系统改动';
+  String get onboardingPillZeroMod => '官方接口';
 
   @override
-  String get onboardingPillLocalFirst => '100% 本地直连';
+  String get onboardingPillLocalFirst => '本地直连';
 
   @override
-  String get onboardingPillReadOnlySafe => '只读安全巡检';
+  String get onboardingPillReadOnlySafe => '支持只读模式';
 
   @override
   String get navSystemOps => '系统运维';

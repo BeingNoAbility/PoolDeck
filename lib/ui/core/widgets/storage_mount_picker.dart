@@ -245,8 +245,8 @@ class _PoolDeckStorageMountPickerState
                       customEval.isProtected &&
                       widget.readOnlyMount)
                   ? (isZh
-                      ? '只读挂载模式：将原样挂载该受保护路径，绝不触发任何 ACL 修改。'
-                      : 'Read-only mount: attaches protected path without touching native ACLs.')
+                      ? '只读挂载：保持该受保护路径的原有 ACL 权限不变。'
+                      : 'Read-only mount: keeps existing ACL permissions unchanged.')
                   : null,
               helperMaxLines: 2,
             ),

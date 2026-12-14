@@ -70,10 +70,14 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
   String? get lastReconnectToken => _lastReconnectToken;
 
   @override
-  void refineCapabilitiesWithLiveMethods(Set<String> liveMethods) {
+  void refineCapabilitiesWithLiveMethods(
+    Set<String> liveMethods, {
+    bool callerIsFullAdmin = true,
+  }) {
     _capabilities = _dialect.buildCapabilities(
       _version,
       liveMethodNames: liveMethods,
+      callerIsFullAdmin: callerIsFullAdmin,
     );
   }
 
@@ -343,7 +347,7 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
         return AuthUserDto.fromJson(raw);
       }
     } catch (_) {}
-    // v0.5 security hardening (Fail-Closed): never assume FULL_ADMIN when
+    // Fail-closed authorization: never assume FULL_ADMIN when
     // `auth.me` fails or returns an unexpected shape; fall back to READONLY_ADMIN.
     return const AuthUserDto(username: 'unknown', roles: ['READONLY_ADMIN']);
   }
@@ -1127,7 +1131,7 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
 
   /// Parses TrueNAS `app.container_ids` across 25.10/27.0 wire shapes:
   /// TrueNAS 25.10 returns a JSON Map keyed by container ID (`{"<id>": {"id": ..., "service_name": ..., "state": ...}}`),
-  /// while older builds/mocks may return a List of IDs or Maps.
+  /// while some builds or mocks return a List of IDs or Maps.
   static List<String> parseAppContainerIds(dynamic raw) {
     if (raw is Map) {
       final out = <String>[];
@@ -1173,7 +1177,7 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
     ]);
   }
 
-  // --- v0.2 Official Config Backup & Service Inspection ---
+  // --- Official Config Backup & Service Inspection ---
 
   @override
   Future<List<ServiceStatusDto>> fetchServices() async {
@@ -1214,7 +1218,7 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
     );
   }
 
-  // --- v0.3 Production Ops, Scrub, Virtualization & Security Posture (Read-Only) ---
+  // --- Production Ops, Scrub, Virtualization & Security Posture (Read-Only) ---
 
   @override
   Future<List<ScrubTaskDto>> fetchScrubTasks() async {
@@ -1583,7 +1587,7 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
     );
   }
 
-  // --- v0.5 Real-Time System Pulse ---
+  // --- Real-Time System Pulse ---
 
   @override
   Future<SystemMetricsPulseDto?> fetchSystemPulse({
@@ -1765,7 +1769,7 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
     await rpcClient.call('system.shutdown', [reason]);
   }
 
-  // --- v0.6 Official Catalog, Container Logs & File Operations ---
+  // --- Official Catalog, Container Logs & File Operations ---
 
   @override
   Future<List<String>> fetchAppCategories() async {

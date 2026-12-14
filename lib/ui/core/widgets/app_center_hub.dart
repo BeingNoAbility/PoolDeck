@@ -9,7 +9,7 @@ import 'package:pooldeck/ui/core/catalog_category_presenter.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/compose_import_and_adapt_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/external_store_manager_sheet.dart';
-import 'package:pooldeck/ui/core/widgets/m4_apps_wizards.dart';
+import 'package:pooldeck/ui/core/widgets/app_deployment_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/official_catalog_install_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
@@ -503,8 +503,8 @@ class _AppCenterHubState extends State<AppCenterHub> {
             SnackBar(
               content: Text(
                 isZh
-                    ? '已通过 TrueNAS 27.0 批量升级任务完成 ${names.length} 个应用升级。'
-                    : 'Bulk upgraded ${names.length} app(s) via TrueNAS 27.0+.',
+                    ? '已完成 ${names.length} 个应用的顺序批量升级。'
+                    : 'Bulk upgraded ${names.length} app(s).',
               ),
             ),
           );
@@ -540,8 +540,8 @@ class _AppCenterHubState extends State<AppCenterHub> {
                         Flexible(
                           child: Text(
                             isZh
-                                ? '有 ${upgradableApps.length} 个应用可更新（支持 TrueNAS 27.0 官方顺序批量升级）'
-                                : '${upgradableApps.length} app update(s) ready (TrueNAS 27.0+ bulk upgrade)',
+                                ? '有 ${upgradableApps.length} 个应用可更新，支持一键顺序批量升级'
+                                : '${upgradableApps.length} app update(s) ready (sequential bulk upgrade)',
                             style: Theme.of(context)
                                 .textTheme
                                 .bodySmall

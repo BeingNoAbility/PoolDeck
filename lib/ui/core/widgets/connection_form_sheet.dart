@@ -77,8 +77,8 @@ class ConnectionFormSheet extends StatelessWidget {
               : 'Connect to ${initialProfile!.name}')
           : (isZh ? '新建 TrueNAS 连接' : 'Add TrueNAS Server'),
       subtitle: isZh
-          ? '所有连接均在本地直连 TrueNAS 25.10+，凭据保存策略由你自主选择'
-          : 'Direct local connection to TrueNAS 25.10+ with explicit credential control',
+          ? '本地直连 TrueNAS，凭据保存方式由你自由选择'
+          : 'Connect directly to TrueNAS with your choice of credential storage',
       icon: Icons.dns_rounded,
       actions: [
         TextButton(
@@ -748,35 +748,35 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody> {
                 : 'Issue Device API Key (Recommended, Full Admin only)',
             subtitle: _readOnlyMode
                 ? (isZh
-                    ? '只读巡检模式下零写入 TrueNAS，不会自动创建 API Key。'
-                    : 'Zero writes in Read-Only mode — no API key is created on TrueNAS.')
+                    ? '只读模式下不创建 API Key。'
+                    : 'Not available in Read-Only mode (no API key is created).')
                 : (isZh
-                    ? '仅登录时用一次密码换取设备令牌存入系统钥匙串，不存密码、支持 2FA 无感重连、丢设备可单点吊销。'
-                    : 'Uses password once to mint a revocable device key in OS Keychain — password is never saved; supports 2FA auto-reconnect.'),
+                    ? '仅登录时用一次密码换取设备令牌存入系统钥匙串，不保存密码，支持 2FA 无感重连且可单点吊销。'
+                    : 'Uses password once to mint a revocable device key in OS Keychain; supports 2FA auto-reconnect without storing the password.'),
           ),
           buildPersistenceOption(
             mode: CredentialPersistenceMode.savePasswordInKeychain,
             enabled: !keychainUnavailable,
             title: isZh
-                ? '在系统钥匙串中记住账号密码（零修改 NAS 配置）'
-                : 'Save Password in OS Keychain (Zero NAS writes)',
+                ? '在系统钥匙串中保存账号密码'
+                : 'Save Password in OS Keychain',
             subtitle: keychainUnavailable
                 ? (isZh
-                    ? '当前系统钥匙串不可用，出于安全原因已禁止保存密码。'
-                    : 'OS Keychain unavailable — password saving disabled for safety.')
+                    ? '当前系统钥匙串不可用，已禁用保存密码。'
+                    : 'OS Keychain unavailable — password saving disabled.')
                 : (isZh
-                    ? '硬件钥匙串加密存储，不向 TrueNAS 创建 API Key，支持只读管理员自动重连（注：2FA 账号重连仍需动态码）。'
-                    : 'Encrypted in OS Keychain with zero writes to TrueNAS; enables Read-Only auto-reconnect (2FA accounts still need OTP).'),
+                    ? '加密保存在本机系统钥匙串，不创建 API Key，支持只读管理员自动重连（2FA 账号重连仍需动态码）。'
+                    : 'Encrypted in OS Keychain without creating an API key; supports Read-Only auto-reconnect (2FA accounts still need OTP).'),
           ),
           buildPersistenceOption(
             mode: CredentialPersistenceMode.sessionOnly,
             enabled: true,
             title: isZh
-                ? '仅本次运行有效（不保存任何凭据）'
+                ? '仅本次运行有效（不保存凭据）'
                 : 'This Session Only (Do Not Save)',
             subtitle: isZh
-                ? '仅在当前进程内存保持以支持切后台自动恢复，退出 App 后彻底清空，不生成 API Key。'
-                : 'Held in volatile RAM only so background resume works; wiped on exit with zero writes.',
+                ? '仅在当前进程内存保留以支持切后台恢复，退出应用后清空，不创建 API Key。'
+                : 'Kept in process memory for background resume and cleared on exit; no API key created.',
           ),
           // Preserved reactive summary caption for clarity & existing test keys
           Text(
@@ -786,11 +786,11 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody> {
                 : (effectivePasswordMode ==
                         CredentialPersistenceMode.savePasswordInKeychain
                     ? (isZh
-                        ? '已选择钥匙串记密：不生成 API Key、不修改 NAS 配置，密码仅加密存于本机系统钥匙串。'
-                        : 'Keychain password mode: no API key minted, zero NAS writes; password encrypted in OS Keychain only.')
+                        ? '已选择钥匙串保存：密码仅加密存于本机系统钥匙串，不创建 API Key。'
+                        : 'Keychain password mode: password is encrypted in OS Keychain only; no API key is created.')
                     : (isZh
-                        ? '已选择仅本次会话：不生成 API Key、不落地保存密码、不修改任何 NAS 配置。'
-                        : 'Session-only mode: no API key minted, no password saved to disk, zero NAS writes.')),
+                        ? '已选择仅本次会话：凭据仅存于内存，退出后清空，不创建 API Key。'
+                        : 'Session-only mode: credentials stay in memory for this run only; no API key is created.')),
             key: Key(
               widget.isCompactMobile
                   ? 'mobile_onboarding_password_mode_note'

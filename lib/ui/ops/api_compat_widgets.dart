@@ -198,8 +198,8 @@ class _ApiCompatibilityMatrixCardState
                 ? '${summary.serverVersion} · 可读接口兼容 ${summary.compatibleCount} / 权限未开放 ${summary.rbacRestrictedCount} / 不兼容 ${summary.incompatibleCount}（受只读账号权限限制，非 API 不兼容）'
                 : '${summary.serverVersion} · ${summary.compatibleCount} OK / ${summary.rbacRestrictedCount} RBAC-hidden / ${summary.incompatibleCount} Locked (read-only account scope)')
             : (isZh
-                ? '${summary.serverVersion} · 兼容 ${summary.compatibleCount} / 提醒 ${summary.noticeCount} / 已加锁 ${summary.incompatibleCount}（纯本地零外网）'
-                : '${summary.serverVersion} · ${summary.compatibleCount} OK / ${summary.noticeCount} Notice / ${summary.incompatibleCount} Locked (100% local)'))
+                ? '${summary.serverVersion} · 兼容 ${summary.compatibleCount} / 提醒 ${summary.noticeCount} / 已加锁 ${summary.incompatibleCount}'
+                : '${summary.serverVersion} · ${summary.compatibleCount} OK / ${summary.noticeCount} Notice / ${summary.incompatibleCount} Locked'))
         : (isZh
             ? '连接后自动对比本机实时 JSON Schema，遇破坏性变更自动置灰加锁防误写'
             : 'Introspects your connected TrueNAS JSON Schema locally and auto-locks breaking write RPCs');

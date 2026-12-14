@@ -167,7 +167,7 @@ class DashboardViewModel extends ChangeNotifier {
   Map<String, String> _customAppUrls = const {};
   Map<String, String> get customAppUrls => _customAppUrls;
 
-  // --- v0.6 Official Catalog & Outdated Image Session Cache ---
+  // --- Official Catalog & Outdated Image Session Cache ---
   List<CatalogAppSummaryDto> _catalogApps = const [];
   List<CatalogAppSummaryDto> get catalogApps => _catalogApps;
 
@@ -677,7 +677,7 @@ class DashboardViewModel extends ChangeNotifier {
     await refresh(forceRefresh: true);
   }
 
-  // --- v0.2 Official Config Vault, Declarative Diff & Local Notes ---
+  // --- Official Config Vault, Declarative Diff & Local Notes ---
 
   Future<void> reloadConfigVault({
     String? serverIdOverride,
@@ -866,7 +866,7 @@ class DashboardViewModel extends ChangeNotifier {
     await reloadConfigVault();
   }
 
-  // --- v0.2 App Fingerprints & Syncthing Encrypted Friend Backup ---
+  // --- App Fingerprints & Syncthing Encrypted Friend Backup ---
 
   List<DetectedAppMatch> get detectedScenarioApps {
     final apps = _snapshot?.installedApps ?? const <InstalledAppDto>[];
@@ -1025,7 +1025,7 @@ class DashboardViewModel extends ChangeNotifier {
         maxBytes: maxBytes,
       );
 
-  // --- v0.6 Official TrueNAS Catalog & Full App Lifecycle ---
+  // --- Official TrueNAS Catalog & Full App Lifecycle ---
 
   Future<void> loadOfficialCatalog({bool forceRefresh = false}) async {
     if (_isCatalogLoading) return;
@@ -1212,7 +1212,7 @@ class DashboardViewModel extends ChangeNotifier {
         tailLines: tailLines,
       );
 
-  // --- v0.6 Third-Party x-casaos External Stores (Zero Default Startup Network) ---
+  // --- Opt-In Third-Party External App Stores ---
 
   List<ExternalAppStoreSource> get externalStoreSources =>
       externalStoreService.sources;

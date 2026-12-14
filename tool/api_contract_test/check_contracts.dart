@@ -67,12 +67,12 @@ void main(List<String> args) {
   for (final req in requiredList) {
     final name = req['name'].toString();
     final optional = req['optional'] as bool? ?? false;
-    final milestone = req['milestone']?.toString() ?? '?';
+    final domain = req['domain']?.toString() ?? '?';
     if (!availableMethods.contains(name)) {
       if (optional) {
-        missingOptional.add('$name ($milestone)');
+        missingOptional.add('$name ($domain)');
       } else {
-        missingRequired.add('$name ($milestone)');
+        missingRequired.add('$name ($domain)');
       }
     }
   }

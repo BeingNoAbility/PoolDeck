@@ -24,7 +24,10 @@ abstract interface class TrueNasAdapter {
   TrueNasApiDialect get dialect;
 
   /// Refines version-derived [capabilities] with the live `core.get_methods` set.
-  void refineCapabilitiesWithLiveMethods(Set<String> liveMethods);
+  void refineCapabilitiesWithLiveMethods(
+    Set<String> liveMethods, {
+    bool callerIsFullAdmin = true,
+  });
 
   /// Volatile short-lived TrueNAS 27.0+ reconnect token issued by the latest
   /// `auth.login_ex` call, or `null` when unavailable.
@@ -260,7 +263,7 @@ abstract interface class TrueNasAdapter {
     bool forceRemoveCustomApp = true,
   });
 
-  // --- v0.2 Official Config Backup & Service Inspection ---
+  // --- Official Config Backup & Service Inspection ---
 
   Future<List<ServiceStatusDto>> fetchServices();
 
@@ -272,7 +275,7 @@ abstract interface class TrueNasAdapter {
     bool includePoolKeys = true,
   });
 
-  // --- v0.3 Production Ops, Scrub, Virtualization & Security Posture (Read-Only) ---
+  // --- Production Ops, Scrub, Virtualization & Security Posture (Read-Only) ---
 
   Future<List<ScrubTaskDto>> fetchScrubTasks();
 
@@ -291,7 +294,7 @@ abstract interface class TrueNasAdapter {
   /// `initshutdownscript.query`, `sharing.nfs.query`) for Config Vault deep checks.
   Future<DeepAuditContextDto> fetchDeepAuditContext();
 
-  // --- v0.5 Real-Time System Pulse ---
+  // --- Real-Time System Pulse ---
 
   /// Fetches recent CPU, Memory/ZFS ARC, and Network interface telemetry via
   /// `reporting.get_data` (gracefully degrades to `loadAvg`-only when unsupported).
@@ -314,7 +317,7 @@ abstract interface class TrueNasAdapter {
   /// Cleanly powers off the TrueNAS host (`system.shutdown`).
   Future<void> shutdownSystem({String reason = 'PoolDeck admin shutdown'});
 
-  // --- v0.6 Official Catalog, Container Logs & File Operations ---
+  // --- Official Catalog, Container Logs & File Operations ---
 
   Future<List<String>> fetchAppCategories();
 

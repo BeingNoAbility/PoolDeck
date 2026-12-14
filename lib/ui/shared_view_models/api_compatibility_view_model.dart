@@ -135,10 +135,12 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
       if (raw is Map) {
         final liveMap = raw.map((k, v) => MapEntry(k.toString(), v));
         // Refine version-derived capabilities against the connected server's
-        // actual exposed methods when running with Full Admin visibility.
-        if (callerIsFullAdmin) {
-          nasRepository.refineLiveCapabilities(liveMap.keys.toSet());
-        }
+        // actual exposed methods so unsupported modules are hidden automatically
+        // on older or restricted builds.
+        nasRepository.refineLiveCapabilities(
+          liveMap.keys.toSet(),
+          callerIsFullAdmin: callerIsFullAdmin,
+        );
         _applyEvaluation(
           serverVersion: version,
           liveMethods: liveMap,

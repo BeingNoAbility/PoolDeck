@@ -30,13 +30,9 @@ class GeneratedSelfSignedCertificate {
 /// Pure-Dart RFC 5280 X.509 v3 self-signed ECDSA P-256 (SECP256R1) + SHA-256
 /// certificate and PKCS#8 private key generator.
 ///
-/// Why this exists:
-/// TrueNAS 25.10 removed `CERTIFICATE_CREATE_INTERNAL` from `certificate.create`,
-/// leaving homelab users without an API-native one-click self-signed cert
-/// replacement when the built-in `truenas_default` cert expires. Generating a
-/// standards-compliant ECDSA P-256 cert locally and importing it via official
-/// `CERTIFICATE_CREATE_IMPORTED` works identically on TrueNAS 25.10, 26.x, and
-/// 26.x+ with zero external binaries or extra dependencies.
+/// Generates a standards-compliant ECDSA P-256 certificate locally and imports
+/// it through official `certificate.create` (`CERTIFICATE_CREATE_IMPORTED`) on
+/// TrueNAS 25.10+ without external binaries or extra dependencies.
 class X509SelfSignedGenerator {
   const X509SelfSignedGenerator();
 

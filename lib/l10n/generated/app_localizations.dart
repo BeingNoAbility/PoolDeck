@@ -122,29 +122,11 @@ abstract class AppLocalizations {
   /// **'Spaces'**
   String get navSpaces;
 
-  /// No description provided for @navApps.
-  ///
-  /// In en, this message translates to:
-  /// **'Apps'**
-  String get navApps;
-
-  /// No description provided for @navDevice.
-  ///
-  /// In en, this message translates to:
-  /// **'Manage'**
-  String get navDevice;
-
   /// No description provided for @navStorage.
   ///
   /// In en, this message translates to:
   /// **'Storage'**
   String get navStorage;
-
-  /// No description provided for @navSettings.
-  ///
-  /// In en, this message translates to:
-  /// **'Preferences'**
-  String get navSettings;
 
   /// No description provided for @onboardingWelcomeTitle.
   ///
@@ -155,7 +137,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingWelcomeSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Manage your official TrueNAS 25.10+ server in plain English — 100% local, zero OS changes, full official updates.'**
+  /// **'Manage your TrueNAS 25.10+ server directly on your network with clear guided workflows and official APIs.'**
   String get onboardingWelcomeSubtitle;
 
   /// No description provided for @onboardingScanLan.
@@ -199,18 +181,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'e.g. 192.168.1.50 or truenas.local'**
   String get onboardingHostHint;
-
-  /// No description provided for @onboardingRemoteHostLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Remote Address (Optional — VPN IP / Domain / DDNS)'**
-  String get onboardingRemoteHostLabel;
-
-  /// No description provided for @onboardingRemoteHostHint.
-  ///
-  /// In en, this message translates to:
-  /// **'e.g. 100.x.x.x or nas.example.com:8443'**
-  String get onboardingRemoteHostHint;
 
   /// No description provided for @onboardingUseHttps.
   ///
@@ -257,7 +227,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingPasswordNote.
   ///
   /// In en, this message translates to:
-  /// **'Your password is used once to mint a dedicated API key for this device and is never stored.'**
+  /// **'Used once at sign-in to create a dedicated device API key on TrueNAS; the password is not stored.'**
   String get onboardingPasswordNote;
 
   /// No description provided for @onboardingConnectButton.
@@ -275,7 +245,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingDemoSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Explore PoolDeck instantly against a local simulated TrueNAS 25.10 server — zero risk.'**
+  /// **'Explore PoolDeck immediately with a local simulated TrueNAS server — no hardware required.'**
   String get onboardingDemoSubtitle;
 
   /// No description provided for @tofuTitle.
@@ -343,12 +313,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Demo Sandbox'**
   String get connBadgeDemo;
-
-  /// No description provided for @connBadgeOffline.
-  ///
-  /// In en, this message translates to:
-  /// **'Reconnecting...'**
-  String get connBadgeOffline;
 
   /// No description provided for @healthAllGoodTitle.
   ///
@@ -434,12 +398,6 @@ abstract class AppLocalizations {
   /// **'Your TrueNAS has {count} unused drive(s) ready. Use PoolDeck\'s guided wizard or native TrueNAS to create your first protected storage pool.'**
   String dashboardNoPoolsBody(int count);
 
-  /// No description provided for @dashboardDrivesTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Drives & Temperatures'**
-  String get dashboardDrivesTitle;
-
   /// No description provided for @dashboardAlertsTitle.
   ///
   /// In en, this message translates to:
@@ -461,7 +419,7 @@ abstract class AppLocalizations {
   /// No description provided for @dashboardUpdateAvailableBody.
   ///
   /// In en, this message translates to:
-  /// **'Version {version} is ready from official iXsystems servers. PoolDeck never modifies your OS, so official updates stay safe.'**
+  /// **'Official TrueNAS {version} is ready to preview and install.'**
   String dashboardUpdateAvailableBody(String version);
 
   /// No description provided for @dashboardPreviewUpdateAction.
@@ -506,12 +464,6 @@ abstract class AppLocalizations {
   /// **'Offline / Faulted'**
   String get poolStatusFaulted;
 
-  /// No description provided for @poolStatusUnknown.
-  ///
-  /// In en, this message translates to:
-  /// **'Unknown'**
-  String get poolStatusUnknown;
-
   /// No description provided for @poolUsedOfTotal.
   ///
   /// In en, this message translates to:
@@ -523,24 +475,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Underlying: ZFS Storage Pool'**
   String get poolTermHint;
-
-  /// No description provided for @driveTempUnknown.
-  ///
-  /// In en, this message translates to:
-  /// **'N/A'**
-  String get driveTempUnknown;
-
-  /// No description provided for @driveStatusHealthy.
-  ///
-  /// In en, this message translates to:
-  /// **'Healthy'**
-  String get driveStatusHealthy;
-
-  /// No description provided for @driveStatusHot.
-  ///
-  /// In en, this message translates to:
-  /// **'Warm'**
-  String get driveStatusHot;
 
   /// No description provided for @driveStatusUnused.
   ///
@@ -581,7 +515,7 @@ abstract class AppLocalizations {
   /// No description provided for @dryRunSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Transparency first: inspect the exact JSON-RPC calls PoolDeck will send before anything changes.'**
+  /// **'Review the exact TrueNAS JSON-RPC actions before applying changes.'**
   String get dryRunSubtitle;
 
   /// No description provided for @dryRunStepCount.
@@ -601,36 +535,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Cancel'**
   String get dryRunCancel;
-
-  /// No description provided for @transparencyToggleLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Pro Mode'**
-  String get transparencyToggleLabel;
-
-  /// No description provided for @transparencyToggleHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Reveal full TrueNAS admin consoles, ZFS/network/automation tools, and technical internals.'**
-  String get transparencyToggleHint;
-
-  /// No description provided for @milestoneComingSoonTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Coming in Next Milestone'**
-  String get milestoneComingSoonTitle;
-
-  /// No description provided for @spacesPreviewSubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'M2 delivers the 4-in-1 Shared Space wizard (Dataset + Family Permissions + SMB + 1-Click Desktop Mount) and Read-Only Guardrails.'**
-  String get spacesPreviewSubtitle;
-
-  /// No description provided for @appsPreviewSubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'M4 delivers 1-click Tailscale remote networking and audited Immich / Jellyfin / FileBrowser orchestration.'**
-  String get appsPreviewSubtitle;
 
   /// No description provided for @settingsAppearance.
   ///
@@ -662,12 +566,6 @@ abstract class AppLocalizations {
   /// **'Language'**
   String get settingsLanguage;
 
-  /// No description provided for @settingsSecurity.
-  ///
-  /// In en, this message translates to:
-  /// **'Security & Connection'**
-  String get settingsSecurity;
-
   /// No description provided for @settingsBiometricLock.
   ///
   /// In en, this message translates to:
@@ -689,7 +587,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsAboutBody.
   ///
   /// In en, this message translates to:
-  /// **'Apache-2.0 open-source local-first client for TrueNAS 25.10+. Zero cloud lock-in.'**
+  /// **'Open-source local client for TrueNAS under the Apache-2.0 license.'**
   String get settingsAboutBody;
 
   /// No description provided for @alertDismiss.
@@ -703,24 +601,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open in Native WebUI'**
   String get actionOpenNative;
-
-  /// No description provided for @errorConnectionFailed.
-  ///
-  /// In en, this message translates to:
-  /// **'Could not reach TrueNAS: {details}'**
-  String errorConnectionFailed(String details);
-
-  /// No description provided for @errorUnsupportedVersion.
-  ///
-  /// In en, this message translates to:
-  /// **'TrueNAS {version} is older than 25.10. PoolDeck requires TrueNAS 25.10+ (JSON-RPC 2.0 WebSocket API).'**
-  String errorUnsupportedVersion(String version);
-
-  /// No description provided for @errorInvalidCredentials.
-  ///
-  /// In en, this message translates to:
-  /// **'Login failed. Check your username/password or API key.'**
-  String get errorInvalidCredentials;
 
   /// No description provided for @poolCreateAction.
   ///
@@ -1232,29 +1112,11 @@ abstract class AppLocalizations {
   /// **'Apps Engine Ready ({pool})'**
   String appsEngineRunningBadge(String pool);
 
-  /// No description provided for @appsRemoteHeroTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Encrypted Remote Access Anywhere'**
-  String get appsRemoteHeroTitle;
-
-  /// No description provided for @appsRemoteHeroSubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Reach your NAS securely outside home via Tailscale, ZeroTier, WireGuard, or your own domain with automatic LAN/Remote failover.'**
-  String get appsRemoteHeroSubtitle;
-
   /// No description provided for @appsRemoteConfiguredBadge.
   ///
   /// In en, this message translates to:
   /// **'Remote Endpoint: {host}'**
   String appsRemoteConfiguredBadge(String host);
-
-  /// No description provided for @appsRemoteSetupAction.
-  ///
-  /// In en, this message translates to:
-  /// **'Configure Remote Access'**
-  String get appsRemoteSetupAction;
 
   /// No description provided for @appsRemoteManageAction.
   ///
@@ -1262,41 +1124,17 @@ abstract class AppLocalizations {
   /// **'Edit Remote Endpoint'**
   String get appsRemoteManageAction;
 
-  /// No description provided for @appsInstalledSectionTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Installed Apps ({count})'**
-  String appsInstalledSectionTitle(int count);
-
   /// No description provided for @appsInstalledEmpty.
   ///
   /// In en, this message translates to:
   /// **'No Docker apps installed yet. Pick an audited app below to deploy in one click.'**
   String get appsInstalledEmpty;
 
-  /// No description provided for @appsCuratedSectionTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Audited Custom Compose Apps'**
-  String get appsCuratedSectionTitle;
-
-  /// No description provided for @appsCuratedSubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Version-pinned official Docker Compose templates — zero unstable third-party catalogs. Your photos and media stay safely in your ZFS Shared Spaces.'**
-  String get appsCuratedSubtitle;
-
   /// No description provided for @appsInstallAction.
   ///
   /// In en, this message translates to:
   /// **'Install'**
   String get appsInstallAction;
-
-  /// No description provided for @appsInstalledBadge.
-  ///
-  /// In en, this message translates to:
-  /// **'Installed'**
-  String get appsInstalledBadge;
 
   /// No description provided for @appsStartAction.
   ///
@@ -1325,7 +1163,7 @@ abstract class AppLocalizations {
   /// No description provided for @appsDescTailscale.
   ///
   /// In en, this message translates to:
-  /// **'Zero-config encrypted P2P Mesh VPN (zero relay cost) to reach your NAS from anywhere.'**
+  /// **'Encrypted peer-to-peer mesh VPN to reach your NAS from anywhere without port forwarding.'**
   String get appsDescTailscale;
 
   /// No description provided for @appsDescImmich.
@@ -1466,16 +1304,10 @@ abstract class AppLocalizations {
   /// **'Access Mode'**
   String get loginAccessModeTitle;
 
-  /// No description provided for @loginModeReadOnlyTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Read-Only Inspection (Zero Writes)'**
-  String get loginModeReadOnlyTitle;
-
   /// No description provided for @loginModeReadOnlyDesc.
   ///
   /// In en, this message translates to:
-  /// **'Recommended for TrueNAS veterans: blocks every write API at transport level and skips creating an API key.'**
+  /// **'Allows read-only queries only, blocks all write requests on the client, and skips creating an API key.'**
   String get loginModeReadOnlyDesc;
 
   /// No description provided for @loginModeFullAdminTitle.
@@ -1526,23 +1358,11 @@ abstract class AppLocalizations {
   /// **'You are currently in Read-Only Inspection Mode. Unlocking enables guided write operations (every write still requires action preview confirmation).'**
   String get readOnlyUnlockDialogBody;
 
-  /// No description provided for @readOnlyBlockedTooltip.
-  ///
-  /// In en, this message translates to:
-  /// **'Disabled in Read-Only Mode'**
-  String get readOnlyBlockedTooltip;
-
   /// No description provided for @navConfigVault.
   ///
   /// In en, this message translates to:
   /// **'Config Vault'**
   String get navConfigVault;
-
-  /// No description provided for @configVaultTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Config Backup & Audit Vault'**
-  String get configVaultTitle;
 
   /// No description provided for @configVaultBackupCardTitle.
   ///
@@ -1553,7 +1373,7 @@ abstract class AppLocalizations {
   /// No description provided for @configVaultBackupCardBody.
   ///
   /// In en, this message translates to:
-  /// **'Downloads the 100% official TrueNAS archive (via core.download + config.save) for disaster recovery without ever touching TrueNAS internal SQLite.'**
+  /// **'Downloads the official TrueNAS configuration archive via core.download for disaster recovery.'**
   String get configVaultBackupCardBody;
 
   /// No description provided for @configVaultIncludeSecrets.
@@ -1646,12 +1466,6 @@ abstract class AppLocalizations {
   /// **'App Center'**
   String get navCloudServices;
 
-  /// No description provided for @catAllInstalled.
-  ///
-  /// In en, this message translates to:
-  /// **'Installed'**
-  String get catAllInstalled;
-
   /// No description provided for @catRemoteAccess.
   ///
   /// In en, this message translates to:
@@ -1697,7 +1511,7 @@ abstract class AppLocalizations {
   /// No description provided for @appsDescSyncthing.
   ///
   /// In en, this message translates to:
-  /// **'Zero-cost off-site 3-2-1 backup with a friend\'s NAS — client-side content encryption & filename obfuscation.'**
+  /// **'Off-site 3-2-1 peer backup with client-side content encryption and filename obfuscation.'**
   String get appsDescSyncthing;
 
   /// No description provided for @appWizardZeroTierNetLabel.
@@ -1904,12 +1718,6 @@ abstract class AppLocalizations {
   /// **'Hidden Share'**
   String get spacesHiddenShareBadge;
 
-  /// No description provided for @spacesSubpathShareBadge.
-  ///
-  /// In en, this message translates to:
-  /// **'Subfolder Share'**
-  String get spacesSubpathShareBadge;
-
   /// No description provided for @tmInheritedBannerTitle.
   ///
   /// In en, this message translates to:
@@ -1949,7 +1757,7 @@ abstract class AppLocalizations {
   /// No description provided for @appCustomUrlSavedNotice.
   ///
   /// In en, this message translates to:
-  /// **'Saved local access URL for {appName} (stored locally in PoolDeck, zero NAS writes).'**
+  /// **'Saved local access URL for {appName} on this device.'**
   String appCustomUrlSavedNotice(String appName);
 
   /// No description provided for @appUpdateAvailableBadge.
@@ -2021,19 +1829,19 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingPillZeroMod.
   ///
   /// In en, this message translates to:
-  /// **'Zero OS Changes'**
+  /// **'Official API'**
   String get onboardingPillZeroMod;
 
   /// No description provided for @onboardingPillLocalFirst.
   ///
   /// In en, this message translates to:
-  /// **'100% Local Direct'**
+  /// **'Local Direct'**
   String get onboardingPillLocalFirst;
 
   /// No description provided for @onboardingPillReadOnlySafe.
   ///
   /// In en, this message translates to:
-  /// **'Read-Only Safe'**
+  /// **'Read-Only Mode'**
   String get onboardingPillReadOnlySafe;
 
   /// No description provided for @navSystemOps.

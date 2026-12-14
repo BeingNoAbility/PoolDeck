@@ -1825,7 +1825,7 @@ class _TailscaleRemoteWizardDialogState
                   children: [
                     Text(
                       Localizations.localeOf(context).languageCode == 'zh'
-                          ? '3 步开启零中转远程访问：\n1. 打开 Tailscale 控制台生成一条 Reusable Auth Key（tskey-auth-...）\n2. 在下方粘贴密钥部署到 NAS\n3. 将 NAS 的 MagicDNS 或 100.x 地址填入第二步并测试连通'
+                          ? '3 步开启点对点加密远程访问：\n1. 打开 Tailscale 控制台生成一条 Reusable Auth Key（tskey-auth-...）\n2. 在下方粘贴密钥部署到 NAS\n3. 将 NAS 的 MagicDNS 或 100.x 地址填入第二步并测试连通'
                           : '3-Step Zero-Relay Remote Setup:\n1. Generate a reusable Auth Key (tskey-auth-...) in Tailscale Admin\n2. Paste it below to deploy Tailscale onto TrueNAS\n3. Enter the NAS MagicDNS / 100.x IP in Step 2 & test connectivity',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),

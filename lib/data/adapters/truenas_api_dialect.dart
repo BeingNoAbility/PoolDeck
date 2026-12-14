@@ -24,6 +24,7 @@ abstract class TrueNasApiDialect {
   ServerCapabilities buildCapabilities(
     TrueNasVersion version, {
     Set<String>? liveMethodNames,
+    bool callerIsFullAdmin = true,
   });
 
   /// Extracts a ZFS dataset's `comments` property cleanly across TrueNAS 25.x
@@ -118,6 +119,7 @@ class TrueNasDialectV2510 extends TrueNasApiDialect {
   ServerCapabilities buildCapabilities(
     TrueNasVersion version, {
     Set<String>? liveMethodNames,
+    bool callerIsFullAdmin = true,
   }) {
     final caps = ServerCapabilities(
       version: version,
@@ -126,7 +128,10 @@ class TrueNasDialectV2510 extends TrueNasApiDialect {
     );
     return liveMethodNames == null
         ? caps
-        : caps.refineWithLiveMethods(liveMethodNames);
+        : caps.refineWithLiveMethods(
+            liveMethodNames,
+            callerIsFullAdmin: callerIsFullAdmin,
+          );
   }
 }
 
@@ -453,6 +458,7 @@ class TrueNasDialectV270 extends TrueNasDialectV2510 {
   ServerCapabilities buildCapabilities(
     TrueNasVersion version, {
     Set<String>? liveMethodNames,
+    bool callerIsFullAdmin = true,
   }) {
     final caps = ServerCapabilities(
       version: version,
@@ -472,7 +478,10 @@ class TrueNasDialectV270 extends TrueNasDialectV2510 {
     );
     return liveMethodNames == null
         ? caps
-        : caps.refineWithLiveMethods(liveMethodNames);
+        : caps.refineWithLiveMethods(
+            liveMethodNames,
+            callerIsFullAdmin: callerIsFullAdmin,
+          );
   }
 
   @override

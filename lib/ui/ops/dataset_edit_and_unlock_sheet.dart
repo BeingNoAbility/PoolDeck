@@ -9,7 +9,7 @@ import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
 
-/// Dataset Properties Editor & Encrypted Dataset Unlock / Lock Sheet (Phase 3.3).
+/// Dataset Properties Editor & Encrypted Dataset Unlock / Lock Sheet.
 ///
 /// Supports:
 /// - Plain-language presets (General / Media / High-Compression Archive / Database)

@@ -3,8 +3,7 @@
 
 Zero external dependencies (Python 3 stdlib only). Manages:
 - Official TrueNAS ISO download & SHA-256 verification
-- Isolated multi-version VM slots (`.vm_lab/v<version>/`, backward-compatible
-  with legacy `.vm_lab/` for 25.10.7)
+- Isolated multi-version VM slots (`.vm_lab/v<version>/`)
 - Automated serial-console unattended KVM installation
 - 11-disk heterogeneous virtual hardware topology (1 boot + 8 HDD + 2 NVMe)
 - Dual VirtIO NICs (LAN + simulated Remote/Tailscale)
@@ -87,12 +86,7 @@ def configure_version_slot(
     lan_https_port: int | None = None,
     remote_https_port: int | None = None,
 ) -> Path:
-    """Selects an isolated `.vm_lab/v<version>/` slot (disks, snapshots, run, logs).
-
-    For `25.10.7`, preserves full backward compatibility with pre-existing
-    legacy `.vm_lab/{disks,snapshots,run,logs}` layouts when `.vm_lab/v25.10.7`
-    has not yet been created.
-    """
+    """Selects an isolated `.vm_lab/v<version>/` slot (disks, snapshots, run, logs)."""
     global ACTIVE_VERSION, BOOT_EXTRACT_DIR, DISKS_DIR, SNAPS_DIR, RUN_DIR, LOGS_DIR
     global QMP_SOCK, SERIAL_SOCK, PID_FILE
     global LAN_HTTPS_PORT, LAN_HTTP_PORT, LAN_SSH_PORT, LAN_SYNCTHING_PORT, REMOTE_HTTPS_PORT
@@ -100,12 +94,7 @@ def configure_version_slot(
     ver = (version or DEFAULT_VERSION).strip()
     ACTIVE_VERSION = ver
 
-    versioned_root = LAB_DIR / f"v{ver}"
-    legacy_disks = LAB_DIR / "disks"
-    if ver == DEFAULT_VERSION and legacy_disks.exists() and not versioned_root.exists():
-        slot_root = LAB_DIR
-    else:
-        slot_root = versioned_root
+    slot_root = LAB_DIR / f"v{ver}"
 
     BOOT_EXTRACT_DIR = slot_root / "boot_extract"
     DISKS_DIR = slot_root / "disks"

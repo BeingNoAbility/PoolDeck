@@ -77,7 +77,7 @@ class _PoolImportWizardSheetState extends State<PoolImportWizardSheet> {
             children: [
               Text(
                 isZh
-                    ? '自动扫描本机硬盘中尚未挂载的存量 ZFS 池，原样挂载上线，绝不格式化已有数据。'
+                    ? '自动扫描本机硬盘中尚未挂载的存量 ZFS 池，按原有结构直接挂载上线，保留已有数据。'
                     : 'Scans attached drives for exported/existing ZFS pools and imports them without erasing data.',
                 style: Theme.of(context).textTheme.bodySmall,
               ),

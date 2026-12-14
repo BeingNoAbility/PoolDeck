@@ -107,7 +107,7 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
 
     final summaryText = tasks.isEmpty
         ? (isZh
-            ? '暂未配置定时硬盘自检 · 支持短检 / 长检 / 运输模式（兼容 TrueNAS 25.10+）'
+            ? '暂未配置定时硬盘自检 · 支持短检 / 长检 / 运输模式'
             : 'No schedules yet · Short / Long / Conveyance via official Cron + smartctl')
         : (isZh
             ? '已配置 ${tasks.length} 项 S.M.A.R.T. 自检 · 序列号锁定防盘符漂移，NVMe 自动避让'
@@ -144,8 +144,8 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
               children: [
                 Text(
                   isZh
-                      ? 'TrueNAS 25.10+ 移除了内置 S.M.A.R.T. 任务界面但保留了系统级 smartctl。PoolDeck 通过官方定时任务 (cronjob.*) 与硬盘序列号动态定位为您恢复短检 / 长检 / 运输模式，零系统入侵且完全兼容原版升级。'
-                      : 'TrueNAS 25.10+ removed the legacy SMART UI while keeping smartctl on-box. PoolDeck restores Short / Long / Conveyance schedules via official Cron Jobs pinned by drive serial — zero OS changes.',
+                      ? '通过 TrueNAS 官方定时任务（cronjob.*）按硬盘序列号调度 smartctl 自检，支持短检、长检与运输模式。'
+                      : 'Schedules Short, Long, and Conveyance smartctl self-tests pinned by drive serial via official TrueNAS Cron Jobs.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -262,8 +262,8 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
                         if (task.isLegacyMigrated)
                           SoftBadgePill(
                             label: isZh
-                                ? 'TrueNAS 25.10 迁移任务'
-                                : 'Migrated by TrueNAS 25.10',
+                                ? '系统定时任务'
+                                : 'System Cron Task',
                             color: colors.protected,
                           ),
                       ],

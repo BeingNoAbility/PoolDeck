@@ -8,7 +8,7 @@ import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
 
-/// Dedicated modular repository for v0.9.0:
+/// Modular repository for sharing, accounts, and pool lifecycle:
 /// - SMB Share Lifecycle Edit, Presets & Share ACL (`sharing.smb.*`)
 /// - NFS Share Full CRUD (`sharing.nfs.*`)
 /// - iSCSI & NVMe-oF Read-Only Monitoring (`iscsi.*`, `nvmet.*`)

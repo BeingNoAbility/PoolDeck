@@ -67,8 +67,8 @@ class _NativeS3SectionState extends State<NativeS3Section> {
           leadingIcon: Icons.cloud_queue_rounded,
           accentColor: colors.protected,
           title: isZh
-              ? '原生 S3 对象存储桶 (TrueNAS 27.0+)'
-              : 'Native S3 Object Buckets (27.0+)',
+              ? '原生 S3 对象存储桶'
+              : 'Native S3 Object Buckets',
           summaryText: !vm.s3Loaded && vm.loadingS3
               ? (isZh ? '正在读取 S3 存储桶与密钥…' : 'Loading S3 buckets & keys…')
               : (isZh

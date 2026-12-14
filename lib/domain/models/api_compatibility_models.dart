@@ -749,7 +749,7 @@ const List<ExpectedRpcContract> kPoolDeckExpectedContracts = [
     isWrite: true,
     nativeWebUiPath: '/system/general',
   ),
-  // v1.2.1 Expanded Destructive & Critical Write RPC Guardrail Contracts
+  // Destructive & Critical Write RPC Guardrail Contracts
   ExpectedRpcContract(
     method: 'pool.replace',
     domain: 'storage',
@@ -878,7 +878,7 @@ const List<ExpectedRpcContract> kPoolDeckExpectedContracts = [
     },
     nativeWebUiPath: '/services',
   ),
-  // ── v1.4.1 Exhaustive Write Contract Coverage (100% of lib/ mutating RPCs) ──
+  // ── Exhaustive Write Contract Coverage (all mutating RPCs in lib/) ──
   ExpectedRpcContract(
     method: 'acme.dns.authenticator.update',
     domain: 'security',
