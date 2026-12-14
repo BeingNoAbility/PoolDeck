@@ -81,6 +81,47 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
+      - name: Pre-install Android NDK & CMake (with retry)
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          NDK_VERSION="$(grep -oE 'ndkVersion:\s*String\s*=\s*"[^"]+"' "${FLUTTER_ROOT}/packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt" | sed -E 's/.*"([^"]+)"/\1/' | head -n 1 || true)"
+          NDK_VERSION="${NDK_VERSION:-28.2.13676358}"
+          echo "Target Android NDK: ${NDK_VERSION} (SDK_ROOT=${SDK_ROOT})"
+
+          if [ -f "${SDK_ROOT}/ndk/${NDK_VERSION}/source.properties" ] \
+            && [ -f "${SDK_ROOT}/ndk/${NDK_VERSION}/package.xml" ] \
+            && [ -f "${SDK_ROOT}/cmake/3.22.1/package.xml" ]; then
+            echo "Android NDK ${NDK_VERSION} and CMake 3.22.1 already installed."
+            exit 0
+          fi
+
+          yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null 2>&1 || true
+
+          for attempt in 1 2 3; do
+            echo "Installing ndk;${NDK_VERSION} and cmake;3.22.1 (attempt ${attempt}/3)..."
+            rm -rf "${SDK_ROOT}/.temp" "${SDK_ROOT}/.downloadIntermediates" "${SDK_ROOT}/ndk/.installer" "${SDK_ROOT}/cmake/.installer"
+            if [ ! -f "${SDK_ROOT}/ndk/${NDK_VERSION}/package.xml" ]; then
+              rm -rf "${SDK_ROOT}/ndk/${NDK_VERSION}"
+            fi
+            if [ ! -f "${SDK_ROOT}/cmake/3.22.1/package.xml" ]; then
+              rm -rf "${SDK_ROOT}/cmake/3.22.1"
+            fi
+            if "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "ndk;${NDK_VERSION}" "cmake;3.22.1" \
+              && [ -f "${SDK_ROOT}/ndk/${NDK_VERSION}/source.properties" ] \
+              && [ -f "${SDK_ROOT}/ndk/${NDK_VERSION}/package.xml" ] \
+              && [ -f "${SDK_ROOT}/cmake/3.22.1/package.xml" ]; then
+              echo "Android NDK ${NDK_VERSION} and CMake 3.22.1 installed successfully."
+              exit 0
+            fi
+            echo "::warning::sdkmanager attempt ${attempt}/3 failed; cleaning temp cache and retrying..."
+            sleep $((attempt * 5))
+          done
+
+          echo "::error::Failed to install Android NDK ${NDK_VERSION} after 3 attempts."
+          exit 1
       - name: Configure Production Android Signing Keystore
         shell: bash
         env:
