@@ -69,6 +69,35 @@ void main() {
       expect(result.reasons.length, greaterThanOrEqualTo(3));
       expect(result.nativeWebUiUri.path, equals('/storage'));
     });
+
+    test('enforces readOnlyProtected on pool with ONLY a DEDUP vdev', () {
+      const dedupPool = PoolDto(
+        id: 3,
+        name: 'dedup-tank',
+        status: 'ONLINE',
+        healthy: true,
+        sizeBytes: 8000000000000,
+        allocatedBytes: 1000000000000,
+        freeBytes: 7000000000000,
+        dataVdevs: [
+          VdevTopologyDto(
+            type: 'MIRROR',
+            status: 'ONLINE',
+            diskNames: ['sda', 'sdb'],
+          ),
+        ],
+        dedupVdevs: [
+          VdevTopologyDto(
+            type: 'MIRROR',
+            status: 'ONLINE',
+            diskNames: ['nvme0n1', 'nvme1n1'],
+          ),
+        ],
+      );
+      final res = evaluator.evaluatePool(pool: dedupPool, baseWebUiUri: baseUri);
+      expect(res.status, equals(GuardrailStatus.readOnlyProtected));
+      expect(res.isReadOnly, isTrue);
+    });
   });
 
   group('GuardrailEvaluator - Datasets & ACLs', () {
@@ -141,6 +170,62 @@ void main() {
         isTrue,
       );
       expect(result.nativeWebUiUri.path, equals('/datasets'));
+    });
+
+    test('protects isolated locked dataset, POSIX ACL dataset, and high directory UID >= 100000 independently', () {
+      // 1. Isolated encrypted locked dataset
+      const lockedDs = DatasetDto(
+        id: 'tank/vault',
+        name: 'tank/vault',
+        pool: 'tank',
+        mountpoint: '/mnt/tank/vault',
+        comments: '[PoolDeck] Vault',
+        usedBytes: 1000,
+        availableBytes: 9000,
+        aclType: 'NFSV4',
+        aclMode: 'RESTRICTED',
+        isEncrypted: true,
+        locked: true,
+      );
+      final lockedRes = evaluator.evaluateDataset(
+        dataset: lockedDs,
+        baseWebUiUri: baseUri,
+      );
+      expect(lockedRes.isReadOnly, isTrue);
+
+      // 2. Isolated POSIX ACL dataset
+      const posixDs = DatasetDto(
+        id: 'tank/linux-posix',
+        name: 'tank/linux-posix',
+        pool: 'tank',
+        mountpoint: '/mnt/tank/linux-posix',
+        comments: '[PoolDeck] Linux',
+        usedBytes: 1000,
+        availableBytes: 9000,
+        aclType: 'POSIX',
+        aclMode: 'PASSTHROUGH',
+      );
+      final posixRes = evaluator.evaluateDataset(
+        dataset: posixDs,
+        baseWebUiUri: baseUri,
+      );
+      expect(posixRes.isReadOnly, isTrue);
+
+      // 3. Isolated directory-mapped UID >= 100000 without domain backslash/at-sign
+      const dirUidAcl = FilesystemAclDto(
+        path: '/mnt/tank/photos',
+        aclType: 'NFS4',
+        trivial: false,
+        entries: [
+          AclEntryDto(tag: 'USER', type: 'ALLOW', id: 100512),
+        ],
+      );
+      final dirUidRes = evaluator.evaluateDataset(
+        dataset: cleanDataset,
+        acl: dirUidAcl,
+        baseWebUiUri: baseUri,
+      );
+      expect(dirUidRes.isReadOnly, isTrue);
     });
   });
 }

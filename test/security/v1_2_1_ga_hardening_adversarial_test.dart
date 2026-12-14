@@ -333,13 +333,19 @@ void main() {
         throwsA(isA<ConfigVaultIntegrityException>()),
       );
 
-      // Stripping hmac from envelope must also be rejected (prevents HMAC-stripping downgrade).
+      // Stripping hmac from envelope must also be rejected with explicit missing-signature error.
       final map = jsonDecode(raw) as Map<String, dynamic>;
       map.remove('hmac');
       await idxFile.writeAsString(jsonEncode(map), flush: true);
       await expectLater(
         () => vault.loadBackups('srv-hmac'),
-        throwsA(isA<ConfigVaultIntegrityException>()),
+        throwsA(
+          isA<ConfigVaultIntegrityException>().having(
+            (e) => e.message,
+            'message',
+            contains('missing required HMAC-SHA256 signature'),
+          ),
+        ),
       );
 
       // Bare unsigned JSON list format must also be rejected strictly.

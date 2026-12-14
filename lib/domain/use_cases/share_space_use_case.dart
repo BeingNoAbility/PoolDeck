@@ -251,8 +251,13 @@ class ShareSpaceUseCase {
       ),
       const ExecutionStep(
         plainTitle: 'Ensure Windows/Mac file sharing service (SMB) is running',
-        rpcMethod: 'service.start',
-        rpcParamsPreview: ['cifs'],
+        rpcMethod: 'service.control',
+        rpcParamsPreview: [
+          'START',
+          'cifs',
+          {'silent': false},
+        ],
+        isJob: true,
       ),
     ];
 

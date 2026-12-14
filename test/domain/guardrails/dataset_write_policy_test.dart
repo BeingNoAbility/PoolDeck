@@ -91,13 +91,48 @@ void main() {
       expect(nested.isProtected, isTrue);
       expect(nested.canAutoGrantAcl, isFalse);
 
-      // Trailing-slash boundary prevents sibling prefix confusion
+      // Trailing-slash boundary prevents sibling prefix confusion EVEN when
+      // the sibling dataset itself is not in the dataset list
+      expect(
+        DatasetWritePolicy.isSameOrDescendantPath(
+          '/mnt/pro-vault/corp-legacy2',
+          '/mnt/pro-vault/corp-legacy',
+        ),
+        isFalse,
+      );
+      final siblingOnlyProtectedInList = DatasetWritePolicy.evaluateMountPath(
+        path: '/mnt/pro-vault/corp-legacy2/docs',
+        datasets: [protectedCorp],
+      );
+      expect(siblingOnlyProtectedInList.isProtected, isFalse);
+      expect(siblingOnlyProtectedInList.canAutoGrantAcl, isTrue);
+
       final sibling = DatasetWritePolicy.evaluateMountPath(
         path: '/mnt/pro-vault/corp-legacy2/docs',
         datasets: datasets,
       );
       expect(sibling.isProtected, isFalse);
       expect(sibling.canAutoGrantAcl, isTrue);
+    });
+
+    test('writableSpaces excludes system internal ix-apps and .system datasets even when not marked read-only', () {
+      final ixApps = makeSpace(
+        id: 'tank/ix-apps',
+        mountpoint: '/mnt/tank/ix-apps',
+        isProtected: false,
+      );
+      final dotSystem = makeSpace(
+        id: 'tank/.system',
+        mountpoint: '/mnt/tank/.system',
+        isProtected: false,
+      );
+      final writable = DatasetWritePolicy.writableSpaces([
+        writablePhotos,
+        ixApps,
+        dotSystem,
+        protectedCorp,
+      ]);
+      expect(writable.map((e) => e.dataset.id).toList(), ['tank/photos']);
     });
 
     test('defaultWritableSpace NEVER falls back to a protected dataset', () {

@@ -178,9 +178,9 @@ def provision_all() -> None:
 
         # Start SMB service cleanly
         try:
-            client.call("service.start", ["cifs"])
+            client.call_job("service.control", ["START", "cifs", {"silent": False}])
         except Exception as exc:
-            print(f"Note: service.start(cifs) returned: {exc}")
+            print(f"Note: service.control(START, cifs) returned: {exc}")
 
         pools = client.call("pool.query")
         print(f"Verified {len(pools)} pools active: {[p['name'] + ':' + p['status'] for p in pools]}")

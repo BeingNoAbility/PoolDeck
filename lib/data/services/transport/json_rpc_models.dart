@@ -172,7 +172,7 @@ class TwoFactorRequiredException extends PoolDeckException {
 class TrueNasUnsupportedVersionException extends PoolDeckException {
   const TrueNasUnsupportedVersionException(this.detectedVersion)
       : super(
-          'TrueNAS version $detectedVersion is older than minimum supported 25.04',
+          'TrueNAS version $detectedVersion is older than minimum supported 25.10',
         );
 
   final String detectedVersion;

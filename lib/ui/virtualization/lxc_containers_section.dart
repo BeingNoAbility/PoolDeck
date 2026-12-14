@@ -11,7 +11,7 @@ import 'package:provider/provider.dart';
 /// TrueNAS 27.0+ production LXC System Containers management section
 /// (`container.*` / `lxc.*`) mounted inside [VirtualMachinesView].
 ///
-/// Renders [SizedBox.shrink] on TrueNAS 25.04 / 25.10 (where the read-only
+/// Renders [SizedBox.shrink] on TrueNAS 25.10 (where the read-only
 /// Incus preview card stays active instead).
 class LxcContainersSection extends StatelessWidget {
   const LxcContainersSection({super.key});

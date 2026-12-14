@@ -48,7 +48,7 @@ class VmDeviceDto {
         ? Map<String, dynamic>.from(json['attributes'] as Map)
         : const <String, dynamic>{};
     // TrueNAS 25.10 stores `dtype` inside `attributes['dtype']` (Pydantic
-    // discriminated union); fall back to top-level `dtype` for 25.04 / mocks.
+    // discriminated union); fall back to top-level `dtype` for legacy / mocks.
     final rawDtype = attrs['dtype']?.toString().trim().isNotEmpty == true
         ? attrs['dtype'].toString().trim()
         : (json['dtype']?.toString().trim().isNotEmpty == true

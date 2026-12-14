@@ -4714,6 +4714,28 @@
       "roles": [],
       "is_job": false
     },
+    "auth.login": {
+      "accepts": [
+        {
+          "type": "string",
+          "title": "Username"
+        },
+        {
+          "type": "string",
+          "title": "Password"
+        },
+        {
+          "type": [
+            "string",
+            "null"
+          ],
+          "title": "OTP Token",
+          "default": null
+        }
+      ],
+      "roles": [],
+      "is_job": false
+    },
     "auth.login_ex": {
       "accepts": [
         {
@@ -12816,6 +12838,58 @@
       ],
       "is_job": true
     },
+    "container.delete": {
+      "accepts": [
+        {
+          "type": "integer",
+          "_name_": "id",
+          "_required_": true
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "force": {
+              "type": "boolean",
+              "default": false
+            },
+            "recursive": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          "required": []
+        }
+      ],
+      "roles": [
+        "CONTAINER_WRITE"
+      ],
+      "is_job": true
+    },
+    "container.device.query": {
+      "accepts": [
+        {
+          "type": "array",
+          "default": []
+        },
+        {
+          "type": "object",
+          "default": {}
+        }
+      ],
+      "roles": [
+        "CONTAINER_DEVICE_READ"
+      ],
+      "is_job": false
+    },
+    "container.pool_choices": {
+      "accepts": [],
+      "roles": [
+        "CONTAINER_READ",
+        "READONLY_ADMIN"
+      ],
+      "is_job": false
+    },
     "container.query": {
       "accepts": [
         {
@@ -12829,6 +12903,122 @@
       ],
       "roles": [
         "CONTAINER_READ"
+      ],
+      "is_job": false
+    },
+    "container.start": {
+      "accepts": [
+        {
+          "type": "integer",
+          "_name_": "id",
+          "_required_": true
+        }
+      ],
+      "roles": [
+        "CONTAINER_WRITE"
+      ],
+      "is_job": false
+    },
+    "container.stop": {
+      "accepts": [
+        {
+          "type": "integer",
+          "_name_": "id",
+          "_required_": true
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "force": {
+              "type": "boolean",
+              "default": false
+            },
+            "force_after_timeout": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          "required": []
+        }
+      ],
+      "roles": [
+        "CONTAINER_WRITE"
+      ],
+      "is_job": true
+    },
+    "container.update": {
+      "accepts": [
+        {
+          "type": "integer",
+          "_name_": "id",
+          "_required_": true
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "cpuset": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "memory": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "autostart": {
+              "type": "boolean"
+            },
+            "time": {
+              "type": "string",
+              "enum": [
+                "LOCAL",
+                "UTC"
+              ]
+            },
+            "shutdown_timeout": {
+              "type": "integer"
+            },
+            "init": {
+              "type": "string"
+            },
+            "initdir": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "initenv": {
+              "type": "object"
+            }
+          },
+          "required": []
+        }
+      ],
+      "roles": [
+        "CONTAINER_WRITE"
       ],
       "is_job": false
     },
@@ -19465,6 +19655,61 @@
       "roles": [
         "KEYCHAIN_CREDENTIAL_WRITE",
         "REPLICATION_ADMIN"
+      ],
+      "is_job": false
+    },
+    "lxc.bridge_choices": {
+      "accepts": [],
+      "roles": [
+        "LXC_CONFIG_READ"
+      ],
+      "is_job": false
+    },
+    "lxc.config": {
+      "accepts": [],
+      "roles": [
+        "LXC_CONFIG_READ"
+      ],
+      "is_job": false
+    },
+    "lxc.update": {
+      "accepts": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "preferred_pool": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "bridge": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "v4_network": {
+              "type": "string"
+            },
+            "v6_network": {
+              "type": "string"
+            }
+          },
+          "required": []
+        }
+      ],
+      "roles": [
+        "LXC_CONFIG_WRITE"
       ],
       "is_job": false
     },
@@ -29697,6 +29942,228 @@
       ],
       "is_job": false
     },
+    "s3.accesskey.create": {
+      "accepts": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "username": {
+              "type": "string"
+            },
+            "access_key": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            },
+            "expires_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "manage_buckets": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          "required": [
+            "name",
+            "username"
+          ]
+        }
+      ],
+      "roles": [
+        "SHARING_S3_WRITE"
+      ],
+      "is_job": false
+    },
+    "s3.accesskey.delete": {
+      "accepts": [
+        {
+          "type": "integer",
+          "_name_": "id",
+          "_required_": true
+        }
+      ],
+      "roles": [
+        "SHARING_S3_WRITE"
+      ],
+      "is_job": false
+    },
+    "s3.accesskey.query": {
+      "accepts": [
+        {
+          "type": "array",
+          "default": []
+        },
+        {
+          "type": "object",
+          "default": {}
+        }
+      ],
+      "roles": [
+        "SHARING_S3_READ"
+      ],
+      "is_job": false
+    },
+    "s3.config": {
+      "accepts": [],
+      "roles": [
+        "SHARING_S3_READ"
+      ],
+      "is_job": false
+    },
+    "s3.update": {
+      "accepts": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "listeners": {
+              "type": "array"
+            },
+            "servers": {
+              "type": "integer"
+            },
+            "certificate": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "region": {
+              "type": "string"
+            },
+            "log_level": {
+              "type": "string",
+              "enum": [
+                "ERROR",
+                "WARNING",
+                "NOTICE",
+                "INFO",
+                "DEBUG"
+              ]
+            },
+            "default_audit": {
+              "type": "array"
+            },
+            "managed_root_dataset": {
+              "type": "string"
+            }
+          },
+          "required": []
+        }
+      ],
+      "roles": [
+        "SHARING_S3_WRITE"
+      ],
+      "is_job": false
+    },
+    "service.control": {
+      "accepts": [
+        {
+          "description": "The service operation to perform.",
+          "enum": [
+            "START",
+            "STOP",
+            "RESTART",
+            "RELOAD"
+          ],
+          "title": "verb",
+          "type": "string",
+          "_name_": "verb",
+          "_required_": true
+        },
+        {
+          "description": "Name of the service to control.",
+          "title": "service",
+          "type": "string",
+          "_name_": "service",
+          "_required_": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "Options for controlling the service operation behavior.",
+          "properties": {
+            "ha_propagate": {
+              "default": true,
+              "description": "Whether to propagate the service operation to the HA peer in a high-availability setup.",
+              "title": "ha_propagate",
+              "type": "boolean",
+              "_name_": "ha_propagate",
+              "_required_": false
+            },
+            "silent": {
+              "default": true,
+              "description": "Return `false` instead of an error if the operation fails.",
+              "title": "silent",
+              "type": "boolean",
+              "_name_": "silent",
+              "_required_": false
+            },
+            "timeout": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": 120,
+              "description": "Maximum time in seconds to wait for the service operation to complete. `null` for no timeout.",
+              "title": "timeout",
+              "_name_": "timeout",
+              "_required_": false
+            }
+          },
+          "title": "options",
+          "type": "object",
+          "_name_": "options",
+          "_required_": false,
+          "_attrs_order_": [
+            "ha_propagate",
+            "silent",
+            "timeout"
+          ]
+        }
+      ],
+      "roles": [
+        "SERVICE_WRITE",
+        "SHARING_ADMIN",
+        "SHARING_FTP_WRITE",
+        "SHARING_ISCSI_WRITE",
+        "SHARING_NFS_WRITE",
+        "SHARING_NVME_TARGET_WRITE",
+        "SHARING_S3_WRITE",
+        "SHARING_SMB_WRITE",
+        "SHARING_WRITE"
+      ],
+      "is_job": true
+    },
     "service.query": {
       "accepts": [
         {
@@ -30713,6 +31180,128 @@
         "SHARING_ADMIN",
         "SHARING_NFS_WRITE",
         "SHARING_WRITE"
+      ],
+      "is_job": false
+    },
+    "sharing.s3.create": {
+      "accepts": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9.-]*[a-z0-9]$",
+              "minLength": 3,
+              "maxLength": 63
+            },
+            "dataset": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "layout": {
+              "type": "string",
+              "enum": [
+                "BUCKET",
+                "DATASET"
+              ],
+              "default": "BUCKET"
+            },
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            },
+            "owner": {
+              "type": "string"
+            },
+            "grants": {
+              "type": "array",
+              "default": []
+            }
+          },
+          "required": [
+            "name",
+            "owner"
+          ]
+        }
+      ],
+      "roles": [
+        "SHARING_S3_WRITE"
+      ],
+      "is_job": false
+    },
+    "sharing.s3.delete": {
+      "accepts": [
+        {
+          "type": "integer",
+          "_name_": "id",
+          "_required_": true
+        }
+      ],
+      "roles": [
+        "SHARING_S3_WRITE"
+      ],
+      "is_job": false
+    },
+    "sharing.s3.query": {
+      "accepts": [
+        {
+          "type": "array",
+          "default": []
+        },
+        {
+          "type": "object",
+          "default": {}
+        }
+      ],
+      "roles": [
+        "SHARING_S3_READ"
+      ],
+      "is_job": false
+    },
+    "sharing.s3.update": {
+      "accepts": [
+        {
+          "type": "integer",
+          "_name_": "id",
+          "_required_": true
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "owner": {
+              "type": "string"
+            },
+            "grants": {
+              "type": "array"
+            },
+            "permissions_model": {
+              "type": "string",
+              "enum": [
+                "S3",
+                "MULTIPROTOCOL"
+              ]
+            }
+          },
+          "required": []
+        }
+      ],
+      "roles": [
+        "SHARING_S3_WRITE"
       ],
       "is_job": false
     },
@@ -33565,6 +34154,99 @@
         "SHARING_ADMIN",
         "SHARING_SMB_WRITE",
         "SHARING_WRITE"
+      ],
+      "is_job": false
+    },
+    "sharing.webshare.create": {
+      "accepts": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "enabled": {
+              "type": "boolean",
+              "default": true
+            },
+            "is_home_base": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          "required": [
+            "name",
+            "path"
+          ]
+        }
+      ],
+      "roles": [
+        "SHARING_WEBSHARE_WRITE"
+      ],
+      "is_job": false
+    },
+    "sharing.webshare.delete": {
+      "accepts": [
+        {
+          "type": "integer",
+          "_name_": "id",
+          "_required_": true
+        }
+      ],
+      "roles": [
+        "SHARING_WEBSHARE_WRITE"
+      ],
+      "is_job": false
+    },
+    "sharing.webshare.query": {
+      "accepts": [
+        {
+          "type": "array",
+          "default": []
+        },
+        {
+          "type": "object",
+          "default": {}
+        }
+      ],
+      "roles": [
+        "SHARING_WEBSHARE_READ"
+      ],
+      "is_job": false
+    },
+    "sharing.webshare.update": {
+      "accepts": [
+        {
+          "type": "integer",
+          "_name_": "id",
+          "_required_": true
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "is_home_base": {
+              "type": "boolean"
+            }
+          },
+          "required": []
+        }
+      ],
+      "roles": [
+        "SHARING_WEBSHARE_WRITE"
       ],
       "is_job": false
     },
@@ -38676,229 +39358,6 @@
       ],
       "is_job": false
     },
-    "container.start": {
-      "accepts": [
-        {
-          "type": "integer",
-          "_name_": "id",
-          "_required_": true
-        }
-      ],
-      "roles": [
-        "CONTAINER_WRITE"
-      ],
-      "is_job": false
-    },
-    "container.stop": {
-      "accepts": [
-        {
-          "type": "integer",
-          "_name_": "id",
-          "_required_": true
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "force": {
-              "type": "boolean",
-              "default": false
-            },
-            "force_after_timeout": {
-              "type": "boolean",
-              "default": false
-            }
-          },
-          "required": []
-        }
-      ],
-      "roles": [
-        "CONTAINER_WRITE"
-      ],
-      "is_job": true
-    },
-    "container.update": {
-      "accepts": [
-        {
-          "type": "integer",
-          "_name_": "id",
-          "_required_": true
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "name": {
-              "type": "string"
-            },
-            "description": {
-              "type": "string"
-            },
-            "cpuset": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "memory": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "autostart": {
-              "type": "boolean"
-            },
-            "time": {
-              "type": "string",
-              "enum": [
-                "LOCAL",
-                "UTC"
-              ]
-            },
-            "shutdown_timeout": {
-              "type": "integer"
-            },
-            "init": {
-              "type": "string"
-            },
-            "initdir": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "initenv": {
-              "type": "object"
-            }
-          },
-          "required": []
-        }
-      ],
-      "roles": [
-        "CONTAINER_WRITE"
-      ],
-      "is_job": false
-    },
-    "container.delete": {
-      "accepts": [
-        {
-          "type": "integer",
-          "_name_": "id",
-          "_required_": true
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "force": {
-              "type": "boolean",
-              "default": false
-            },
-            "recursive": {
-              "type": "boolean",
-              "default": false
-            }
-          },
-          "required": []
-        }
-      ],
-      "roles": [
-        "CONTAINER_WRITE"
-      ],
-      "is_job": true
-    },
-    "container.device.query": {
-      "accepts": [
-        {
-          "type": "array",
-          "default": []
-        },
-        {
-          "type": "object",
-          "default": {}
-        }
-      ],
-      "roles": [
-        "CONTAINER_DEVICE_READ"
-      ],
-      "is_job": false
-    },
-    "container.pool_choices": {
-      "accepts": [],
-      "roles": [
-        "CONTAINER_READ",
-        "READONLY_ADMIN"
-      ],
-      "is_job": false
-    },
-    "lxc.config": {
-      "accepts": [],
-      "roles": [
-        "LXC_CONFIG_READ"
-      ],
-      "is_job": false
-    },
-    "lxc.update": {
-      "accepts": [
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "preferred_pool": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "bridge": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "v4_network": {
-              "type": "string"
-            },
-            "v6_network": {
-              "type": "string"
-            }
-          },
-          "required": []
-        }
-      ],
-      "roles": [
-        "LXC_CONFIG_WRITE"
-      ],
-      "is_job": false
-    },
-    "lxc.bridge_choices": {
-      "accepts": [],
-      "roles": [
-        "LXC_CONFIG_READ"
-      ],
-      "is_job": false
-    },
     "webshare.config": {
       "accepts": [],
       "roles": [
@@ -38945,383 +39404,6 @@
       "roles": [
         "SHARING_WEBSHARE_WRITE"
       ],
-      "is_job": false
-    },
-    "sharing.webshare.query": {
-      "accepts": [
-        {
-          "type": "array",
-          "default": []
-        },
-        {
-          "type": "object",
-          "default": {}
-        }
-      ],
-      "roles": [
-        "SHARING_WEBSHARE_READ"
-      ],
-      "is_job": false
-    },
-    "sharing.webshare.create": {
-      "accepts": [
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "name": {
-              "type": "string"
-            },
-            "path": {
-              "type": "string"
-            },
-            "enabled": {
-              "type": "boolean",
-              "default": true
-            },
-            "is_home_base": {
-              "type": "boolean",
-              "default": false
-            }
-          },
-          "required": [
-            "name",
-            "path"
-          ]
-        }
-      ],
-      "roles": [
-        "SHARING_WEBSHARE_WRITE"
-      ],
-      "is_job": false
-    },
-    "sharing.webshare.update": {
-      "accepts": [
-        {
-          "type": "integer",
-          "_name_": "id",
-          "_required_": true
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "name": {
-              "type": "string"
-            },
-            "path": {
-              "type": "string"
-            },
-            "enabled": {
-              "type": "boolean"
-            },
-            "is_home_base": {
-              "type": "boolean"
-            }
-          },
-          "required": []
-        }
-      ],
-      "roles": [
-        "SHARING_WEBSHARE_WRITE"
-      ],
-      "is_job": false
-    },
-    "sharing.webshare.delete": {
-      "accepts": [
-        {
-          "type": "integer",
-          "_name_": "id",
-          "_required_": true
-        }
-      ],
-      "roles": [
-        "SHARING_WEBSHARE_WRITE"
-      ],
-      "is_job": false
-    },
-    "s3.config": {
-      "accepts": [],
-      "roles": [
-        "SHARING_S3_READ"
-      ],
-      "is_job": false
-    },
-    "s3.update": {
-      "accepts": [
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "listeners": {
-              "type": "array"
-            },
-            "servers": {
-              "type": "integer"
-            },
-            "certificate": {
-              "anyOf": [
-                {
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "region": {
-              "type": "string"
-            },
-            "log_level": {
-              "type": "string",
-              "enum": [
-                "ERROR",
-                "WARNING",
-                "NOTICE",
-                "INFO",
-                "DEBUG"
-              ]
-            },
-            "default_audit": {
-              "type": "array"
-            },
-            "managed_root_dataset": {
-              "type": "string"
-            }
-          },
-          "required": []
-        }
-      ],
-      "roles": [
-        "SHARING_S3_WRITE"
-      ],
-      "is_job": false
-    },
-    "s3.accesskey.query": {
-      "accepts": [
-        {
-          "type": "array",
-          "default": []
-        },
-        {
-          "type": "object",
-          "default": {}
-        }
-      ],
-      "roles": [
-        "SHARING_S3_READ"
-      ],
-      "is_job": false
-    },
-    "s3.accesskey.create": {
-      "accepts": [
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "name": {
-              "type": "string"
-            },
-            "username": {
-              "type": "string"
-            },
-            "access_key": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null
-            },
-            "enabled": {
-              "type": "boolean",
-              "default": true
-            },
-            "expires_at": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null
-            },
-            "manage_buckets": {
-              "type": "boolean",
-              "default": false
-            }
-          },
-          "required": [
-            "name",
-            "username"
-          ]
-        }
-      ],
-      "roles": [
-        "SHARING_S3_WRITE"
-      ],
-      "is_job": false
-    },
-    "s3.accesskey.delete": {
-      "accepts": [
-        {
-          "type": "integer",
-          "_name_": "id",
-          "_required_": true
-        }
-      ],
-      "roles": [
-        "SHARING_S3_WRITE"
-      ],
-      "is_job": false
-    },
-    "sharing.s3.query": {
-      "accepts": [
-        {
-          "type": "array",
-          "default": []
-        },
-        {
-          "type": "object",
-          "default": {}
-        }
-      ],
-      "roles": [
-        "SHARING_S3_READ"
-      ],
-      "is_job": false
-    },
-    "sharing.s3.create": {
-      "accepts": [
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "name": {
-              "type": "string",
-              "pattern": "^[a-z0-9][a-z0-9.-]*[a-z0-9]$",
-              "minLength": 3,
-              "maxLength": 63
-            },
-            "dataset": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null
-            },
-            "layout": {
-              "type": "string",
-              "enum": [
-                "BUCKET",
-                "DATASET"
-              ],
-              "default": "BUCKET"
-            },
-            "enabled": {
-              "type": "boolean",
-              "default": true
-            },
-            "owner": {
-              "type": "string"
-            },
-            "grants": {
-              "type": "array",
-              "default": []
-            }
-          },
-          "required": [
-            "name",
-            "owner"
-          ]
-        }
-      ],
-      "roles": [
-        "SHARING_S3_WRITE"
-      ],
-      "is_job": false
-    },
-    "sharing.s3.update": {
-      "accepts": [
-        {
-          "type": "integer",
-          "_name_": "id",
-          "_required_": true
-        },
-        {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "name": {
-              "type": "string"
-            },
-            "enabled": {
-              "type": "boolean"
-            },
-            "owner": {
-              "type": "string"
-            },
-            "grants": {
-              "type": "array"
-            },
-            "permissions_model": {
-              "type": "string",
-              "enum": [
-                "S3",
-                "MULTIPROTOCOL"
-              ]
-            }
-          },
-          "required": []
-        }
-      ],
-      "roles": [
-        "SHARING_S3_WRITE"
-      ],
-      "is_job": false
-    },
-    "sharing.s3.delete": {
-      "accepts": [
-        {
-          "type": "integer",
-          "_name_": "id",
-          "_required_": true
-        }
-      ],
-      "roles": [
-        "SHARING_S3_WRITE"
-      ],
-      "is_job": false
-    },
-    "auth.login": {
-      "accepts": [
-        {
-          "type": "string",
-          "title": "Username"
-        },
-        {
-          "type": "string",
-          "title": "Password"
-        },
-        {
-          "type": [
-            "string",
-            "null"
-          ],
-          "title": "OTP Token",
-          "default": null
-        }
-      ],
-      "roles": [],
       "is_job": false
     }
   }

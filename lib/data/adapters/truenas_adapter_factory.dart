@@ -6,7 +6,7 @@ import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 
 /// Probes a connected [TrueNasRpcClient] via `system.version` and selects the
-/// matching versioned [TrueNasApiDialect] + [TrueNasAdapter] (25.04+ required).
+/// matching versioned [TrueNasApiDialect] + [TrueNasAdapter] (25.10+ required).
 class TrueNasAdapterFactory {
   const TrueNasAdapterFactory();
 

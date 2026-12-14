@@ -16,7 +16,7 @@ class _PendingCall {
   final Completer<dynamic> completer;
 }
 
-/// Pure Dart JSON-RPC 2.0 over WebSocket client for TrueNAS 25.04+.
+/// Pure Dart JSON-RPC 2.0 over WebSocket client for TrueNAS 25.10+.
 ///
 /// Handles:
 /// - Self-signed TLS certificates via Trust-On-First-Use (TOFU) SHA-256 pinning
@@ -71,6 +71,10 @@ class TrueNasRpcClient {
   bool _appBackgrounded = false;
   final Queue<Completer<void>> _slotQueue = Queue<Completer<void>>();
   final Map<int, _PendingCall> _pending = {};
+
+  /// Number of currently in-flight JSON-RPC calls awaiting server replies.
+  /// Exposed for leak-regression verification (must return to 0 on disconnect).
+  int get pendingRequestCount => _pending.length;
   final Map<String, Set<StreamController<Map<String, dynamic>>>> _subscriptions =
       {};
   final Map<String, String> _subscriptionServerIds = {};
@@ -141,7 +145,6 @@ class TrueNasRpcClient {
     // v0.5 security hardening: 'core.download' is intentionally excluded from
     // the read-only whitelist because core.download can invoke arbitrary
     // internal methods such as config.save (secretseed + ZFS pool keys).
-    'auth.login',
     'auth.login_ex',
     'auth.login_ex_continue',
     'auth.login_with_api_key',
@@ -151,7 +154,6 @@ class TrueNasRpcClient {
     'system.info',
     'alert.list',
     'update.available_versions',
-    'update.check_available',
     'update.status',
     'pool.query',
     'pool.scrub.query',
@@ -464,6 +466,11 @@ class TrueNasRpcClient {
     bool bypassQueue = false,
   ]) async {
     assertMethodAllowed(method, params);
+    if (_transport == null || _state != RpcConnectionState.connected) {
+      throw const TrueNasConnectionException(
+        'Cannot send RPC while disconnected from TrueNAS.',
+      );
+    }
     final effectiveTimeout = timeout ?? defaultTimeout;
     final releaseSlot = bypassQueue
         ? null
@@ -965,12 +972,12 @@ class TrueNasRpcClient {
   }
 
   Future<void> _handleZombieSocket() async {
-    _failAllPending(
-      const TrueNasConnectionException(
+    await _cleanupTransport(
+      nextState: RpcConnectionState.reconnecting,
+      failError: const TrueNasConnectionException(
         'Keepalive ping failed twice; resetting stale WebSocket connection.',
       ),
     );
-    await _cleanupTransport(nextState: RpcConnectionState.reconnecting);
   }
 
   /// Top-level/static helper with ZERO `this` closure capture so `Isolate.run`
@@ -1068,42 +1075,52 @@ class TrueNasRpcClient {
   }
 
   void _handleSocketError(Object error) {
+    // Synchronously detach transport & transition state BEFORE failing pending
+    // completers so listeners/callbacks reacting to the disconnect cannot
+    // enqueue orphaned RPC requests onto the dying socket.
     _transportEpoch++;
-    _failAllPending(
-      TrueNasConnectionException('WebSocket stream error: $error', cause: error),
-    );
     _pingTimer?.cancel();
+    _pingTimer = null;
     _transport = null;
     _socket = null;
+    _connectedUri = null;
+    _subscriptionServerIds.clear();
     _setState(
       _intentionalDisconnect
           ? RpcConnectionState.disconnected
           : RpcConnectionState.reconnecting,
+    );
+    _failAllPending(
+      TrueNasConnectionException('WebSocket stream error: $error', cause: error),
     );
   }
 
   void _handleSocketClosed() {
     _transportEpoch++;
-    _failAllPending(
-      const TrueNasConnectionException('WebSocket connection closed by TrueNAS.'),
-    );
     _pingTimer?.cancel();
+    _pingTimer = null;
     _transport = null;
     _socket = null;
+    _connectedUri = null;
+    _subscriptionServerIds.clear();
     _setState(
       _intentionalDisconnect
           ? RpcConnectionState.disconnected
           : RpcConnectionState.reconnecting,
     );
+    _failAllPending(
+      const TrueNasConnectionException('WebSocket connection closed by TrueNAS.'),
+    );
   }
 
   void _failAllPending(Object error) {
-    for (final pending in _pending.values) {
+    final pendingSnapshot = _pending.values.toList(growable: false);
+    _pending.clear();
+    for (final pending in pendingSnapshot) {
       if (!pending.completer.isCompleted) {
         pending.completer.completeError(error);
       }
     }
-    _pending.clear();
     while (_slotQueue.isNotEmpty) {
       final waiter = _slotQueue.removeFirst();
       if (!waiter.isCompleted) {
@@ -1115,36 +1132,55 @@ class TrueNasRpcClient {
 
   Future<void> _cleanupTransport({
     RpcConnectionState nextState = RpcConnectionState.disconnected,
+    Object? failError,
   }) async {
+    // Phase 1 (synchronous, before any await): increment epoch, detach all
+    // transport handles, transition state, and fail all pending calls. This
+    // closes the async teardown race where background/unawaited calls could
+    // pass `isConnected` and insert orphaned entries into `_pending` while
+    // `sub.cancel()` or `transport.close()` is awaiting.
     _transportEpoch++;
     _consecutivePingFailures = 0;
     _pingTimer?.cancel();
     _pingTimer = null;
-    await _socketSub?.cancel();
-    _socketSub = null;
-    try {
-      _socket?.pingInterval = null;
-      await _transport?.close().timeout(
-            const Duration(milliseconds: 500),
-            onTimeout: () => null,
-          );
-    } catch (_) {}
-    _transport = null;
+    final socket = _socket;
     _socket = null;
-    _httpClient?.close(force: true);
+    final transport = _transport;
+    _transport = null;
+    final httpClient = _httpClient;
     _httpClient = null;
     _connectedUri = null;
     _subscriptionServerIds.clear();
     _setState(nextState);
+    if (failError != null) {
+      _failAllPending(failError);
+    }
+    final subCancel = _socketSub?.cancel();
+    _socketSub = null;
+
+    // Phase 2 (async): release underlying stream & socket handles.
+    try {
+      await subCancel;
+    } catch (_) {}
+    try {
+      socket?.pingInterval = null;
+      await transport?.close().timeout(
+            const Duration(milliseconds: 500),
+            onTimeout: () => null,
+          );
+    } catch (_) {}
+    httpClient?.close(force: true);
   }
 
   Future<void> disconnect() async {
     _intentionalDisconnect = true;
     clearIncompatibleLocks();
-    _failAllPending(
-      const TrueNasConnectionException('Client disconnected intentionally.'),
+    await _cleanupTransport(
+      nextState: RpcConnectionState.disconnected,
+      failError: const TrueNasConnectionException(
+        'Client disconnected intentionally.',
+      ),
     );
-    await _cleanupTransport();
   }
 
   Future<void> dispose() async {

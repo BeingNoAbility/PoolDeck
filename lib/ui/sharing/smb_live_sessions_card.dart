@@ -9,7 +9,7 @@ import 'package:provider/provider.dart';
 /// client sessions and open file locks via read-only `smb.status`.
 ///
 /// Architectural contract:
-/// - Automatically renders [SizedBox.shrink] on TrueNAS 25.04 / 25.10 (zero UI
+/// - Automatically renders [SizedBox.shrink] on TrueNAS 25.10 (zero UI
 ///   clutter, zero grey locks).
 class SmbLiveSessionsCard extends StatefulWidget {
   const SmbLiveSessionsCard({super.key});

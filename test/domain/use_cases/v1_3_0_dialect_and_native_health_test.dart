@@ -14,19 +14,11 @@ import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 
 void main() {
   group('1. TrueNasApiDialect Routing & ServerCapabilities', () {
-    test('routes 25.04, 25.10, 26.x, 27.0, and future 28.0-BETA accurately', () {
-      final d2504 =
-          TrueNasApiDialectFactory.forVersionString('TrueNAS-SCALE-25.04.2');
-      expect(d2504, isA<TrueNasDialectV2504>());
-      expect(d2504.id, 'v25_04');
-      final caps2504 = d2504.buildCapabilities(
-        TrueNasVersion.parse('TrueNAS-SCALE-25.04.2'),
+    test('routes 25.10, 26.x, 27.0, and future 28.0-BETA accurately and rejects 25.04', () {
+      expect(
+        TrueNasVersion.parse('TrueNAS-SCALE-25.04.2').isSupported,
+        isFalse,
       );
-      expect(caps2504.supportsDiskDetails, isFalse);
-      expect(caps2504.supportsUpdateAvailableVersions, isFalse);
-      expect(caps2504.supportsBulkAppUpgrade, isFalse);
-      expect(caps2504.supportsSmbStatus, isFalse);
-      expect(caps2504.supportsSmbMinimumProtocol, isFalse);
 
       final d2510 =
           TrueNasApiDialectFactory.forVersionString('TrueNAS-25.10.7');
@@ -35,8 +27,6 @@ void main() {
       final caps2510 = d2510.buildCapabilities(
         TrueNasVersion.parse('TrueNAS-25.10.7'),
       );
-      expect(caps2510.supportsDiskDetails, isTrue);
-      expect(caps2510.supportsUpdateAvailableVersions, isTrue);
       expect(caps2510.supportsBulkAppUpgrade, isFalse);
       expect(caps2510.supportsSmbStatus, isFalse);
       expect(caps2510.supportsPrivilegeBecomeReadOnly, isFalse);

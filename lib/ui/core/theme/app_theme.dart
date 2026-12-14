@@ -54,11 +54,12 @@ class PoolDeckSemanticColors extends ThemeExtension<PoolDeckSemanticColors> {
   final Color skeletonHighlight;
 
   static const light = PoolDeckSemanticColors(
-    healthy: Color(0xFF059669),
+    // WCAG 2.1 AA (>= 4.5:1) foreground tokens against soft containers & white cards
+    healthy: Color(0xFF047857),
     healthyContainer: Color(0xFFE6F9F2),
-    attention: Color(0xFFD97706),
+    attention: Color(0xFFB45309),
     attentionContainer: Color(0xFFFEF3C7),
-    critical: Color(0xFFE11D48),
+    critical: Color(0xFFBE123C),
     criticalContainer: Color(0xFFFFE4E6),
     protected: Color(0xFF7C3AED),
     protectedContainer: Color(0xFFF3E8FF),
@@ -202,7 +203,7 @@ class PoolDeckSemanticColors extends ThemeExtension<PoolDeckSemanticColors> {
 class PoolDeckTheme {
   const PoolDeckTheme._();
 
-  static const _lightSeed = Color(0xFF0284C7);
+  static const _lightSeed = Color(0xFF0369A1);
   static const _darkSeed = Color(0xFF38BDF8);
   static const _cjkFontFallback = [
     'Noto Sans CJK SC',
@@ -223,7 +224,7 @@ class PoolDeckTheme {
       seedColor: _lightSeed,
       brightness: Brightness.light,
       surface: const Color(0xFFFFFFFF),
-      primary: const Color(0xFF0284C7),
+      primary: const Color(0xFF0369A1),
       secondary: const Color(0xFF0D9488),
     );
     return ThemeData(
@@ -249,7 +250,7 @@ class PoolDeckTheme {
           return TextStyle(
             fontSize: 12,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected ? const Color(0xFF0284C7) : const Color(0xFF64748B),
+            color: selected ? const Color(0xFF0369A1) : const Color(0xFF64748B),
           );
         }),
       ),
@@ -302,7 +303,7 @@ class PoolDeckTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: Color(0xFF0284C7), width: 1.6),
+          borderSide: const BorderSide(color: Color(0xFF0369A1), width: 1.6),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(

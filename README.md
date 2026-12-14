@@ -4,12 +4,12 @@
 
 # PoolDeck
 
-**A calm, local-first, plain-language control deck for official TrueNAS 25.04+ / 26.x / 27.x / 28.x**
+**A calm, local-first, plain-language control deck for official TrueNAS 25.10+ / 26.x / 27.x / 28.x**
 
 **English** · [简体中文](README.zh-CN.md)
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-0284C7.svg)](LICENSE)
-[![TrueNAS 25.04+ / 25.10](https://img.shields.io/badge/TrueNAS-25.04%2B%20%2F%2026.x--28.x-0D9488.svg)](https://www.truenas.com/)
+[![TrueNAS 25.10+ / 27.x](https://img.shields.io/badge/TrueNAS-25.10%2B%20%2F%2026.x--28.x-0D9488.svg)](https://www.truenas.com/)
 [![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Android-1E293B.svg)](https://github.com/BeingNoAbility/PoolDeck/releases)
 [![CI](https://github.com/BeingNoAbility/PoolDeck/actions/workflows/ci.yml/badge.svg)](https://github.com/BeingNoAbility/PoolDeck/actions/workflows/ci.yml)
 [![Sponsor](https://img.shields.io/badge/Sponsor-Afdian-946CE6.svg?logo=githubsponsors&logoColor=white)](https://afdian.com/a/BeingNoAbility)
@@ -120,7 +120,7 @@ Pre-built binaries and `SHA256SUMS.txt` are published on [GitHub Releases](https
 | **Android (ARM64)** | `pooldeck-*-android-arm64-v8a.apk` | Recommended for modern 64-bit Android devices (R8-optimized, ~24 MB) |
 | **Android (ARMv7)** | `pooldeck-*-android-armeabi-v7a.apk` | For older 32-bit ARM Android devices (~22 MB) |
 
-> **Compatibility**: Requires **TrueNAS 25.04+ (Fangtooth / Goldeye) or 26.x / 27.x / 28.x** with the official JSON-RPC 2.0 WebSocket API (`/api/current`). TrueNAS 24.10 and earlier are not supported.
+> **Compatibility**: Requires **TrueNAS 25.10+ (Goldeye) or 26.x / 27.x / 28.x** with the official Pydantic JSON-RPC 2.0 WebSocket API (`/api/current`). TrueNAS 25.04 and earlier are not supported.
 
 ---
 

@@ -39,7 +39,7 @@ void main() {
     };
 
     final anyRpcPattern = RegExp(
-      r'''(?:\.(?:call|callJob|run|runJob|submitJob|startJob)|rpcMethod\s*:)\s*(?:<[^>]+>)?\(?\s*['"]([a-z][a-z0-9_]*\.[a-z0-9_.]+)['"]''',
+      r'''(?:\.(?:call|callJob|run|runJob|submitJob|startJob|awaitShortJob|dispatchBackgroundJob)|rpcMethod\s*:)\s*(?:<[^>]+>)?\(?\s*['"]([a-z][a-z0-9_]*\.[a-z0-9_.]+)['"]''',
     );
     final plainCallPattern = RegExp(
       r'''\.call\s*(?:<[^>]+>)?\(\s*['"]([a-z][a-z0-9_]*\.[a-z0-9_.]+)['"]''',
@@ -92,16 +92,13 @@ void main() {
       );
     });
 
-    test('Invariant 2: All 25.10-absent RPCs in lib/ are marked optional and valid on 27.0 (or verified 25.04 fallback)', () {
-      // Verified TrueNAS 25.04-only fallback guarded by -32601 on 25.10+.
-      const verifiedV2504Fallbacks = {'update.check_available'};
-
+    test('Invariant 2: All 25.10-absent RPCs in lib/ are marked optional and valid on 27.0', () {
       final unguarded27Only = <String>[];
       final unknownEverywhere = <String>[];
       for (final m in allLibRpcMethods) {
         final in25 = schema25.containsKey(m);
         final in27 = schema27.containsKey(m);
-        if (!in25 && !in27 && !verifiedV2504Fallbacks.contains(m)) {
+        if (!in25 && !in27) {
           unknownEverywhere.add(m);
         }
         if (!in25 && in27) {
@@ -206,6 +203,43 @@ void main() {
         isEmpty,
         reason:
             'Every mutating TrueNAS RPC called in lib/ must have an ExpectedRpcContract so runtime & CI schema diffing covers 100% of write operations.',
+      );
+    });
+
+    test('Invariant 6 (v1.4.2): Zero deprecated service.{start,stop,restart}, update.check_available, auth.login or stale 25.04 references in lib/ & manifest', () {
+      const forbiddenRpcs = {
+        'service.start',
+        'service.stop',
+        'service.restart',
+        'update.check_available',
+        'auth.login',
+      };
+      final usedForbidden =
+          allLibRpcMethods.where(forbiddenRpcs.contains).toList()..sort();
+      expect(
+        usedForbidden,
+        isEmpty,
+        reason:
+            'Deprecated or pre-25.10 RPCs must not be invoked in lib/ (use service.control, update.available_versions, auth.login_ex).',
+      );
+      expect(
+        manifestByName.keys.where(forbiddenRpcs.contains),
+        isEmpty,
+        reason: 'Deprecated or pre-25.10 RPCs must not remain in required_methods.json.',
+      );
+
+      final stale2504Files = <String>[];
+      for (final entity in Directory('lib').listSync(recursive: true)) {
+        if (entity is! File || !entity.path.endsWith('.dart')) continue;
+        if (entity.readAsStringSync().contains('25.04')) {
+          stale2504Files.add(entity.path.replaceAll('\\', '/'));
+        }
+      }
+      expect(
+        stale2504Files,
+        isEmpty,
+        reason:
+            'PoolDeck minimum baseline is TrueNAS 25.10.0; lib/ must contain zero stale 25.04 references.',
       );
     });
   });

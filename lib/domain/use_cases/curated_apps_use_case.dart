@@ -86,7 +86,7 @@ class CuratedAppTemplate {
       (officialCatalogName?.isNotEmpty ?? false);
 }
 
-/// User inputs for deploying a curated Custom Docker Compose app onto TrueNAS 25.04+.
+/// User inputs for deploying a curated Custom Docker Compose app onto TrueNAS 25.10+.
 class CuratedAppDeployRequest {
   const CuratedAppDeployRequest({
     required this.templateId,
@@ -155,7 +155,7 @@ class CuratedAppBuildResult {
 }
 
 /// Generates security-audited, version-pinned Custom Docker Compose stacks
-/// directly targeting TrueNAS 25.04+/26.x `app.create(custom_app: true)`,
+/// directly targeting TrueNAS 25.10+/26.x `app.create(custom_app: true)`,
 /// organized by everyday home-cloud scenarios.
 class CuratedAppsUseCase {
   const CuratedAppsUseCase();

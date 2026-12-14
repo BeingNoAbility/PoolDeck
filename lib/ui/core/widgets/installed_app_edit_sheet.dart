@@ -16,7 +16,7 @@ import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
 
 /// Online configuration viewer & Custom Compose YAML editor powered by official
-/// TrueNAS 25.04+/25.10 `app.config` (read-only) and `app.update` (Job API).
+/// TrueNAS 25.10+ `app.config` (read-only) and `app.update` (Job API).
 ///
 /// - Custom Compose apps: edits live `custom_compose_config_string` with
 ///   built-in `ComposeAdapterAndLinter` Red/Yellow security inspection,

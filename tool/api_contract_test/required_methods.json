@@ -1,313 +1,1253 @@
 {
-  "minimum_truenas_version": "25.04.0",
+  "minimum_truenas_version": "25.10.0",
   "required_methods": [
-    { "name": "core.ping", "milestone": "M1" },
-    { "name": "core.subscribe", "milestone": "M1" },
-    { "name": "core.unsubscribe", "milestone": "M1" },
-    { "name": "core.get_jobs", "milestone": "M1" },
-    { "name": "auth.login_ex", "milestone": "M1" },
-    { "name": "auth.login_with_api_key", "milestone": "M1" },
-    { "name": "auth.me", "milestone": "M1" },
-    { "name": "api_key.create", "milestone": "M1" },
-    { "name": "system.version", "milestone": "M1" },
-    { "name": "system.info", "milestone": "M1" },
-    { "name": "alert.list", "milestone": "M1" },
-    { "name": "alert.dismiss", "milestone": "M1" },
-    { "name": "update.available_versions", "milestone": "M1" },
-    { "name": "update.status", "milestone": "M1" },
-    { "name": "update.run", "milestone": "M1" },
-    { "name": "pool.query", "milestone": "M1" },
-    { "name": "disk.query", "milestone": "M1" },
-    { "name": "disk.details", "milestone": "M1" },
-    { "name": "disk.temperatures", "milestone": "M1", "optional": true },
-    { "name": "pool.dataset.query", "milestone": "M1" },
-    { "name": "sharing.smb.query", "milestone": "M1" },
-    { "name": "filesystem.getacl", "milestone": "M1" },
-    { "name": "pool.create", "milestone": "M2" },
-    { "name": "pool.dataset.create", "milestone": "M2" },
-    { "name": "filesystem.setacl", "milestone": "M2" },
-    { "name": "sharing.smb.create", "milestone": "M2" },
-    { "name": "user.query", "milestone": "M2" },
-    { "name": "user.create", "milestone": "M2" },
-    { "name": "pool.offline", "milestone": "M3" },
-    { "name": "pool.replace", "milestone": "M3" },
-    { "name": "pool.snapshottask.query", "milestone": "M3" },
-    { "name": "pool.snapshottask.create", "milestone": "M3" },
-    { "name": "pool.snapshottask.delete", "milestone": "M3" },
-    { "name": "pool.snapshot.query", "milestone": "M3" },
-    { "name": "pool.snapshot.create", "milestone": "M3" },
-    { "name": "pool.snapshot.clone", "milestone": "M3" },
-    { "name": "pool.snapshot.rollback", "milestone": "M3" },
-    { "name": "docker.config", "milestone": "M4" },
-    { "name": "docker.status", "milestone": "M4" },
-    { "name": "docker.update", "milestone": "M4" },
-    { "name": "app.query", "milestone": "M4" },
-    { "name": "app.used_ports", "milestone": "M4" },
-    { "name": "app.create", "milestone": "M4" },
-    { "name": "app.start", "milestone": "M4" },
-    { "name": "app.stop", "milestone": "M4" },
-    { "name": "app.delete", "milestone": "M4" },
-    { "name": "core.download", "milestone": "v0.2" },
-    { "name": "config.save", "milestone": "v0.2" },
-    { "name": "service.query", "milestone": "v0.2" },
-    { "name": "privilege.query", "milestone": "v0.2" },
-    { "name": "auth.login_ex_continue", "milestone": "v0.3" },
-    { "name": "auth.twofactor.config", "milestone": "v0.3" },
-    { "name": "pool.scrub.query", "milestone": "v0.3" },
-    { "name": "ups.config", "milestone": "v0.3" },
-    { "name": "replication.query", "milestone": "v0.3" },
-    { "name": "cloudsync.query", "milestone": "v0.3" },
-    { "name": "vm.query", "milestone": "v0.3" },
-    { "name": "ssh.config", "milestone": "v0.3" },
-    { "name": "api_key.delete", "milestone": "v0.5" },
-    { "name": "disk.wipe", "milestone": "v0.5" },
-    { "name": "user.update", "milestone": "v0.5" },
-    { "name": "user.delete", "milestone": "v0.5" },
-    { "name": "sharing.smb.delete", "milestone": "v0.5" },
-    { "name": "pool.dataset.delete", "milestone": "v0.5" },
-    { "name": "app.redeploy", "milestone": "v0.5" },
-    { "name": "app.upgrade", "milestone": "v0.5" },
-    { "name": "app.container_ids", "milestone": "v0.5" },
-    { "name": "reporting.graphs", "milestone": "v0.5" },
-    { "name": "reporting.get_data", "milestone": "v0.5" },
-    { "name": "filesystem.listdir", "milestone": "v0.5" },
-    { "name": "pool.scrub", "milestone": "v0.5" },
-    { "name": "system.reboot", "milestone": "v0.5" },
-    { "name": "system.shutdown", "milestone": "v0.5" },
-    { "name": "app.available", "milestone": "v0.6" },
-    { "name": "app.categories", "milestone": "v0.6" },
-    { "name": "app.gpu_choices", "milestone": "v0.6" },
-    { "name": "catalog.get_app_details", "milestone": "v0.6" },
-    { "name": "catalog.sync", "milestone": "v0.6" },
-    { "name": "app.upgrade_summary", "milestone": "v0.6" },
-    { "name": "app.rollback_versions", "milestone": "v0.6" },
-    { "name": "app.rollback", "milestone": "v0.6" },
-    { "name": "app.convert_to_custom", "milestone": "v0.6" },
-    { "name": "app.outdated_docker_images", "milestone": "v0.6" },
-    { "name": "app.pull_images", "milestone": "v0.6" },
-    { "name": "filesystem.get", "milestone": "v0.6" },
-    { "name": "filesystem.put", "milestone": "v0.6" },
-    { "name": "filesystem.mkdir", "milestone": "v0.6" },
-    { "name": "filesystem.stat", "milestone": "v0.6" },
-    { "name": "pool.snapshot.delete", "milestone": "v0.6.1" },
-    { "name": "certificate.query", "milestone": "v0.7" },
-    { "name": "system.general.config", "milestone": "v0.7" },
-    { "name": "alertservice.query", "milestone": "v0.7" },
-    { "name": "interface.query", "milestone": "v0.7" },
-    { "name": "cronjob.query", "milestone": "v0.7" },
-    { "name": "initshutdownscript.query", "milestone": "v0.7" },
-    { "name": "sharing.nfs.query", "milestone": "v0.7" },
-    { "name": "app.config", "milestone": "v0.7" },
-    { "name": "app.update", "milestone": "v0.7" },
-    { "name": "disk.temperature_agg", "milestone": "v0.7" },
-    { "name": "disk.temperature_alerts", "milestone": "v0.7" },
-    { "name": "mail.config", "milestone": "v0.8" },
-    { "name": "mail.update", "milestone": "v0.8" },
-    { "name": "mail.send", "milestone": "v0.8" },
-    { "name": "alertservice.create", "milestone": "v0.8" },
-    { "name": "alertservice.update", "milestone": "v0.8" },
-    { "name": "alertservice.delete", "milestone": "v0.8" },
-    { "name": "alertservice.test", "milestone": "v0.8" },
-    { "name": "alertclasses.config", "milestone": "v0.8" },
-    { "name": "alertclasses.update", "milestone": "v0.8" },
-    { "name": "pool.scrub.create", "milestone": "v0.8" },
-    { "name": "pool.scrub.update", "milestone": "v0.8" },
-    { "name": "pool.scrub.delete", "milestone": "v0.8" },
-    { "name": "pool.update", "milestone": "v0.8" },
-    { "name": "disk.update", "milestone": "v0.8" },
-    { "name": "pool.dataset.update", "milestone": "v0.8" },
-    { "name": "pool.dataset.unlock", "milestone": "v0.8" },
-    { "name": "pool.dataset.lock", "milestone": "v0.8" },
-    { "name": "pool.dataset.compression_choices", "milestone": "v0.8" },
-    { "name": "pool.dataset.recordsize_choices", "milestone": "v0.8" },
-    { "name": "service.start", "milestone": "v0.8" },
-    { "name": "service.stop", "milestone": "v0.8" },
-    { "name": "service.restart", "milestone": "v0.8" },
-    { "name": "service.update", "milestone": "v0.8" },
-    { "name": "ups.driver_choices", "milestone": "v0.8" },
-    { "name": "ups.port_choices", "milestone": "v0.8" },
-    { "name": "ups.update", "milestone": "v0.8" },
-    { "name": "ssh.update", "milestone": "v0.8" },
-    { "name": "smb.config", "milestone": "v0.8" },
-    { "name": "smb.update", "milestone": "v0.8" },
-    { "name": "nfs.config", "milestone": "v0.8" },
-    { "name": "nfs.update", "milestone": "v0.8" },
-    { "name": "ftp.config", "milestone": "v0.8" },
-    { "name": "ftp.update", "milestone": "v0.8" },
-    { "name": "auth.twofactor.update", "milestone": "v0.8" },
-    { "name": "user.renew_2fa_secret", "milestone": "v0.8" },
-    { "name": "user.unset_2fa_secret", "milestone": "v0.8" },
-    { "name": "system.general.update", "milestone": "v0.8" },
-    { "name": "system.general.timezone_choices", "milestone": "v0.8" },
-    { "name": "system.general.ui_restart", "milestone": "v0.8" },
-    { "name": "system.ntpserver.query", "milestone": "v0.8" },
-    { "name": "system.ntpserver.create", "milestone": "v0.8" },
-    { "name": "system.ntpserver.update", "milestone": "v0.8" },
-    { "name": "system.ntpserver.delete", "milestone": "v0.8" },
-    { "name": "api_key.query", "milestone": "v0.8" },
-    { "name": "api_key.my_keys", "milestone": "v0.8" },
-    { "name": "pool.snapshottask.update", "milestone": "v0.9" },
-    { "name": "pool.snapshottask.run", "milestone": "v0.9" },
-    { "name": "cloudsync.providers", "milestone": "v0.9" },
-    { "name": "cloudsync.credentials.query", "milestone": "v0.9" },
-    { "name": "cloudsync.credentials.create", "milestone": "v0.9" },
-    { "name": "cloudsync.credentials.update", "milestone": "v0.9" },
-    { "name": "cloudsync.credentials.delete", "milestone": "v0.9" },
-    { "name": "cloudsync.credentials.verify", "milestone": "v0.9" },
-    { "name": "cloudsync.create", "milestone": "v0.9" },
-    { "name": "cloudsync.update", "milestone": "v0.9" },
-    { "name": "cloudsync.delete", "milestone": "v0.9" },
-    { "name": "cloudsync.sync", "milestone": "v0.9" },
-    { "name": "cloudsync.abort", "milestone": "v0.9" },
-    { "name": "cloud_backup.query", "milestone": "v0.9" },
-    { "name": "cloud_backup.create", "milestone": "v0.9" },
-    { "name": "cloud_backup.update", "milestone": "v0.9" },
-    { "name": "cloud_backup.delete", "milestone": "v0.9" },
-    { "name": "cloud_backup.sync", "milestone": "v0.9" },
-    { "name": "cloud_backup.abort", "milestone": "v0.9" },
-    { "name": "replication.create", "milestone": "v0.9" },
-    { "name": "replication.update", "milestone": "v0.9" },
-    { "name": "replication.delete", "milestone": "v0.9" },
-    { "name": "replication.run", "milestone": "v0.9" },
-    { "name": "keychaincredential.query", "milestone": "v0.9" },
-    { "name": "keychaincredential.create", "milestone": "v0.9" },
-    { "name": "keychaincredential.delete", "milestone": "v0.9" },
-    { "name": "keychaincredential.generate_ssh_key_pair", "milestone": "v0.9" },
-    { "name": "keychaincredential.remote_ssh_host_key_scan", "milestone": "v0.9" },
-    { "name": "keychaincredential.setup_ssh_connection", "milestone": "v0.9" },
-    { "name": "rsynctask.query", "milestone": "v0.9" },
-    { "name": "rsynctask.create", "milestone": "v0.9" },
-    { "name": "rsynctask.update", "milestone": "v0.9" },
-    { "name": "rsynctask.delete", "milestone": "v0.9" },
-    { "name": "rsynctask.run", "milestone": "v0.9" },
-    { "name": "sharing.smb.update", "milestone": "v0.9" },
-    { "name": "sharing.smb.presets", "milestone": "v0.9" },
-    { "name": "sharing.smb.getacl", "milestone": "v0.9" },
-    { "name": "sharing.smb.setacl", "milestone": "v0.9" },
-    { "name": "sharing.nfs.create", "milestone": "v0.9" },
-    { "name": "sharing.nfs.update", "milestone": "v0.9" },
-    { "name": "sharing.nfs.delete", "milestone": "v0.9" },
-    { "name": "iscsi.global.sessions", "milestone": "v0.9" },
-    { "name": "iscsi.target.query", "milestone": "v0.9" },
-    { "name": "iscsi.extent.query", "milestone": "v0.9" },
-    { "name": "nvmet.global.sessions", "milestone": "v0.9" },
-    { "name": "nvmet.subsys.query", "milestone": "v0.9" },
-    { "name": "nvmet.namespace.query", "milestone": "v0.9" },
-    { "name": "user.shell_choices", "milestone": "v0.9" },
-    { "name": "group.query", "milestone": "v0.9" },
-    { "name": "group.create", "milestone": "v0.9" },
-    { "name": "group.update", "milestone": "v0.9" },
-    { "name": "group.delete", "milestone": "v0.9" },
-    { "name": "pool.expand", "milestone": "v0.9" },
-    { "name": "pool.import_find", "milestone": "v0.9" },
-    { "name": "pool.import_pool", "milestone": "v0.9" },
-    { "name": "pool.export", "milestone": "v0.9" },
-    { "name": "pool.attach", "milestone": "v0.9" },
-    { "name": "pool.is_upgraded", "milestone": "v0.9" },
-    { "name": "pool.upgrade", "milestone": "v0.9" },
-    { "name": "vm.status", "milestone": "v1.0" },
-    { "name": "vm.supports_virtualization", "milestone": "v1.0" },
-    { "name": "vm.get_available_memory", "milestone": "v1.0" },
-    { "name": "vm.maximum_supported_vcpus", "milestone": "v1.0" },
-    { "name": "vm.bootloader_options", "milestone": "v1.0" },
-    { "name": "vm.cpu_model_choices", "milestone": "v1.0" },
-    { "name": "vm.device.query", "milestone": "v1.0" },
-    { "name": "vm.device.disk_choices", "milestone": "v1.0" },
-    { "name": "vm.device.nic_attach_choices", "milestone": "v1.0" },
-    { "name": "vm.get_display_devices", "milestone": "v1.0" },
-    { "name": "vm.get_display_web_uri", "milestone": "v1.0" },
-    { "name": "vm.create", "milestone": "v1.0" },
-    { "name": "vm.update", "milestone": "v1.0" },
-    { "name": "vm.delete", "milestone": "v1.0" },
-    { "name": "vm.clone", "milestone": "v1.0" },
-    { "name": "vm.start", "milestone": "v1.0" },
-    { "name": "vm.stop", "milestone": "v1.0" },
-    { "name": "vm.restart", "milestone": "v1.0" },
-    { "name": "vm.poweroff", "milestone": "v1.0" },
-    { "name": "vm.random_mac", "milestone": "v1.0" },
-    { "name": "vm.device.create", "milestone": "v1.0" },
-    { "name": "vm.device.update", "milestone": "v1.0" },
-    { "name": "vm.device.delete", "milestone": "v1.0" },
-    { "name": "virt.instance.query", "milestone": "v1.0", "optional": true },
-    { "name": "interface.choices", "milestone": "v1.0" },
-    { "name": "interface.bridge_members_choices", "milestone": "v1.0" },
-    { "name": "interface.has_pending_changes", "milestone": "v1.0" },
-    { "name": "interface.checkin_waiting", "milestone": "v1.0" },
-    { "name": "interface.websocket_interface", "milestone": "v1.0" },
-    { "name": "interface.websocket_local_ip", "milestone": "v1.0" },
-    { "name": "interface.create", "milestone": "v1.0" },
-    { "name": "interface.update", "milestone": "v1.0" },
-    { "name": "interface.delete", "milestone": "v1.0" },
-    { "name": "interface.commit", "milestone": "v1.0" },
-    { "name": "interface.checkin", "milestone": "v1.0" },
-    { "name": "interface.rollback", "milestone": "v1.0" },
-    { "name": "network.configuration.config", "milestone": "v1.0" },
-    { "name": "network.configuration.update", "milestone": "v1.0" },
-    { "name": "network.general.summary", "milestone": "v1.0" },
-    { "name": "staticroute.query", "milestone": "v1.0" },
-    { "name": "staticroute.create", "milestone": "v1.0" },
-    { "name": "staticroute.update", "milestone": "v1.0" },
-    { "name": "staticroute.delete", "milestone": "v1.0" },
-    { "name": "cronjob.create", "milestone": "v1.0" },
-    { "name": "cronjob.update", "milestone": "v1.0" },
-    { "name": "cronjob.delete", "milestone": "v1.0" },
-    { "name": "cronjob.run", "milestone": "v1.0" },
-    { "name": "initshutdownscript.create", "milestone": "v1.0" },
-    { "name": "initshutdownscript.update", "milestone": "v1.0" },
-    { "name": "initshutdownscript.delete", "milestone": "v1.0" },
-    { "name": "boot.environment.query", "milestone": "v1.0" },
-    { "name": "boot.environment.activate", "milestone": "v1.0" },
-    { "name": "boot.environment.clone", "milestone": "v1.0" },
-    { "name": "boot.environment.destroy", "milestone": "v1.0" },
-    { "name": "boot.environment.keep", "milestone": "v1.0" },
-    { "name": "boot.get_state", "milestone": "v1.0" },
-    { "name": "boot.scrub", "milestone": "v1.0" },
-    { "name": "config.upload", "milestone": "v1.0" },
-    { "name": "core.get_methods", "milestone": "v1.1" },
-    { "name": "certificate.get_instance", "milestone": "v1.1" },
-    { "name": "certificate.create", "milestone": "v1.1" },
-    { "name": "certificate.update", "milestone": "v1.1" },
-    { "name": "certificate.delete", "milestone": "v1.1" },
-    { "name": "certificate.acme_server_choices", "milestone": "v1.1" },
-    { "name": "system.general.ui_certificate_choices", "milestone": "v1.1" },
-    { "name": "acme.dns.authenticator.query", "milestone": "v1.1" },
-    { "name": "acme.dns.authenticator.authenticator_schemas", "milestone": "v1.1" },
-    { "name": "acme.dns.authenticator.create", "milestone": "v1.1" },
-    { "name": "acme.dns.authenticator.update", "milestone": "v1.1" },
-    { "name": "acme.dns.authenticator.delete", "milestone": "v1.1" },
-    { "name": "keychaincredential.update", "milestone": "v0.9" },
-    { "name": "auth.generate_token", "milestone": "v1.2" },
-    { "name": "privilege.become_readonly", "milestone": "v1.3", "optional": true },
-    { "name": "app.upgrade_bulk", "milestone": "v1.3", "optional": true },
-    { "name": "smb.status", "milestone": "v1.3", "optional": true },
-    { "name": "container.query", "milestone": "v1.3", "optional": true },
-    { "name": "container.start", "milestone": "v1.4", "optional": true },
-    { "name": "container.stop", "milestone": "v1.4", "optional": true },
-    { "name": "container.update", "milestone": "v1.4", "optional": true },
-    { "name": "container.delete", "milestone": "v1.4", "optional": true },
-    { "name": "container.device.query", "milestone": "v1.4", "optional": true },
-    { "name": "container.pool_choices", "milestone": "v1.4", "optional": true },
-    { "name": "lxc.config", "milestone": "v1.4", "optional": true },
-    { "name": "lxc.update", "milestone": "v1.4", "optional": true },
-    { "name": "lxc.bridge_choices", "milestone": "v1.4", "optional": true },
-    { "name": "truesearch.status", "milestone": "v1.4", "optional": true },
-    { "name": "truesearch.query", "milestone": "v1.4", "optional": true },
-    { "name": "webshare.config", "milestone": "v1.4", "optional": true },
-    { "name": "webshare.update", "milestone": "v1.4", "optional": true },
-    { "name": "sharing.webshare.query", "milestone": "v1.4", "optional": true },
-    { "name": "sharing.webshare.create", "milestone": "v1.4", "optional": true },
-    { "name": "sharing.webshare.update", "milestone": "v1.4", "optional": true },
-    { "name": "sharing.webshare.delete", "milestone": "v1.4", "optional": true },
-    { "name": "s3.config", "milestone": "v1.4", "optional": true },
-    { "name": "s3.update", "milestone": "v1.4", "optional": true },
-    { "name": "s3.accesskey.query", "milestone": "v1.4", "optional": true },
-    { "name": "s3.accesskey.create", "milestone": "v1.4", "optional": true },
-    { "name": "s3.accesskey.delete", "milestone": "v1.4", "optional": true },
-    { "name": "sharing.s3.query", "milestone": "v1.4", "optional": true },
-    { "name": "sharing.s3.create", "milestone": "v1.4", "optional": true },
-    { "name": "sharing.s3.update", "milestone": "v1.4", "optional": true },
-    { "name": "sharing.s3.delete", "milestone": "v1.4", "optional": true },
-    { "name": "auth.login", "milestone": "M1" },
-    { "name": "update.check_available", "milestone": "M1", "optional": true }
+    {
+      "name": "core.ping",
+      "milestone": "M1"
+    },
+    {
+      "name": "core.subscribe",
+      "milestone": "M1"
+    },
+    {
+      "name": "core.unsubscribe",
+      "milestone": "M1"
+    },
+    {
+      "name": "core.get_jobs",
+      "milestone": "M1"
+    },
+    {
+      "name": "auth.login_ex",
+      "milestone": "M1"
+    },
+    {
+      "name": "auth.login_with_api_key",
+      "milestone": "M1"
+    },
+    {
+      "name": "auth.me",
+      "milestone": "M1"
+    },
+    {
+      "name": "api_key.create",
+      "milestone": "M1"
+    },
+    {
+      "name": "system.version",
+      "milestone": "M1"
+    },
+    {
+      "name": "system.info",
+      "milestone": "M1"
+    },
+    {
+      "name": "alert.list",
+      "milestone": "M1"
+    },
+    {
+      "name": "alert.dismiss",
+      "milestone": "M1"
+    },
+    {
+      "name": "update.available_versions",
+      "milestone": "M1"
+    },
+    {
+      "name": "update.status",
+      "milestone": "M1"
+    },
+    {
+      "name": "update.run",
+      "milestone": "M1"
+    },
+    {
+      "name": "pool.query",
+      "milestone": "M1"
+    },
+    {
+      "name": "disk.query",
+      "milestone": "M1"
+    },
+    {
+      "name": "disk.details",
+      "milestone": "M1"
+    },
+    {
+      "name": "disk.temperatures",
+      "milestone": "M1",
+      "optional": true
+    },
+    {
+      "name": "pool.dataset.query",
+      "milestone": "M1"
+    },
+    {
+      "name": "sharing.smb.query",
+      "milestone": "M1"
+    },
+    {
+      "name": "filesystem.getacl",
+      "milestone": "M1"
+    },
+    {
+      "name": "pool.create",
+      "milestone": "M2"
+    },
+    {
+      "name": "pool.dataset.create",
+      "milestone": "M2"
+    },
+    {
+      "name": "filesystem.setacl",
+      "milestone": "M2"
+    },
+    {
+      "name": "sharing.smb.create",
+      "milestone": "M2"
+    },
+    {
+      "name": "user.query",
+      "milestone": "M2"
+    },
+    {
+      "name": "user.create",
+      "milestone": "M2"
+    },
+    {
+      "name": "pool.offline",
+      "milestone": "M3"
+    },
+    {
+      "name": "pool.replace",
+      "milestone": "M3"
+    },
+    {
+      "name": "pool.snapshottask.query",
+      "milestone": "M3"
+    },
+    {
+      "name": "pool.snapshottask.create",
+      "milestone": "M3"
+    },
+    {
+      "name": "pool.snapshottask.delete",
+      "milestone": "M3"
+    },
+    {
+      "name": "pool.snapshot.query",
+      "milestone": "M3"
+    },
+    {
+      "name": "pool.snapshot.create",
+      "milestone": "M3"
+    },
+    {
+      "name": "pool.snapshot.clone",
+      "milestone": "M3"
+    },
+    {
+      "name": "pool.snapshot.rollback",
+      "milestone": "M3"
+    },
+    {
+      "name": "docker.config",
+      "milestone": "M4"
+    },
+    {
+      "name": "docker.status",
+      "milestone": "M4"
+    },
+    {
+      "name": "docker.update",
+      "milestone": "M4"
+    },
+    {
+      "name": "app.query",
+      "milestone": "M4"
+    },
+    {
+      "name": "app.used_ports",
+      "milestone": "M4"
+    },
+    {
+      "name": "app.create",
+      "milestone": "M4"
+    },
+    {
+      "name": "app.start",
+      "milestone": "M4"
+    },
+    {
+      "name": "app.stop",
+      "milestone": "M4"
+    },
+    {
+      "name": "app.delete",
+      "milestone": "M4"
+    },
+    {
+      "name": "core.download",
+      "milestone": "v0.2"
+    },
+    {
+      "name": "config.save",
+      "milestone": "v0.2"
+    },
+    {
+      "name": "service.query",
+      "milestone": "v0.2"
+    },
+    {
+      "name": "privilege.query",
+      "milestone": "v0.2"
+    },
+    {
+      "name": "auth.login_ex_continue",
+      "milestone": "v0.3"
+    },
+    {
+      "name": "auth.twofactor.config",
+      "milestone": "v0.3"
+    },
+    {
+      "name": "pool.scrub.query",
+      "milestone": "v0.3"
+    },
+    {
+      "name": "ups.config",
+      "milestone": "v0.3"
+    },
+    {
+      "name": "replication.query",
+      "milestone": "v0.3"
+    },
+    {
+      "name": "cloudsync.query",
+      "milestone": "v0.3"
+    },
+    {
+      "name": "vm.query",
+      "milestone": "v0.3"
+    },
+    {
+      "name": "ssh.config",
+      "milestone": "v0.3"
+    },
+    {
+      "name": "api_key.delete",
+      "milestone": "v0.5"
+    },
+    {
+      "name": "disk.wipe",
+      "milestone": "v0.5"
+    },
+    {
+      "name": "user.update",
+      "milestone": "v0.5"
+    },
+    {
+      "name": "user.delete",
+      "milestone": "v0.5"
+    },
+    {
+      "name": "sharing.smb.delete",
+      "milestone": "v0.5"
+    },
+    {
+      "name": "pool.dataset.delete",
+      "milestone": "v0.5"
+    },
+    {
+      "name": "app.redeploy",
+      "milestone": "v0.5"
+    },
+    {
+      "name": "app.upgrade",
+      "milestone": "v0.5"
+    },
+    {
+      "name": "app.container_ids",
+      "milestone": "v0.5"
+    },
+    {
+      "name": "reporting.graphs",
+      "milestone": "v0.5"
+    },
+    {
+      "name": "reporting.get_data",
+      "milestone": "v0.5"
+    },
+    {
+      "name": "filesystem.listdir",
+      "milestone": "v0.5"
+    },
+    {
+      "name": "pool.scrub",
+      "milestone": "v0.5"
+    },
+    {
+      "name": "system.reboot",
+      "milestone": "v0.5"
+    },
+    {
+      "name": "system.shutdown",
+      "milestone": "v0.5"
+    },
+    {
+      "name": "app.available",
+      "milestone": "v0.6"
+    },
+    {
+      "name": "app.categories",
+      "milestone": "v0.6"
+    },
+    {
+      "name": "app.gpu_choices",
+      "milestone": "v0.6"
+    },
+    {
+      "name": "catalog.get_app_details",
+      "milestone": "v0.6"
+    },
+    {
+      "name": "catalog.sync",
+      "milestone": "v0.6"
+    },
+    {
+      "name": "app.upgrade_summary",
+      "milestone": "v0.6"
+    },
+    {
+      "name": "app.rollback_versions",
+      "milestone": "v0.6"
+    },
+    {
+      "name": "app.rollback",
+      "milestone": "v0.6"
+    },
+    {
+      "name": "app.convert_to_custom",
+      "milestone": "v0.6"
+    },
+    {
+      "name": "app.outdated_docker_images",
+      "milestone": "v0.6"
+    },
+    {
+      "name": "app.pull_images",
+      "milestone": "v0.6"
+    },
+    {
+      "name": "filesystem.get",
+      "milestone": "v0.6"
+    },
+    {
+      "name": "filesystem.put",
+      "milestone": "v0.6"
+    },
+    {
+      "name": "filesystem.mkdir",
+      "milestone": "v0.6"
+    },
+    {
+      "name": "filesystem.stat",
+      "milestone": "v0.6"
+    },
+    {
+      "name": "pool.snapshot.delete",
+      "milestone": "v0.6.1"
+    },
+    {
+      "name": "certificate.query",
+      "milestone": "v0.7"
+    },
+    {
+      "name": "system.general.config",
+      "milestone": "v0.7"
+    },
+    {
+      "name": "alertservice.query",
+      "milestone": "v0.7"
+    },
+    {
+      "name": "interface.query",
+      "milestone": "v0.7"
+    },
+    {
+      "name": "cronjob.query",
+      "milestone": "v0.7"
+    },
+    {
+      "name": "initshutdownscript.query",
+      "milestone": "v0.7"
+    },
+    {
+      "name": "sharing.nfs.query",
+      "milestone": "v0.7"
+    },
+    {
+      "name": "app.config",
+      "milestone": "v0.7"
+    },
+    {
+      "name": "app.update",
+      "milestone": "v0.7"
+    },
+    {
+      "name": "disk.temperature_agg",
+      "milestone": "v0.7"
+    },
+    {
+      "name": "disk.temperature_alerts",
+      "milestone": "v0.7"
+    },
+    {
+      "name": "mail.config",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "mail.update",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "mail.send",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "alertservice.create",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "alertservice.update",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "alertservice.delete",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "alertservice.test",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "alertclasses.config",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "alertclasses.update",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "pool.scrub.create",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "pool.scrub.update",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "pool.scrub.delete",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "pool.update",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "disk.update",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "pool.dataset.update",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "pool.dataset.unlock",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "pool.dataset.lock",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "pool.dataset.compression_choices",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "pool.dataset.recordsize_choices",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "service.update",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "service.control",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "ups.driver_choices",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "ups.port_choices",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "ups.update",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "ssh.update",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "smb.config",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "smb.update",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "nfs.config",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "nfs.update",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "ftp.config",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "ftp.update",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "auth.twofactor.update",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "user.renew_2fa_secret",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "user.unset_2fa_secret",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "system.general.update",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "system.general.timezone_choices",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "system.general.ui_restart",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "system.ntpserver.query",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "system.ntpserver.create",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "system.ntpserver.update",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "system.ntpserver.delete",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "api_key.query",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "api_key.my_keys",
+      "milestone": "v0.8"
+    },
+    {
+      "name": "pool.snapshottask.update",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "pool.snapshottask.run",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "cloudsync.providers",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "cloudsync.credentials.query",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "cloudsync.credentials.create",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "cloudsync.credentials.update",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "cloudsync.credentials.delete",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "cloudsync.credentials.verify",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "cloudsync.create",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "cloudsync.update",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "cloudsync.delete",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "cloudsync.sync",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "cloudsync.abort",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "cloud_backup.query",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "cloud_backup.create",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "cloud_backup.update",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "cloud_backup.delete",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "cloud_backup.sync",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "cloud_backup.abort",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "replication.create",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "replication.update",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "replication.delete",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "replication.run",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "keychaincredential.query",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "keychaincredential.create",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "keychaincredential.delete",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "keychaincredential.generate_ssh_key_pair",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "keychaincredential.remote_ssh_host_key_scan",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "keychaincredential.setup_ssh_connection",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "rsynctask.query",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "rsynctask.create",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "rsynctask.update",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "rsynctask.delete",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "rsynctask.run",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "sharing.smb.update",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "sharing.smb.presets",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "sharing.smb.getacl",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "sharing.smb.setacl",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "sharing.nfs.create",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "sharing.nfs.update",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "sharing.nfs.delete",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "iscsi.global.sessions",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "iscsi.target.query",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "iscsi.extent.query",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "nvmet.global.sessions",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "nvmet.subsys.query",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "nvmet.namespace.query",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "user.shell_choices",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "group.query",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "group.create",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "group.update",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "group.delete",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "pool.expand",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "pool.import_find",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "pool.import_pool",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "pool.export",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "pool.attach",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "pool.is_upgraded",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "pool.upgrade",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "vm.status",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "vm.supports_virtualization",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "vm.get_available_memory",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "vm.maximum_supported_vcpus",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "vm.bootloader_options",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "vm.cpu_model_choices",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "vm.device.query",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "vm.device.disk_choices",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "vm.device.nic_attach_choices",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "vm.get_display_devices",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "vm.get_display_web_uri",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "vm.create",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "vm.update",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "vm.delete",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "vm.clone",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "vm.start",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "vm.stop",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "vm.restart",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "vm.poweroff",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "vm.random_mac",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "vm.device.create",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "vm.device.update",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "vm.device.delete",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "virt.instance.query",
+      "milestone": "v1.0",
+      "optional": true
+    },
+    {
+      "name": "interface.choices",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "interface.bridge_members_choices",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "interface.has_pending_changes",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "interface.checkin_waiting",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "interface.websocket_interface",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "interface.websocket_local_ip",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "interface.create",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "interface.update",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "interface.delete",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "interface.commit",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "interface.checkin",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "interface.rollback",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "network.configuration.config",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "network.configuration.update",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "network.general.summary",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "staticroute.query",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "staticroute.create",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "staticroute.update",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "staticroute.delete",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "cronjob.create",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "cronjob.update",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "cronjob.delete",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "cronjob.run",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "initshutdownscript.create",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "initshutdownscript.update",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "initshutdownscript.delete",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "boot.environment.query",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "boot.environment.activate",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "boot.environment.clone",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "boot.environment.destroy",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "boot.environment.keep",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "boot.get_state",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "boot.scrub",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "config.upload",
+      "milestone": "v1.0"
+    },
+    {
+      "name": "core.get_methods",
+      "milestone": "v1.1"
+    },
+    {
+      "name": "certificate.get_instance",
+      "milestone": "v1.1"
+    },
+    {
+      "name": "certificate.create",
+      "milestone": "v1.1"
+    },
+    {
+      "name": "certificate.update",
+      "milestone": "v1.1"
+    },
+    {
+      "name": "certificate.delete",
+      "milestone": "v1.1"
+    },
+    {
+      "name": "certificate.acme_server_choices",
+      "milestone": "v1.1"
+    },
+    {
+      "name": "system.general.ui_certificate_choices",
+      "milestone": "v1.1"
+    },
+    {
+      "name": "acme.dns.authenticator.query",
+      "milestone": "v1.1"
+    },
+    {
+      "name": "acme.dns.authenticator.authenticator_schemas",
+      "milestone": "v1.1"
+    },
+    {
+      "name": "acme.dns.authenticator.create",
+      "milestone": "v1.1"
+    },
+    {
+      "name": "acme.dns.authenticator.update",
+      "milestone": "v1.1"
+    },
+    {
+      "name": "acme.dns.authenticator.delete",
+      "milestone": "v1.1"
+    },
+    {
+      "name": "keychaincredential.update",
+      "milestone": "v0.9"
+    },
+    {
+      "name": "auth.generate_token",
+      "milestone": "v1.2"
+    },
+    {
+      "name": "privilege.become_readonly",
+      "milestone": "v1.3",
+      "optional": true
+    },
+    {
+      "name": "app.upgrade_bulk",
+      "milestone": "v1.3",
+      "optional": true
+    },
+    {
+      "name": "smb.status",
+      "milestone": "v1.3",
+      "optional": true
+    },
+    {
+      "name": "container.query",
+      "milestone": "v1.3",
+      "optional": true
+    },
+    {
+      "name": "container.start",
+      "milestone": "v1.4",
+      "optional": true
+    },
+    {
+      "name": "container.stop",
+      "milestone": "v1.4",
+      "optional": true
+    },
+    {
+      "name": "container.update",
+      "milestone": "v1.4",
+      "optional": true
+    },
+    {
+      "name": "container.delete",
+      "milestone": "v1.4",
+      "optional": true
+    },
+    {
+      "name": "container.device.query",
+      "milestone": "v1.4",
+      "optional": true
+    },
+    {
+      "name": "container.pool_choices",
+      "milestone": "v1.4",
+      "optional": true
+    },
+    {
+      "name": "lxc.config",
+      "milestone": "v1.4",
+      "optional": true
+    },
+    {
+      "name": "lxc.update",
+      "milestone": "v1.4",
+      "optional": true
+    },
+    {
+      "name": "lxc.bridge_choices",
+      "milestone": "v1.4",
+      "optional": true
+    },
+    {
+      "name": "truesearch.status",
+      "milestone": "v1.4",
+      "optional": true
+    },
+    {
+      "name": "truesearch.query",
+      "milestone": "v1.4",
+      "optional": true
+    },
+    {
+      "name": "webshare.config",
+      "milestone": "v1.4",
+      "optional": true
+    },
+    {
+      "name": "webshare.update",
+      "milestone": "v1.4",
+      "optional": true
+    },
+    {
+      "name": "sharing.webshare.query",
+      "milestone": "v1.4",
+      "optional": true
+    },
+    {
+      "name": "sharing.webshare.create",
+      "milestone": "v1.4",
+      "optional": true
+    },
+    {
+      "name": "sharing.webshare.update",
+      "milestone": "v1.4",
+      "optional": true
+    },
+    {
+      "name": "sharing.webshare.delete",
+      "milestone": "v1.4",
+      "optional": true
+    },
+    {
+      "name": "s3.config",
+      "milestone": "v1.4",
+      "optional": true
+    },
+    {
+      "name": "s3.update",
+      "milestone": "v1.4",
+      "optional": true
+    },
+    {
+      "name": "s3.accesskey.query",
+      "milestone": "v1.4",
+      "optional": true
+    },
+    {
+      "name": "s3.accesskey.create",
+      "milestone": "v1.4",
+      "optional": true
+    },
+    {
+      "name": "s3.accesskey.delete",
+      "milestone": "v1.4",
+      "optional": true
+    },
+    {
+      "name": "sharing.s3.query",
+      "milestone": "v1.4",
+      "optional": true
+    },
+    {
+      "name": "sharing.s3.create",
+      "milestone": "v1.4",
+      "optional": true
+    },
+    {
+      "name": "sharing.s3.update",
+      "milestone": "v1.4",
+      "optional": true
+    },
+    {
+      "name": "sharing.s3.delete",
+      "milestone": "v1.4",
+      "optional": true
+    }
   ]
 }

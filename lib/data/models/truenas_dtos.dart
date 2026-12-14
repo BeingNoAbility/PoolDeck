@@ -1,4 +1,4 @@
-/// Strongly-typed DTOs mapping TrueNAS 25.04+ / 27.0+ JSON-RPC 2.0 payloads.
+/// Strongly-typed DTOs mapping TrueNAS 25.10+ / 27.0+ JSON-RPC 2.0 payloads.
 library;
 
 import 'package:pooldeck/data/adapters/truenas_api_dialect.dart';
@@ -1030,7 +1030,7 @@ class SnapshotTaskDto {
   }
 }
 
-/// TrueNAS 25.04+ Docker Apps engine configuration & live runtime status
+/// TrueNAS 25.10+ Docker Apps engine configuration & live runtime status
 /// combining `docker.status` and `docker.config`.
 class DockerStatusDto {
   const DockerStatusDto({
@@ -1068,7 +1068,7 @@ class DockerStatusDto {
   }
 }
 
-/// A Docker application managed by TrueNAS 25.04+ (`app.query`).
+/// A Docker application managed by TrueNAS 25.10+ (`app.query`).
 class InstalledAppDto {
   const InstalledAppDto({
     required this.id,

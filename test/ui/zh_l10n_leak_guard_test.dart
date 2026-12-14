@@ -83,19 +83,19 @@ void main() {
     expect(wrongPass, contains('账号或密码不正确'));
 
     final oldVersion = PoolDeckZhLocalizer.localizeConnectionError(
-      'TrueNasUnsupportedVersionException: TrueNAS version 24.10.2 is older than minimum supported 25.04',
+      'TrueNasUnsupportedVersionException: TrueNAS version 25.04.2 is older than minimum supported 25.10',
       isZh: true,
     );
     assertNoZhLeak(oldVersion, context: 'oldVersion');
-    expect(oldVersion, contains('24.10.2'));
-    expect(oldVersion, contains('25.04'));
+    expect(oldVersion, contains('25.04.2'));
+    expect(oldVersion, contains('25.10'));
 
     final oldEndpoint = PoolDeckZhLocalizer.localizeConnectionError(
       'WebSocket handshake to wss://nas/api/current failed with HTTP 404',
       isZh: true,
     );
     assertNoZhLeak(oldEndpoint, context: 'oldEndpoint');
-    expect(oldEndpoint, contains('25.04'));
+    expect(oldEndpoint, contains('25.10'));
   });
 
   test('All GuardrailReasonCode sealed subtypes localize exhaustively to ZH', () {

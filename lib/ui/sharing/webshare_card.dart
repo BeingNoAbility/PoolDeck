@@ -12,7 +12,7 @@ import 'package:provider/provider.dart';
 
 /// Capability-gated collapsible WebShare management card for TrueNAS 27.0+.
 ///
-/// Renders [SizedBox.shrink] on TrueNAS 25.04 / 25.10 (zero lock clutter).
+/// Renders [SizedBox.shrink] on TrueNAS 25.10 (zero lock clutter).
 class WebShareCard extends StatefulWidget {
   const WebShareCard({super.key});
 

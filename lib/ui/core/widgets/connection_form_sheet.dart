@@ -77,8 +77,8 @@ class ConnectionFormSheet extends StatelessWidget {
               : 'Connect to ${initialProfile!.name}')
           : (isZh ? '新建 TrueNAS 连接' : 'Add TrueNAS Server'),
       subtitle: isZh
-          ? '所有连接均在本地直连 TrueNAS 25.04+，凭据保存策略由你自主选择'
-          : 'Direct local connection to TrueNAS 25.04+ with explicit credential control',
+          ? '所有连接均在本地直连 TrueNAS 25.10+，凭据保存策略由你自主选择'
+          : 'Direct local connection to TrueNAS 25.10+ with explicit credential control',
       icon: Icons.dns_rounded,
       actions: [
         TextButton(

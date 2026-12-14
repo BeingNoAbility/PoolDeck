@@ -569,65 +569,109 @@ class _DesktopShellState extends State<DesktopShell> {
                           bottom: BorderSide(color: colors.cardBorder),
                         ),
                       ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              currentTitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleLarge?.copyWith(
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.2,
+                      child: LayoutBuilder(
+                        builder: (context, barConstraints) {
+                          // Prevent right-hand action buttons from crushing the
+                          // page title on 1024–1280px desktop viewports (especially
+                          // with longer English labels).
+                          final compactActions = barConstraints.maxWidth < 1120;
+                          final veryCompact = barConstraints.maxWidth < 880;
+                          return Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  currentTitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.titleLarge?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.2,
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          OutlinedButton.icon(
-                            key: const Key('desktop_command_palette_btn'),
-                            style: OutlinedButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 8,
-                              ),
-                            ),
-                            onPressed: _openCommandPalette,
-                            icon: const Icon(Icons.search_rounded, size: 16),
-                            label: Text(
-                              isZh ? '速查 Ctrl+K' : 'Search ⌘K',
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          const ReadOnlyModePill(),
-                          const SizedBox(width: 10),
-                          OutlinedButton.icon(
-                            onPressed: () =>
-                                context.read<DashboardViewModel>().openNativeWebUi(),
-                            icon: const Icon(
-                              Icons.open_in_new_rounded,
-                              size: 16,
-                            ),
-                            label: Text(l10n.dashboardOpenNativeUi),
-                          ),
-                          const SizedBox(width: 10),
-                          FilledButton.tonalIcon(
-                            onPressed: dashLoading
-                                ? null
-                                : () => context.read<DashboardViewModel>().refresh(),
-                            icon: dashLoading
-                                ? const SizedBox(
-                                    width: 14,
-                                    height: 14,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
+                              const SizedBox(width: 12),
+                              if (veryCompact)
+                                Tooltip(
+                                  message: isZh ? '速查 Ctrl+K' : 'Search ⌘K',
+                                  child: IconButton.outlined(
+                                    key: const Key('desktop_command_palette_btn'),
+                                    onPressed: _openCommandPalette,
+                                    icon: const Icon(Icons.search_rounded, size: 18),
+                                  ),
+                                )
+                              else
+                                OutlinedButton.icon(
+                                  key: const Key('desktop_command_palette_btn'),
+                                  style: OutlinedButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
                                     ),
-                                  )
-                                : const Icon(Icons.refresh_rounded, size: 18),
-                            label: Text(l10n.dashboardRefresh),
-                          ),
-                        ],
+                                  ),
+                                  onPressed: _openCommandPalette,
+                                  icon: const Icon(Icons.search_rounded, size: 16),
+                                  label: Text(
+                                    isZh ? '速查 Ctrl+K' : 'Search ⌘K',
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                ),
+                              const SizedBox(width: 10),
+                              const ReadOnlyModePill(),
+                              const SizedBox(width: 10),
+                              if (compactActions)
+                                Tooltip(
+                                  message: l10n.dashboardOpenNativeUi,
+                                  child: OutlinedButton.icon(
+                                    style: OutlinedButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 8,
+                                      ),
+                                    ),
+                                    onPressed: () => context
+                                        .read<DashboardViewModel>()
+                                        .openNativeWebUi(),
+                                    icon: const Icon(
+                                      Icons.open_in_new_rounded,
+                                      size: 16,
+                                    ),
+                                    label: Text(isZh ? '原版后台' : 'WebUI'),
+                                  ),
+                                )
+                              else
+                                OutlinedButton.icon(
+                                  onPressed: () => context
+                                      .read<DashboardViewModel>()
+                                      .openNativeWebUi(),
+                                  icon: const Icon(
+                                    Icons.open_in_new_rounded,
+                                    size: 16,
+                                  ),
+                                  label: Text(l10n.dashboardOpenNativeUi),
+                                ),
+                              const SizedBox(width: 10),
+                              FilledButton.tonalIcon(
+                                onPressed: dashLoading
+                                    ? null
+                                    : () => context
+                                        .read<DashboardViewModel>()
+                                        .refresh(),
+                                icon: dashLoading
+                                    ? const SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      )
+                                    : const Icon(Icons.refresh_rounded, size: 18),
+                                label: Text(l10n.dashboardRefresh),
+                              ),
+                            ],
+                          );
+                        },
                       ),
                     ),
                     const SessionConnectionStatusBanner(),

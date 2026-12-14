@@ -4673,6 +4673,28 @@
       "roles": [],
       "is_job": false
     },
+    "auth.login": {
+      "accepts": [
+        {
+          "type": "string",
+          "title": "Username"
+        },
+        {
+          "type": "string",
+          "title": "Password"
+        },
+        {
+          "type": [
+            "string",
+            "null"
+          ],
+          "title": "OTP Token",
+          "default": null
+        }
+      ],
+      "roles": [],
+      "is_job": false
+    },
     "auth.login_ex": {
       "accepts": [
         {
@@ -29646,6 +29668,88 @@
       ],
       "is_job": false
     },
+    "service.control": {
+      "accepts": [
+        {
+          "description": "The service operation to perform.",
+          "enum": [
+            "START",
+            "STOP",
+            "RESTART",
+            "RELOAD"
+          ],
+          "title": "verb",
+          "type": "string",
+          "_name_": "verb",
+          "_required_": true
+        },
+        {
+          "description": "Name of the service to control.",
+          "title": "service",
+          "type": "string",
+          "_name_": "service",
+          "_required_": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "Options for controlling the service operation behavior.",
+          "properties": {
+            "ha_propagate": {
+              "default": true,
+              "description": "Whether to propagate the service operation to the HA peer in a high-availability setup.",
+              "title": "ha_propagate",
+              "type": "boolean",
+              "_name_": "ha_propagate",
+              "_required_": false
+            },
+            "silent": {
+              "default": true,
+              "description": "Return `false` instead of an error if the operation fails.",
+              "title": "silent",
+              "type": "boolean",
+              "_name_": "silent",
+              "_required_": false
+            },
+            "timeout": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": 120,
+              "description": "Maximum time in seconds to wait for the service operation to complete. `null` for no timeout.",
+              "title": "timeout",
+              "_name_": "timeout",
+              "_required_": false
+            }
+          },
+          "title": "options",
+          "type": "object",
+          "_name_": "options",
+          "_required_": false,
+          "_attrs_order_": [
+            "ha_propagate",
+            "silent",
+            "timeout"
+          ]
+        }
+      ],
+      "roles": [
+        "SERVICE_WRITE",
+        "SHARING_ADMIN",
+        "SHARING_FTP_WRITE",
+        "SHARING_ISCSI_WRITE",
+        "SHARING_NFS_WRITE",
+        "SHARING_NVME_TARGET_WRITE",
+        "SHARING_S3_WRITE",
+        "SHARING_SMB_WRITE",
+        "SHARING_WRITE"
+      ],
+      "is_job": true
+    },
     "service.query": {
       "accepts": [
         {
@@ -38697,28 +38801,6 @@
         "VM_DEVICE_WRITE",
         "VM_WRITE"
       ],
-      "is_job": false
-    },
-    "auth.login": {
-      "accepts": [
-        {
-          "type": "string",
-          "title": "Username"
-        },
-        {
-          "type": "string",
-          "title": "Password"
-        },
-        {
-          "type": [
-            "string",
-            "null"
-          ],
-          "title": "OTP Token",
-          "default": null
-        }
-      ],
-      "roles": [],
       "is_job": false
     }
   }

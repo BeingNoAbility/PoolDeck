@@ -38,7 +38,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingWelcomeSubtitle =>
-      'Manage your official TrueNAS 25.04+ server in plain English — 100% local, zero OS changes, full official updates.';
+      'Manage your official TrueNAS 25.10+ server in plain English — 100% local, zero OS changes, full official updates.';
 
   @override
   String get onboardingScanLan => 'Scan Local Network';
@@ -345,7 +345,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsAboutBody =>
-      'Apache-2.0 open-source local-first client for TrueNAS 25.04+. Zero cloud lock-in.';
+      'Apache-2.0 open-source local-first client for TrueNAS 25.10+. Zero cloud lock-in.';
 
   @override
   String get alertDismiss => 'Dismiss';
@@ -360,7 +360,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String errorUnsupportedVersion(String version) {
-    return 'TrueNAS $version is older than 25.04. PoolDeck requires TrueNAS 25.04+ (JSON-RPC 2.0 WebSocket API).';
+    return 'TrueNAS $version is older than 25.10. PoolDeck requires TrueNAS 25.10+ (JSON-RPC 2.0 WebSocket API).';
   }
 
   @override

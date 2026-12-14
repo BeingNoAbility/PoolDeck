@@ -410,10 +410,18 @@ void main() {
         throwsA(isA<StateError>()),
       );
 
-      // Volatile fallback MUST hard-block encrypted backup creation
-      volatile = true;
+      // Volatile fallback MUST hard-block encrypted backup creation BEFORE calling masterKeyProvider
+      var keyProviderCalledWhileVolatile = false;
+      final guardedVault = LocalFileConfigVaultService(
+        rootDirectory: tempDir,
+        masterKeyProvider: () async {
+          keyProviderCalledWhileVolatile = true;
+          return List<int>.filled(32, 0x42);
+        },
+        isVolatileKeyProvider: () => true,
+      );
       await expectLater(
-        vault.saveOfficialBackupBytes(
+        guardedVault.saveOfficialBackupBytes(
           serverId: 'srv-1',
           hostname: 'nas.local',
           truenasVersion: 'TrueNAS-25.10.7',
@@ -424,6 +432,12 @@ void main() {
         ),
         throwsA(isA<StateError>()),
       );
+      expect(
+        keyProviderCalledWhileVolatile,
+        isFalse,
+        reason: 'Must reject volatile encryption before attempting to load master key.',
+      );
+      volatile = true;
 
       // Plain non-secret DB backup still succeeds even in volatile mode
       final plainRec = await vault.saveOfficialBackupBytes(
@@ -436,6 +450,36 @@ void main() {
         includesPoolKeys: false,
       );
       expect(plainRec.isEncrypted, isFalse);
+    });
+
+    test('TofuCertVerifier enforces port defaults, uppercase fingerprint normalization & empty pinned SecurityContext', () {
+      expect(
+        TofuCertVerifier.serverKeyFor(Uri.parse('wss://NAS.Local/api/current')),
+        'nas.local:443',
+      );
+      expect(
+        TofuCertVerifier.serverKeyFor(Uri.parse('https://nas.local/api/summary')),
+        'nas.local:443',
+      );
+      expect(
+        TofuCertVerifier.serverKeyFor(Uri.parse('ws://nas.local/api/current')),
+        'nas.local:80',
+      );
+      expect(
+        TofuCertVerifier.normalizeFingerprint('  aa:bb:cc:dd  '),
+        'AA:BB:CC:DD',
+      );
+      final verifierCode = File(
+        'lib/data/services/transport/tofu_cert_verifier.dart',
+      )
+          .readAsLinesSync()
+          .where((line) => !line.trimLeft().startsWith('//'))
+          .join('\n');
+      expect(
+        verifierCode,
+        contains('HttpClient(context: SecurityContext(withTrustedRoots: false))'),
+        reason: 'Pinned TOFU clients must disable OS root CAs so rogue CAs cannot bypass active pins.',
+      );
     });
 
     test('SMB UNC target validator blocks command & path injection payloads',

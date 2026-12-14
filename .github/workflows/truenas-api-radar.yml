@@ -1,0 +1,86 @@
+name: TrueNAS Upstream API Radar
+
+on:
+  schedule:
+    # Weekly every Monday at 03:00 UTC
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      include_prerelease:
+        description: 'Include RC/BETA TrueNAS branches in radar scan'
+        required: false
+        default: 'false'
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  api_drift_radar:
+    name: Check Latest TrueNAS Release Branches for Breaking API Drift
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - name: Scan latest TrueNAS 25.10 / 27.x / 28.x WebUI API directories
+        id: radar
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          EXTRA_FLAGS=""
+          if [ "${{ github.event.inputs.include_prerelease }}" = "true" ]; then
+            EXTRA_FLAGS="--include-prerelease"
+          fi
+          dart run tool/api_contract_test/diff_webui_api_directories.dart \
+            --auto-latest \
+            --fail-on-breaking \
+            ${EXTRA_FLAGS} \
+            --markdown-out radar_report.md \
+            --json-out radar_report.json
+          EXIT_CODE=$?
+          echo "exit_code=${EXIT_CODE}" >> "$GITHUB_OUTPUT"
+          if [ "${EXIT_CODE}" -ne 0 ] && [ "${EXIT_CODE}" -ne 2 ]; then
+            exit "${EXIT_CODE}"
+          fi
+      - name: Open or update deduplicated GitHub Issue on breaking drift
+        if: steps.radar.outputs.exit_code == '2'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const report = fs.readFileSync('radar_report.md', 'utf8');
+            const title = '[API Radar] TrueNAS Upstream Breaking API Drift Detected';
+            const body = [
+              'Automated weekly scan against upstream `truenas/webui` release branches detected breaking removals or signature changes affecting PoolDeck-tracked RPCs (`tool/api_contract_test/required_methods.json`).',
+              '',
+              report,
+              `Run URL: ${context.payload.repository.html_url}/actions/runs/${context.runId}`,
+            ].join('\n');
+
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              per_page: 50,
+            });
+            const existing = issues.find((i) => i.title === title);
+            if (existing) {
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: existing.number,
+                body,
+              });
+            } else {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body,
+              });
+            }

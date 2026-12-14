@@ -498,8 +498,10 @@ void main() {
   });
 
   group('5. RPC Transport Fast-Lane Keepalive & Ephemeral Upload Auth', () {
-    test('kReadOnlyAllowedMethods permits update.check_available', () {
-      expect(TrueNasRpcClient.kReadOnlyAllowedMethods, contains('update.check_available'));
+    test('kReadOnlyAllowedMethods permits update.available_versions (25.10+) and excludes removed 25.04 methods', () {
+      expect(TrueNasRpcClient.kReadOnlyAllowedMethods, contains('update.available_versions'));
+      expect(TrueNasRpcClient.kReadOnlyAllowedMethods, isNot(contains('update.check_available')));
+      expect(TrueNasRpcClient.kReadOnlyAllowedMethods, isNot(contains('auth.login')));
     });
 
     test('probeConnectionHealth bypasses saturated RPC queue without starving', () async {

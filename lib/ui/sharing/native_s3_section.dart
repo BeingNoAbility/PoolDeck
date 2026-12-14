@@ -15,7 +15,7 @@ import 'package:provider/provider.dart';
 /// (`sharing.s3.*`, `s3.accesskey.*`, `s3.config`) mounted inside
 /// [NfsAndBlockSharesView].
 ///
-/// Renders [SizedBox.shrink] on TrueNAS 25.04 / 25.10 (zero lock clutter).
+/// Renders [SizedBox.shrink] on TrueNAS 25.10 (zero lock clutter).
 class NativeS3Section extends StatefulWidget {
   const NativeS3Section({super.key});
 

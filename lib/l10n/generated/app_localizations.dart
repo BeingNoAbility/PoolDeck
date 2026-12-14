@@ -155,7 +155,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingWelcomeSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Manage your official TrueNAS 25.04+ server in plain English — 100% local, zero OS changes, full official updates.'**
+  /// **'Manage your official TrueNAS 25.10+ server in plain English — 100% local, zero OS changes, full official updates.'**
   String get onboardingWelcomeSubtitle;
 
   /// No description provided for @onboardingScanLan.
@@ -689,7 +689,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsAboutBody.
   ///
   /// In en, this message translates to:
-  /// **'Apache-2.0 open-source local-first client for TrueNAS 25.04+. Zero cloud lock-in.'**
+  /// **'Apache-2.0 open-source local-first client for TrueNAS 25.10+. Zero cloud lock-in.'**
   String get settingsAboutBody;
 
   /// No description provided for @alertDismiss.
@@ -713,7 +713,7 @@ abstract class AppLocalizations {
   /// No description provided for @errorUnsupportedVersion.
   ///
   /// In en, this message translates to:
-  /// **'TrueNAS {version} is older than 25.04. PoolDeck requires TrueNAS 25.04+ (JSON-RPC 2.0 WebSocket API).'**
+  /// **'TrueNAS {version} is older than 25.10. PoolDeck requires TrueNAS 25.10+ (JSON-RPC 2.0 WebSocket API).'**
   String errorUnsupportedVersion(String version);
 
   /// No description provided for @errorInvalidCredentials.

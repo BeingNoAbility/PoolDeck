@@ -4,12 +4,12 @@
 
 # PoolDeck
 
-**面向官方原版 TrueNAS 25.04+ / 26.x / 27.x / 28.x 的开源、纯本地、大白话全平台控制台**
+**面向官方原版 TrueNAS 25.10+ / 26.x / 27.x / 28.x 的开源、纯本地、大白话全平台控制台**
 
 [English](README.md) · **简体中文**
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-0284C7.svg)](LICENSE)
-[![TrueNAS 25.04+ / 25.10](https://img.shields.io/badge/TrueNAS-25.04%2B%20%2F%2026.x--28.x-0D9488.svg)](https://www.truenas.com/)
+[![TrueNAS 25.10+ / 27.x](https://img.shields.io/badge/TrueNAS-25.10%2B%20%2F%2026.x--28.x-0D9488.svg)](https://www.truenas.com/)
 [![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Android-1E293B.svg)](https://github.com/BeingNoAbility/PoolDeck/releases)
 [![CI](https://github.com/BeingNoAbility/PoolDeck/actions/workflows/ci.yml/badge.svg)](https://github.com/BeingNoAbility/PoolDeck/actions/workflows/ci.yml)
 [![赞助支持](https://img.shields.io/badge/%E8%B5%9E%E5%8A%A9%E6%94%AF%E6%8C%81-%E7%88%B1%E5%8F%91%E7%94%B5-946CE6.svg?logo=githubsponsors&logoColor=white)](https://afdian.com/a/BeingNoAbility)
@@ -122,7 +122,7 @@
 | **Android (ARM64)** | `pooldeck-*-android-arm64-v8a.apk` | 现代 64 位安卓设备首选（R8 混淆优化，约 24 MB） |
 | **Android (ARMv7)** | `pooldeck-*-android-armeabi-v7a.apk` | 较老的 32 位安卓设备兼容包（约 22 MB） |
 
-> **系统要求**：需配合 **TrueNAS 25.04+（Fangtooth / Goldeye）或 26.x / 27.x / 28.x** 使用（依赖官方 JSON-RPC 2.0 WebSocket `/api/current` 接口；不支持 TrueNAS 24.10 及更早版本）。
+> **系统要求**：需配合 **TrueNAS 25.10+（Goldeye）或 26.x / 27.x / 28.x** 使用（依赖官方标准 Pydantic JSON-RPC 2.0 WebSocket `/api/current` 接口；不支持 TrueNAS 25.04 及更早版本）。
 
 ---
 

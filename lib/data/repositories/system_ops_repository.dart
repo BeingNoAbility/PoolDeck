@@ -732,7 +732,7 @@ class SystemOpsRepository {
     required bool start,
     required bool isZh,
   }) {
-    final method = start ? 'service.start' : 'service.stop';
+    final verb = start ? 'START' : 'STOP';
     return ExecutionPlan(
       title: isZh
           ? '${start ? '启动' : '停止'}系统服务「${service.service}」'
@@ -749,8 +749,13 @@ class SystemOpsRepository {
           plainTitle: isZh
               ? (start ? '启动服务' : '停止服务')
               : (start ? 'Start daemon' : 'Stop daemon'),
-          rpcMethod: method,
-          rpcParamsPreview: [service.service],
+          rpcMethod: 'service.control',
+          rpcParamsPreview: [
+            verb,
+            service.service,
+            const {'silent': false},
+          ],
+          isJob: true,
           isDestructive: !start && (service.service == 'cifs' || service.service == 'ssh'),
         ),
       ],
@@ -761,9 +766,15 @@ class SystemOpsRepository {
     required String serviceName,
     required bool start,
   }) async {
-    final method = start ? 'service.start' : 'service.stop';
-    _requireWritable(method);
-    await rpcClient.call(method, [serviceName]);
+    _requireWritable('service.control');
+    await TrueNasJobRunner(rpcClient).awaitShortJob(
+      'service.control',
+      [
+        start ? 'START' : 'STOP',
+        serviceName,
+        const {'silent': false},
+      ],
+    );
   }
 
   ExecutionPlan planRestartService({
@@ -778,16 +789,28 @@ class SystemOpsRepository {
       steps: [
         ExecutionStep(
           plainTitle: isZh ? '重启系统服务' : 'Restart daemon',
-          rpcMethod: 'service.restart',
-          rpcParamsPreview: [service.service],
+          rpcMethod: 'service.control',
+          rpcParamsPreview: [
+            'RESTART',
+            service.service,
+            const {'silent': false},
+          ],
+          isJob: true,
         ),
       ],
     );
   }
 
   Future<void> executeRestartService(String serviceName) async {
-    _requireWritable('service.restart');
-    await rpcClient.call('service.restart', [serviceName]);
+    _requireWritable('service.control');
+    await TrueNasJobRunner(rpcClient).awaitShortJob(
+      'service.control',
+      [
+        'RESTART',
+        serviceName,
+        const {'silent': false},
+      ],
+    );
   }
 
   Future<void> executeSetServiceAutostart({
@@ -854,8 +877,13 @@ class SystemOpsRepository {
           ),
           ExecutionStep(
             plainTitle: isZh ? '立即启动 UPS 监控服务' : 'Start UPS monitoring service',
-            rpcMethod: 'service.start',
-            rpcParamsPreview: ['ups'],
+            rpcMethod: 'service.control',
+            rpcParamsPreview: const [
+              'START',
+              'ups',
+              {'silent': false},
+            ],
+            isJob: true,
           ),
         ],
       ],
@@ -875,7 +903,14 @@ class SystemOpsRepository {
         key,
         {'enable': true},
       ]);
-      await rpcClient.call('service.start', ['ups']);
+      await TrueNasJobRunner(rpcClient).awaitShortJob(
+        'service.control',
+        const [
+          'START',
+          'ups',
+          {'silent': false},
+        ],
+      );
     }
   }
 

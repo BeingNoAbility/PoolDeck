@@ -8,8 +8,7 @@ import 'package:pooldeck/domain/models/api_compatibility_models.dart';
 /// delta dialect encapsulating ONLY the ~2-5% of payloads, response fields,
 /// capability flags, and schema contracts that evolve across major releases:
 ///
-/// - [TrueNasDialectV2504]: TrueNAS 25.04 (Fangtooth) baseline
-/// - [TrueNasDialectV2510]: TrueNAS 25.10 (Goldeye) / 26.x delta
+/// - [TrueNasDialectV2510]: TrueNAS 25.10 (Goldeye) / 26.x baseline
 /// - [TrueNasDialectV270]:  TrueNAS 27.0.0+ delta (also fallback for future
 ///   27.x / 28.0+ builds, protected by live `core.get_methods` schema diffing)
 abstract class TrueNasApiDialect {
@@ -105,36 +104,8 @@ abstract class TrueNasApiDialect {
   }
 }
 
-/// TrueNAS 25.04 (Fangtooth) baseline dialect.
-class TrueNasDialectV2504 extends TrueNasApiDialect {
-  const TrueNasDialectV2504();
-
-  @override
-  String get id => 'v25_04';
-
-  @override
-  String get displayName => 'TrueNAS 25.04 JSON-RPC Dialect';
-
-  @override
-  ServerCapabilities buildCapabilities(
-    TrueNasVersion version, {
-    Set<String>? liveMethodNames,
-  }) {
-    final caps = ServerCapabilities(
-      version: version,
-      adapterName: displayName,
-      dialectId: id,
-      supportsDiskDetails: false,
-      supportsUpdateAvailableVersions: false,
-    );
-    return liveMethodNames == null
-        ? caps
-        : caps.refineWithLiveMethods(liveMethodNames);
-  }
-}
-
-/// TrueNAS 25.10 (Goldeye) & 26.x delta dialect.
-class TrueNasDialectV2510 extends TrueNasDialectV2504 {
+/// TrueNAS 25.10 (Goldeye) & 26.x baseline dialect.
+class TrueNasDialectV2510 extends TrueNasApiDialect {
   const TrueNasDialectV2510();
 
   @override
@@ -152,8 +123,6 @@ class TrueNasDialectV2510 extends TrueNasDialectV2504 {
       version: version,
       adapterName: displayName,
       dialectId: id,
-      supportsDiskDetails: true,
-      supportsUpdateAvailableVersions: true,
     );
     return liveMethodNames == null
         ? caps
@@ -489,8 +458,6 @@ class TrueNasDialectV270 extends TrueNasDialectV2510 {
       version: version,
       adapterName: displayName,
       dialectId: id,
-      supportsDiskDetails: true,
-      supportsUpdateAvailableVersions: true,
       supportsDatasetUserProperties: true,
       supportsSmbMinimumProtocol: true,
       supportsReplicationRunOptions: true,
@@ -558,7 +525,6 @@ class TrueNasDialectV270 extends TrueNasDialectV2510 {
 class TrueNasApiDialectFactory {
   const TrueNasApiDialectFactory._();
 
-  static const TrueNasDialectV2504 v2504 = TrueNasDialectV2504();
   static const TrueNasDialectV2510 v2510 = TrueNasDialectV2510();
   static const TrueNasDialectV270 v270 = TrueNasDialectV270();
 
@@ -566,10 +532,7 @@ class TrueNasApiDialectFactory {
     if (version.isAtLeast(27, 0)) {
       return v270;
     }
-    if (version.isAtLeast(25, 10)) {
-      return v2510;
-    }
-    return v2504;
+    return v2510;
   }
 
   static TrueNasApiDialect forVersionString(String? rawVersion) {

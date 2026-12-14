@@ -10,19 +10,18 @@ import '../../fakes/fake_truenas_server.dart';
 
 void main() {
   group('TrueNasVersion, TrueNasApiDialectFactory & TrueNasAdapterFactory', () {
-    test('routes 25.04 / 25.10 / 26.x / 27.0 / 28.0-BETA to versioned dialects and rejects 24.10',
+    test('routes 25.10 / 26.x / 27.0 / 28.0-BETA to versioned dialects and rejects 25.04 & 24.10',
         () {
       final rpc = TrueNasRpcClient();
       const factory = TrueNasAdapterFactory();
 
-      final v2504 = factory.forVersionString(
-        rpcClient: rpc,
-        rawVersion: 'TrueNAS-SCALE-25.04.2',
+      expect(
+        () => factory.forVersionString(
+          rpcClient: rpc,
+          rawVersion: 'TrueNAS-SCALE-25.04.2',
+        ),
+        throwsA(isA<TrueNasUnsupportedVersionException>()),
       );
-      expect(v2504.dialect, isA<TrueNasDialectV2504>());
-      expect(v2504.dialect.id, equals('v25_04'));
-      expect(v2504.capabilities.supportsDiskDetails, isFalse);
-      expect(v2504.capabilities.supportsBulkAppUpgrade, isFalse);
 
       final v2510 = factory.forVersionString(
         rpcClient: rpc,
@@ -32,7 +31,6 @@ void main() {
       expect(v2510.dialect, isA<TrueNasDialectV2510>());
       expect(v2510.dialect.id, equals('v25_10'));
       expect(v2510.capabilities.version.shortLabel, equals('25.10.1'));
-      expect(v2510.capabilities.supportsDiskDetails, isTrue);
       expect(v2510.capabilities.supportsSmbMinimumProtocol, isFalse);
       expect(v2510.capabilities.supportsBulkAppUpgrade, isFalse);
 
@@ -145,13 +143,17 @@ void main() {
     });
   });
 
-  test('TrueNasVersion comparison works properly (including 27.0 / 28.0 single-digit minors)', () {
+  test('TrueNasVersion comparison works properly (25.10+ minimum, including 27.0 / 28.0 single-digit minors)', () {
     expect(
-      TrueNasVersion.parse('25.04.0').isSupported,
+      TrueNasVersion.parse('25.10.0').isSupported,
       isTrue,
     );
     expect(
-      TrueNasVersion.parse('25.03.9').isSupported,
+      TrueNasVersion.parse('25.04.2').isSupported,
+      isFalse,
+    );
+    expect(
+      TrueNasVersion.parse('25.09.9').isSupported,
       isFalse,
     );
     final v27 = TrueNasVersion.parse('TrueNAS-27.0');

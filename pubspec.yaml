@@ -1,5 +1,5 @@
 name: pooldeck
-description: "Open-source, local-first, plain-language control deck for TrueNAS 25.04+"
+description: "Open-source, local-first, plain-language control deck for TrueNAS 25.10+"
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev

@@ -287,8 +287,8 @@ class DomainMessageLocalizer {
           'API key was rejected by TrueNAS. Verify the key is active and valid.',
         AuthFailureCode.unsupportedTrueNasVersion => version != null &&
                 version.isNotEmpty
-            ? 'TrueNAS $version is older than 25.04. PoolDeck requires TrueNAS 25.04+ (JSON-RPC 2.0 WebSocket API).'
-            : 'TrueNAS server version is older than 25.04 (or missing /api/current). Upgrade to TrueNAS 25.04+ to use PoolDeck.',
+            ? 'TrueNAS $version is older than 25.10. PoolDeck requires TrueNAS 25.10+ (JSON-RPC 2.0 WebSocket API).'
+            : 'TrueNAS server version is older than 25.10 (or missing /api/current). Upgrade to TrueNAS 25.10+ to use PoolDeck.',
         AuthFailureCode.permissionDenied =>
           'Permission denied by TrueNAS for this account.',
         AuthFailureCode.connectionRefused =>
@@ -312,8 +312,8 @@ class DomainMessageLocalizer {
         'API Key 认证被 TrueNAS 拒绝，请确认密钥未吊销且复制完整。',
       AuthFailureCode.unsupportedTrueNasVersion => version != null &&
               version.isNotEmpty
-          ? '检测到 TrueNAS 版本 $version 低于 25.04。PoolDeck 仅支持 TrueNAS 25.04+ 的 JSON-RPC 2.0 WebSocket 接口，建议先在原版后台升级系统。'
-          : '检测到当前 TrueNAS 版本过旧（未开放 /api/current 接口，可能为 24.10 及更早版本）。PoolDeck 需要 TrueNAS 25.04+，请先升级后连接。',
+          ? '检测到 TrueNAS 版本 $version 低于 25.10。PoolDeck 仅支持 TrueNAS 25.10+ 的标准 JSON-RPC 2.0 WebSocket 接口，建议先在原版后台升级系统。'
+          : '检测到当前 TrueNAS 版本过旧（低于 25.10 或未开放 /api/current 接口）。PoolDeck 需要 TrueNAS 25.10+，请先升级后连接。',
       AuthFailureCode.permissionDenied => '当前账号权限不足，操作被 TrueNAS 拒绝。',
       AuthFailureCode.connectionRefused =>
         '无法连接到 TrueNAS（端口拒绝连接），请确认 IP、端口及是否开启 HTTPS。',

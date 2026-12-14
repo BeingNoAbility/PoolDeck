@@ -241,7 +241,7 @@ String computePoolDeckContractFingerprint([
 }
 
 /// Core built-in expected contract registry covering PoolDeck's key read & write
-/// domains across TrueNAS 25.04 / 25.10 / 27.x / 28.x.
+/// domains across TrueNAS 25.10 / 26.x / 27.x / 28.x.
 const List<ExpectedRpcContract> kPoolDeckExpectedContracts = [
   // Storage & Pools
   ExpectedRpcContract(
@@ -1354,18 +1354,10 @@ const List<ExpectedRpcContract> kPoolDeckExpectedContracts = [
     nativeWebUiPath: '/data-protection',
   ),
   ExpectedRpcContract(
-    method: 'service.restart',
+    method: 'service.control',
     domain: 'services',
     isWrite: true,
-    payloadArgIndex: 1,
-    sentPayloadKeys: {'silent': 'boolean'},
-    nativeWebUiPath: '/services',
-  ),
-  ExpectedRpcContract(
-    method: 'service.start',
-    domain: 'services',
-    isWrite: true,
-    payloadArgIndex: 1,
+    payloadArgIndex: 2,
     sentPayloadKeys: {'silent': 'boolean'},
     nativeWebUiPath: '/services',
   ),

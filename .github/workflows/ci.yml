@@ -29,6 +29,8 @@ jobs:
         run: dart run tool/api_contract_test/check_contracts.dart --fixture test/fixtures/truenas_27_0_0_contracts_schema.json
       - name: Verify KVM Lab controller Python syntax
         run: python3 -m py_compile tool/vm_lab/labctl.py
+      - name: Sandboxed security & domain mutation testing gate (100% kill rate)
+        run: dart run tool/mutation_test/run_mutations.dart --jobs 2
 
   build_linux:
     name: Build Linux Desktop (Release)

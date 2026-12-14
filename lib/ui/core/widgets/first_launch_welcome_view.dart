@@ -275,8 +275,8 @@ class TrueNasInstallGuideSheet extends StatelessWidget {
         children: [
           Text(
             isZh
-                ? 'PoolDeck 是手机与电脑端的 TrueNAS 控制客户端，需要先在你的 NAS 或闲置旧电脑上安装免费开源的 TrueNAS（支持 25.04 / 25.10 / 27.0+）：'
-                : 'PoolDeck connects to your own TrueNAS server (25.04 / 25.10 / 27.0+). Here is how to get started:',
+                ? 'PoolDeck 是手机与电脑端的 TrueNAS 控制客户端，需要先在你的 NAS 或闲置旧电脑上安装免费开源的 TrueNAS（支持 25.10 / 26.x / 27.0+）：'
+                : 'PoolDeck connects to your own TrueNAS server (25.10 / 26.x / 27.0+). Here is how to get started:',
             style: theme.textTheme.bodySmall,
           ),
           const SizedBox(height: 12),

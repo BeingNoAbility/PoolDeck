@@ -148,7 +148,7 @@ class AlertServiceDto {
         ? Map<String, dynamic>.from(json['attributes'] as Map)
         : const <String, dynamic>{};
     // TrueNAS 25.10 places the discriminated-union channel type inside
-    // `attributes['type']`; older fixtures / 25.04 may also emit top-level `type`.
+    // `attributes['type']`; legacy fixtures may also emit top-level `type`.
     final resolvedType = attrsMap['type']?.toString().trim().isNotEmpty == true
         ? attrsMap['type'].toString().trim()
         : (json['type']?.toString().trim().isNotEmpty == true

@@ -14,12 +14,12 @@ class TrueNasVersion implements Comparable<TrueNasVersion> {
   final int patch;
   final String raw;
 
-  /// PoolDeck's minimum baseline: TrueNAS 25.04 (Fangtooth, JSON-RPC 2.0 WSS).
+  /// PoolDeck's minimum baseline: TrueNAS 25.10 (Goldeye, Pydantic JSON-RPC 2.0 WSS).
   static const TrueNasVersion minimumSupported = TrueNasVersion(
     major: 25,
-    minor: 4,
+    minor: 10,
     patch: 0,
-    raw: '25.04.0',
+    raw: '25.10.0',
   );
 
   bool get isSupported => compareTo(minimumSupported) >= 0;
@@ -32,7 +32,7 @@ class TrueNasVersion implements Comparable<TrueNasVersion> {
 
   static final RegExp _versionPattern = RegExp(r'(\d{2})\.(\d{1,2})(?:\.(\d+))?');
 
-  /// Parses strings such as `TrueNAS-SCALE-25.10.1`, `TrueNAS-25.04.0`, `26.04.2`,
+  /// Parses strings such as `TrueNAS-SCALE-25.10.8`, `TrueNAS-26.04.0`,
   /// or TrueNAS 27+/28+ single-digit minor strings like `TrueNAS-27.0` / `TrueNAS-28.0-BETA`.
   factory TrueNasVersion.parse(String raw) {
     final match = _versionPattern.firstMatch(raw);
@@ -78,8 +78,8 @@ class TrueNasVersion implements Comparable<TrueNasVersion> {
 /// optionally refined by live `core.get_methods` inspection.
 ///
 /// Architectural contract:
-/// - Older TrueNAS releases (e.g. 25.04 / 25.10) cleanly HIDE UI surfaces whose
-///   capability flag is `false` instead of displaying lock warnings.
+/// - TrueNAS 25.10 releases cleanly HIDE 27.0+ UI surfaces whose capability
+///   flag is `false` instead of displaying lock warnings.
 /// - Unknown future releases (e.g. 28.0-BETA) fall back to the newest dialect
 ///   and rely on `ApiCompatibilityDiffUseCase` as the live schema safety net.
 class ServerCapabilities {
@@ -93,8 +93,6 @@ class ServerCapabilities {
     this.supportsCustomComposeString = true,
     this.supportsDiskTemperatures = true,
     this.supportsOfficialUpdateCheck = true,
-    this.supportsDiskDetails = true,
-    this.supportsUpdateAvailableVersions = true,
     this.supportsDatasetUserProperties = false,
     this.supportsSmbMinimumProtocol = false,
     this.supportsReplicationRunOptions = false,
@@ -117,12 +115,6 @@ class ServerCapabilities {
   final bool supportsCustomComposeString;
   final bool supportsDiskTemperatures;
   final bool supportsOfficialUpdateCheck;
-
-  /// TrueNAS 25.10+ (`disk.details` replaces legacy `disk.get_unused`).
-  final bool supportsDiskDetails;
-
-  /// TrueNAS 25.10+ (`update.available_versions` replaces `update.check_available`).
-  final bool supportsUpdateAvailableVersions;
 
   /// TrueNAS 27.0+ (dataset `comments` & custom ZFS props moved under `user_properties`).
   final bool supportsDatasetUserProperties;
@@ -173,10 +165,6 @@ class ServerCapabilities {
       supportsDiskTemperatures: supportsDiskTemperatures &&
           liveMethods.contains('disk.temperatures'),
       supportsOfficialUpdateCheck: supportsOfficialUpdateCheck,
-      supportsDiskDetails:
-          supportsDiskDetails && liveMethods.contains('disk.details'),
-      supportsUpdateAvailableVersions: supportsUpdateAvailableVersions &&
-          liveMethods.contains('update.available_versions'),
       supportsDatasetUserProperties: supportsDatasetUserProperties,
       supportsSmbMinimumProtocol: supportsSmbMinimumProtocol,
       supportsReplicationRunOptions: supportsReplicationRunOptions,

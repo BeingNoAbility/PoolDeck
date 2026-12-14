@@ -242,7 +242,7 @@ class ConnectionViewModel extends ChangeNotifier {
     }
   }
 
-  /// Connects to a real TrueNAS 25.04+ server via password (with optional 2FA
+  /// Connects to a real TrueNAS 25.10+ server via password (with optional 2FA
   /// OTP token) or API key, honoring the user's explicit [credentialMode].
   Future<bool> connectServer({
     required NasServerProfile profile,

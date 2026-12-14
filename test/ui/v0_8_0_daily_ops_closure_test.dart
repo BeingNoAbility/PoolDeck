@@ -422,7 +422,7 @@ void main() {
           'disk.update',
           'pool.dataset.update',
           'pool.dataset.unlock',
-          'service.start',
+          'service.control',
           'ups.update',
           'ssh.update',
           'auth.twofactor.update',

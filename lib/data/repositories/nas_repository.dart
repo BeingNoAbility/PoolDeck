@@ -114,7 +114,7 @@ class NasRepository {
   }
 
   /// Connects to [profile] with TOFU certificate verification, negotiates the
-  /// TrueNAS 25.04+/26.x adapter, and authenticates using either:
+  /// TrueNAS 25.10+/26.x adapter, and authenticates using either:
   /// - a newly provided [apiKey]
   /// - [username]/[password] with explicit [credentialMode] (decoupled from
   ///   [readOnlyMode] so users choose freely between device API key issuance,
@@ -952,7 +952,7 @@ class NasRepository {
 
     yield const TrueNasJobProgress(
       jobId: 4,
-      method: 'service.start',
+      method: 'service.control',
       state: 'RUNNING',
       percent: 85,
       description: 'Ensuring Windows/Mac file sharing service is running...',

@@ -38,7 +38,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get onboardingWelcomeSubtitle =>
-      '用大白话轻松驾驭官方原版 TrueNAS 25.04+ —— 100% 纯本地运行、零系统篡改、随时直吃官方更新。';
+      '用大白话轻松驾驭官方原版 TrueNAS 25.10+ —— 100% 纯本地运行、零系统篡改、随时直吃官方更新。';
 
   @override
   String get onboardingScanLan => '扫描局域网 NAS';
@@ -326,7 +326,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsAboutBody =>
-      '基于 Apache-2.0 协议的 TrueNAS 25.04+ 纯本地开源客户端。零云端绑架。';
+      '基于 Apache-2.0 协议的 TrueNAS 25.10+ 纯本地开源客户端。零云端绑架。';
 
   @override
   String get alertDismiss => '忽略';
@@ -341,7 +341,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String errorUnsupportedVersion(String version) {
-    return '检测到 TrueNAS 版本 $version 低于 25.04。PoolDeck 仅支持 TrueNAS 25.04+ 的 JSON-RPC 2.0 WebSocket 接口。';
+    return '检测到 TrueNAS 版本 $version 低于 25.10。PoolDeck 仅支持 TrueNAS 25.10+ 的标准 JSON-RPC 2.0 WebSocket 接口。';
   }
 
   @override

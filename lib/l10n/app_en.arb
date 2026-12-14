@@ -9,7 +9,7 @@
   "navStorage": "Storage",
   "navSettings": "Preferences",
   "onboardingWelcomeTitle": "Meet PoolDeck",
-  "onboardingWelcomeSubtitle": "Manage your official TrueNAS 25.04+ server in plain English — 100% local, zero OS changes, full official updates.",
+  "onboardingWelcomeSubtitle": "Manage your official TrueNAS 25.10+ server in plain English — 100% local, zero OS changes, full official updates.",
   "onboardingScanLan": "Scan Local Network",
   "onboardingScanning": "Scanning your local network for TrueNAS...",
   "onboardingNoDevicesFound": "No TrueNAS discovered automatically. You can enter its IP or hostname directly.",
@@ -137,7 +137,7 @@
   "settingsBiometricLock": "Biometric App Lock",
   "settingsSavedServers": "Saved NAS Profiles",
   "settingsAbout": "About PoolDeck",
-  "settingsAboutBody": "Apache-2.0 open-source local-first client for TrueNAS 25.04+. Zero cloud lock-in.",
+  "settingsAboutBody": "Apache-2.0 open-source local-first client for TrueNAS 25.10+. Zero cloud lock-in.",
   "alertDismiss": "Dismiss",
   "actionOpenNative": "Open in Native WebUI",
   "errorConnectionFailed": "Could not reach TrueNAS: {details}",
@@ -146,7 +146,7 @@
       "details": { "type": "String" }
     }
   },
-  "errorUnsupportedVersion": "TrueNAS {version} is older than 25.04. PoolDeck requires TrueNAS 25.04+ (JSON-RPC 2.0 WebSocket API).",
+  "errorUnsupportedVersion": "TrueNAS {version} is older than 25.10. PoolDeck requires TrueNAS 25.10+ (JSON-RPC 2.0 WebSocket API).",
   "@errorUnsupportedVersion": {
     "placeholders": {
       "version": { "type": "String" }

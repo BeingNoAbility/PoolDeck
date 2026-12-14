@@ -208,6 +208,28 @@ void main() {
       expect(res.hasSmartAlert, isTrue);
       expect(res.hasScrutinyTelemetry, isTrue);
     });
+
+    test('escalates to critical from Scrutiny summary isSmartFailed alone (before lazy detail fetch)', () {
+      const smartFailedOnlySummary = ScrutinyDeviceSummaryDto(
+        detailKey: 'k2',
+        wwn: '0x2',
+        deviceName: 'sde',
+        serialNumber: 'WD-WMC123404',
+        modelName: 'WDC',
+        firmware: '81.0',
+        protocol: 'ATA',
+        deviceStatusBitmask: 1, // bit 0 = SMART failed
+        powerOnHours: 14000,
+      );
+      final res = evaluator.evaluate(
+        deviceName: 'sde',
+        disk: healthyDisk,
+        scrutinySummary: smartFailedOnlySummary,
+        scrutinyDetails: null,
+      );
+      expect(res.tier, DiskNativeHealthTier.critical);
+      expect(res.hasSmartAlert, isTrue);
+    });
   });
 
   group('4. TrueNAS 27.0 LXC, TrueSearch, WebShare & Native S3 DTOs', () {

@@ -5,11 +5,12 @@ import 'package:pooldeck/data/adapters/truenas_adapter.dart';
 import 'package:pooldeck/data/adapters/truenas_api_dialect.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
+import 'package:pooldeck/data/services/transport/truenas_job_runner.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
 import 'package:pooldeck/domain/models/domain_messages.dart';
 
-/// Unified dialect-driven JSON-RPC 2.0 adapter for TrueNAS 25.04 / 25.10 / 27.0+.
+/// Unified dialect-driven JSON-RPC 2.0 adapter for TrueNAS 25.10+ / 26.x / 27.0+.
 class TrueNasAdapterV25 implements TrueNasAdapter {
   TrueNasAdapterV25({
     required this.rpcClient,
@@ -31,9 +32,6 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
             supportsCustomComposeString: built.supportsCustomComposeString,
             supportsDiskTemperatures: built.supportsDiskTemperatures,
             supportsOfficialUpdateCheck: built.supportsOfficialUpdateCheck,
-            supportsDiskDetails: built.supportsDiskDetails,
-            supportsUpdateAvailableVersions:
-                built.supportsUpdateAvailableVersions,
             supportsDatasetUserProperties: built.supportsDatasetUserProperties,
             supportsSmbMinimumProtocol: built.supportsSmbMinimumProtocol,
             supportsReplicationRunOptions: built.supportsReplicationRunOptions,
@@ -104,7 +102,7 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
   }) async {
     _lastReconnectToken = null;
     bool ok = false;
-    // Unified 25.04+/27.0+ API key login:
+    // Unified 25.10+/27.0+ API key login:
     // - If an explicit username was supplied, try `auth.login_ex(API_KEY_PLAIN)`
     //   first (required on TrueNAS 26.x+ and needed for 27.0+ `reconnect_token`).
     // - If `login_ex` returns false or errors, fall back cleanly without
@@ -224,10 +222,6 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
       rethrow;
     } on TrueNasAuthException {
       rethrow;
-    } on TrueNasRpcException {
-      final legacyResult =
-          await rpcClient.call('auth.login', [username, password]);
-      ok = legacyResult == true;
     }
 
     if (!ok) {
@@ -377,23 +371,11 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
 
   @override
   Future<UpdateAvailabilityDto?> checkOfficialUpdate() async {
-    // TrueNAS 25.10+ uses `update.available_versions`
+    // TrueNAS 25.10+ exposes `update.available_versions` as the canonical endpoint.
     try {
       final raw = await rpcClient.call('update.available_versions');
       if (raw is List) {
         return UpdateAvailabilityDto.fromAvailableVersions(raw);
-      }
-    } on TrueNasRpcException catch (e) {
-      // Fall back to 25.04 `update.check_available` only if method doesn't exist
-      if (e.error.code != -32601) return null;
-    } catch (_) {
-      return null;
-    }
-
-    try {
-      final raw = await rpcClient.call('update.check_available');
-      if (raw is Map) {
-        return UpdateAvailabilityDto.fromJson(Map<String, dynamic>.from(raw));
       }
       return null;
     } catch (_) {
@@ -429,7 +411,7 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
             .toList()
         : <DiskDto>[];
 
-    // Parallelize `disk.details` (present in all TrueNAS 25.04+) and
+    // Parallelize `disk.details` (present in all TrueNAS 25.10+) and
     // `disk.temperatures` so disk inventory resolves in 1 round-trip after
     // `disk.query` instead of 2 sequential ones.
     Future<
@@ -854,7 +836,14 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
       {'enable': true},
     ]);
     try {
-      await rpcClient.call('service.start', ['cifs']);
+      await TrueNasJobRunner(rpcClient).awaitShortJob(
+        'service.control',
+        const [
+          'START',
+          'cifs',
+          {'silent': false},
+        ],
+      );
     } catch (_) {
       // Service may already be running; safe to ignore start idempotency error.
     }
@@ -1136,7 +1125,7 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
     return parseAppContainerIds(raw);
   }
 
-  /// Parses TrueNAS `app.container_ids` across 25.04/25.10 wire shapes:
+  /// Parses TrueNAS `app.container_ids` across 25.10/27.0 wire shapes:
   /// TrueNAS 25.10 returns a JSON Map keyed by container ID (`{"<id>": {"id": ..., "service_name": ..., "state": ...}}`),
   /// while older builds/mocks may return a List of IDs or Maps.
   static List<String> parseAppContainerIds(dynamic raw) {

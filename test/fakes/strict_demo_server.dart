@@ -57,6 +57,7 @@ StrictTrueNasSchemaValidator createOfficialSchemaValidator({
   Map<String, dynamic> simulatedMethodSchemaOverrides = const {},
   Set<String> simulatedRemovedMethods = const {},
   bool throwOnViolation = false,
+  DemoScalePreset scalePreset = DemoScalePreset.standard,
 }) {
   final validator = createOfficialSchemaValidator(
     versionString: versionString,
@@ -77,6 +78,7 @@ StrictTrueNasSchemaValidator createOfficialSchemaValidator({
     simulatedMethodSchemaOverrides: simulatedMethodSchemaOverrides,
     simulatedRemovedMethods: simulatedRemovedMethods,
     strictSchemaValidator: validator,
+    scalePreset: scalePreset,
   );
   return (server: server, validator: validator);
 }

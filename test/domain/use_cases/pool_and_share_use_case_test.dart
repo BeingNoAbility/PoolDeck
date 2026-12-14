@@ -169,7 +169,7 @@ void main() {
           'pool.dataset.create',
           'filesystem.setacl',
           'sharing.smb.create',
-          'service.start',
+          'service.control',
           'pool.snapshottask.create',
         ]),
       );

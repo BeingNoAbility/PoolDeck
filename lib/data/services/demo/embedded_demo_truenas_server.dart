@@ -77,8 +77,18 @@ class _InMemoryDemoPeer implements _DemoPeerChannel {
   }
 }
 
+/// Optional data-scale preset for [EmbeddedDemoTrueNasServer].
+///
+/// Production in-app Demo mode always uses [standard]; tests can select
+/// [heavyPowerUser] to stress-test 24 disks, 100 datasets, 500 snapshots,
+/// 60 SMB/NFS shares, 40 Docker apps, 10 VMs, and 8 LXC containers.
+enum DemoScalePreset {
+  standard,
+  heavyPowerUser,
+}
+
 /// Real in-process JSON-RPC 2.0 WebSocket server emulating TrueNAS 25.10
-/// (Goldeye) or 26.04 with full M1 + M2 stateful persistence in memory.
+/// (Goldeye) or 27.0+ with full stateful persistence in memory.
 ///
 /// Used both for PoolDeck's zero-risk "Try Built-in Demo NAS" experience and
 /// for deterministic automated integration tests (including optional self-signed
@@ -99,6 +109,7 @@ class EmbeddedDemoTrueNasServer {
     this.simulatedMethodSchemaOverrides = const {},
     this.simulatedRemovedMethods = const {},
     this.strictSchemaValidator,
+    this.scalePreset = DemoScalePreset.standard,
   }) {
     _apiKeys.addAll(validApiKeys);
     _resetFixtures();
@@ -122,6 +133,7 @@ class EmbeddedDemoTrueNasServer {
   /// eliminate "mock mirrors bug" false greens. Left `null` in production
   /// in-app Demo mode so schema JSON fixtures add zero bytes to app bundles.
   final StrictTrueNasSchemaValidator? strictSchemaValidator;
+  final DemoScalePreset scalePreset;
 
   final Set<String> _apiKeys = {};
   final Set<String> _ephemeralAuthTokens = {};
@@ -1433,8 +1445,8 @@ class EmbeddedDemoTrueNasServer {
           'can_activate': true,
         },
         {
-          'id': '25.04.2',
-          'realname': '25.04.2',
+          'id': '25.10.6',
+          'realname': '25.10.6',
           'active': false,
           'activated': false,
           'keep': false,
@@ -1651,6 +1663,208 @@ class EmbeddedDemoTrueNasServer {
           'status': 'ENABLED',
         },
       ]);
+    if (scalePreset == DemoScalePreset.heavyPowerUser) {
+      _seedHeavyPowerUserTopology();
+    }
+  }
+
+  /// Appends a realistic heavy homelab / enterprise topology on top of the
+  /// baseline demo fixtures: 24 disks, 100 datasets, 500 snapshots, 60 shares
+  /// (45 SMB + 15 NFS), 40 Docker apps, 10 VMs, and 8 LXC containers.
+  void _seedHeavyPowerUserTopology() {
+    // 1. Expand disks to 24 physical bays (adding 16 drives: sdg..sdv)
+    for (var i = 0; i < 16; i++) {
+      final dev = 'sd${String.fromCharCode(0x67 + i)}'; // sdg..sdv
+      final isNvme = i >= 12;
+      final name = isNvme ? 'nvme${i - 10}n1' : dev;
+      _disks.add({
+        'identifier': '{serial_lunid}SCALE-DRV-${i + 9}',
+        'name': name,
+        'devname': name,
+        'serial': 'SCALE-DRV-${(i + 9).toString().padLeft(3, '0')}',
+        'model': isNvme ? 'Samsung PM9A3 3.84TB' : 'Seagate Exos X20 20TB',
+        'size': isNvme ? 3840755982336 : 20000588955648,
+        'type': isNvme ? 'SSD' : 'HDD',
+        'pool': i < 8 ? 'tank' : (i < 12 ? 'pro-vault' : null),
+        'hddstandby': 'ALWAYS ON',
+        'advpowermgmt': 'DISABLED',
+      });
+    }
+
+    // 2. Expand filesystem datasets to >=100 (105 total incl. root & ZVOL)
+    var dsIdx = 1;
+    while (_datasets.length < 105) {
+      final pool = dsIdx % 3 == 0 ? 'pro-vault' : 'tank';
+      final id = '$pool/scale-ds-${dsIdx.toString().padLeft(3, '0')}';
+      final mount = '/mnt/$id';
+      final managed = dsIdx % 2 == 0;
+      _datasets.add({
+        'id': id,
+        'name': id,
+        'pool': pool,
+        'type': 'FILESYSTEM',
+        'mountpoint': mount,
+        'used': {'parsed': 1024 * 1024 * 1024 * (dsIdx % 20 + 1)},
+        'available': {'parsed': 4000000000000},
+        'comments': {'value': managed ? '[PoolDeck] Scale Space #$dsIdx' : 'Scale Dataset #$dsIdx'},
+        if (isV27OrNewer)
+          'user_properties': {
+            'comments': {'value': managed ? '[PoolDeck] Scale Space #$dsIdx' : 'Scale Dataset #$dsIdx'},
+          },
+        'acltype': {'value': 'NFSV4'},
+        'aclmode': {'value': 'RESTRICTED'},
+        'encrypted': false,
+        'locked': false,
+        'compression': {'value': 'LZ4'},
+        'recordsize': {'value': '128K'},
+      });
+      _acls[mount] = {
+        'path': mount,
+        'acltype': 'NFS4',
+        'trivial': true,
+        'acl': const [],
+      };
+      dsIdx++;
+    }
+
+    // 3. Expand SMB + NFS shares to 60 total (45 SMB + 15 NFS)
+    var smbId = 100;
+    while (_smbShares.length < 45) {
+      final ds = _datasets[smbId % _datasets.length];
+      final name = 'ScaleShare_${smbId - 99}';
+      _smbShares.add({
+        'id': smbId,
+        'name': name,
+        'path': ds['mountpoint'],
+        'comment': '[PoolDeck] Scale SMB $name',
+        'enabled': true,
+        'purpose': 'DEFAULT_SHARE',
+        'browsable': true,
+        'readonly': false,
+        'access_based_share_enumeration': true,
+      });
+      smbId++;
+    }
+    var nfsId = 100;
+    while (_nfsShares.length < 15) {
+      final ds = _datasets[(nfsId + 10) % _datasets.length];
+      _nfsShares.add({
+        'id': nfsId,
+        'path': ds['mountpoint'],
+        'comment': 'Scale NFS #$nfsId',
+        'enabled': true,
+        'ro': nfsId % 3 == 0,
+        'networks': const ['10.0.0.0/24'],
+        'hosts': const <String>[],
+      });
+      nfsId++;
+    }
+
+    // 4. Expand snapshots to 500 total
+    final baseEpochMs = DateTime(2026, 12, 1).millisecondsSinceEpoch;
+    var snapIdx = 1;
+    while (_snapshots.length < 500) {
+      final ds = _datasets[snapIdx % 10]['id'] as String;
+      final snapName = 'auto-scale-${snapIdx.toString().padLeft(4, '0')}';
+      _snapshots.add({
+        'id': '$ds@$snapName',
+        'name': '$ds@$snapName',
+        'dataset': ds,
+        'snapshot_name': snapName,
+        'properties': {
+          'used': {'parsed': 1024 * 1024 * (snapIdx % 50 + 1)},
+          'referenced': {'parsed': 500 * 1024 * 1024},
+          'creation': {'parsed': {r'$date': baseEpochMs - snapIdx * 3600000}},
+        },
+      });
+      snapIdx++;
+    }
+
+    // 5. Expand installed Docker apps to 40 total
+    var appIdx = 1;
+    while (_apps.length < 40) {
+      final name = 'scale-app-${appIdx.toString().padLeft(2, '0')}';
+      final running = appIdx % 4 != 0;
+      _apps.add({
+        'id': name,
+        'name': name,
+        'state': running ? 'RUNNING' : 'STOPPED',
+        'version': '1.${appIdx % 9}.0',
+        'human_version': '1.${appIdx % 9}.0',
+        'upgrade_available': appIdx % 5 == 0,
+        'custom_app': appIdx % 3 == 0,
+        'active_workloads': {
+          'containers': running ? 1 : 0,
+          'used_ports': [
+            {
+              'container_port': 8080,
+              'protocol': 'tcp',
+              'host_ports': [
+                {'host_port': 31000 + appIdx, 'host_ip': '0.0.0.0'},
+              ],
+            },
+          ],
+        },
+        'metadata': {
+          'title': 'Scale Service $appIdx',
+          'train': 'community',
+          'app_version': '1.${appIdx % 9}.0',
+        },
+        'portals': {'Web UI': 'http://127.0.0.1:${31000 + appIdx}'},
+      });
+      appIdx++;
+    }
+
+    // 6. Expand VMs to 10 total
+    var vmId = 100;
+    while (_vms.length < 10) {
+      final running = vmId % 2 == 0;
+      _vms.add({
+        'id': vmId,
+        'name': 'scale-vm-${vmId - 99}',
+        'description': 'Power-user stress VM #$vmId',
+        'vcpus': 2,
+        'cores': 2,
+        'threads': 1,
+        'memory': 2048,
+        'bootloader': 'UEFI',
+        'autostart': running,
+        'status': {
+          'state': running ? 'RUNNING' : 'STOPPED',
+          'pid': running ? 20000 + vmId : null,
+          'domain_state': running ? 'RUNNING' : null,
+        },
+        'devices': const <Map<String, dynamic>>[],
+      });
+      vmId++;
+    }
+
+    // 7. Expand LXC containers to 8 total
+    var lxcId = 10;
+    while (_lxcContainers.length < 8) {
+      final running = lxcId % 2 == 0;
+      _lxcContainers.add({
+        'id': lxcId,
+        'uuid': '6a1c8e20-2222-4000-8000-${lxcId.toString().padLeft(12, '0')}',
+        'name': 'scale-lxc-$lxcId',
+        'description': 'Scale LXC Container #$lxcId',
+        'cpuset': '0-1',
+        'memory': 1024,
+        'autostart': running,
+        'time': 'UTC',
+        'shutdown_timeout': 60,
+        'dataset': 'tank/ix-containers/scale-lxc-$lxcId',
+        'init': '/sbin/init',
+        'default_network': 'br0',
+        'devices': const <Map<String, dynamic>>[],
+        'status': {
+          'state': running ? 'RUNNING' : 'STOPPED',
+          'pid': running ? 30000 + lxcId : null,
+          'domain_state': running ? 'RUNNING' : null,
+        },
+      });
+      lxcId++;
+    }
   }
 
   static List<Map<String, dynamic>> _cloneListOfMaps(
@@ -2086,7 +2300,6 @@ class EmbeddedDemoTrueNasServer {
       'auth.login_with_api_key',
       'auth.login_ex',
       'auth.login_ex_continue',
-      'auth.login',
     };
     if (unauthMethods.contains(method) && strictSchemaValidator != null) {
       final violation = strictSchemaValidator!.validateCall(
@@ -2203,13 +2416,6 @@ class EmbeddedDemoTrueNasServer {
         } else {
           replyOk({'response_type': 'AUTH_ERR'});
         }
-        return;
-      case 'auth.login':
-        final ok = params.length >= 2 &&
-            params[0] == validUsername &&
-            params[1] == validPassword;
-        if (ok) markAuthenticated();
-        replyOk(ok);
         return;
     }
 
@@ -2835,30 +3041,29 @@ class EmbeddedDemoTrueNasServer {
           }
         }
         replyOk(true);
-      case 'service.start':
-        if (params.isNotEmpty) {
-          final name = params.first.toString();
+      case 'service.control':
+        if (params.length >= 2) {
+          final verb = params[0].toString().toUpperCase();
+          final name = params[1].toString();
           for (final s in _services) {
-            if (s['service'] == name) s['state'] = 'RUNNING';
+            if (s['service'] == name) {
+              s['state'] = verb == 'STOP' ? 'STOPPED' : 'RUNNING';
+            }
           }
         }
-        replyOk(true);
-      case 'service.stop':
-        if (params.isNotEmpty) {
-          final name = params.first.toString();
-          for (final s in _services) {
-            if (s['service'] == name) s['state'] = 'STOPPED';
-          }
-        }
-        replyOk(true);
-      case 'service.restart':
-        if (params.isNotEmpty) {
-          final name = params.first.toString();
-          for (final s in _services) {
-            if (s['service'] == name) s['state'] = 'RUNNING';
-          }
-        }
-        replyOk(true);
+        final svcJobId = _nextJobId++;
+        _jobs[svcJobId] = {
+          'id': svcJobId,
+          'method': 'service.control',
+          'state': 'SUCCESS',
+          'progress': {
+            'percent': 100,
+            'description': 'Service state updated.',
+          },
+          'result': true,
+          'error': null,
+        };
+        replyOk(svcJobId);
       case 'pool.snapshottask.query':
         var tasks = List<Map<String, dynamic>>.from(_snapshotTasks);
         if (params.isNotEmpty && params.first is List) {

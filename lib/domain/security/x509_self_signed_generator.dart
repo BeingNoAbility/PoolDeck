@@ -35,7 +35,7 @@ class GeneratedSelfSignedCertificate {
 /// leaving homelab users without an API-native one-click self-signed cert
 /// replacement when the built-in `truenas_default` cert expires. Generating a
 /// standards-compliant ECDSA P-256 cert locally and importing it via official
-/// `CERTIFICATE_CREATE_IMPORTED` works identically on TrueNAS 25.04, 25.10, and
+/// `CERTIFICATE_CREATE_IMPORTED` works identically on TrueNAS 25.10, 26.x, and
 /// 26.x+ with zero external binaries or extra dependencies.
 class X509SelfSignedGenerator {
   const X509SelfSignedGenerator();
