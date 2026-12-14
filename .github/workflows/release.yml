@@ -75,6 +75,23 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Configure Gradle pluginManagement repositories (Maven Central first)
+        shell: bash
+        run: |
+          GRADLE_HOME_DIR="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          mkdir -p "${GRADLE_HOME_DIR}/init.d"
+          cat <<'EOF' > "${GRADLE_HOME_DIR}/init.d/ci-plugin-repos.gradle"
+          beforeSettings { settings ->
+              settings.pluginManagement {
+                  repositories {
+                      mavenCentral()
+                      google()
+                      gradlePluginPortal()
+                  }
+              }
+          }
+          EOF
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.50.1'
