@@ -13,6 +13,7 @@ Snapshots produced:
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import json
 import ssl
@@ -21,26 +22,13 @@ import time
 from pathlib import Path
 from typing import Any
 
-from labctl import (
-    DEFAULT_ADMIN_PASS,
-    DEFAULT_ADMIN_USER,
-    LAN_HTTPS_PORT,
-    REPO_ROOT,
-    TrueNasWssClient,
-    fault_action,
-    init_disks,
-    save_snapshot,
-    start_vm,
-    stop_vm,
-    wait_for_truenas_api,
-)
-
-LIVE_SCHEMA_PATH = REPO_ROOT / "test" / "fixtures" / "truenas_25_10_live_schema.json"
+import labctl
 
 
-def get_tls_sha256(port: int = LAN_HTTPS_PORT) -> str:
+def get_tls_sha256(port: int | None = None) -> str:
+    target_port = port if port is not None else labctl.LAN_HTTPS_PORT
     ctx = ssl._create_unverified_context()
-    with socket.create_connection(("127.0.0.1", port), timeout=10) as raw:
+    with socket.create_connection(("127.0.0.1", target_port), timeout=10) as raw:
         with ctx.wrap_socket(raw, server_hostname="127.0.0.1") as ssock:
             der = ssock.getpeercert(binary_form=True)
             assert der is not None
@@ -48,7 +36,20 @@ def get_tls_sha256(port: int = LAN_HTTPS_PORT) -> str:
             return ":".join(digest[i:i + 2] for i in range(0, len(digest), 2))
 
 
-def export_live_schema(client: TrueNasWssClient, version: str) -> None:
+def fetch_unused_disks(client: labctl.TrueNasWssClient) -> list[dict[str, Any]]:
+    try:
+        details = client.call("disk.details")
+        if isinstance(details, dict) and isinstance(details.get("unused"), list):
+            return list(details["unused"])
+    except Exception:
+        pass
+    return list(client.call("disk.get_unused"))
+
+
+def export_live_schema(client: labctl.TrueNasWssClient, version: str) -> None:
+    if not version.startswith("TrueNAS-25.10"):
+        return
+    live_schema_path = labctl.REPO_ROOT / "test" / "fixtures" / "truenas_25_10_live_schema.json"
     print("Exporting live TrueNAS JSON-RPC method schema for CI contract checks...")
     try:
         methods_raw = client.call("core.get_methods", timeout=30.0)
@@ -70,37 +71,43 @@ def export_live_schema(client: TrueNasWssClient, version: str) -> None:
         "method_count": len(methods),
         "methods": methods,
     }
-    LIVE_SCHEMA_PATH.write_text(json.dumps(payload, indent=2) + "\n")
-    print(f"Wrote {len(methods)} live TrueNAS methods to {LIVE_SCHEMA_PATH}")
+    live_schema_path.write_text(json.dumps(payload, indent=2) + "\n")
+    print(f"Wrote {len(methods)} live TrueNAS methods to {live_schema_path}")
 
 
-def provision_all() -> None:
-    init_disks(force=False)
+def provision_all(
+    slot_version: str = labctl.DEFAULT_VERSION,
+    *,
+    skip_degraded: bool = False,
+    skip_cert: bool = False,
+) -> None:
+    labctl.configure_version_slot(slot_version)
+    labctl.init_disks(force=False)
 
     # ------------------------------------------------------------------
     # 1. snap-00-fresh: Clean first-boot state (0 pools, 10 unused drives)
     # ------------------------------------------------------------------
-    print("\n=== Phase 1: Booting fresh TrueNAS 25.10.7 VM for snap-00-fresh ===")
-    start_vm(wait_ready=True)
-    with TrueNasWssClient() as client:
-        client.login_password(DEFAULT_ADMIN_USER, DEFAULT_ADMIN_PASS)
+    print(f"\n=== Phase 1: Booting fresh TrueNAS {slot_version} VM for snap-00-fresh ===")
+    labctl.start_vm(wait_ready=True)
+    with labctl.TrueNasWssClient() as client:
+        client.login_password(labctl.DEFAULT_ADMIN_USER, labctl.DEFAULT_ADMIN_PASS)
         version = str(client.call("system.version"))
-        disks = client.call("disk.get_unused")
+        disks = fetch_unused_disks(client)
         print(f"Connected to {version}; unused disks detected: {len(disks)}")
         export_live_schema(client, version)
         initial_fp = get_tls_sha256()
         print(f"Initial TLS SHA-256 fingerprint: {initial_fp}")
 
-    save_snapshot("snap-00-fresh", metadata={"version": version, "tls_sha256": initial_fp})
+    labctl.save_snapshot("snap-00-fresh", metadata={"version": version, "tls_sha256": initial_fp})
 
     # ------------------------------------------------------------------
     # 2. snap-01-mixed: Multi-pool + SPECIAL Vdev + Managed & Protected ACL
     # ------------------------------------------------------------------
     print("\n=== Phase 2: Provisioning mixed topologies & ACLs for snap-01-mixed ===")
-    start_vm(snapshot="snap-00-fresh", wait_ready=True)
-    with TrueNasWssClient(timeout=60.0) as client:
-        client.login_password(DEFAULT_ADMIN_USER, DEFAULT_ADMIN_PASS)
-        unused = client.call("disk.get_unused")
+    labctl.start_vm(snapshot="snap-00-fresh", wait_ready=True)
+    with labctl.TrueNasWssClient(timeout=60.0) as client:
+        client.login_password(labctl.DEFAULT_ADMIN_USER, labctl.DEFAULT_ADMIN_PASS)
+        unused = fetch_unused_disks(client)
         by_serial = {str(d.get("serial", "")): str(d["name"]) for d in unused}
         print(f"Disk map by serial: {by_serial}")
 
@@ -185,64 +192,70 @@ def provision_all() -> None:
         pools = client.call("pool.query")
         print(f"Verified {len(pools)} pools active: {[p['name'] + ':' + p['status'] for p in pools]}")
 
-    save_snapshot("snap-01-mixed", metadata={"version": version, "tls_sha256": initial_fp})
+    labctl.save_snapshot("snap-01-mixed", metadata={"version": version, "tls_sha256": initial_fp})
 
     # ------------------------------------------------------------------
     # 3. snap-02-degraded: Hot-unplug 1 RAIDZ1 drive -> real DEGRADED pool
     # ------------------------------------------------------------------
-    print("\n=== Phase 3: Simulating physical disk failure for snap-02-degraded ===")
-    start_vm(snapshot="snap-01-mixed", wait_ready=True)
-    fault_action("unplug-disk", "hdd4g_3")
-    with TrueNasWssClient(timeout=30.0) as client:
-        client.login_password(DEFAULT_ADMIN_USER, DEFAULT_ADMIN_PASS)
-        # Trigger a quick ZFS scrub/I/O probe so ZFS notices the missing drive immediately
-        try:
-            pools = client.call("pool.query")
-            tank = next(p for p in pools if p["name"] == "tank")
-            client.call("pool.scrub", [tank["id"], "START"])
-        except Exception as exc:
-            print(f"Scrub trigger note: {exc}")
+    if not skip_degraded:
+        print("\n=== Phase 3: Simulating physical disk failure for snap-02-degraded ===")
+        labctl.start_vm(snapshot="snap-01-mixed", wait_ready=True)
+        labctl.fault_action("unplug-disk", "hdd4g_3")
+        with labctl.TrueNasWssClient(timeout=30.0) as client:
+            client.login_password(labctl.DEFAULT_ADMIN_USER, labctl.DEFAULT_ADMIN_PASS)
+            try:
+                pools = client.call("pool.query")
+                tank = next(p for p in pools if p["name"] == "tank")
+                client.call("pool.scrub", [tank["id"], "START"])
+            except Exception as exc:
+                print(f"Scrub trigger note: {exc}")
 
-        degraded = False
-        for _ in range(30):
-            pools = client.call("pool.query")
-            tank = next(p for p in pools if p["name"] == "tank")
-            if tank.get("status") == "DEGRADED" or not tank.get("healthy", True):
-                degraded = True
-                print(f"Confirmed real pool degradation: tank status={tank.get('status')}, healthy={tank.get('healthy')}")
-                break
-            time.sleep(2.0)
-        if not degraded:
-            print("Note: pool will also boot DEGRADED because hdd4g_3 is omitted in snapshot metadata.")
+            degraded = False
+            for _ in range(30):
+                pools = client.call("pool.query")
+                tank = next(p for p in pools if p["name"] == "tank")
+                if tank.get("status") == "DEGRADED" or not tank.get("healthy", True):
+                    degraded = True
+                    print(f"Confirmed real pool degradation: tank status={tank.get('status')}, healthy={tank.get('healthy')}")
+                    break
+                time.sleep(2.0)
+            if not degraded:
+                print("Note: pool will also boot DEGRADED because hdd4g_3 is omitted in snapshot metadata.")
 
-    save_snapshot(
-        "snap-02-degraded",
-        metadata={
-            "version": version,
-            "tls_sha256": initial_fp,
-            "omitted_disks": ["hdd4g_3"],
-        },
-    )
+        labctl.save_snapshot(
+            "snap-02-degraded",
+            metadata={
+                "version": version,
+                "tls_sha256": initial_fp,
+                "omitted_disks": ["hdd4g_3"],
+            },
+        )
 
     # ------------------------------------------------------------------
     # 4. snap-03-cert-rotated: Rotate TLS certificate -> TOFU mismatch test
     # ------------------------------------------------------------------
-    provision_cert_rotated(version=version, initial_fp=initial_fp)
-    print("\nALL 4 SNAPSHOTS PROVISIONED SUCCESSFULLY!")
+    if not skip_cert:
+        provision_cert_rotated(slot_version=slot_version, version=version, initial_fp=initial_fp)
+    print("\nSNAPSHOT PROVISIONING COMPLETED SUCCESSFULLY!")
 
 
-def provision_cert_rotated(version: str | None = None, initial_fp: str | None = None) -> None:
-    print("\n=== Phase 4: Rotating TrueNAS TLS certificate for snap-03-cert-rotated ===")
+def provision_cert_rotated(
+    slot_version: str = labctl.DEFAULT_VERSION,
+    version: str | None = None,
+    initial_fp: str | None = None,
+) -> None:
+    labctl.configure_version_slot(slot_version)
+    print(f"\n=== Phase 4: Rotating TrueNAS {slot_version} TLS certificate for snap-03-cert-rotated ===")
     import subprocess
     import tempfile
 
-    meta_path = REPO_ROOT / ".vm_lab" / "snapshots" / "snap-01-mixed" / "metadata.json"
+    meta_path = labctl.SNAPS_DIR / "snap-01-mixed" / "metadata.json"
     if meta_path.exists():
         meta = json.loads(meta_path.read_text())
-        version = version or meta.get("version", "TrueNAS-25.10.7")
+        version = version or meta.get("version", f"TrueNAS-{slot_version}")
         initial_fp = initial_fp or meta.get("tls_sha256")
 
-    start_vm(snapshot="snap-01-mixed", wait_ready=True)
+    labctl.start_vm(snapshot="snap-01-mixed", wait_ready=True)
     if not initial_fp:
         initial_fp = get_tls_sha256()
 
@@ -262,9 +275,8 @@ def provision_cert_rotated(version: str | None = None, initial_fp: str | None = 
         cert_pem = cert_path.read_text()
         key_pem = key_path.read_text()
 
-    with TrueNasWssClient(timeout=60.0) as client:
-        client.login_password(DEFAULT_ADMIN_USER, DEFAULT_ADMIN_PASS)
-        # Clean up any prior failed import of the same name
+    with labctl.TrueNasWssClient(timeout=60.0) as client:
+        client.login_password(labctl.DEFAULT_ADMIN_USER, labctl.DEFAULT_ADMIN_PASS)
         for existing in client.call("certificate.query"):
             if existing.get("name") == "pooldeck_rotated_cert":
                 client.call_job("certificate.delete", [existing["id"]])
@@ -283,13 +295,13 @@ def provision_cert_rotated(version: str | None = None, initial_fp: str | None = 
             pass
 
     time.sleep(6.0)
-    wait_for_truenas_api(timeout=90.0)
+    labctl.wait_for_truenas_api(timeout=90.0)
     new_fp = get_tls_sha256()
     print(f"Rotated TLS SHA-256 fingerprint: {new_fp} (changed={new_fp != initial_fp})")
     if new_fp == initial_fp:
         raise RuntimeError("TLS certificate fingerprint did not change after rotation!")
 
-    save_snapshot(
+    labctl.save_snapshot(
         "snap-03-cert-rotated",
         metadata={
             "version": version,
@@ -300,8 +312,17 @@ def provision_cert_rotated(version: str | None = None, initial_fp: str | None = 
 
 
 if __name__ == "__main__":
-    import sys
-    if "--only-cert" in sys.argv:
-        provision_cert_rotated()
+    p = argparse.ArgumentParser(description="Provision PoolDeck TrueNAS KVM snapshots")
+    p.add_argument("--version", default=labctl.DEFAULT_VERSION)
+    p.add_argument("--only-cert", action="store_true")
+    p.add_argument("--skip-degraded", action="store_true")
+    p.add_argument("--skip-cert", action="store_true")
+    args = p.parse_args()
+    if args.only_cert:
+        provision_cert_rotated(slot_version=args.version)
     else:
-        provision_all()
+        provision_all(
+            slot_version=args.version,
+            skip_degraded=args.skip_degraded,
+            skip_cert=args.skip_cert,
+        )

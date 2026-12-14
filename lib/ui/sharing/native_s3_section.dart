@@ -568,8 +568,8 @@ class _S3BucketEditorSheetState extends State<S3BucketEditorSheet> {
                 labelText: _layout == 'DATASET'
                     ? (isZh ? '已有 ZFS 数据集名（必填）' : 'Existing ZFS Dataset (Required)')
                     : (isZh
-                        ? '目标 ZFS 数据集名（留空则自动建在托管根数据集下）'
-                        : 'Target ZFS Dataset (blank = auto under managed root)'),
+                        ? '新建 ZFS 数据集路径（不可已存在；留空则自动托管）'
+                        : 'New ZFS Dataset Path (must not exist; blank = auto)'),
                 hintText: _layout == 'DATASET' ? 'tank/photos' : 'tank/s3/my-bucket',
               ),
             ),

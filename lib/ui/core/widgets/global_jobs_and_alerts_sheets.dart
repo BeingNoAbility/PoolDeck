@@ -286,75 +286,89 @@ class _GlobalAlertsDrawerSheetState extends State<GlobalAlertsDrawerSheet> {
                   return Container(
                     key: Key('drawer_alert_card_${alert.uuid}'),
                     margin: const EdgeInsets.only(bottom: 10),
-                    padding: const EdgeInsets.all(12),
+                    clipBehavior: Clip.antiAlias,
                     decoration: BoxDecoration(
                       color: theme.colorScheme.surfaceContainerLowest,
                       borderRadius: BorderRadius.circular(10),
-                      border: Border(
-                        left: BorderSide(color: accent, width: 3.5),
-                        top: BorderSide(color: colors.cardBorder),
-                        right: BorderSide(color: colors.cardBorder),
-                        bottom: BorderSide(color: colors.cardBorder),
-                      ),
+                      border: Border.all(color: colors.cardBorder),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: accent.withValues(alpha: 0.12),
-                                borderRadius: BorderRadius.circular(5),
-                              ),
-                              child: Text(
-                                alert.level.toUpperCase(),
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                  color: accent,
-                                ),
+                    child: IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Container(width: 3.5, color: accent),
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: accent.withValues(alpha: 0.12),
+                                          borderRadius: BorderRadius.circular(5),
+                                        ),
+                                        child: Text(
+                                          alert.level.toUpperCase(),
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w800,
+                                            color: accent,
+                                          ),
+                                        ),
+                                      ),
+                                      const Spacer(),
+                                      if (!vm.isReadOnlySession)
+                                        TextButton.icon(
+                                          key: Key(
+                                            'drawer_alert_dismiss_${alert.uuid}',
+                                          ),
+                                          style: TextButton.styleFrom(
+                                            visualDensity: VisualDensity.compact,
+                                          ),
+                                          onPressed: busy
+                                              ? null
+                                              : () => _dismiss(vm, alert),
+                                          icon: busy
+                                              ? const SizedBox(
+                                                  width: 12,
+                                                  height: 12,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                    strokeWidth: 2,
+                                                  ),
+                                                )
+                                              : const Icon(
+                                                  Icons.check_rounded,
+                                                  size: 15,
+                                                ),
+                                          label: Text(
+                                            isZh ? '忽略' : 'Dismiss',
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    alert.formatted.isNotEmpty
+                                        ? alert.formatted
+                                        : alert.klass,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      height: 1.4,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            const Spacer(),
-                            if (!vm.isReadOnlySession)
-                              TextButton.icon(
-                                key: Key('drawer_alert_dismiss_${alert.uuid}'),
-                                style: TextButton.styleFrom(
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                                onPressed:
-                                    busy ? null : () => _dismiss(vm, alert),
-                                icon: busy
-                                    ? const SizedBox(
-                                        width: 12,
-                                        height: 12,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(
-                                        Icons.check_rounded,
-                                        size: 15,
-                                      ),
-                                label: Text(isZh ? '忽略' : 'Dismiss'),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          alert.formatted.isNotEmpty
-                              ? alert.formatted
-                              : alert.klass,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            height: 1.4,
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   );
                 },

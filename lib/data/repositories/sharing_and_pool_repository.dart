@@ -808,12 +808,37 @@ class SharingAndPoolRepository {
     return null;
   }
 
+  /// Normalizes `webshare.update` payloads so TrueNAS 27.0 server invariants
+  /// hold identically in both Dry-Run preview and live execution:
+  /// - Enabling MCP requires at least one allowed group (`truenas_webshare` by
+  ///   default, which is built into TrueNAS 27.0+).
+  /// - Disabling MCP forces `mcp_allow_write` off.
+  static Map<String, dynamic> normalizeWebShareConfigPayload(
+    Map<String, dynamic> payload,
+  ) {
+    final normalized = Map<String, dynamic>.from(payload);
+    if (normalized['mcp_enabled'] == true) {
+      final groups = (normalized['mcp_allowed_groups'] as List?)
+              ?.map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toList() ??
+          <String>[];
+      if (groups.isEmpty) {
+        normalized['mcp_allowed_groups'] = const <String>['truenas_webshare'];
+      }
+    } else if (normalized['mcp_enabled'] == false) {
+      normalized['mcp_allow_write'] = false;
+    }
+    return normalized;
+  }
+
   ExecutionPlan planUpdateWebShareConfig({
     required Map<String, dynamic> payload,
     required bool isZh,
   }) {
-    final mcpWrite = payload['mcp_enabled'] == true &&
-        payload['mcp_allow_write'] == true;
+    final normalized = normalizeWebShareConfigPayload(payload);
+    final mcpWrite = normalized['mcp_enabled'] == true &&
+        normalized['mcp_allow_write'] == true;
     return ExecutionPlan(
       title: isZh ? '更新 WebShare 全局设置' : 'Update Global WebShare Settings',
       summary: isZh
@@ -829,7 +854,7 @@ class SharingAndPoolRepository {
         ExecutionStep(
           plainTitle: isZh ? '保存 WebShare 服务配置' : 'Update WebShare service config',
           rpcMethod: 'webshare.update',
-          rpcParamsPreview: [payload],
+          rpcParamsPreview: [normalized],
         ),
       ],
     );
@@ -839,7 +864,8 @@ class SharingAndPoolRepository {
     Map<String, dynamic> payload,
   ) async {
     _requireWritable('webshare.update');
-    final raw = await rpcClient.call('webshare.update', [payload]);
+    final normalized = normalizeWebShareConfigPayload(payload);
+    final raw = await rpcClient.call('webshare.update', [normalized]);
     if (raw is Map) {
       return WebShareConfigDto.fromJson(Map<String, dynamic>.from(raw));
     }

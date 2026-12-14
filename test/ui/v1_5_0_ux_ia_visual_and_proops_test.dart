@@ -796,5 +796,125 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      '9. GlobalAlertsDrawerSheet & GlobalJobsDrawerSheet render active alerts/jobs cleanly with 0 FlutterErrors',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+
+        final errors = <FlutterErrorDetails>[];
+        final prevOnError = FlutterError.onError;
+        FlutterError.onError = errors.add;
+        try {
+          await tester.pumpWidget(
+            PoolDeckApp(
+              formFactorOverride: UiFormFactor.desktop,
+              vaultServiceOverride: InMemorySecureVaultService(),
+              configVaultServiceOverride: InMemoryConfigVaultService(),
+              discoveryServiceOverride: _IdleDiscoveryService(),
+              initialLocale: const Locale('zh'),
+            ),
+          );
+          await _pumpUntilFound(
+            tester,
+            find.byKey(const Key('welcome_branch_try_demo')),
+          );
+          await tester.tap(find.byKey(const Key('welcome_branch_try_demo')));
+          await _pumpUntilFound(
+            tester,
+            find.byKey(const Key('pool_summary_tile_tank')),
+          );
+          await _pumpBrief(tester, ticks: 10);
+
+          // Open Global Alerts Drawer (Demo NAS carries active alerts — catches non-uniform Border+borderRadius regressions)
+          await tester.tap(find.byKey(const Key('global_alerts_drawer_btn')));
+          await _pumpUntilFound(
+            tester,
+            find.byKey(const Key('global_alerts_drawer_body')),
+          );
+          await _pumpBrief(tester, ticks: 18);
+          final alertCards = find.byWidgetPredicate(
+            (w) =>
+                w.key is ValueKey<String> &&
+                (w.key as ValueKey<String>).value.startsWith('drawer_alert_card_'),
+          );
+          expect(alertCards, findsAtLeastNWidgets(1));
+          await tester.tap(find.text('关闭').last);
+          await _pumpBrief(tester, ticks: 18);
+          expect(find.byKey(const Key('global_alerts_drawer_body')), findsNothing);
+
+          // Open Global Jobs Drawer
+          await tester.tap(find.byKey(const Key('global_jobs_drawer_btn')));
+          await _pumpUntilFound(
+            tester,
+            find.byKey(const Key('global_jobs_drawer_body')),
+          );
+          await _pumpBrief(tester, ticks: 18);
+          await tester.tap(find.text('关闭').last);
+          await _pumpBrief(tester, ticks: 18);
+          expect(find.byKey(const Key('global_jobs_drawer_body')), findsNothing);
+        } finally {
+          FlutterError.onError = prevOnError;
+          await _cleanupApp(tester);
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        }
+        expect(
+          errors,
+          isEmpty,
+          reason:
+              'Global Alerts/Jobs drawers must render with 0 FlutterErrors: $errors',
+        );
+      },
+    );
+
+    test(
+      '10. Static UI invariant: no BoxDecoration in lib/ combines non-uniform Border(...) with borderRadius',
+      () {
+        final violations = <String>[];
+        final nonUniformBorderRe =
+            RegExp(r'border\s*:\s*(?:const\s+)?Border\s*\(');
+        final libDir = Directory('lib');
+        for (final entity
+            in libDir.listSync(recursive: true).whereType<File>()) {
+          if (!entity.path.endsWith('.dart')) continue;
+          final text = entity.readAsStringSync();
+          var idx = 0;
+          while (true) {
+            final pos = text.indexOf('BoxDecoration(', idx);
+            if (pos == -1) break;
+            var depth = 0;
+            var end = pos;
+            for (var i = pos + 'BoxDecoration'.length; i < text.length; i++) {
+              final ch = text.codeUnitAt(i);
+              if (ch == 40) {
+                depth++;
+              } else if (ch == 41) {
+                depth--;
+                if (depth == 0) {
+                  end = i + 1;
+                  break;
+                }
+              }
+            }
+            final block = text.substring(pos, end);
+            if (block.contains('borderRadius:') &&
+                nonUniformBorderRe.hasMatch(block)) {
+              final line = '\n'.allMatches(text.substring(0, pos)).length + 1;
+              violations.add('${entity.path}:$line');
+            }
+            idx = pos + 'BoxDecoration('.length;
+          }
+        }
+        expect(
+          violations,
+          isEmpty,
+          reason:
+              'Flutter asserts when BoxDecoration combines borderRadius with non-uniform Border(...); '
+              'use Border.all + Clip.antiAlias + side accent strip instead. Violations: $violations',
+        );
+      },
+    );
   });
 }

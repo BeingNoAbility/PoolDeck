@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Automated serial-console installer for TrueNAS SCALE 25.10.x in QEMU/KVM.
+"""Automated serial-console installer for TrueNAS SCALE (25.10.x / 27.0.x) in QEMU/KVM.
 
 Extracts `vmlinuz` and `initrd.img` from the official ISO and boots directly
 with `console=tty0 console=ttyS0,115200n8`, then drives the official TrueNAS
@@ -9,6 +9,7 @@ sleep guessing).
 
 from __future__ import annotations
 
+import argparse
 import os
 import re
 import select
@@ -18,22 +19,7 @@ import sys
 import time
 from pathlib import Path
 
-from labctl import (
-    BOOT_EXTRACT_DIR,
-    DEFAULT_ADMIN_PASS,
-    DEFAULT_VERSION,
-    DISKS_DIR,
-    ISO_DIR,
-    LOGS_DIR,
-    QMP_SOCK,
-    RUN_DIR,
-    SERIAL_SOCK,
-    VM_CPUS,
-    VM_RAM_MB,
-    QmpClient,
-    ensure_dirs,
-    run_cmd,
-)
+import labctl
 
 ANSI_RE = re.compile(rb"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\([0-9A-Za-z]|\x1b[=>]|\r")
 
@@ -43,15 +29,28 @@ def clean_ansi(data: bytes) -> str:
     return text
 
 
+def resolve_iso_path(version: str) -> Path:
+    candidates = [
+        labctl.ISO_DIR / f"TrueNAS-{version}.iso",
+        labctl.ISO_DIR / f"TrueNAS-SCALE-{version}.iso",
+    ]
+    for c in candidates:
+        if c.exists():
+            return c
+    raise FileNotFoundError(
+        f"ISO not found for version {version}; checked {[str(c) for c in candidates]}"
+    )
+
+
 def extract_boot_files(iso_path: Path) -> tuple[Path, Path]:
-    vmlinuz = BOOT_EXTRACT_DIR / "vmlinuz"
-    initrd = BOOT_EXTRACT_DIR / "initrd.img"
+    vmlinuz = labctl.BOOT_EXTRACT_DIR / "vmlinuz"
+    initrd = labctl.BOOT_EXTRACT_DIR / "initrd.img"
     if vmlinuz.exists() and initrd.exists():
         return vmlinuz, initrd
     print(f"Extracting vmlinuz and initrd.img from {iso_path.name}...")
-    run_cmd([
+    labctl.run_cmd([
         "7z", "e", "-y",
-        f"-o{BOOT_EXTRACT_DIR}",
+        f"-o{labctl.BOOT_EXTRACT_DIR}",
         str(iso_path),
         "vmlinuz", "initrd.img",
     ])
@@ -114,13 +113,12 @@ class SerialDriver:
         self.clean_buf = ""
 
 
-def install_truenas(version: str = DEFAULT_VERSION, force: bool = False) -> None:
-    ensure_dirs()
-    iso_path = ISO_DIR / f"TrueNAS-SCALE-{version}.iso"
-    if not iso_path.exists():
-        raise FileNotFoundError(f"ISO not found at {iso_path}")
+def install_truenas(version: str = labctl.DEFAULT_VERSION, force: bool = False) -> None:
+    labctl.configure_version_slot(version)
+    labctl.ensure_dirs()
+    iso_path = resolve_iso_path(version)
 
-    boot_disk = DISKS_DIR / "boot.qcow2"
+    boot_disk = labctl.DISKS_DIR / "boot.qcow2"
     if boot_disk.exists() and not force:
         print(f"Boot disk already exists at {boot_disk} (use --force to reinstall).")
         return
@@ -128,26 +126,26 @@ def install_truenas(version: str = DEFAULT_VERSION, force: bool = False) -> None
         boot_disk.unlink()
 
     vmlinuz, initrd = extract_boot_files(iso_path)
-    run_cmd(["qemu-img", "create", "-f", "qcow2", str(boot_disk), "16G"])
+    labctl.run_cmd(["qemu-img", "create", "-f", "qcow2", str(boot_disk), "16G"])
     print(f"Created fresh 16G boot disk at {boot_disk}")
 
-    QMP_SOCK.unlink(missing_ok=True)
-    SERIAL_SOCK.unlink(missing_ok=True)
-    install_log = LOGS_DIR / "install_serial.log"
-    qemu_err = open(LOGS_DIR / "install_qemu_stderr.log", "wb")
+    labctl.QMP_SOCK.unlink(missing_ok=True)
+    labctl.SERIAL_SOCK.unlink(missing_ok=True)
+    install_log = labctl.LOGS_DIR / "install_serial.log"
+    qemu_err = open(labctl.LOGS_DIR / "install_qemu_stderr.log", "wb")
 
     cmd = [
         "qemu-system-x86_64",
-        "-name", "pooldeck-truenas-installer",
+        "-name", f"pooldeck-truenas-{version}-installer",
         "-enable-kvm",
         "-machine", "q35,accel=kvm",
         "-cpu", "host",
-        "-smp", str(VM_CPUS),
-        "-m", str(VM_RAM_MB),
+        "-smp", str(labctl.VM_CPUS),
+        "-m", str(labctl.VM_RAM_MB),
         "-display", "none",
         "-vga", "std",
-        "-qmp", f"unix:{QMP_SOCK},server,nowait",
-        "-chardev", f"socket,id=ser0,path={SERIAL_SOCK},server,nowait",
+        "-qmp", f"unix:{labctl.QMP_SOCK},server,nowait",
+        "-chardev", f"socket,id=ser0,path={labctl.SERIAL_SOCK},server,nowait",
         "-serial", "chardev:ser0",
         "-kernel", str(vmlinuz),
         "-initrd", str(initrd),
@@ -159,16 +157,16 @@ def install_truenas(version: str = DEFAULT_VERSION, force: bool = False) -> None
         "-device", "virtio-net-pci,netdev=net0",
     ]
 
-    print("Booting TrueNAS SCALE 25.10 live installer over serial console (ttyS0)...")
+    print(f"Booting TrueNAS {version} live installer over serial console (ttyS0)...")
     proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=qemu_err)
 
     # Wait for serial socket to be created
     for _ in range(50):
-        if SERIAL_SOCK.exists():
+        if labctl.SERIAL_SOCK.exists():
             break
         time.sleep(0.1)
 
-    driver = SerialDriver(SERIAL_SOCK, install_log)
+    driver = SerialDriver(labctl.SERIAL_SOCK, install_log)
     try:
         # 1. Wait for main Console Setup menu
         driver.wait_for([r"Console Setup", r"Install/Upgrade"], timeout=180)
@@ -205,13 +203,13 @@ def install_truenas(version: str = DEFAULT_VERSION, force: bool = False) -> None
         # 5. Enter & confirm admin password
         print("[5/7] Setting truenas_admin password...")
         driver.clear_window()
-        driver.send(DEFAULT_ADMIN_PASS.encode("ascii"), settle=0.5)
+        driver.send(labctl.DEFAULT_ADMIN_PASS.encode("ascii"), settle=0.5)
         driver.send(b"\t", settle=0.5)  # Move to Confirm Password field
-        driver.send(DEFAULT_ADMIN_PASS.encode("ascii"), settle=0.5)
+        driver.send(labctl.DEFAULT_ADMIN_PASS.encode("ascii"), settle=0.5)
         driver.send(b"\r", settle=2.0)
 
         # 6. Handle optional swap / boot mode dialogs until installation finishes
-        print("[6/7] Installing TrueNAS SCALE 25.10 to boot.qcow2 (this takes ~1-2 min)...")
+        print(f"[6/7] Installing TrueNAS {version} to boot.qcow2 (this takes ~1-2 min)...")
         deadline = time.time() + 420
         while time.time() < deadline:
             text = driver.pump(1.0)
@@ -257,23 +255,26 @@ def install_truenas(version: str = DEFAULT_VERSION, force: bool = False) -> None
             time.sleep(1.0)
         if proc.poll() is None:
             try:
-                with QmpClient(QMP_SOCK, timeout=5.0) as qmp:
+                with labctl.QmpClient(labctl.QMP_SOCK, timeout=5.0) as qmp:
                     qmp.execute("system_powerdown")
             except Exception:
                 proc.terminate()
             proc.wait(timeout=30)
 
-        print(f"TrueNAS SCALE {version} installed cleanly to {boot_disk}!")
+        print(f"TrueNAS {version} installed cleanly to {boot_disk}!")
     finally:
         driver.close()
         qemu_err.close()
         if proc.poll() is None:
             proc.kill()
             proc.wait()
-        QMP_SOCK.unlink(missing_ok=True)
-        SERIAL_SOCK.unlink(missing_ok=True)
+        labctl.QMP_SOCK.unlink(missing_ok=True)
+        labctl.SERIAL_SOCK.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
-    force = "--force" in sys.argv
-    install_truenas(force=force)
+    p = argparse.ArgumentParser(description="Automated TrueNAS KVM installer")
+    p.add_argument("--version", default=labctl.DEFAULT_VERSION)
+    p.add_argument("--force", action="store_true")
+    args = p.parse_args()
+    install_truenas(version=args.version, force=args.force)

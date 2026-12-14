@@ -276,7 +276,11 @@ void main() {
     test(
       'Blocks rotated TrueNAS TLS certificate with CertificateMismatchException until explicitly re-trusted',
       () async {
-        final metaFile = File('.vm_lab/snapshots/snap-03-cert-rotated/metadata.json');
+        final slotVer = Platform.environment['POOLDECK_TRUENAS_VERSION'] ?? '25.10.7';
+        final slottedMeta = File('.vm_lab/v$slotVer/snapshots/snap-03-cert-rotated/metadata.json');
+        final metaFile = slottedMeta.existsSync()
+            ? slottedMeta
+            : File('.vm_lab/snapshots/snap-03-cert-rotated/metadata.json');
         expect(metaFile.existsSync(), isTrue);
         final meta = jsonDecode(metaFile.readAsStringSync()) as Map<String, dynamic>;
         final oldFp = meta['previous_tls_sha256'] as String;
@@ -2895,6 +2899,7 @@ services:
         int? createdS3KeyId;
         int? createdS3BucketId;
         String? createdDatasetName;
+        String? createdS3DatasetName;
         bool? originalWebShareMcp;
 
         final sharingRepo = SharingAndPoolRepository(
@@ -2979,18 +2984,20 @@ services:
             );
             expect(dsDto.comments, 'PoolDeck v27 live verify');
 
-            // Create S3 bucket, independently verify, update (verifying dataset/layout strip), then delete in finally
+            // Create S3 bucket (BUCKET layout creates a brand-new dataset, which must not exist),
+            // independently verify, update (verifying dataset/layout strip), then delete in finally
             const bucketName = 'pooldeck-v27-verify';
+            final s3BucketDataset = '$poolName/pooldeck_v27_s3bucket';
             await sharingRepo.executeSaveS3Bucket(
               payload: {
                 'name': bucketName,
-                'dataset': dsName,
+                'dataset': s3BucketDataset,
                 'owner': adminUser,
                 'layout': 'BUCKET',
                 'enabled': true,
-                'comment': 'initial',
               },
             );
+            createdS3DatasetName = s3BucketDataset;
             final buckets = await sharingRepo.fetchS3Buckets();
             final createdBucket = buckets.firstWhere((b) => b.name == bucketName);
             createdS3BucketId = createdBucket.id;
@@ -2999,11 +3006,10 @@ services:
               existingId: createdBucket.id,
               payload: {
                 'name': bucketName,
-                'dataset': dsName, // must be stripped automatically on update!
+                'dataset': s3BucketDataset, // must be stripped automatically on update!
                 'layout': 'BUCKET', // must be stripped automatically on update!
                 'owner': adminUser,
-                'enabled': true,
-                'comment': 'updated-v27',
+                'enabled': false,
               },
             );
             final rawBucketsAfter = await rpc.call('sharing.s3.query', [
@@ -3012,8 +3018,8 @@ services:
               ],
             ]) as List<dynamic>;
             expect(
-              (rawBucketsAfter.first as Map)['comment'],
-              'updated-v27',
+              (rawBucketsAfter.first as Map)['enabled'],
+              isFalse,
             );
 
             // Issue & verify SigV4 S3 access key (including EJSON timestamp parsing)
@@ -3035,6 +3041,13 @@ services:
           if (createdS3BucketId != null) {
             await sharingRepo.executeDeleteS3Bucket(createdS3BucketId);
             createdS3BucketId = null;
+          }
+          if (createdS3DatasetName != null) {
+            await rpc.call('pool.dataset.delete', [
+              createdS3DatasetName,
+              {'recursive': true, 'force': true},
+            ]);
+            createdS3DatasetName = null;
           }
           if (createdDatasetName != null) {
             await rpc.call('pool.dataset.delete', [
@@ -3067,6 +3080,14 @@ services:
           if (createdS3BucketId != null) {
             try {
               await rpc.call('sharing.s3.delete', [createdS3BucketId]);
+            } catch (_) {}
+          }
+          if (createdS3DatasetName != null) {
+            try {
+              await rpc.call('pool.dataset.delete', [
+                createdS3DatasetName,
+                {'recursive': true, 'force': true},
+              ]);
             } catch (_) {}
           }
           if (createdDatasetName != null) {

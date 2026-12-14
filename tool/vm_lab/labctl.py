@@ -721,11 +721,21 @@ def main() -> None:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument(
         "--version",
-        default=None,
+        default=argparse.SUPPRESS,
         help=f"TrueNAS version slot (e.g. {', '.join(SUPPORTED_VERSIONS)}; default: {DEFAULT_VERSION})",
     )
-    common.add_argument("--lan-port", type=int, default=None, help="Override local forwarded LAN HTTPS port")
-    common.add_argument("--remote-port", type=int, default=None, help="Override local forwarded Remote HTTPS port")
+    common.add_argument(
+        "--lan-port",
+        type=int,
+        default=argparse.SUPPRESS,
+        help="Override local forwarded LAN HTTPS port",
+    )
+    common.add_argument(
+        "--remote-port",
+        type=int,
+        default=argparse.SUPPRESS,
+        help="Override local forwarded Remote HTTPS port",
+    )
 
     parser = argparse.ArgumentParser(
         description="PoolDeck TrueNAS Dual-Version KVM Lab Controller",
@@ -767,9 +777,9 @@ def main() -> None:
 
     args = parser.parse_args()
     configure_version_slot(
-        args.version,
-        lan_https_port=args.lan_port,
-        remote_https_port=args.remote_port,
+        getattr(args, "version", None),
+        lan_https_port=getattr(args, "lan_port", None),
+        remote_https_port=getattr(args, "remote_port", None),
     )
     if args.cmd == "init-disks":
         init_disks(force=args.force)

@@ -187,5 +187,40 @@ void main() {
         throwsFormatException,
       );
     });
+
+    test('Domain 17 (webshare.update 27.0): enabling MCP guarantees non-empty mcp_allowed_groups and disabling forces mcp_allow_write=false', () {
+      // Missing mcp_allowed_groups defaults to built-in truenas_webshare
+      final withDefaultGroup =
+          SharingAndPoolRepository.normalizeWebShareConfigPayload({
+        'mcp_enabled': true,
+      });
+      expect(withDefaultGroup['mcp_allowed_groups'], ['truenas_webshare']);
+
+      // Empty mcp_allowed_groups also falls back to truenas_webshare
+      final withEmptyGroup =
+          SharingAndPoolRepository.normalizeWebShareConfigPayload({
+        'mcp_enabled': true,
+        'mcp_allowed_groups': <String>[],
+      });
+      expect(withEmptyGroup['mcp_allowed_groups'], ['truenas_webshare']);
+
+      // Explicit custom groups are preserved verbatim
+      final withCustomGroup =
+          SharingAndPoolRepository.normalizeWebShareConfigPayload({
+        'mcp_enabled': true,
+        'mcp_allowed_groups': ['family_ai'],
+        'mcp_allow_write': true,
+      });
+      expect(withCustomGroup['mcp_allowed_groups'], ['family_ai']);
+      expect(withCustomGroup['mcp_allow_write'], isTrue);
+
+      // Disabling MCP clears mcp_allow_write
+      final disabledMcp =
+          SharingAndPoolRepository.normalizeWebShareConfigPayload({
+        'mcp_enabled': false,
+        'mcp_allow_write': true,
+      });
+      expect(disabledMcp['mcp_allow_write'], isFalse);
+    });
   });
 }
