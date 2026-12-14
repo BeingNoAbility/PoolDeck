@@ -777,7 +777,7 @@ class _SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: colors.protectedContainer.withValues(alpha: 0.55),
+              color: colors.guardrailContainer.withValues(alpha: 0.6),
               borderRadius: BorderRadius.circular(10),
             ),
             child: Column(
@@ -790,7 +790,7 @@ class _SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
                           ? Icons.folder_copy_outlined
                           : Icons.visibility_outlined,
                       size: 16,
-                      color: colors.protected,
+                      color: colors.guardrail,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
@@ -803,7 +803,7 @@ class _SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
                                 ? '只读安全模式：支持浏览、在线看图/文本预览与下载保存，不修改任何文件或原生 ACL（TrueNAS 官方接口同样不暴露远程删除）。'
                                 : 'Read-only safe mode: browse, preview images/text, and download without altering files or ACLs (TrueNAS official API also omits remote delete).'),
                         style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.protected,
+                          color: colors.guardrail,
                           fontWeight: FontWeight.w600,
                         ),
                       ),

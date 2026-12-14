@@ -136,6 +136,9 @@ class SystemOpsViewModel extends ChangeNotifier {
 
   int _sessionGeneration = 0;
 
+  /// Refreshes read-only lock state in UI without wiping cached server data.
+  void notifySessionChanged() => notifyListeners();
+
   void clear() {
     _sessionGeneration++;
     _busy = false;

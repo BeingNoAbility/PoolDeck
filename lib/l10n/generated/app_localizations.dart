@@ -116,18 +116,6 @@ abstract class AppLocalizations {
   /// **'Overview'**
   String get navOverview;
 
-  /// No description provided for @navSpaces.
-  ///
-  /// In en, this message translates to:
-  /// **'Spaces'**
-  String get navSpaces;
-
-  /// No description provided for @navStorage.
-  ///
-  /// In en, this message translates to:
-  /// **'Storage'**
-  String get navStorage;
-
   /// No description provided for @onboardingWelcomeTitle.
   ///
   /// In en, this message translates to:
@@ -410,24 +398,6 @@ abstract class AppLocalizations {
   /// **'No active alerts. Your NAS is quiet and happy.'**
   String get dashboardNoAlerts;
 
-  /// No description provided for @dashboardUpdateAvailableTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Official TrueNAS Update Available'**
-  String get dashboardUpdateAvailableTitle;
-
-  /// No description provided for @dashboardUpdateAvailableBody.
-  ///
-  /// In en, this message translates to:
-  /// **'Official TrueNAS {version} is ready to preview and install.'**
-  String dashboardUpdateAvailableBody(String version);
-
-  /// No description provided for @dashboardPreviewUpdateAction.
-  ///
-  /// In en, this message translates to:
-  /// **'Preview & Update'**
-  String get dashboardPreviewUpdateAction;
-
   /// No description provided for @dashboardRefresh.
   ///
   /// In en, this message translates to:
@@ -469,12 +439,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{used} used of {total}'**
   String poolUsedOfTotal(String used, String total);
-
-  /// No description provided for @poolTermHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Underlying: ZFS Storage Pool'**
-  String get poolTermHint;
 
   /// No description provided for @driveStatusUnused.
   ///
@@ -875,13 +839,13 @@ abstract class AppLocalizations {
   /// No description provided for @timeMachineAction.
   ///
   /// In en, this message translates to:
-  /// **'Time Machine'**
+  /// **'Version History'**
   String get timeMachineAction;
 
   /// No description provided for @timeMachineTitle.
   ///
   /// In en, this message translates to:
-  /// **'Time Machine — {space}'**
+  /// **'File Version History — {space}'**
   String timeMachineTitle(String space);
 
   /// No description provided for @timeMachinePolicyTitle.
@@ -1460,12 +1424,6 @@ abstract class AppLocalizations {
   /// **'Open Guided View'**
   String get configVaultFixSafelyAction;
 
-  /// No description provided for @navCloudServices.
-  ///
-  /// In en, this message translates to:
-  /// **'App Center'**
-  String get navCloudServices;
-
   /// No description provided for @catRemoteAccess.
   ///
   /// In en, this message translates to:
@@ -1646,12 +1604,6 @@ abstract class AppLocalizations {
   /// **'Disabled for TrueNAS Read-Only Role: TrueNAS restricts config.save archive exports to Full Admin accounts because backups can include encryption keys. Declarative audit snapshots and local notes remain fully available below.'**
   String get configVaultServerRoDisabledHint;
 
-  /// No description provided for @opsStripTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'System Protection & Virtualization'**
-  String get opsStripTitle;
-
   /// No description provided for @opsUpsConfigured.
   ///
   /// In en, this message translates to:
@@ -1679,7 +1631,7 @@ abstract class AppLocalizations {
   /// No description provided for @opsVmErrorAlert.
   ///
   /// In en, this message translates to:
-  /// **'{count} VM Error — Open WebUI'**
+  /// **'{count} VM Error — Inspect'**
   String opsVmErrorAlert(int count);
 
   /// No description provided for @storageZvolsTitle.
@@ -1844,12 +1796,6 @@ abstract class AppLocalizations {
   /// **'Read-Only Mode'**
   String get onboardingPillReadOnlySafe;
 
-  /// No description provided for @navSystemOps.
-  ///
-  /// In en, this message translates to:
-  /// **'System Ops'**
-  String get navSystemOps;
-
   /// No description provided for @opsTabNotifications.
   ///
   /// In en, this message translates to:
@@ -1892,12 +1838,6 @@ abstract class AppLocalizations {
   /// **'SMB Shares'**
   String get spacesTabSmb;
 
-  /// No description provided for @spacesTabTree.
-  ///
-  /// In en, this message translates to:
-  /// **'All Datasets'**
-  String get spacesTabTree;
-
   /// No description provided for @spacesTabNfs.
   ///
   /// In en, this message translates to:
@@ -1909,12 +1849,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Users & Groups'**
   String get spacesTabAccounts;
-
-  /// No description provided for @appsTabVms.
-  ///
-  /// In en, this message translates to:
-  /// **'Virtual Machines'**
-  String get appsTabVms;
 
   /// No description provided for @opsTabNetwork.
   ///

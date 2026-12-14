@@ -327,11 +327,16 @@ void main() {
           tester,
           find.byKey(const Key('first_launch_welcome_card')),
         );
+        // Cold-start Welcome Card deduplicates standalone Add/Demo buttons:
         expect(
-          find.byKey(const Key('mobile_new_connection_btn')),
+          find.byKey(const Key('welcome_branch_have_truenas')),
           findsOneWidget,
         );
-        expect(find.byKey(const Key('mobile_demo_connect_btn')), findsOneWidget);
+        expect(
+          find.byKey(const Key('welcome_branch_try_demo')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('mobile_demo_connect_btn')), findsNothing);
 
         final tryDemo = find.byKey(const Key('welcome_branch_try_demo'));
         await tester.ensureVisible(tryDemo);
@@ -464,12 +469,8 @@ void main() {
           findsNothing,
         );
 
-        // 2. Native Disk Health badge on sde (matched SMART alert) + detail card
-        final trayToggle = find.byKey(const Key('pool_bays_collapsible_tank'));
-        await tester.ensureVisible(trayToggle);
-        await tester.pump();
-        await tester.tap(trayToggle);
-        await _settleSheetAnimation(tester);
+        // 2. Native Disk Health badge on sde (on /storage, first pool <= 8 bays auto-expanded!)
+        rootCtx.go('/storage');
         await _pumpUntilFound(
           tester,
           find.byKey(const Key('drive_bay_health_badge_sde')),
@@ -488,7 +489,7 @@ void main() {
           find.byKey(const Key('drive_detail_alerts_banner')),
           findsOneWidget,
         );
-        await tester.tap(find.text('关闭'));
+        await tester.tap(find.byKey(const Key('sheet_close_btn')).last);
         await _settleSheetAnimation(tester);
         await _pumpBrief(tester);
 
@@ -550,9 +551,9 @@ void main() {
 
         await _pumpUntilFound(
           tester,
-          find.byKey(const Key('desktop_demo_connect_btn')),
+          find.byKey(const Key('welcome_branch_try_demo')),
         );
-        await tester.tap(find.byKey(const Key('desktop_demo_connect_btn')));
+        await tester.tap(find.byKey(const Key('welcome_branch_try_demo')));
         await _pumpUntilFound(
           tester,
           find.byType(HealthStatusBanner),

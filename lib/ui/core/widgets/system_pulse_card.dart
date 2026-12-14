@@ -83,18 +83,19 @@ class SystemPulseCard extends StatelessWidget {
 
     return PoolDeckHoverCard(
       key: const Key('system_pulse_card'),
-      padding: EdgeInsets.all(compact ? 16 : 20),
+      padding: EdgeInsets.all(compact ? 14 : 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SquircleIconBadge(
                 icon: Icons.memory_rounded,
                 color: theme.colorScheme.primary,
-                size: compact ? 34 : 38,
+                size: compact ? 34 : 36,
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -104,9 +105,10 @@ class SystemPulseCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
+                    const SizedBox(height: 2),
                     Text(
                       info.version,
                       maxLines: 1,
@@ -118,7 +120,17 @@ class SystemPulseCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (refreshPreset != null && onRefreshPresetChanged != null) ...[
+            ],
+          ),
+          if ((refreshPreset != null && onRefreshPresetChanged != null) ||
+              currentCpu != null) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+              if (refreshPreset != null && onRefreshPresetChanged != null)
                 PopupMenuButton<String>(
                   key: const Key('pulse_refresh_preset_btn'),
                   tooltip: isZh ? '调整自动刷新频率' : 'Configure auto-refresh rate',
@@ -211,8 +223,6 @@ class SystemPulseCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: 6),
-              ],
               if (currentCpu != null)
                 Container(
                   key: const Key('system_pulse_cpu_badge'),
@@ -221,7 +231,7 @@ class SystemPulseCard extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: theme.colorScheme.primaryContainer
                         .withValues(alpha: 0.65),
-                    borderRadius: BorderRadius.circular(999),
+                    borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
                     'CPU ${currentCpu.round()}%',
@@ -232,8 +242,9 @@ class SystemPulseCard extends StatelessWidget {
                     ),
                   ),
                 ),
-            ],
-          ),
+              ],
+            ),
+          ],
 
           // Live CPU Sparkline + Load Avg
           if (cpuHistory.length >= 2 || loadText != null) ...[
@@ -281,18 +292,13 @@ class SystemPulseCard extends StatelessWidget {
                   ),
                   if (cpuHistory.length >= 2) ...[
                     const SizedBox(height: 8),
-                    SizedBox(
-                      key: const Key('system_pulse_cpu_sparkline'),
-                      height: 36,
-                      width: double.infinity,
-                      child: CustomPaint(
-                        painter: _CpuSparklinePainter(
-                          points: cpuHistory,
-                          lineColor: theme.colorScheme.primary,
-                          fillColor:
-                              theme.colorScheme.primary.withValues(alpha: 0.16),
-                        ),
-                      ),
+                    _InteractiveCpuSparkline(
+                      points: cpuHistory,
+                      lineColor: theme.colorScheme.primary,
+                      fillColor:
+                          theme.colorScheme.primary.withValues(alpha: 0.16),
+                      gridColor: colors.cardBorder,
+                      isZh: isZh,
                     ),
                   ],
                 ],
@@ -557,32 +563,189 @@ class _PulseStatLine extends StatelessWidget {
   }
 }
 
-class _CpuSparklinePainter extends CustomPainter {
-  const _CpuSparklinePainter({
+class _InteractiveCpuSparkline extends StatefulWidget {
+  const _InteractiveCpuSparkline({
     required this.points,
     required this.lineColor,
     required this.fillColor,
+    required this.gridColor,
+    required this.isZh,
   });
 
   final List<double> points;
   final Color lineColor;
   final Color fillColor;
+  final Color gridColor;
+  final bool isZh;
+
+  @override
+  State<_InteractiveCpuSparkline> createState() =>
+      _InteractiveCpuSparklineState();
+}
+
+class _InteractiveCpuSparklineState extends State<_InteractiveCpuSparkline> {
+  int? _hoverIndex;
+
+  void _updateHover(Offset localPos, double width) {
+    if (widget.points.length < 2 || width <= 0) return;
+    final ratio = (localPos.dx / width).clamp(0.0, 1.0);
+    final idx = (ratio * (widget.points.length - 1)).round();
+    if (_hoverIndex != idx) {
+      setState(() => _hoverIndex = idx);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final peakRaw = widget.points.reduce((a, b) => a > b ? a : b);
+    // Keep Y-axis honest against a 100% ceiling or crisp 25/50/100 step so a
+    // 14% idle load never visually masquerades as a 90% spike.
+    final axisMax = peakRaw <= 25
+        ? 25.0
+        : peakRaw <= 50
+            ? 50.0
+            : 100.0;
+    final hoverVal = (_hoverIndex != null && _hoverIndex! < widget.points.length)
+        ? widget.points[_hoverIndex!]
+        : null;
+
+    return SizedBox(
+      height: 44,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: LayoutBuilder(
+              key: const Key('system_pulse_cpu_sparkline'),
+              builder: (ctx, c) => MouseRegion(
+                onHover: (e) => _updateHover(e.localPosition, c.maxWidth),
+                onExit: (_) => setState(() => _hoverIndex = null),
+                child: GestureDetector(
+                  onTapDown: (d) => _updateHover(d.localPosition, c.maxWidth),
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: _CpuSparklinePainter(
+                            points: widget.points,
+                            axisMax: axisMax,
+                            hoverIndex: _hoverIndex,
+                            lineColor: widget.lineColor,
+                            fillColor: widget.fillColor,
+                            gridColor: widget.gridColor,
+                          ),
+                        ),
+                      ),
+                      if (hoverVal != null)
+                        Positioned(
+                          left: 4,
+                          top: 0,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.surface
+                                  .withValues(alpha: 0.92),
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(color: widget.gridColor),
+                            ),
+                            child: Text(
+                              '${hoverVal.toStringAsFixed(1)}%',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: widget.lineColor,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Column(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                '${axisMax.round()}%',
+                key: const Key('system_pulse_sparkline_axis_max'),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontSize: 9.5,
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              Text(
+                '0%',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontSize: 9.5,
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CpuSparklinePainter extends CustomPainter {
+  const _CpuSparklinePainter({
+    required this.points,
+    required this.axisMax,
+    required this.lineColor,
+    required this.fillColor,
+    required this.gridColor,
+    this.hoverIndex,
+  });
+
+  final List<double> points;
+  final double axisMax;
+  final int? hoverIndex;
+  final Color lineColor;
+  final Color fillColor;
+  final Color gridColor;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (points.length < 2 || size.width <= 0 || size.height <= 0) return;
-    final maxVal = math.max(
-      25.0,
-      points.reduce((a, b) => a > b ? a : b) * 1.15,
-    );
     final stepX = size.width / (points.length - 1);
+
+    // Draw subtle 0% baseline and 50% midpoint guide lines
+    final guidePaint = Paint()
+      ..color = gridColor.withValues(alpha: 0.7)
+      ..strokeWidth = 0.8;
+    canvas.drawLine(
+      Offset(0, size.height - 1),
+      Offset(size.width, size.height - 1),
+      guidePaint,
+    );
+    canvas.drawLine(
+      Offset(0, size.height * 0.5),
+      Offset(size.width, size.height * 0.5),
+      guidePaint..color = gridColor.withValues(alpha: 0.45),
+    );
 
     final linePath = Path();
     final fillPath = Path();
+    Offset? hoverPt;
     for (var i = 0; i < points.length; i++) {
       final x = i * stepX;
-      final normalized = (points[i] / maxVal).clamp(0.0, 1.0);
+      final normalized = (points[i] / axisMax).clamp(0.0, 1.0);
       final y = size.height - (normalized * (size.height - 4)) - 2;
+      if (i == hoverIndex) hoverPt = Offset(x, y);
       if (i == 0) {
         linePath.moveTo(x, y);
         fillPath.moveTo(x, size.height);
@@ -606,12 +769,19 @@ class _CpuSparklinePainter extends CustomPainter {
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round,
     );
+
+    if (hoverPt != null) {
+      canvas.drawCircle(hoverPt, 3.5, Paint()..color = lineColor);
+    }
   }
 
   @override
   bool shouldRepaint(covariant _CpuSparklinePainter oldDelegate) {
     return oldDelegate.points != points ||
+        oldDelegate.axisMax != axisMax ||
+        oldDelegate.hoverIndex != hoverIndex ||
         oldDelegate.lineColor != lineColor ||
-        oldDelegate.fillColor != fillColor;
+        oldDelegate.fillColor != fillColor ||
+        oldDelegate.gridColor != gridColor;
   }
 }

@@ -163,7 +163,8 @@ void main() {
         expect(find.textContaining('Family Photos'), findsWidgets);
         expect(find.textContaining('[PoolDeck]'), findsNothing);
 
-        // 3. TimeMachineDialog has single-snapshot delete button, recovery SMB toggle, and "关闭" button
+        // 3. TimeMachineDialog has single-snapshot delete button, "关闭" button,
+        //    and embedded recovery SMB toggle inside Safe Clone confirmation!
         final photosSpace = dashVm.snapshot!.datasets.firstWhere(
           (s) => s.dataset.id == 'tank/photos',
         );
@@ -176,12 +177,23 @@ void main() {
         );
         await pumpAcrossLoopback(
           tester,
-          () => find.byKey(const Key('tm_share_recovery_smb_switch')).evaluate().isNotEmpty,
+          () => find.text('删除快照').evaluate().isNotEmpty,
         );
-        expect(find.byKey(const Key('tm_share_recovery_smb_switch')), findsOneWidget);
         expect(find.widgetWithText(TextButton, '关闭'), findsOneWidget);
         expect(find.text('取消'), findsNothing);
         expect(find.text('删除快照'), findsWidgets);
+
+        // Open Safe Clone confirmation -> embedded recovery SMB toggle lives here!
+        await tester.tap(
+          find.byKey(const Key('tm_clone_btn_auto-2026-12-08_03-00')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('tm_share_recovery_smb_switch')),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('取消'));
+        await tester.pumpAndSettle();
 
         // 4. DesktopAppsPage Marketplace: search "jellyfin" -> ranks #1, opens Official Catalog sheet
         //    with dynamic Additional Storage editor and protected CorpAD blocked in picker
@@ -207,8 +219,14 @@ void main() {
         await tester.tap(find.byKey(const Key('market_install_official_jellyfin')));
         await pumpAcrossLoopback(
           tester,
-          () => find.byKey(const Key('official_add_additional_storage_btn')).evaluate().isNotEmpty,
+          () => find.byKey(const Key('official_advanced_params_card')).evaluate().isNotEmpty,
         );
+        // In Simple Mode, optional/additional mount section sits cleanly inside collapsed Advanced Parameters
+        await tester.ensureVisible(
+          find.byKey(const Key('official_advanced_params_card')),
+        );
+        await tester.tap(find.byKey(const Key('official_advanced_params_card')));
+        await tester.pumpAndSettle();
 
         // Add an additional media mount row
         await tester.ensureVisible(
@@ -280,7 +298,15 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Default mode is Read-Only -> password caption explicitly states NO API key generated
+        // New connections default to Full Admin + Device API Key; switching to
+        // Read-Only inside the form immediately updates caption to NO API key!
+        final adminNote = tester.widget<Text>(
+          find.byKey(const Key('onboarding_password_mode_note')),
+        );
+        expect(adminNote.data, contains('API Key'));
+
+        await tester.tap(find.text('只读巡检'));
+        await tester.pumpAndSettle();
         final roNote = tester.widget<Text>(
           find.byKey(const Key('onboarding_password_mode_note')),
         );
@@ -373,7 +399,7 @@ void main() {
         final mobileNote = tester.widget<Text>(
           find.byKey(const Key('mobile_onboarding_password_mode_note')),
         );
-        expect(mobileNote.data, contains('不创建 API Key'));
+        expect(mobileNote.data, contains('仅本次会话有效'));
         expect(
           find.byKey(const Key('mobile_onboarding_reconnect_notice')),
           findsOneWidget,

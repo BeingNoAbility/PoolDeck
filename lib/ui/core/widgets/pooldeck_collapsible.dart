@@ -2,6 +2,29 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 
+/// Marks descendants as living inside a [PoolDeckCollapsibleCard] so nested
+/// [PoolDeckCollapsibleRow] items render in clean divider-separated flat mode
+/// instead of creating multi-layer nested rounded cards.
+class _PoolDeckCollapsibleScope extends InheritedWidget {
+  const _PoolDeckCollapsibleScope({
+    required this.insideCard,
+    required super.child,
+  });
+
+  final bool insideCard;
+
+  static bool isInsideCard(BuildContext context) {
+    return context
+            .dependOnInheritedWidgetOfExactType<_PoolDeckCollapsibleScope>()
+            ?.insideCard ??
+        false;
+  }
+
+  @override
+  bool updateShouldNotify(_PoolDeckCollapsibleScope oldWidget) =>
+      insideCard != oldWidget.insideCard;
+}
+
 /// Unified PoolDeck Design System collapsible container (L2 / L3 folding tier).
 ///
 /// Enforces the PoolDeck folding rule: even when collapsed, the header ALWAYS
@@ -27,7 +50,7 @@ class PoolDeckCollapsibleCard extends StatefulWidget {
     this.expanded,
     this.onExpansionChanged,
     this.embedded = false,
-    this.borderRadius = 18,
+    this.borderRadius,
     this.headerPadding,
     this.contentPadding,
   });
@@ -45,7 +68,7 @@ class PoolDeckCollapsibleCard extends StatefulWidget {
   final bool? expanded;
   final ValueChanged<bool>? onExpansionChanged;
   final bool embedded;
-  final double borderRadius;
+  final double? borderRadius;
   final EdgeInsetsGeometry? headerPadding;
   final EdgeInsetsGeometry? contentPadding;
   final Widget child;
@@ -80,11 +103,14 @@ class _PoolDeckCollapsibleCardState extends State<PoolDeckCollapsibleCard> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
+    final isCompactPro = context.isCompactProTheme;
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final duration = disableAnimations
         ? Duration.zero
         : const Duration(milliseconds: 180);
-    final radius = BorderRadius.circular(widget.borderRadius);
+    final effectiveRadius =
+        widget.borderRadius ?? (widget.embedded ? 10.0 : context.poolDeckCardRadius);
+    final radius = BorderRadius.circular(effectiveRadius);
     final accent = widget.accentColor ?? theme.colorScheme.primary;
     final surface = widget.embedded
         ? theme.colorScheme.surfaceContainerLowest.withValues(alpha: 0.7)
@@ -93,31 +119,36 @@ class _PoolDeckCollapsibleCardState extends State<PoolDeckCollapsibleCard> {
     final effectiveHeaderPad = widget.headerPadding ??
         EdgeInsets.symmetric(
           horizontal: widget.embedded ? 12 : 16,
-          vertical: widget.embedded ? 10 : 13,
+          vertical: widget.embedded ? 9 : (isCompactPro ? 11 : 13),
         );
     final effectiveContentPad = widget.contentPadding ??
         EdgeInsets.fromLTRB(
           widget.embedded ? 12 : 16,
           0,
           widget.embedded ? 12 : 16,
-          widget.embedded ? 12 : 16,
+          widget.embedded ? 10 : 14,
         );
+
+    final scopedChild = _PoolDeckCollapsibleScope(
+      insideCard: true,
+      child: widget.child,
+    );
 
     return Container(
       decoration: BoxDecoration(
         borderRadius: radius,
         border: Border.all(
           color: _isExpanded && !widget.embedded
-              ? accent.withValues(alpha: 0.30)
+              ? accent.withValues(alpha: 0.28)
               : colors.cardBorder,
         ),
-        boxShadow: widget.embedded
+        boxShadow: (widget.embedded || isCompactPro)
             ? null
             : [
                 BoxShadow(
                   color: colors.cardShadow,
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
                 ),
               ],
       ),
@@ -144,8 +175,8 @@ class _PoolDeckCollapsibleCardState extends State<PoolDeckCollapsibleCard> {
                         icon: widget.leadingIcon!,
                         color: accent,
                         backgroundColor: widget.accentBackgroundColor,
-                        size: widget.embedded ? 30 : 36,
-                        iconSize: widget.embedded ? 16 : 19,
+                        size: widget.embedded ? 28 : (isCompactPro ? 32 : 36),
+                        iconSize: widget.embedded ? 15 : (isCompactPro ? 17 : 19),
                       ),
                       const SizedBox(width: 10),
                     ],
@@ -158,10 +189,9 @@ class _PoolDeckCollapsibleCardState extends State<PoolDeckCollapsibleCard> {
                             widget.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: (widget.embedded
-                                    ? theme.textTheme.titleSmall
-                                    : theme.textTheme.titleSmall)
-                                ?.copyWith(fontWeight: FontWeight.w700),
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                           if ((widget.summaryText != null &&
                                   widget.summaryText!.isNotEmpty) ||
@@ -210,8 +240,8 @@ class _PoolDeckCollapsibleCardState extends State<PoolDeckCollapsibleCard> {
                         height: 1,
                         color: colors.cardBorder.withValues(alpha: 0.7),
                       ),
-                      const SizedBox(height: 12),
-                      widget.child,
+                      const SizedBox(height: 10),
+                      scopedChild,
                     ],
                   ),
                 )
@@ -231,8 +261,8 @@ class _PoolDeckCollapsibleCardState extends State<PoolDeckCollapsibleCard> {
                         height: 1,
                         color: colors.cardBorder.withValues(alpha: 0.7),
                       ),
-                      const SizedBox(height: 12),
-                      widget.child,
+                      const SizedBox(height: 10),
+                      scopedChild,
                     ],
                   ),
                 ),
@@ -248,10 +278,15 @@ class _PoolDeckCollapsibleCardState extends State<PoolDeckCollapsibleCard> {
 }
 
 /// Compact single-line expandable item (L3 detail tier) used inside Security
-/// Audit domains, Config Diff timelines, and secondary telemetry lists.
+/// Audit domains, System Services, Network Interfaces, Protection Tasks, and
+/// Config Diff timelines.
 ///
-/// Collapsed height is strictly 1 compact line:
-/// `[status icon] title`  ...  `[summary pill] [▾]`
+/// Guarantees a deterministic horizontal alignment contract:
+/// `[icon] [Expanded title]  [responsive right-aligned summaryHint] [statusTag] [inlineTrailingActions...] [flush-right ▾]`
+///
+/// When rendered inside a [PoolDeckCollapsibleCard], automatically switches to
+/// flat divider-separated styling (unless [flat] is explicitly set to `false`)
+/// to prevent multi-layer nested rounded cards.
 class PoolDeckCollapsibleRow extends StatefulWidget {
   const PoolDeckCollapsibleRow({
     super.key,
@@ -262,6 +297,8 @@ class PoolDeckCollapsibleRow extends StatefulWidget {
     this.rowKey,
     this.statusLabel,
     this.summaryHint,
+    this.inlineTrailingActions = const <Widget>[],
+    this.flat,
     this.dimmed = false,
     this.initiallyExpanded = false,
     this.expanded,
@@ -274,6 +311,16 @@ class PoolDeckCollapsibleRow extends StatefulWidget {
   final Color accentColor;
   final String? statusLabel;
   final String? summaryHint;
+
+  /// Optional inline controls (e.g. Pro Mode service switches, Run Now icons)
+  /// pinned directly before the trailing expand chevron.
+  final List<Widget> inlineTrailingActions;
+
+  /// When `true`, renders with a flat 1px bottom divider instead of an outer
+  /// rounded border box. Defaults to `true` when nested inside
+  /// [PoolDeckCollapsibleCard] and `false` when rendered standalone.
+  final bool? flat;
+
   final bool dimmed;
   final bool initiallyExpanded;
   final bool? expanded;
@@ -309,6 +356,8 @@ class _PoolDeckCollapsibleRowState extends State<PoolDeckCollapsibleRow> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
+    final isCompactPro = context.isCompactProTheme;
+    final useFlat = widget.flat ?? _PoolDeckCollapsibleScope.isInsideCard(context);
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final duration = disableAnimations
         ? Duration.zero
@@ -317,10 +366,226 @@ class _PoolDeckCollapsibleRowState extends State<PoolDeckCollapsibleRow> {
         ? theme.colorScheme.onSurfaceVariant
         : widget.accentColor;
 
-    final rowRadius = BorderRadius.circular(13);
+    final rowRadius = BorderRadius.circular(useFlat ? 8 : (isCompactPro ? 10 : 12));
     final rowSurface = _isExpanded
         ? theme.colorScheme.surfaceContainerLowest
-        : theme.colorScheme.surface;
+        : (useFlat ? Colors.transparent : theme.colorScheme.surface);
+    final hasSummaryHint =
+        widget.summaryHint != null && widget.summaryHint!.isNotEmpty;
+    final hasStatusLabel =
+        widget.statusLabel != null && widget.statusLabel!.isNotEmpty;
+
+    final headerContent = InkWell(
+      key: widget.rowKey,
+      borderRadius: rowRadius,
+      onTap: _toggle,
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: useFlat ? 8 : 12,
+          vertical: isCompactPro ? 8 : 10,
+        ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final rowWidth = constraints.maxWidth;
+            // Estimate non-title budget so narrow phone cards gracefully tuck
+            // summaryHint under title instead of overflowing or pinching text.
+            final showInlineActions =
+                widget.inlineTrailingActions.isNotEmpty && rowWidth >= 420.0;
+            final actionsBudget =
+                showInlineActions ? widget.inlineTrailingActions.length * 40.0 : 0.0;
+            final statusBudget = hasStatusLabel ? 104.0 : 0.0;
+            final inlineHintBudget =
+                rowWidth - 150.0 - statusBudget - actionsBudget;
+            final showHintInline = hasSummaryHint && inlineHintBudget >= 88.0;
+            final hintMaxWidth = showHintInline
+                ? (rowWidth >= 680
+                    ? (rowWidth * 0.44).clamp(220.0, 380.0)
+                    : inlineHintBudget.clamp(88.0, 240.0))
+                : 0.0;
+
+            return Row(
+              children: [
+                Icon(widget.icon, size: 17, color: effectiveAccent),
+                const SizedBox(width: 9),
+                // Single Expanded child guarantees flush-right alignment of
+                // summaryHint, statusLabel, inline actions, and chevron.
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        widget.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: widget.dimmed
+                              ? theme.colorScheme.onSurfaceVariant
+                              : null,
+                          decoration: widget.dimmed
+                              ? TextDecoration.lineThrough
+                              : null,
+                        ),
+                      ),
+                      if (hasSummaryHint && !showHintInline) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          widget.summaryHint!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (showHintInline) ...[
+                  const SizedBox(width: 12),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: hintMaxWidth),
+                    child: Text(
+                      widget.summaryHint!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ],
+                if (hasStatusLabel) ...[
+                  const SizedBox(width: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 118),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: effectiveAccent.withValues(alpha: 0.11),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        widget.statusLabel!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: effectiveAccent,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+                if (showInlineActions) ...[
+                  const SizedBox(width: 6),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: widget.inlineTrailingActions,
+                  ),
+                ],
+                const SizedBox(width: 6),
+                AnimatedRotation(
+                  turns: _isExpanded ? 0.5 : 0.0,
+                  duration: duration,
+                  curve: Curves.easeOutCubic,
+                  child: Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 18,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+
+    final expandedSection = disableAnimations
+        ? (_isExpanded
+            ? Padding(
+                padding: EdgeInsets.fromLTRB(
+                  useFlat ? 10 : 12,
+                  0,
+                  useFlat ? 10 : 12,
+                  12,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Divider(
+                      height: 1,
+                      color: colors.cardBorder.withValues(alpha: 0.7),
+                    ),
+                    const SizedBox(height: 10),
+                    widget.expandedBody,
+                  ],
+                ),
+              )
+            : const SizedBox.shrink())
+        : AnimatedCrossFade(
+            duration: duration,
+            sizeCurve: Curves.easeOutCubic,
+            firstChild: const SizedBox(width: double.infinity, height: 0),
+            secondChild: Padding(
+              padding: EdgeInsets.fromLTRB(
+                useFlat ? 10 : 12,
+                0,
+                useFlat ? 10 : 12,
+                12,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Divider(
+                    height: 1,
+                    color: colors.cardBorder.withValues(alpha: 0.7),
+                  ),
+                  const SizedBox(height: 10),
+                  widget.expandedBody,
+                ],
+              ),
+            ),
+            crossFadeState: _isExpanded
+                ? CrossFadeState.showSecond
+                : CrossFadeState.showFirst,
+          );
+
+    if (useFlat) {
+      return Container(
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: _isExpanded
+                  ? effectiveAccent.withValues(alpha: 0.30)
+                  : colors.cardBorder.withValues(alpha: 0.65),
+            ),
+          ),
+        ),
+        child: Material(
+          color: rowSurface,
+          borderRadius: _isExpanded ? rowRadius : BorderRadius.zero,
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              headerContent,
+              expandedSection,
+            ],
+          ),
+        ),
+      );
+    }
+
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
@@ -339,135 +604,8 @@ class _PoolDeckCollapsibleRowState extends State<PoolDeckCollapsibleRow> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            InkWell(
-              key: widget.rowKey,
-              onTap: _toggle,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
-                ),
-                child: Row(
-                  children: [
-                    Icon(widget.icon, size: 17, color: effectiveAccent),
-                    const SizedBox(width: 9),
-                    Expanded(
-                      flex: 2,
-                      child: Text(
-                        widget.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: widget.dimmed
-                              ? theme.colorScheme.onSurfaceVariant
-                              : null,
-                          decoration: widget.dimmed
-                              ? TextDecoration.lineThrough
-                              : null,
-                        ),
-                      ),
-                    ),
-                    if (widget.summaryHint != null &&
-                        widget.summaryHint!.isNotEmpty) ...[
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 140),
-                          child: Text(
-                            widget.summaryHint!,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                    if (widget.statusLabel != null &&
-                        widget.statusLabel!.isNotEmpty) ...[
-                      const SizedBox(width: 6),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 110),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: effectiveAccent.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            widget.statusLabel!,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              color: effectiveAccent,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(width: 4),
-                    AnimatedRotation(
-                      turns: _isExpanded ? 0.5 : 0.0,
-                      duration: duration,
-                      curve: Curves.easeOutCubic,
-                      child: Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        size: 18,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            if (disableAnimations)
-              if (_isExpanded)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Divider(
-                        height: 1,
-                        color: colors.cardBorder.withValues(alpha: 0.7),
-                      ),
-                      const SizedBox(height: 10),
-                      widget.expandedBody,
-                    ],
-                  ),
-                )
-              else
-                const SizedBox.shrink()
-            else
-              AnimatedCrossFade(
-                duration: duration,
-                sizeCurve: Curves.easeOutCubic,
-                firstChild: const SizedBox(width: double.infinity, height: 0),
-                secondChild: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Divider(
-                        height: 1,
-                        color: colors.cardBorder.withValues(alpha: 0.7),
-                      ),
-                      const SizedBox(height: 10),
-                      widget.expandedBody,
-                    ],
-                  ),
-                ),
-                crossFadeState: _isExpanded
-                    ? CrossFadeState.showSecond
-                    : CrossFadeState.showFirst,
-              ),
+            headerContent,
+            expandedSection,
           ],
         ),
       ),

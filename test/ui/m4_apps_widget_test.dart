@@ -262,7 +262,10 @@ void main() {
       () => find.text('OK').evaluate().isNotEmpty,
     );
     await tester.tap(find.text('OK'));
-    await tester.pumpAndSettle();
+    await pumpAcrossLoopback(
+      tester,
+      () => find.byKey(const Key('tailscale_remote_host_input')).evaluate().isNotEmpty,
+    );
 
     // 2. Bind Tailscale MagicDNS endpoint
     final remoteInput = find.byKey(const Key('tailscale_remote_host_input'));
@@ -282,7 +285,7 @@ void main() {
     );
 
     // Close dialog & verify remote endpoint strip reflects bound address on Mobile Apps page
-    await tester.tap(find.text('Cancel'));
+    await tester.tap(find.byKey(const Key('sheet_close_btn')));
     await tester.pumpAndSettle();
     expect(
       find.byKey(const Key('remote_endpoint_configured_chip')),

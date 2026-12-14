@@ -11,9 +11,11 @@ import 'package:pooldeck/ui/mobile/mobile_dashboard_page.dart';
 import 'package:pooldeck/ui/mobile/mobile_onboarding_page.dart';
 import 'package:pooldeck/ui/mobile/mobile_secondary_pages.dart';
 import 'package:pooldeck/ui/mobile/mobile_shell.dart';
+import 'package:pooldeck/ui/mobile/mobile_storage_page.dart';
 import 'package:pooldeck/ui/ops/system_ops_hub_page.dart';
 import 'package:pooldeck/ui/protection/data_protection_hub_view.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
+import 'package:pooldeck/ui/virtualization/virtual_machines_view.dart';
 
 /// Shared width breakpoint separating wide multi-column desktop/tablet shells
 /// (including 1280dp landscape Android) from single-column phone shells.
@@ -71,15 +73,19 @@ GoRouter createPoolDeckRouter({
       if (connectionViewModel.isConnected && isOnboarding) {
         return '/overview';
       }
-      // Mobile shell merges storage pools into `/overview`, while routing
-      // `/storage?tab=protection` straight to `/device/protection`, and
-      // `/system?tab=...` cleanly so deep links from Config Vault baseline
-      // fixes work identically across Desktop and Mobile with zero 404s.
-      if (isMobile && state.uri.path == '/storage') {
-        if (state.uri.queryParameters['tab'] == 'protection') {
-          return '/device/protection';
-        }
-        return '/overview';
+      // Route `/spaces?tab=tree` cleanly to Storage's Datasets & ZVOLs tab on
+      // both platforms, and map Desktop `/virtualization` <-> Mobile `/apps?tab=vms`.
+      if (state.uri.path == '/spaces' &&
+          state.uri.queryParameters['tab'] == 'tree') {
+        return '/storage?tab=datasets';
+      }
+      if (isMobile && state.uri.path == '/virtualization') {
+        return '/apps?tab=vms';
+      }
+      if (!isMobile &&
+          state.uri.path == '/apps' &&
+          state.uri.queryParameters['tab'] == 'vms') {
+        return '/virtualization';
       }
       if (isMobile && state.uri.path == '/system') {
         final parsed = SystemOpsTab.parse(state.uri.queryParameters['tab']);
@@ -97,13 +103,6 @@ GoRouter createPoolDeckRouter({
       ),
       if (isMobile) ...[
         GoRoute(
-          path: '/storage',
-          redirect: (_, state) =>
-              state.uri.queryParameters['tab'] == 'protection'
-                  ? '/device/protection'
-                  : '/overview',
-        ),
-        GoRoute(
           path: '/system',
           redirect: (_, state) {
             final parsed = SystemOpsTab.parse(state.uri.queryParameters['tab']);
@@ -120,6 +119,17 @@ GoRouter createPoolDeckRouter({
                 GoRoute(
                   path: '/overview',
                   builder: (_, _) => const MobileDashboardPage(),
+                ),
+              ],
+            ),
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: '/storage',
+                  builder: (_, state) => MobileStoragePage(
+                    initialTab: state.uri.queryParameters['tab'],
+                    focusPool: state.uri.queryParameters['pool'],
+                  ),
                 ),
               ],
             ),
@@ -182,7 +192,7 @@ GoRouter createPoolDeckRouter({
                               if (ctx.canPop()) {
                                 ctx.pop();
                               } else {
-                                ctx.go('/device');
+                                ctx.go('/storage?tab=protection');
                               }
                             },
                           ),
@@ -244,6 +254,7 @@ GoRouter createPoolDeckRouter({
                   path: '/storage',
                   builder: (_, state) => DesktopStoragePage(
                     initialTab: state.uri.queryParameters['tab'],
+                    focusPool: state.uri.queryParameters['pool'],
                   ),
                 ),
               ],
@@ -283,6 +294,17 @@ GoRouter createPoolDeckRouter({
                 GoRoute(
                   path: '/settings',
                   builder: (_, _) => const DesktopSettingsPage(),
+                ),
+              ],
+            ),
+            StatefulShellBranch(
+              routes: [
+                GoRoute(
+                  path: '/virtualization',
+                  builder: (_, _) => const SingleChildScrollView(
+                    padding: EdgeInsets.all(24),
+                    child: VirtualMachinesView(),
+                  ),
                 ),
               ],
             ),

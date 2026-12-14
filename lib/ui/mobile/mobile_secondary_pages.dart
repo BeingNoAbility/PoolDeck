@@ -21,7 +21,6 @@ import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/space_file_browser_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
-import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
 import 'package:pooldeck/ui/ops/dataset_edit_and_unlock_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
@@ -32,7 +31,6 @@ import 'package:pooldeck/ui/sharing/nfs_and_block_shares_view.dart';
 import 'package:pooldeck/ui/sharing/smb_live_sessions_card.dart';
 import 'package:pooldeck/ui/sharing/smb_share_edit_sheet.dart';
 import 'package:pooldeck/ui/sharing/webshare_card.dart';
-import 'package:pooldeck/ui/storage/pool_lifecycle_sheets.dart';
 import 'package:provider/provider.dart';
 
 /// Dedicated Mobile Spaces view with quick Create Space, Family Member add,
@@ -336,7 +334,7 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
                   ? Icons.folder_shared_outlined
                   : Icons.folder_outlined),
           accentColor: space.guardrail.isReadOnly
-              ? context.semanticColors.protected
+              ? context.semanticColors.guardrail
               : Theme.of(context).colorScheme.primary,
           trailingBadge: GuardrailBadge(assessment: space.guardrail),
           expanded: expanded,
@@ -526,22 +524,14 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
               icon: const Icon(Icons.create_new_folder_rounded, size: 18),
               label: Text(l10n.spaceCreateAction),
             ),
-            OutlinedButton.icon(
-              key: const Key('mobile_add_family_btn'),
-              onPressed: vm.canManageFamilyMembers
-                  ? () => AddFamilyMemberDialog.show(context)
-                  : null,
-              icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
-              label: Text(l10n.familyAddMemberAction),
-            ),
-            if ((snap?.familyMembers ?? const []).isNotEmpty)
+            if (!hasSharingPoolVm)
               OutlinedButton.icon(
-                key: const Key('mobile_manage_family_btn'),
+                key: const Key('mobile_add_family_btn'),
                 onPressed: vm.canManageFamilyMembers
-                    ? () => ManageFamilyMembersDialog.show(context)
+                    ? () => AddFamilyMemberDialog.show(context)
                     : null,
-                icon: const Icon(Icons.manage_accounts_outlined, size: 18),
-                label: Text(isZh ? '管理成员' : 'Manage Members'),
+                icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+                label: Text(l10n.familyAddMemberAction),
               ),
           ],
         ),
@@ -613,7 +603,7 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
                   ? 'ix-apps / .system（只读保护，防误操作）'
                   : 'ix-apps / .system (read-only protected)',
               leadingIcon: Icons.shield_outlined,
-              accentColor: context.semanticColors.protected,
+              accentColor: context.semanticColors.guardrail,
               expanded: _expandSystemGroup,
               onExpansionChanged: (v) =>
                   setState(() => _expandSystemGroup = v),
@@ -659,7 +649,10 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
                                   ?.copyWith(fontWeight: FontWeight.w700),
                             ),
                           ),
-                          GuardrailBadge(assessment: space.guardrail),
+                          GuardrailBadge(
+                            assessment: space.guardrail,
+                            hideStandardEditable: !prefs.isProMode,
+                          ),
                         ],
                       ),
                       if (isSubdir || (share != null && !share.browsable)) ...[
@@ -833,364 +826,267 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
                         ),
                       ],
                       const SizedBox(height: 12),
-                      if (isSubdir)
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            if (!space.dataset.locked &&
-                                item.browsePath.startsWith('/mnt/'))
-                              OutlinedButton.icon(
-                                key: browseKey,
-                                onPressed: () => showPoolDeckActionSheet<void>(
-                                  context: context,
-                                  builder: (_) => SpaceFileBrowserSheet(
-                                    space: space,
-                                    initialRootPath: item.browsePath,
-                                    titleOverride: item.displayName,
-                                    smbShareNameOverride: share?.name,
-                                  ),
-                                ),
-                                icon: const Icon(
-                                  Icons.folder_open_rounded,
-                                  size: 16,
-                                ),
-                                label: Text(isZh ? '浏览文件' : 'Browse Files'),
-                              ),
-                            if (share != null && hasSharingPoolVm)
-                              OutlinedButton.icon(
-                                key: Key('smb_edit_btn_${share.id}'),
-                                onPressed: () => showDialog<bool>(
-                                  context: context,
-                                  builder: (_) => SmbShareEditSheet(
-                                    share: share,
-                                    isProtectedDataset:
-                                        space.guardrail.isReadOnly,
-                                  ),
-                                ),
-                                icon: const Icon(Icons.edit_note_rounded, size: 16),
-                                label: Text(isZh ? '编辑共享' : 'Edit Share'),
-                              ),
-                            if (share != null)
-                              OutlinedButton.icon(
-                                onPressed: () => _openFamilyCard(
-                                  context,
-                                  vm,
-                                  share.name,
-                                  space: space,
-                                ),
-                                icon: const Icon(Icons.share_rounded, size: 16),
-                                label: Text(l10n.familyCardAction),
-                              ),
-                            OutlinedButton.icon(
-                              key: tmKey,
-                              onPressed: () => showPoolDeckActionSheet<void>(
-                                context: context,
-                                builder: (_) => TimeMachineDialog(space: space),
-                              ),
-                              icon: const Icon(Icons.history_rounded, size: 16),
-                              label: Text(l10n.timeMachineAction),
-                            ),
-                            if (Provider.of<SystemOpsViewModel?>(
+                      if (prefs.isProMode &&
+                          space.guardrail.isReadOnly &&
+                          space.guardrail.reasons.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(
+                            space.guardrail
+                                .localizedReasons(isZh: isZh)
+                                .join(' • '),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                if (Provider.of<SystemOpsViewModel?>(
+                                          context,
+                                          listen: false,
+                                        ) !=
+                                        null &&
+                                    !isSystemInternalDatasetName(
+                                      space.dataset.name,
+                                    ) &&
+                                    space.dataset.locked &&
+                                    space.dataset.isEncryptionRoot)
+                                  FilledButton.icon(
+                                    key: Key(
+                                      'mobile_dataset_unlock_btn_${space.dataset.id}',
+                                    ),
+                                    onPressed: () =>
+                                        DatasetEditAndUnlockSheet.show(
                                       context,
-                                      listen: false,
-                                    ) !=
-                                    null &&
-                                !isSystemInternalDatasetName(space.dataset.name))
-                              if (space.dataset.locked &&
-                                  space.dataset.isEncryptionRoot)
-                                FilledButton.icon(
-                                  key: Key(
-                                    'mobile_dataset_unlock_btn_${space.dataset.id}',
+                                      dataset: space.dataset,
+                                      initialFocusUnlock: true,
+                                    ),
+                                    icon: const Icon(
+                                      Icons.lock_open_rounded,
+                                      size: 16,
+                                    ),
+                                    label: Text(isZh ? '解锁加密卷' : 'Unlock'),
+                                  )
+                                else if (!isSubdir && !space.guardrail.isReadOnly)
+                                  FilledButton.tonalIcon(
+                                    onPressed: vm.isReadOnlySession
+                                        ? null
+                                        : () => _openMobilePermissionsSheet(
+                                              context,
+                                              vm,
+                                              space,
+                                              prefs.isProMode,
+                                            ),
+                                    icon: const Icon(
+                                      Icons.tune_rounded,
+                                      size: 16,
+                                    ),
+                                    label: Text(l10n.editPermissionsAction),
                                   ),
-                                  onPressed: () =>
-                                      DatasetEditAndUnlockSheet.show(
-                                    context,
-                                    dataset: space.dataset,
-                                    initialFocusUnlock: true,
+                                if (!space.dataset.locked &&
+                                    item.browsePath.startsWith('/mnt/'))
+                                  OutlinedButton.icon(
+                                    key: browseKey,
+                                    onPressed: () =>
+                                        showPoolDeckActionSheet<void>(
+                                      context: context,
+                                      builder: (_) => SpaceFileBrowserSheet(
+                                        space: space,
+                                        initialRootPath: item.browsePath,
+                                        titleOverride: item.displayName,
+                                        smbShareNameOverride: share?.name,
+                                      ),
+                                    ),
+                                    icon: const Icon(
+                                      Icons.folder_open_rounded,
+                                      size: 16,
+                                    ),
+                                    label: Text(isZh ? '浏览文件' : 'Browse Files'),
                                   ),
-                                  icon: const Icon(
-                                    Icons.lock_open_rounded,
-                                    size: 16,
-                                  ),
-                                  label: Text(isZh ? '解锁加密卷' : 'Unlock'),
-                                )
-                              else
-                                OutlinedButton.icon(
-                                  key: Key(
-                                    'mobile_dataset_edit_btn_${space.dataset.id}',
-                                  ),
-                                  onPressed: () =>
-                                      DatasetEditAndUnlockSheet.show(
-                                    context,
-                                    dataset: space.dataset,
-                                  ),
-                                  icon: const Icon(
-                                    Icons.tune_rounded,
-                                    size: 16,
-                                  ),
-                                  label: Text(isZh ? '属性' : 'Properties'),
-                                ),
-                            if (snap != null)
-                              OutlinedButton.icon(
-                                onPressed: () => vm.openNativeWebUi(
-                                  snap.endpoint.nativeWebUiUri
-                                      .replace(path: '/sharing/smb'),
-                                ),
-                                icon: const Icon(
-                                  Icons.open_in_new_rounded,
-                                  size: 16,
-                                ),
-                                label: Text(l10n.actionOpenNative),
-                              ),
-                          ],
-                        )
-                      else if (space.guardrail.isReadOnly) ...[
-                        if (prefs.isProMode &&
-                            space.guardrail.reasons.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: Text(
-                              space.guardrail
-                                  .localizedReasons(isZh: isZh)
-                                  .join(' • '),
-                              style: Theme.of(context).textTheme.bodySmall,
+                              ],
                             ),
                           ),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            if (!space.dataset.locked &&
-                                item.browsePath.startsWith('/mnt/'))
-                              OutlinedButton.icon(
-                                key: browseKey,
-                                onPressed: () => showPoolDeckActionSheet<void>(
-                                  context: context,
-                                  builder: (_) => SpaceFileBrowserSheet(
-                                    space: space,
-                                    initialRootPath: item.browsePath,
-                                    titleOverride: item.displayName,
-                                    smbShareNameOverride: share?.name,
-                                  ),
-                                ),
-                                icon: const Icon(
-                                  Icons.folder_open_rounded,
-                                  size: 16,
-                                ),
-                                label: Text(isZh ? '浏览文件' : 'Browse Files'),
-                              ),
-                            OutlinedButton.icon(
-                              key: tmKey,
-                              onPressed: () => showPoolDeckActionSheet<void>(
-                                context: context,
-                                builder: (_) => TimeMachineDialog(space: space),
-                              ),
-                              icon: const Icon(Icons.history_rounded, size: 16),
-                              label: Text(l10n.timeMachineAction),
-                            ),
-                            if (Provider.of<SystemOpsViewModel?>(
+                          PopupMenuButton<String>(
+                            key: Key('mobile_space_more_menu_${item.itemKey}'),
+                            tooltip: isZh ? '更多操作' : 'More',
+                            onSelected: (action) {
+                              switch (action) {
+                                case 'history':
+                                  showPoolDeckActionSheet<void>(
+                                    context: context,
+                                    builder: (_) =>
+                                        TimeMachineDialog(space: space),
+                                  );
+                                case 'family_card':
+                                  if (share != null) {
+                                    _openFamilyCard(
                                       context,
-                                      listen: false,
-                                    ) !=
-                                    null &&
-                                !isSystemInternalDatasetName(space.dataset.name))
-                              if (space.dataset.locked &&
-                                  space.dataset.isEncryptionRoot)
-                                FilledButton.icon(
-                                  key: Key(
-                                    'mobile_dataset_unlock_btn_${space.dataset.id}',
-                                  ),
-                                  onPressed: () =>
-                                      DatasetEditAndUnlockSheet.show(
-                                    context,
-                                    dataset: space.dataset,
-                                    initialFocusUnlock: true,
-                                  ),
-                                  icon: const Icon(
-                                    Icons.lock_open_rounded,
-                                    size: 16,
-                                  ),
-                                  label: Text(isZh ? '解锁加密卷' : 'Unlock'),
-                                )
-                              else
-                                OutlinedButton.icon(
-                                  key: Key(
-                                    'mobile_dataset_edit_btn_${space.dataset.id}',
-                                  ),
-                                  onPressed: () =>
-                                      DatasetEditAndUnlockSheet.show(
-                                    context,
-                                    dataset: space.dataset,
-                                  ),
-                                  icon: const Icon(
-                                    Icons.tune_rounded,
-                                    size: 16,
-                                  ),
-                                  label: Text(isZh ? '属性' : 'Properties'),
-                                ),
-                            if (share != null)
-                              OutlinedButton.icon(
-                                key: Key(
-                                  'mobile_readonly_family_card_btn_${space.dataset.name}',
-                                ),
-                                onPressed: () => _openFamilyCard(
-                                  context,
-                                  vm,
-                                  share.name,
-                                  space: space,
-                                ),
-                                icon: const Icon(Icons.share_rounded, size: 16),
-                                label: Text(l10n.familyCardAction),
-                              ),
-                            OutlinedButton.icon(
-                              onPressed: () => vm.openNativeWebUi(
-                                space.guardrail.nativeWebUiUri,
-                              ),
-                              icon: const Icon(
-                                Icons.open_in_new_rounded,
-                                size: 16,
-                              ),
-                              label: Text(l10n.actionOpenNative),
-                            ),
-                          ],
-                        ),
-                      ] else
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            FilledButton.tonalIcon(
-                              onPressed: vm.isReadOnlySession
-                                  ? null
-                                  : () => _openMobilePermissionsSheet(
-                                        context,
-                                        vm,
-                                        space,
-                                        prefs.isProMode,
+                                      vm,
+                                      share.name,
+                                      space: space,
+                                    );
+                                  }
+                                case 'edit_share':
+                                  if (share != null) {
+                                    showPoolDeckActionSheet<bool>(
+                                      context: context,
+                                      builder: (_) => SmbShareEditSheet(
+                                        share: share,
+                                        isProtectedDataset:
+                                            space.guardrail.isReadOnly,
                                       ),
-                              icon: const Icon(Icons.tune_rounded, size: 16),
-                              label: Text(l10n.editPermissionsAction),
-                            ),
-                            if (!space.dataset.locked &&
-                                item.browsePath.startsWith('/mnt/'))
-                              OutlinedButton.icon(
-                                key: browseKey,
-                                onPressed: () => showPoolDeckActionSheet<void>(
-                                  context: context,
-                                  builder: (_) => SpaceFileBrowserSheet(
-                                    space: space,
-                                    initialRootPath: item.browsePath,
-                                    titleOverride: item.displayName,
-                                    smbShareNameOverride: share?.name,
-                                  ),
-                                ),
-                                icon: const Icon(
-                                  Icons.folder_open_rounded,
-                                  size: 16,
-                                ),
-                                label: Text(isZh ? '浏览文件' : 'Browse Files'),
-                              ),
-                            OutlinedButton.icon(
-                              key: tmKey,
-                              onPressed: () => showPoolDeckActionSheet<void>(
-                                context: context,
-                                builder: (_) => TimeMachineDialog(space: space),
-                              ),
-                              icon: const Icon(Icons.history_rounded, size: 16),
-                              label: Text(l10n.timeMachineAction),
-                            ),
-                            if (Provider.of<SystemOpsViewModel?>(
-                                      context,
-                                      listen: false,
-                                    ) !=
-                                    null &&
-                                !isSystemInternalDatasetName(space.dataset.name))
-                              if (space.dataset.locked &&
-                                  space.dataset.isEncryptionRoot)
-                                FilledButton.icon(
-                                  key: Key(
-                                    'mobile_dataset_unlock_btn_${space.dataset.id}',
-                                  ),
-                                  onPressed: () =>
-                                      DatasetEditAndUnlockSheet.show(
+                                    );
+                                  }
+                                case 'dataset_props':
+                                  DatasetEditAndUnlockSheet.show(
                                     context,
                                     dataset: space.dataset,
-                                    initialFocusUnlock: true,
+                                  );
+                                case 'open_native':
+                                  if (isSubdir && snap != null) {
+                                    vm.openNativeWebUi(
+                                      snap.endpoint.nativeWebUiUri
+                                          .replace(path: '/sharing/smb'),
+                                    );
+                                  } else {
+                                    vm.openNativeWebUi(
+                                      space.guardrail.nativeWebUiUri,
+                                    );
+                                  }
+                                case 'delete':
+                                  if (!vm.isReadOnlySession) {
+                                    _deleteManagedSpace(
+                                      context,
+                                      vm,
+                                      space,
+                                      prefs.isProMode,
+                                    );
+                                  }
+                              }
+                            },
+                            itemBuilder: (_) => [
+                              PopupMenuItem<String>(
+                                key: tmKey,
+                                value: 'history',
+                                child: ListTile(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: const Icon(
+                                    Icons.history_rounded,
+                                    size: 18,
                                   ),
-                                  icon: const Icon(
-                                    Icons.lock_open_rounded,
-                                    size: 16,
+                                  title: Text(
+                                    isZh ? '文件版本历史' : 'Version History',
                                   ),
-                                  label: Text(isZh ? '解锁加密卷' : 'Unlock'),
-                                )
-                              else
-                                OutlinedButton.icon(
+                                ),
+                              ),
+                              if (share != null)
+                                PopupMenuItem<String>(
+                                  key: Key(
+                                    'mobile_readonly_family_card_btn_${space.dataset.name}',
+                                  ),
+                                  value: 'family_card',
+                                  child: ListTile(
+                                    dense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                    leading: const Icon(
+                                      Icons.share_rounded,
+                                      size: 18,
+                                    ),
+                                    title: Text(l10n.familyCardAction),
+                                  ),
+                                ),
+                              if (share != null && hasSharingPoolVm)
+                                PopupMenuItem<String>(
+                                  key: Key('smb_edit_btn_${share.id}'),
+                                  value: 'edit_share',
+                                  child: ListTile(
+                                    dense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                    leading: const Icon(
+                                      Icons.edit_note_rounded,
+                                      size: 18,
+                                    ),
+                                    title: Text(
+                                      isZh ? '编辑共享设置' : 'Edit Share',
+                                    ),
+                                  ),
+                                ),
+                              if (Provider.of<SystemOpsViewModel?>(
+                                        context,
+                                        listen: false,
+                                      ) !=
+                                      null &&
+                                  !isSystemInternalDatasetName(
+                                    space.dataset.name,
+                                  ))
+                                PopupMenuItem<String>(
                                   key: Key(
                                     'mobile_dataset_edit_btn_${space.dataset.id}',
                                   ),
-                                  onPressed: () =>
-                                      DatasetEditAndUnlockSheet.show(
-                                    context,
-                                    dataset: space.dataset,
-                                  ),
-                                  icon: const Icon(
-                                    Icons.tune_rounded,
-                                    size: 16,
-                                  ),
-                                  label: Text(isZh ? '属性' : 'Properties'),
-                                ),
-                            if (share != null && hasSharingPoolVm)
-                              OutlinedButton.icon(
-                                key: Key('smb_edit_btn_${share.id}'),
-                                onPressed: () => showDialog<bool>(
-                                  context: context,
-                                  builder: (_) => SmbShareEditSheet(
-                                    share: share,
-                                    isProtectedDataset:
-                                        space.guardrail.isReadOnly,
+                                  value: 'dataset_props',
+                                  child: ListTile(
+                                    dense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                    leading: const Icon(
+                                      Icons.tune_rounded,
+                                      size: 18,
+                                    ),
+                                    title: Text(
+                                      isZh ? '数据集属性' : 'Dataset Properties',
+                                    ),
                                   ),
                                 ),
-                                icon: const Icon(Icons.edit_note_rounded, size: 16),
-                                label: Text(isZh ? '编辑共享' : 'Edit Share'),
-                              ),
-                            if (share != null)
-                              OutlinedButton.icon(
-                                onPressed: () => _openFamilyCard(
-                                  context,
-                                  vm,
-                                  share.name,
-                                  space: space,
+                              if (isSubdir || space.guardrail.isReadOnly)
+                                PopupMenuItem<String>(
+                                  value: 'open_native',
+                                  child: ListTile(
+                                    dense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                    leading: const Icon(
+                                      Icons.open_in_new_rounded,
+                                      size: 18,
+                                    ),
+                                    title: Text(l10n.actionOpenNative),
+                                  ),
                                 ),
-                                icon: const Icon(Icons.share_rounded, size: 16),
-                                label: Text(l10n.familyCardAction),
-                              ),
-                            if (vm.shareSpaceUseCase
-                                .canSafelyDeleteSpace(space))
-                              TextButton.icon(
-                                key: Key(
-                                  'mobile_delete_space_btn_${space.dataset.name}',
+                              if (!isSubdir &&
+                                  !space.guardrail.isReadOnly &&
+                                  vm.shareSpaceUseCase
+                                      .canSafelyDeleteSpace(space)) ...[
+                                const PopupMenuDivider(),
+                                PopupMenuItem<String>(
+                                  key: Key(
+                                    'mobile_delete_space_btn_${space.dataset.name}',
+                                  ),
+                                  value: 'delete',
+                                  enabled: !vm.isReadOnlySession,
+                                  child: ListTile(
+                                    dense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                    leading: Icon(
+                                      Icons.delete_outline_rounded,
+                                      size: 18,
+                                      color: context.semanticColors.critical,
+                                    ),
+                                    title: Text(
+                                      isZh ? '删除空间' : 'Delete Space',
+                                      style: TextStyle(
+                                        color: context.semanticColors.critical,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
                                 ),
-                                style: TextButton.styleFrom(
-                                  foregroundColor:
-                                      context.semanticColors.critical,
-                                ),
-                                onPressed: vm.isReadOnlySession
-                                    ? null
-                                    : () => _deleteManagedSpace(
-                                          context,
-                                          vm,
-                                          space,
-                                          prefs.isProMode,
-                                        ),
-                                icon: const Icon(
-                                  Icons.delete_outline_rounded,
-                                  size: 16,
-                                ),
-                                label: Text(isZh ? '删除' : 'Delete'),
-                              ),
-                          ],
-                        ),
+                              ],
+                            ],
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -1208,7 +1104,6 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
     final hasNfs = sharingVm?.nfsShares.isNotEmpty ?? false;
     final hasS3 = sharingVm?.s3Buckets.isNotEmpty ?? false;
     final supportsS3 = sharingVm?.supportsNativeS3 ?? false;
-    final showTreeChip = isPro || _activeTab == 'tree';
     final showNfsChip = isPro || hasNfs || hasS3 || _activeTab == 'nfs';
 
     return Column(
@@ -1231,17 +1126,9 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
                           ? l10n.spacesTabSmb
                           : (isZh ? '共享文件夹' : 'Shared Folders'),
                     ),
-                    selected: _activeTab == 'smb',
+                    selected: _activeTab == 'smb' || _activeTab == 'tree',
                     onSelected: (_) => setState(() => _activeTab = 'smb'),
                   ),
-                  if (showTreeChip)
-                    ChoiceChip(
-                      key: const Key('mobile_spaces_tab_tree'),
-                      visualDensity: VisualDensity.compact,
-                      label: Text(l10n.spacesTabTree),
-                      selected: _activeTab == 'tree',
-                      onSelected: (_) => setState(() => _activeTab = 'tree'),
-                    ),
                   if (showNfsChip)
                     ChoiceChip(
                       key: const Key('mobile_spaces_tab_nfs'),
@@ -1324,69 +1211,49 @@ class MobileDevicePage extends StatelessWidget {
       scrollCacheExtent: const ScrollCacheExtent.pixels(600),
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
       children: [
-        // ── Section 1: Everyday NAS Management (Simple + Pro) ──
+        // ── Group 1: Alerts & UPS (Mode-invariant) ──
         _sectionHeader(
           context,
-          isZh ? 'NAS 日常管理' : 'Everyday NAS Management',
+          isZh ? '告警与保护' : 'Alerts & UPS',
         ),
         Card(
           key: const Key('mobile_everyday_mgmt_card'),
           child: Column(
             children: [
               ListTile(
-                key: const Key('mobile_open_protection_hub_btn'),
-                dense: true,
-                leading: SquircleIconBadge(
-                  icon: Icons.verified_user_rounded,
-                  color: context.semanticColors.healthy,
-                  size: 34,
-                ),
-                title: Text(
-                  isPro
-                      ? l10n.storageTabProtection
-                      : (isZh ? '备份与同步' : 'Backup & Sync'),
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-                subtitle: Text(
-                  isPro
-                      ? (isZh
-                          ? '定期快照、云同步、Restic 加密备份、ZFS 复制与 Rsync'
-                          : 'Snapshots, Cloud Sync, Restic, ZFS Replication & Rsync')
-                      : (isZh
-                          ? '本地防误删快照与网盘云端加密备份'
-                          : 'Local snapshots & encrypted cloud backup'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                trailing: const Icon(Icons.chevron_right_rounded),
-                onTap: () => context.push('/device/protection'),
-              ),
-              const Divider(height: 1),
-              ListTile(
                 key: const Key('mobile_ops_notifications_btn'),
                 dense: true,
                 leading: const Icon(Icons.notifications_active_outlined),
                 title: Text(
-                  isPro
-                      ? l10n.opsTabNotifications
-                      : (isZh ? '通知与 UPS 保护' : 'Alerts & UPS'),
+                  isZh ? '告警与 UPS' : 'Alerts & UPS',
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 subtitle: Text(
                   isPro
                       ? (isZh
-                          ? 'SMTP 邮箱预设、告警通道（邮件/Telegram）与静音策略'
-                          : 'SMTP email presets, alert channels & muting rules')
+                          ? 'SMTP 邮箱、告警通道、静音策略与 UPS 停电关机'
+                          : 'SMTP email, alert channels, muting rules & UPS')
                       : (isZh
-                          ? '一键邮件故障提醒与 UPS 停电自动安全关机'
-                          : '1-step email alerts & USB UPS auto-shutdown'),
+                          ? '邮件故障提醒与 UPS 停电自动安全关机'
+                          : 'Email fault alerts & USB UPS auto-shutdown'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => context.push('/device/ops/notifications'),
               ),
-              const Divider(height: 1),
+            ],
+          ),
+        ),
+
+        // ── Group 2: Security & Audit ──
+        _sectionHeader(
+          context,
+          isZh ? '安全与体检' : 'Security & Audit',
+        ),
+        Card(
+          child: Column(
+            children: [
               ListTile(
                 key: const Key('mobile_open_config_vault_btn'),
                 dense: true,
@@ -1394,7 +1261,7 @@ class MobileDevicePage extends StatelessWidget {
                 title: Text(
                   isPro
                       ? l10n.navConfigVault
-                      : (isZh ? '系统体检与配置备份' : 'Security Audit & Config Backup'),
+                      : (isZh ? '体检与配置备份' : 'Audit & Backup'),
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 subtitle: Text(
@@ -1413,9 +1280,7 @@ class MobileDevicePage extends StatelessWidget {
                 dense: true,
                 leading: const Icon(Icons.verified_user_outlined),
                 title: Text(
-                  isPro
-                      ? l10n.opsTabSecurity
-                      : (isZh ? '安全与基础设置' : 'Security & Basics'),
+                  isZh ? '2FA 与证书' : '2FA & TLS',
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 subtitle: Text(
@@ -1424,8 +1289,8 @@ class MobileDevicePage extends StatelessWidget {
                           ? '2FA 动态口令二维码绑定、WebUI TLS 证书与 ACME'
                           : '2FA TOTP QR setup, TLS certificates & ACME')
                       : (isZh
-                          ? '双重验证登录、连接加密证书、时区与强制 HTTPS'
-                          : '2FA login, TLS certificate, timezone & HTTPS'),
+                          ? '双重验证登录、加密连接证书与基础状态'
+                          : '2FA login, TLS certificate & system basics'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1436,16 +1301,41 @@ class MobileDevicePage extends StatelessWidget {
           ),
         ),
 
-        // ── Section 2: Pro Operations (Pro Mode Only; Simple Mode shows compact signpost) ──
-        if (isPro) ...[
-          _sectionHeader(
-            context,
-            isZh ? '高阶系统运维（专业模式）' : 'Pro System Operations',
-          ),
-          Card(
-            key: const Key('mobile_system_ops_launcher_card'),
-            child: Column(
-              children: [
+        // ── Group 3: Network & Services (Static IP available in Simple Mode!) ──
+        _sectionHeader(
+          context,
+          isZh ? '网络与服务' : 'Network & Services',
+        ),
+        Card(
+          key: const Key('mobile_system_ops_launcher_card'),
+          child: Column(
+            children: [
+              ListTile(
+                key: const Key('mobile_ops_network_btn'),
+                dense: true,
+                leading: const Icon(Icons.lan_outlined),
+                title: Text(
+                  isPro
+                      ? l10n.opsTabNetwork
+                      : (isZh ? '网络与静态 IP' : 'Network & Static IP'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  isPro
+                      ? (isZh
+                          ? '静态 IP / DNS / 虚拟机网桥 br0 与 60 秒防失联回滚'
+                          : 'Static IP, DNS, VM bridge br0 & 60s anti-lockout rollback')
+                      : (isZh
+                          ? '固定局域网静态 IP 与 DNS（60 秒防失联自动回滚）'
+                          : 'Set static LAN IP & DNS with 60s anti-lockout safety'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => context.push('/device/ops/network'),
+              ),
+              if (isPro) ...[
+                const Divider(height: 1),
                 ListTile(
                   key: const Key('mobile_ops_services_btn'),
                   dense: true,
@@ -1464,26 +1354,20 @@ class MobileDevicePage extends StatelessWidget {
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => context.push('/device/ops/services'),
                 ),
-                const Divider(height: 1),
-                ListTile(
-                  key: const Key('mobile_ops_network_btn'),
-                  dense: true,
-                  leading: const Icon(Icons.lan_outlined),
-                  title: Text(
-                    l10n.opsTabNetwork,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: Text(
-                    isZh
-                        ? '静态 IP / DNS / 虚拟机网桥 br0 与 60 秒防失联回滚'
-                        : 'Static IP, DNS, VM bridge br0 & 60s anti-lockout rollback',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => context.push('/device/ops/network'),
-                ),
-                const Divider(height: 1),
+              ],
+            ],
+          ),
+        ),
+
+        // ── Group 4: System & Automation (Pro Mode) ──
+        if (isPro) ...[
+          _sectionHeader(
+            context,
+            isZh ? '系统与自动化' : 'System & Automation',
+          ),
+          Card(
+            child: Column(
+              children: [
                 ListTile(
                   key: const Key('mobile_ops_automation_btn'),
                   dense: true,
@@ -1508,63 +1392,34 @@ class MobileDevicePage extends StatelessWidget {
                   dense: true,
                   leading: const Icon(Icons.tune_rounded),
                   title: Text(
-                    l10n.opsTabGeneral,
+                    isZh ? '常规、密钥与诊断' : 'General, Keys & API',
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                   subtitle: Text(
                     isZh
-                        ? '时区、强制 HTTPS 跳转、NTP 校时与 API 密钥管理'
-                        : 'Timezone, Force HTTPS redirect, NTP & API keys',
+                        ? '时区、强制 HTTPS、NTP、API 密钥、主机电源与接口兼容诊断'
+                        : 'Timezone, HTTPS, NTP, API keys, host power & API compat',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => context.push('/device/ops/general'),
                 ),
-                if (Provider.of<SharingAndPoolViewModel?>(
-                      context,
-                      listen: false,
-                    ) !=
-                    null) ...[
-                  const Divider(height: 1),
-                  ListTile(
-                    key: const Key('mobile_import_pool_btn'),
-                    dense: true,
-                    leading: const Icon(Icons.drive_folder_upload_rounded),
-                    title: Text(
-                      isZh ? '导入已有 ZFS 存储池' : 'Import Existing ZFS Pool',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    subtitle: Text(
-                      isZh
-                          ? '扫描离线盘位中的存量 ZFS 池并安全上线'
-                          : 'Scan attached drives for importable ZFS pools',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: const Icon(Icons.chevron_right_rounded),
-                    onTap: () => PoolImportWizardSheet.show(context),
-                  ),
-                ],
               ],
             ),
           ),
-          if (dash.snapshot != null) ...[
-            const SizedBox(height: 12),
-            const ApiCompatibilityMatrixCard(),
-          ],
         ] else
           const ProModeSignpostBanner(
             signpostId: 'mobile_ops_pro',
             margin: EdgeInsets.only(top: 12),
-            messageZh: '需要管理系统服务 (SSH/NFS)、静态 IP/网桥、定时脚本、启动环境回滚或导入旧存储池？',
-            messageEn: 'Need System Services, Static IP/Bridge, Cron/Boot Envs, or Pool Import?',
+            messageZh: '需要管理系统服务 (SSH/NFS)、定时脚本、启动环境回滚、API 密钥或接口兼容诊断？',
+            messageEn: 'Need System Services, Cron/Boot Envs, API Keys, or API Diagnostics?',
           ),
 
-        // ── Section 3: Client App Preferences & Connection ──
+        // ── Pure Client App Preferences (decoupled from NAS System) ──
         _sectionHeader(
           context,
-          isZh ? '客户端偏好与连接' : 'App Preferences & Connection',
+          isZh ? '客户端偏好设置' : 'Client Preferences',
         ),
         Card(
           child: Column(
@@ -1614,6 +1469,24 @@ class MobileDevicePage extends StatelessWidget {
                     }
                     await conn.setClientReadOnly(false);
                   },
+                ),
+                const Divider(height: 1),
+              ],
+              if (prefs.isProMode) ...[
+                SwitchListTile(
+                  key: const Key('mobile_always_preview_rpc_switch'),
+                  title: Text(
+                    Localizations.localeOf(context).languageCode == 'zh'
+                        ? '低危操作也强制预览 RPC'
+                        : 'Always Preview Low-Risk RPC',
+                  ),
+                  subtitle: Text(
+                    Localizations.localeOf(context).languageCode == 'zh'
+                        ? '默认低危可逆操作直接执行并提供「查看 RPC」入口'
+                        : 'When off, reversible actions run directly with a "View RPC" SnackBar',
+                  ),
+                  value: prefs.alwaysPreviewLowRiskRpc,
+                  onChanged: prefs.setAlwaysPreviewLowRiskRpc,
                 ),
                 const Divider(height: 1),
               ],
@@ -1758,53 +1631,7 @@ class MobileDevicePage extends StatelessWidget {
             ],
           ),
         ),
-        if (dash.snapshot != null) ...[
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            children: [
-              OutlinedButton.icon(
-                key: const Key('device_reboot_nas_btn'),
-                onPressed: dash.isReadOnlySession
-                    ? null
-                    : () => runSystemPowerFlow(
-                          context,
-                          dash,
-                          isShutdown: false,
-                          showTech: prefs.isProMode,
-                        ),
-                icon: const Icon(Icons.restart_alt_rounded, size: 18),
-                label: Text(
-                  Localizations.localeOf(context).languageCode == 'zh'
-                      ? '重启 NAS'
-                      : 'Reboot NAS',
-                ),
-              ),
-              OutlinedButton.icon(
-                key: const Key('device_shutdown_nas_btn'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: context.semanticColors.critical,
-                ),
-                onPressed: dash.isReadOnlySession
-                    ? null
-                    : () => runSystemPowerFlow(
-                          context,
-                          dash,
-                          isShutdown: true,
-                          showTech: prefs.isProMode,
-                        ),
-                icon: const Icon(Icons.power_settings_new_rounded, size: 18),
-                label: Text(
-                  Localizations.localeOf(context).languageCode == 'zh'
-                      ? '安全关机'
-                      : 'Shut Down NAS',
-                ),
-              ),
-            ],
-          ),
-        ],
-        const SizedBox(height: 16),
+        const SizedBox(height: 14),
         OutlinedButton.icon(
           onPressed: dash.openNativeWebUi,
           icon: const Icon(Icons.open_in_new_rounded),
@@ -1815,7 +1642,7 @@ class MobileDevicePage extends StatelessWidget {
           key: const Key('mobile_disconnect_btn'),
           onPressed: () => runDisconnectFlow(context, conn, dash),
           icon: const Icon(Icons.logout_rounded),
-          label: Text(l10n.dashboardDisconnect),
+          label: Text(isZh ? '断开连接' : 'Disconnect'),
         ),
         const SizedBox(height: 16),
         Card(

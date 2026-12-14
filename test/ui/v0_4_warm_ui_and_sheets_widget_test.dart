@@ -28,7 +28,7 @@ Future<void> _connectDemoAndWait(
   await tester.tap(demoBtn);
   for (var i = 0; i < 80; i++) {
     await tester.pump();
-    if (find.byKey(const Key('pool_capacity_bays_card_tank')).evaluate().isNotEmpty) {
+    if (find.byKey(const Key('pool_summary_tile_tank')).evaluate().isNotEmpty) {
       break;
     }
     await tester.runAsync(
@@ -77,15 +77,13 @@ void main() {
 
     await _connectDemoAndWait(
       tester,
-      demoBtnKey: const Key('desktop_demo_connect_btn'),
+      demoBtnKey: const Key('welcome_branch_try_demo'),
     );
 
-    // 2. Unified Pool Capacity Ring + Integrated Drive Bay Rack + Unused Bays Tray
+    // 2. Compact Pool Summary Tiles on Overview + Full Bays on Storage
     expect(find.byType(PoolCapacityRing), findsWidgets);
-    expect(find.byKey(const Key('pool_capacity_bays_card_tank')), findsOneWidget);
-    expect(find.byKey(const Key('pool_capacity_bays_card_pro-vault')), findsOneWidget);
-    expect(find.byKey(const Key('drive_bay_slot_sdb')), findsOneWidget);
-    expect(find.byKey(const Key('unused_drive_bays_tray')), findsOneWidget);
+    expect(find.byKey(const Key('pool_summary_tile_tank')), findsOneWidget);
+    expect(find.byKey(const Key('pool_summary_tile_pro-vault')), findsOneWidget);
 
     // 3. Collapsible Soft Sidebar (232px <-> 76px icon rail)
     final sidebarFinder = find.byKey(const Key('desktop_sidebar'));
@@ -99,11 +97,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getSize(sidebarFinder).width, closeTo(232, 1));
 
-    // 4. Desktop Keyboard Shortcut Ctrl+2 switches to Storage branch
+    // 4. Desktop Keyboard Shortcut Ctrl+2 switches to Storage branch (full Bays & Tray)
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pool_capacity_bays_card_tank')), findsOneWidget);
+    expect(find.byKey(const Key('drive_bay_slot_sdb')), findsOneWidget);
+    expect(find.byKey(const Key('unused_drive_bays_tray')), findsOneWidget);
     expect(
       find.byKey(const Key('desktop_storage_create_pool_btn')),
       findsOneWidget,
@@ -119,12 +120,6 @@ void main() {
       find.byKey(const Key('pool_wizard_name_field')),
       'warm-media',
     );
-    await tester.pumpAndSettle();
-    // v0.5 safety gate: upfront data-wipe acknowledgment before Dry-Run preview.
-    final wipeAck = find.byKey(const Key('pool_wizard_wipe_ack_checkbox'));
-    await tester.ensureVisible(wipeAck);
-    await tester.pumpAndSettle();
-    await tester.tap(wipeAck);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('pool_wizard_submit_btn')));
     await tester.pumpAndSettle();
@@ -163,16 +158,35 @@ void main() {
     expect(find.text('官方接口'), findsOneWidget);
     await _connectDemoAndWait(
       tester,
-      demoBtnKey: const Key('mobile_demo_connect_btn'),
+      demoBtnKey: const Key('welcome_branch_try_demo'),
     );
 
     expect(find.byType(PoolCapacityRing), findsWidgets);
+    expect(find.byKey(const Key('pool_summary_tile_tank')), findsOneWidget);
+
+    // Switch to Mobile Storage tab for full Drive Bays & Create Pool Bottom Sheet
+    await tester.tap(find.text('存储'));
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('pool_capacity_bays_card_tank')), findsOneWidget);
+    final storageListScrollable = find.descendant(
+      of: find.byType(ListView).first,
+      matching: find.byType(Scrollable),
+    ).first;
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('unused_drive_bays_tray')),
+      250,
+      scrollable: storageListScrollable,
+    );
     expect(find.byKey(const Key('unused_drive_bays_tray')), findsOneWidget);
 
     // Open Pool Creation Wizard -> renders as Mobile rounded ModalBottomSheet
-    final createPoolBtn = find.byKey(const Key('mobile_create_pool_btn'));
-    await tester.ensureVisible(createPoolBtn);
+    final createPoolBtn = find.byKey(const Key('mobile_storage_create_pool_btn'));
+    await tester.scrollUntilVisible(
+      createPoolBtn,
+      -300,
+      scrollable: storageListScrollable,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(createPoolBtn);
     await tester.pumpAndSettle();
 

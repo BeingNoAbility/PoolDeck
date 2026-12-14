@@ -3,6 +3,7 @@ import 'package:pooldeck/data/models/sharing_and_accounts_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pool_and_space_wizards.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -51,10 +52,11 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
     }
 
     final allUsers = dashVm.snapshot?.localUsers ?? const <NasUserDto>[];
-    final users = _showBuiltin
+    final effectiveShowBuiltin = isPro && _showBuiltin;
+    final users = effectiveShowBuiltin
         ? allUsers
         : allUsers.where((u) => !u.builtin || u.roles.isNotEmpty).toList();
-    final groups = _showBuiltin
+    final groups = effectiveShowBuiltin
         ? vm.groups
         : vm.groups.where((g) => !g.builtin).toList();
 
@@ -120,8 +122,9 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
                     key: const Key('group_add_btn'),
                     onPressed: ro
                         ? null
-                        : () => showDialog<bool>(
+                        : () => showPoolDeckActionSheet<bool>(
                               context: context,
+                              desktopWidth: 520,
                               builder: (_) => const GroupEditorSheet(),
                             ),
                     icon: const Icon(Icons.group_add_rounded, size: 18),
@@ -156,7 +159,7 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
           child: Column(
             children: [
               for (final user in users) ...[
-                _buildUserRow(context, user, vm, isZh, ro),
+                _buildUserRow(context, user, dashVm, vm, isZh, ro, isPro),
                 const SizedBox(height: 8),
               ],
             ],
@@ -199,17 +202,77 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
     );
   }
 
+  Future<void> _resetUserPassword(
+    BuildContext context,
+    NasUserDto user,
+    DashboardViewModel dashVm,
+    SharingAndPoolViewModel vm,
+    bool isZh,
+  ) async {
+    final newPass = await showDialog<String>(
+      context: context,
+      builder: (_) => _ResetUserPasswordDialog(user: user),
+    );
+    if (newPass == null || !context.mounted) return;
+
+    final plan = dashVm.shareSpaceUseCase.buildUpdateFamilyPasswordPlan(user);
+    await confirmAndRunOpsAction(
+      context,
+      plan: plan,
+      action: () async {
+        await dashVm.updateFamilyMemberPassword(
+          userId: user.id,
+          newPassword: newPass,
+        );
+        await vm.loadAccounts(force: true);
+      },
+      successMessage: isZh
+          ? '已更新「${user.username}」的登录密码'
+          : 'Updated password for "${user.username}"',
+    );
+  }
+
+  Future<void> _deleteUserAccount(
+    BuildContext context,
+    NasUserDto user,
+    DashboardViewModel dashVm,
+    SharingAndPoolViewModel vm,
+    bool isZh,
+  ) async {
+    final plan = dashVm.shareSpaceUseCase.buildDeleteFamilyMemberPlan(user);
+    await confirmAndRunOpsAction(
+      context,
+      plan: plan,
+      confirmationTextTarget: user.username,
+      action: () async {
+        await dashVm.deleteFamilyMember(user.id);
+        await vm.loadAccounts(force: true);
+      },
+      successMessage: isZh
+          ? '已删除成员账号「${user.username}」'
+          : 'Deleted account "${user.username}"',
+    );
+  }
+
   Widget _buildUserRow(
     BuildContext context,
     NasUserDto user,
+    DashboardViewModel dashVm,
     SharingAndPoolViewModel vm,
     bool isZh,
     bool ro,
+    bool isPro,
   ) {
     final colors = context.semanticColors;
-    final roleLabel = user.roles.isNotEmpty
-        ? user.roles.first
-        : (user.smb ? 'SMB' : 'LOCAL');
+    final roleLabel = isPro
+        ? (user.roles.isNotEmpty
+            ? user.roles.first
+            : (user.smb ? 'SMB' : 'LOCAL'))
+        : (user.roles.isNotEmpty
+            ? (isZh ? '管理员' : 'Admin')
+            : (user.smb
+                ? (isZh ? '家庭成员' : 'Member')
+                : (isZh ? '本地账号' : 'Local')));
     final accent = user.locked
         ? colors.critical
         : (user.hasSshPubKey || user.twoFactorConfigured
@@ -217,12 +280,17 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
             : Theme.of(context).colorScheme.primary);
 
     final hints = <String>[
-      'UID ${user.uid}',
+      if (isPro) 'UID ${user.uid}',
       if (user.email.isNotEmpty) user.email,
-      if (user.hasSshPubKey) (isZh ? '已绑 SSH 公钥' : 'SSH Key OK'),
+      if (isPro && user.hasSshPubKey) (isZh ? '已绑 SSH 公钥' : 'SSH Key OK'),
       if (user.twoFactorConfigured) '2FA',
       if (user.locked) (isZh ? '已锁定' : 'Locked'),
+      if (!isPro && user.email.isEmpty && !user.locked)
+        user.smb
+            ? (isZh ? '可访问共享文件夹' : 'Shared folders enabled')
+            : (isZh ? '未启用共享访问' : 'Sharing off'),
     ];
+    final canDelete = !user.builtin && user.roles.isEmpty;
 
     return PoolDeckCollapsibleRow(
       rowKey: Key('account_user_row_${user.id}'),
@@ -239,9 +307,13 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            isZh
-                ? '登录 Shell：${user.shell} • SMB 认证：${user.smb ? "开启" : "关闭"} • SSH 公钥：${user.hasSshPubKey ? "已配置" : "未配置"}'
-                : 'Shell: ${user.shell} • SMB: ${user.smb ? "On" : "Off"} • SSH Key: ${user.hasSshPubKey ? "Set" : "None"}',
+            isPro
+                ? (isZh
+                    ? '登录 Shell：${user.shell} • SMB 认证：${user.smb ? "开启" : "关闭"} • SSH 公钥：${user.hasSshPubKey ? "已配置" : "未配置"}'
+                    : 'Shell: ${user.shell} • SMB: ${user.smb ? "On" : "Off"} • SSH Key: ${user.hasSshPubKey ? "Set" : "None"}')
+                : (isZh
+                    ? '文件共享访问：${user.smb ? "已开启" : "已关闭"} • 账号状态：${user.locked ? "已停用" : "正常"}'
+                    : 'File Sharing: ${user.smb ? "Enabled" : "Off"} • Status: ${user.locked ? "Locked" : "Active"}'),
             style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: 10),
@@ -253,15 +325,48 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
                 key: Key('user_full_edit_btn_${user.id}'),
                 onPressed: ro
                     ? null
-                    : () => showDialog<bool>(
+                    : () => showPoolDeckActionSheet<bool>(
                           context: context,
+                          desktopWidth: 540,
                           builder: (_) => UserFullEditorSheet(user: user),
                         ),
                 icon: const Icon(Icons.edit_rounded, size: 16),
                 label: Text(
-                  isZh ? '编辑完整资料 / SSH 公钥' : 'Edit Profile & SSH Key',
+                  isPro
+                      ? (isZh ? '编辑完整资料 / SSH 公钥' : 'Edit Profile & SSH Key')
+                      : (isZh ? '编辑资料' : 'Edit Member'),
                 ),
               ),
+              OutlinedButton.icon(
+                key: Key('account_reset_pw_btn_${user.id}'),
+                onPressed: ro
+                    ? null
+                    : () => _resetUserPassword(context, user, dashVm, vm, isZh),
+                icon: const Icon(Icons.key_rounded, size: 16),
+                label: Text(isZh ? '重置密码' : 'Reset Password'),
+              ),
+              if (canDelete)
+                TextButton.icon(
+                  key: Key('account_delete_user_btn_${user.id}'),
+                  onPressed: ro
+                      ? null
+                      : () => _deleteUserAccount(
+                            context,
+                            user,
+                            dashVm,
+                            vm,
+                            isZh,
+                          ),
+                  icon: Icon(
+                    Icons.delete_outline_rounded,
+                    size: 16,
+                    color: colors.critical,
+                  ),
+                  label: Text(
+                    isZh ? '删除成员' : 'Delete',
+                    style: TextStyle(color: colors.critical),
+                  ),
+                ),
             ],
           ),
         ],
@@ -312,8 +417,9 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
                 key: Key('group_edit_btn_${group.id}'),
                 onPressed: ro || group.builtin
                     ? null
-                    : () => showDialog<bool>(
+                    : () => showPoolDeckActionSheet<bool>(
                           context: context,
+                          desktopWidth: 520,
                           builder: (_) => GroupEditorSheet(existing: group),
                         ),
                 icon: const Icon(Icons.edit_outlined, size: 16),
@@ -404,15 +510,19 @@ class _UserFullEditorSheetState extends State<UserFullEditorSheet> {
 
   Future<void> _submit() async {
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final isPro =
+        Provider.of<AppPreferencesViewModel?>(context, listen: false)
+            ?.isProMode ??
+        false;
     final vm = context.read<SharingAndPoolViewModel>();
     final payload = <String, dynamic>{
       'full_name': _fullNameCtrl.text.trim(),
       'email': _emailCtrl.text.trim().isEmpty ? null : _emailCtrl.text.trim(),
-      'sshpubkey': _sshPubKeyCtrl.text.trim(),
-      'shell': _shell,
+      if (isPro) 'sshpubkey': _sshPubKeyCtrl.text.trim(),
+      if (isPro) 'shell': _shell,
       'smb': _smb,
       'locked': _locked,
-      'groups': _selectedGroupIds.toList(growable: false),
+      if (isPro) 'groups': _selectedGroupIds.toList(growable: false),
       if (_passwordCtrl.text.isNotEmpty) 'password': _passwordCtrl.text,
     };
 
@@ -441,6 +551,8 @@ class _UserFullEditorSheetState extends State<UserFullEditorSheet> {
   @override
   Widget build(BuildContext context) {
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final isPro =
+        Provider.of<AppPreferencesViewModel?>(context)?.isProMode ?? false;
     final vm = context.watch<SharingAndPoolViewModel>();
     final shells = vm.shellChoices.isNotEmpty
         ? vm.shellChoices
@@ -453,19 +565,15 @@ class _UserFullEditorSheetState extends State<UserFullEditorSheet> {
         shells.containsKey(_shell) ? _shell : shells.keys.first;
     final selectableGroups = vm.groups.where((g) => !g.builtin).toList();
 
-    return AlertDialog(
-      title: Text(
-        isZh
-            ? '编辑用户「${widget.user.username}」'
-            : 'Edit User "${widget.user.username}"',
-      ),
-      content: SizedBox(
-        width: 520,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+    return PoolDeckSheetScaffold(
+      icon: Icons.manage_accounts_rounded,
+      title: isZh
+          ? '编辑用户「${widget.user.username}」'
+          : 'Edit User "${widget.user.username}"',
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
               TextField(
                 key: const Key('user_edit_fullname_field'),
                 controller: _fullNameCtrl,
@@ -479,42 +587,44 @@ class _UserFullEditorSheetState extends State<UserFullEditorSheet> {
                   labelText: isZh ? '电子邮箱（接收系统告警）' : 'Email (for system alerts)',
                 ),
               ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const Key('user_edit_sshpubkey_field'),
-                controller: _sshPubKeyCtrl,
-                maxLines: 3,
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-                decoration: InputDecoration(
-                  labelText: isZh ? 'SSH 公钥 (sshpubkey)' : 'SSH Public Key',
-                  hintText: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA...',
-                  helperText: isZh
-                      ? '粘贴公钥保存后，即可启用免密 SSH 登录并满足关闭 SSH 密码防锁死校验。'
-                      : 'Allows passwordless SSH login and satisfies the SSH Anti-Lockout Guard.',
-                  helperMaxLines: 2,
+              if (isPro) ...[
+                const SizedBox(height: 10),
+                TextField(
+                  key: const Key('user_edit_sshpubkey_field'),
+                  controller: _sshPubKeyCtrl,
+                  maxLines: 3,
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                  decoration: InputDecoration(
+                    labelText: isZh ? 'SSH 公钥 (sshpubkey)' : 'SSH Public Key',
+                    hintText: 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA...',
+                    helperText: isZh
+                        ? '粘贴公钥保存后，即可启用免密 SSH 登录并满足关闭 SSH 密码防锁死校验。'
+                        : 'Allows passwordless SSH login and satisfies the SSH Anti-Lockout Guard.',
+                    helperMaxLines: 2,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                key: const Key('user_edit_shell_dropdown'),
-                isExpanded: true,
-                initialValue: effectiveShell,
-                decoration: InputDecoration(labelText: isZh ? '登录 Shell' : 'Login Shell'),
-                items: shells.entries
-                    .map(
-                      (e) => DropdownMenuItem(
-                        value: e.key,
-                        child: Text(
-                          '${e.value} (${e.key})',
-                          overflow: TextOverflow.ellipsis,
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  key: const Key('user_edit_shell_dropdown'),
+                  isExpanded: true,
+                  initialValue: effectiveShell,
+                  decoration: InputDecoration(labelText: isZh ? '登录 Shell' : 'Login Shell'),
+                  items: shells.entries
+                      .map(
+                        (e) => DropdownMenuItem(
+                          value: e.key,
+                          child: Text(
+                            '${e.value} (${e.key})',
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) setState(() => _shell = v);
-                },
-              ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) setState(() => _shell = v);
+                  },
+                ),
+              ],
               const SizedBox(height: 10),
               TextField(
                 key: const Key('user_edit_password_field'),
@@ -529,7 +639,11 @@ class _UserFullEditorSheetState extends State<UserFullEditorSheet> {
                 type: MaterialType.transparency,
                 child: SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text(isZh ? '允许 SMB 文件共享认证' : 'SMB Authentication'),
+                  title: Text(
+                    isPro
+                        ? (isZh ? '允许 SMB 文件共享认证' : 'SMB Authentication')
+                        : (isZh ? '允许访问共享文件夹' : 'Allow Shared Folder Access'),
+                  ),
                   value: _smb,
                   onChanged: (v) => setState(() => _smb = v),
                 ),
@@ -538,12 +652,16 @@ class _UserFullEditorSheetState extends State<UserFullEditorSheet> {
                 type: MaterialType.transparency,
                 child: SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text(isZh ? '锁定此账号 (禁止登录)' : 'Lock Account'),
+                  title: Text(
+                    isPro
+                        ? (isZh ? '锁定此账号 (禁止登录)' : 'Lock Account')
+                        : (isZh ? '临时停用此成员账号' : 'Pause Member Access'),
+                  ),
                   value: _locked,
                   onChanged: (v) => setState(() => _locked = v),
                 ),
               ),
-              if (selectableGroups.isNotEmpty) ...[
+              if (isPro && selectableGroups.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(
                   isZh ? '所属辅助用户组' : 'Auxiliary Groups',
@@ -573,8 +691,6 @@ class _UserFullEditorSheetState extends State<UserFullEditorSheet> {
                 ),
               ],
             ],
-          ),
-        ),
       ),
       actions: [
         TextButton(
@@ -667,19 +783,15 @@ class _GroupEditorSheetState extends State<GroupEditorSheet> {
         .where((u) => !u.builtin || u.roles.isNotEmpty)
         .toList();
 
-    return AlertDialog(
-      title: Text(
-        widget.existing != null
-            ? (isZh ? '编辑用户组「${widget.existing!.name}」' : 'Edit Group "${widget.existing!.name}"')
-            : (isZh ? '新建本地用户组' : 'New Local Group'),
-      ),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+    return PoolDeckSheetScaffold(
+      icon: Icons.group_rounded,
+      title: widget.existing != null
+          ? (isZh ? '编辑用户组「${widget.existing!.name}」' : 'Edit Group "${widget.existing!.name}"')
+          : (isZh ? '新建本地用户组' : 'New Local Group'),
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
               TextField(
                 key: const Key('group_name_field'),
                 controller: _nameCtrl,
@@ -739,8 +851,6 @@ class _GroupEditorSheetState extends State<GroupEditorSheet> {
                 ),
               ],
             ],
-          ),
-        ),
       ),
       actions: [
         TextButton(
@@ -751,6 +861,93 @@ class _GroupEditorSheetState extends State<GroupEditorSheet> {
           key: const Key('group_save_btn'),
           onPressed: _submit,
           child: Text(isZh ? '预览并保存' : 'Review & Save'),
+        ),
+      ],
+    );
+  }
+}
+
+class _ResetUserPasswordDialog extends StatefulWidget {
+  const _ResetUserPasswordDialog({required this.user});
+  final NasUserDto user;
+
+  @override
+  State<_ResetUserPasswordDialog> createState() =>
+      _ResetUserPasswordDialogState();
+}
+
+class _ResetUserPasswordDialogState extends State<_ResetUserPasswordDialog> {
+  final _passCtrl = TextEditingController();
+  final _confirmCtrl = TextEditingController();
+  String? _err;
+
+  @override
+  void dispose() {
+    _passCtrl.dispose();
+    _confirmCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final displayName = widget.user.fullName.isNotEmpty
+        ? widget.user.fullName
+        : widget.user.username;
+    return AlertDialog(
+      title: Text(
+        isZh ? '重置密码：$displayName' : 'Reset Password: $displayName',
+      ),
+      content: SizedBox(
+        width: 380,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              key: const Key('account_reset_pw_field'),
+              controller: _passCtrl,
+              obscureText: true,
+              decoration: InputDecoration(
+                labelText:
+                    isZh ? '新密码（至少 4 位）' : 'New Password (min 4 chars)',
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const Key('account_reset_pw_confirm_field'),
+              controller: _confirmCtrl,
+              obscureText: true,
+              decoration: InputDecoration(
+                labelText: isZh ? '确认新密码' : 'Confirm New Password',
+                errorText: _err,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(isZh ? '取消' : 'Cancel'),
+        ),
+        FilledButton(
+          key: const Key('account_reset_pw_submit_btn'),
+          onPressed: () {
+            if (_passCtrl.text.length < 4) {
+              setState(() {
+                _err = isZh ? '密码至少 4 位' : 'Minimum 4 characters';
+              });
+              return;
+            }
+            if (_passCtrl.text != _confirmCtrl.text) {
+              setState(() {
+                _err = isZh ? '两次密码不一致' : 'Passwords do not match';
+              });
+              return;
+            }
+            Navigator.of(context).pop(_passCtrl.text);
+          },
+          child: Text(isZh ? '下一步预览' : 'Preview'),
         ),
       ],
     );

@@ -103,25 +103,24 @@ void main() {
     expect(find.textContaining('read cache'), findsWidgets);
     expect(find.text('L2ARC'), findsWidgets);
     expect(find.textContaining('Scrub:'), findsOneWidget);
-    // In v1.2.0 Simple Mode, ZVOL block volumes stay tucked away until Pro Mode:
+    // In Simple Mode, Datasets & ZVOLs tab stays tucked away until Pro Mode:
     expect(find.byKey(const Key('storage_zvol_tank/vm-haos-disk')), findsNothing);
     await tester.tap(find.byKey(const Key('workspace_mode_pro')));
     await tester.pumpAndSettle();
+    // Datasets & ZVOLs now live cleanly under Storage -> Datasets & ZVOLs tab!
+    await tester.tap(find.text('Datasets & ZVOLs'));
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('storage_zvol_tank/vm-haos-disk')), findsOneWidget);
+    expect(find.text('tank/app-configs'), findsOneWidget);
 
-    // 5. Spaces page defaults to Shared-First (excludes ZVOL & unshared POSIX),
-    //    toggling Tree view reveals POSIX dataset protected in read-only mode!
+    // 5. Shares page defaults to Shared-First (excludes ZVOL & unshared POSIX)
     await tester.tap(find.byKey(const Key('desktop_nav_item_2')));
     await tester.pumpAndSettle();
     expect(find.text('tank/vm-haos-disk'), findsNothing);
     expect(find.text('tank/app-configs'), findsNothing);
 
-    await tester.tap(find.text('All Datasets'));
-    await tester.pumpAndSettle();
-    expect(find.text('tank/app-configs'), findsOneWidget);
-
-    // 6. App Center binds a local custom reverse-proxy URL on installed Jellyfin
-    await tester.tap(find.text('App Center'));
+    // 6. Apps binds a local custom reverse-proxy URL on installed Jellyfin
+    await tester.tap(find.byKey(const Key('desktop_nav_item_3')));
     await tester.pumpAndSettle();
     final bindBtn = find.byKey(const Key('app_bind_url_jellyfin'));
     await tester.ensureVisible(bindBtn);

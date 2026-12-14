@@ -316,12 +316,8 @@ void main() {
         rootCtx.go('/overview');
         await _pumpUntilFound(tester, find.byType(HealthStatusBanner));
 
-        // 1. Scrutiny Layer-2 Fusion on tank/sde (ATA 05/C5 defects) & pro-vault/nvme0n1 (NVMe wear bar)
-        final tankTray = find.byKey(const Key('pool_bays_collapsible_tank'));
-        await tester.ensureVisible(tankTray);
-        await tester.pump();
-        await tester.tap(tankTray);
-        await _settleAnimation(tester);
+        // 1. Scrutiny Layer-2 Fusion on /storage (tank/sde ATA 05/C5 & pro-vault/nvme0n1 NVMe wear)
+        rootCtx.go('/storage');
         await _pumpUntilFound(
           tester,
           find.byKey(const Key('drive_bay_scrutiny_poh_sdb')),
@@ -338,12 +334,12 @@ void main() {
         await _settleAnimation(tester);
         expect(find.textContaining('05 重映射扇区'), findsOneWidget);
         expect(find.textContaining('C5 待映射扇区'), findsOneWidget);
-        await tester.tap(find.text('关闭'));
+        await tester.tap(find.byKey(const Key('sheet_close_btn')).last);
         await _settleAnimation(tester);
 
-        // Open pro-vault NVMe drive (<=4 bays auto-expanded) to confirm NVMe wear bar
+        // Open pro-vault NVMe drive to confirm NVMe wear bar (secondary pool starts collapsed by design)
         final nvmeSlot = find.byKey(const Key('drive_bay_slot_nvme0n1'));
-        if (nvmeSlot.evaluate().isEmpty) {
+        if (nvmeSlot.hitTestable().evaluate().isEmpty) {
           final proTray =
               find.byKey(const Key('pool_bays_collapsible_pro-vault'));
           await tester.ensureVisible(proTray);
@@ -351,16 +347,16 @@ void main() {
           await tester.tap(proTray);
           await _settleAnimation(tester);
         }
-        await _pumpUntilFound(tester, nvmeSlot);
+        await _pumpUntilFound(tester, nvmeSlot.hitTestable());
         await tester.ensureVisible(nvmeSlot);
-        await tester.pump(const Duration(milliseconds: 80));
+        await tester.pump(const Duration(milliseconds: 120));
         await tester.tap(nvmeSlot);
         await _pumpUntilFound(
           tester,
           find.byKey(const Key('scrutiny_nvme_wear_bar')),
         );
         await _settleAnimation(tester);
-        await tester.tap(find.text('关闭'));
+        await tester.tap(find.byKey(const Key('sheet_close_btn')).last);
         await _settleAnimation(tester);
 
         // 2. TrueSearch indexed search inside SpaceFileBrowserSheet
@@ -479,9 +475,9 @@ void main() {
 
         await _pumpUntilFound(
           tester,
-          find.byKey(const Key('mobile_demo_connect_btn')),
+          find.byKey(const Key('welcome_branch_try_demo')),
         );
-        await tester.tap(find.byKey(const Key('mobile_demo_connect_btn')));
+        await tester.tap(find.byKey(const Key('welcome_branch_try_demo')));
         await _pumpUntilFound(tester, find.byType(HealthStatusBanner));
 
         final rootCtx = tester.element(find.byType(Navigator).first);
@@ -497,12 +493,8 @@ void main() {
         expect(sharingVm.supportsNativeS3, isFalse);
         expect(virtVm.supportsLxcContainers, isFalse);
 
-        // Scrutiny Layer-2 works seamlessly on TrueNAS 25.10.7 too!
-        final tankTray = find.byKey(const Key('pool_bays_collapsible_tank'));
-        await tester.ensureVisible(tankTray);
-        await tester.pump();
-        await tester.tap(tankTray);
-        await _settleAnimation(tester);
+        // Scrutiny Layer-2 works seamlessly on TrueNAS 25.10.7 too (on Mobile /storage)!
+        rootCtx.go('/storage');
         await _pumpUntilFound(
           tester,
           find.byKey(const Key('drive_bay_scrutiny_poh_sdb')),

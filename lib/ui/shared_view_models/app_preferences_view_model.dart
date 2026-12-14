@@ -111,6 +111,9 @@ class AppPreferencesViewModel extends ChangeNotifier {
   static const _prefRefreshPreset = 'dashboard_refresh_preset';
   static const _prefWelcomeGuideCompleted = 'welcome_guide_completed';
   static const _prefBiometricPromptDismissed = 'biometric_prompt_dismissed';
+  static const _prefOnboardingChecklistDismissed =
+      'onboarding_checklist_dismissed';
+  static const _prefAlwaysPreviewLowRiskRpc = 'always_preview_low_risk_rpc';
 
   final SecureVaultService vaultService;
   final bool _hasExplicitInitialLocale;
@@ -152,6 +155,14 @@ class AppPreferencesViewModel extends ChangeNotifier {
 
   bool _biometricPromptDismissed = false;
   bool get biometricPromptDismissed => _biometricPromptDismissed;
+
+  bool _onboardingChecklistDismissed = false;
+  bool get onboardingChecklistDismissed => _onboardingChecklistDismissed;
+
+  /// When `false` (default), L1 low-risk reversible actions execute directly
+  /// with a SnackBar RPC summary; Pro users may opt in to force Dry-Run previews.
+  bool _alwaysPreviewLowRiskRpc = false;
+  bool get alwaysPreviewLowRiskRpc => _alwaysPreviewLowRiskRpc;
 
   bool _initialized = false;
   bool get isInitialized => _initialized;
@@ -212,6 +223,12 @@ class AppPreferencesViewModel extends ChangeNotifier {
     final savedBioPrompt =
         await vaultService.getPreference(_prefBiometricPromptDismissed);
     _biometricPromptDismissed = savedBioPrompt == 'true';
+    final savedChecklistDismissed =
+        await vaultService.getPreference(_prefOnboardingChecklistDismissed);
+    _onboardingChecklistDismissed = savedChecklistDismissed == 'true';
+    final savedLowRiskPreview =
+        await vaultService.getPreference(_prefAlwaysPreviewLowRiskRpc);
+    _alwaysPreviewLowRiskRpc = savedLowRiskPreview == 'true';
     await AndroidPlatformSecurityBridge.setFlagSecure(
       _screenCaptureProtectionEnabled,
     );
@@ -319,6 +336,27 @@ class AppPreferencesViewModel extends ChangeNotifier {
     _biometricPromptDismissed = true;
     unawaited(
       vaultService.setPreference(_prefBiometricPromptDismissed, 'true'),
+    );
+    notifyListeners();
+  }
+
+  void dismissOnboardingChecklist() {
+    if (_onboardingChecklistDismissed) return;
+    _onboardingChecklistDismissed = true;
+    unawaited(
+      vaultService.setPreference(_prefOnboardingChecklistDismissed, 'true'),
+    );
+    notifyListeners();
+  }
+
+  void setAlwaysPreviewLowRiskRpc(bool value) {
+    if (_alwaysPreviewLowRiskRpc == value) return;
+    _alwaysPreviewLowRiskRpc = value;
+    unawaited(
+      vaultService.setPreference(
+        _prefAlwaysPreviewLowRiskRpc,
+        value ? 'true' : 'false',
+      ),
     );
     notifyListeners();
   }

@@ -49,6 +49,7 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
     await confirmAndRunOpsAction(
       context,
       plan: plan,
+      riskTier: OperationRiskTier.low,
       action: () async {
         final ok = await vm.runCronJob(job.id);
         if (!ok) {
@@ -58,6 +59,36 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
       successMessage: isZh
           ? '定时任务「${job.displayTitle}」已触发执行'
           : 'Triggered cron job "${job.displayTitle}"',
+    );
+  }
+
+  Future<void> _toggleCronEnabled(
+    NetworkAndAutomationViewModel vm,
+    CronJobFullDto job,
+    bool enabled,
+  ) async {
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final payload = <String, dynamic>{
+      'enabled': enabled,
+    };
+    final plan = vm.planSaveCronJob(
+      jobId: job.id,
+      payload: payload,
+      isZh: isZh,
+    );
+    await confirmAndRunOpsAction(
+      context,
+      plan: plan,
+      riskTier: OperationRiskTier.low,
+      action: () async {
+        final ok = await vm.saveCronJob(jobId: job.id, payload: payload);
+        if (!ok) {
+          throw Exception(vm.lastActionError ?? 'Cron update failed');
+        }
+      },
+      successMessage: isZh
+          ? '定时任务「${job.displayTitle}」已${enabled ? '启用' : '停用'}'
+          : 'Cron job "${job.displayTitle}" ${enabled ? 'enabled' : 'paused'}',
     );
   }
 
@@ -332,7 +363,7 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
                     label: isZh
                         ? '启动环境 ${vm.bootEnvs.length}'
                         : '${vm.bootEnvs.length} Boot Envs',
-                    color: colors.protected,
+                    color: colors.neutralBadge,
                   ),
                   SoftBadgePill(
                     label: '${bootPool.name} ${bootPool.status}',
@@ -389,6 +420,40 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
                         ? colors.healthy
                         : theme.colorScheme.onSurfaceVariant,
                     dimmed: !job.enabled,
+                    inlineTrailingActions: [
+                      Tooltip(
+                        message: job.enabled
+                            ? (isZh ? '停用定时任务' : 'Pause cron job')
+                            : (isZh ? '启用定时任务' : 'Enable cron job'),
+                        child: SizedBox(
+                          height: 26,
+                          child: Transform.scale(
+                            scale: 0.74,
+                            child: Switch(
+                              key: Key('cron_inline_toggle_${job.id}'),
+                              value: job.enabled,
+                              onChanged: (vm.isReadOnlySession || vm.isBusy)
+                                  ? null
+                                  : (v) => _toggleCronEnabled(vm, job, v),
+                            ),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        key: Key('cron_inline_run_${job.id}'),
+                        tooltip: isZh ? '立即执行' : 'Run Now',
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 28,
+                          height: 28,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: (vm.isReadOnlySession || vm.isBusy)
+                            ? null
+                            : () => _runCronJob(vm, job),
+                        icon: const Icon(Icons.play_arrow_rounded, size: 17),
+                      ),
+                    ],
                     expandedBody: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
@@ -622,7 +687,7 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
               ? '${bootPool.name} ${bootPool.status} · 共 ${vm.bootEnvs.length} 个系统快照，升级翻车一键回滚'
               : '${bootPool.name} ${bootPool.status} · ${vm.bootEnvs.length} boot snapshot(s) for instant OS rollback',
           leadingIcon: Icons.history_toggle_off_rounded,
-          accentColor: colors.protected,
+          accentColor: colors.neutralBadge,
           initiallyExpanded: true,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -692,7 +757,7 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
                     ? colors.healthy
                     : (env.activated
                         ? theme.colorScheme.primary
-                        : (env.keep ? colors.protected : theme.colorScheme.onSurfaceVariant));
+                        : (env.keep ? colors.guardrail : theme.colorScheme.onSurfaceVariant));
                 return PoolDeckCollapsibleRow(
                   rowKey: Key('boot_env_row_${env.id}'),
                   title: env.realname,
@@ -721,7 +786,7 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
                           if (env.keep)
                             SoftBadgePill(
                               label: isZh ? '已锁定防清理 (Keep)' : 'Protected (Keep)',
-                              color: colors.protected,
+                              color: colors.guardrail,
                             ),
                           SoftBadgePill(
                             label: _formatBytes(env.rawspaceBytes),

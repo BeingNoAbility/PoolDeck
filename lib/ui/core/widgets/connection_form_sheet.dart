@@ -165,10 +165,11 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody> {
 
   bool _useTls = true;
   bool _useApiKey = false;
-  bool _readOnlyMode = true;
+  bool _readOnlyMode = false;
   CredentialPersistenceMode _passwordPersistence =
-      CredentialPersistenceMode.sessionOnly;
+      CredentialPersistenceMode.issueDeviceApiKey;
   bool _rememberApiKey = true;
+  bool _showPersistenceDetails = false;
   bool _showingTofuDialog = false;
   String? _reconnectNotice;
 
@@ -177,7 +178,7 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody> {
     super.initState();
     _readOnlyMode = widget.initialReadOnlyMode ??
         widget.initialProfile?.defaultReadOnly ??
-        true;
+        false;
     _reconnectNotice = widget.reconnectNotice;
     if (widget.initialProfile != null) {
       _applyProfile(widget.initialProfile!, notice: widget.reconnectNotice);
@@ -490,16 +491,18 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody> {
                             color: enabled ? null : theme.disabledColor,
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitle,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: enabled
-                                ? theme.colorScheme.onSurfaceVariant
-                                : theme.disabledColor,
-                            height: 1.35,
+                        if (_showPersistenceDetails || !enabled) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            subtitle,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: enabled
+                                  ? theme.colorScheme.onSurfaceVariant
+                                  : theme.disabledColor,
+                              height: 1.35,
+                            ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                   ),
@@ -605,14 +608,14 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody> {
             showSelectedIcon: false,
             segments: [
               ButtonSegment<bool>(
-                value: true,
-                icon: const Icon(Icons.visibility_outlined, size: 16),
-                label: Text(isZh ? '只读巡检' : 'Read-Only'),
-              ),
-              ButtonSegment<bool>(
                 value: false,
                 icon: const Icon(Icons.admin_panel_settings_outlined, size: 16),
                 label: Text(isZh ? '完整管理' : 'Full Admin'),
+              ),
+              ButtonSegment<bool>(
+                value: true,
+                icon: const Icon(Icons.visibility_outlined, size: 16),
+                label: Text(isZh ? '只读巡检' : 'Read-Only'),
               ),
             ],
             selected: {_readOnlyMode},
@@ -732,27 +735,52 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody> {
               ],
             ),
           const SizedBox(height: 12),
-          Text(
-            isZh ? '凭据保存方式（可自由选择）' : 'Credential Persistence (Your Choice)',
-            style: theme.textTheme.labelMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  isZh ? '凭据保存方式' : 'Credential Persistence',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              TextButton(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: () => setState(
+                  () => _showPersistenceDetails = !_showPersistenceDetails,
+                ),
+                child: Text(
+                  _showPersistenceDetails
+                      ? (isZh ? '收起说明' : 'Hide details')
+                      : (isZh ? '查看区别' : 'Compare'),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 6),
           buildPersistenceOption(
             mode: CredentialPersistenceMode.issueDeviceApiKey,
             enabled: !_readOnlyMode && !keychainUnavailable,
             title: isZh
-                ? '签发本机专属 API Key（推荐，仅完整管理可选）'
-                : 'Issue Device API Key (Recommended, Full Admin only)',
+                ? '签发本机专属 API Key（推荐）'
+                : 'Issue Device API Key (Recommended)',
             subtitle: _readOnlyMode
                 ? (isZh
-                    ? '只读模式下不创建 API Key。'
-                    : 'Not available in Read-Only mode (no API key is created).')
+                    ? '仅完整管理模式可选（只读不创建 Key）。'
+                    : 'Full Admin only (Read-Only never mints keys).')
                 : (isZh
-                    ? '仅登录时用一次密码换取设备令牌存入系统钥匙串，不保存密码，支持 2FA 无感重连且可单点吊销。'
-                    : 'Uses password once to mint a revocable device key in OS Keychain; supports 2FA auto-reconnect without storing the password.'),
+                    ? '不保存密码，换取可单点吊销的设备令牌，支持 2FA 无感重连。'
+                    : 'Mints a revocable device key in OS Keychain without storing password.'),
           ),
           buildPersistenceOption(
             mode: CredentialPersistenceMode.savePasswordInKeychain,
@@ -762,11 +790,11 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody> {
                 : 'Save Password in OS Keychain',
             subtitle: keychainUnavailable
                 ? (isZh
-                    ? '当前系统钥匙串不可用，已禁用保存密码。'
-                    : 'OS Keychain unavailable — password saving disabled.')
+                    ? '当前系统钥匙串不可用。'
+                    : 'OS Keychain unavailable.')
                 : (isZh
-                    ? '加密保存在本机系统钥匙串，不创建 API Key，支持只读管理员自动重连（2FA 账号重连仍需动态码）。'
-                    : 'Encrypted in OS Keychain without creating an API key; supports Read-Only auto-reconnect (2FA accounts still need OTP).'),
+                    ? '加密存于本机钥匙串，不创建 API Key，支持只读账号自动重连。'
+                    : 'Encrypted in OS Keychain without minting an API key.'),
           ),
           buildPersistenceOption(
             mode: CredentialPersistenceMode.sessionOnly,
@@ -775,10 +803,10 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody> {
                 ? '仅本次运行有效（不保存凭据）'
                 : 'This Session Only (Do Not Save)',
             subtitle: isZh
-                ? '仅在当前进程内存保留以支持切后台恢复，退出应用后清空，不创建 API Key。'
-                : 'Kept in process memory for background resume and cleared on exit; no API key created.',
+                ? '仅内存中保留以防切后台掉线，退出即清空。'
+                : 'Kept in memory for background resume and cleared on exit.',
           ),
-          // Preserved reactive summary caption for clarity & existing test keys
+          const SizedBox(height: 2),
           Text(
             effectivePasswordMode ==
                     CredentialPersistenceMode.issueDeviceApiKey
@@ -786,17 +814,17 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody> {
                 : (effectivePasswordMode ==
                         CredentialPersistenceMode.savePasswordInKeychain
                     ? (isZh
-                        ? '已选择钥匙串保存：密码仅加密存于本机系统钥匙串，不创建 API Key。'
-                        : 'Keychain password mode: password is encrypted in OS Keychain only; no API key is created.')
+                        ? '当前策略：钥匙串加密保存密码（不创建 API Key）。'
+                        : 'Active policy: password encrypted in OS Keychain (no API key).')
                     : (isZh
-                        ? '已选择仅本次会话：凭据仅存于内存，退出后清空，不创建 API Key。'
-                        : 'Session-only mode: credentials stay in memory for this run only; no API key is created.')),
+                        ? '当前策略：仅本次会话有效（不创建 API Key，退出即清空）。'
+                        : 'Active policy: in-memory session only (no API key, cleared on exit).')),
             key: Key(
               widget.isCompactMobile
                   ? 'mobile_onboarding_password_mode_note'
                   : 'onboarding_password_mode_note',
             ),
-            style: theme.textTheme.bodySmall?.copyWith(
+            style: theme.textTheme.labelSmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
@@ -856,16 +884,16 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody> {
             width: double.infinity,
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: colors.protected.withValues(alpha: 0.12),
+              color: colors.guardrailContainer.withValues(alpha: 0.65),
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
-                color: colors.protected.withValues(alpha: 0.35),
+                color: colors.guardrail.withValues(alpha: 0.35),
               ),
             ),
             child: Text(
               _reconnectNotice!,
               style: theme.textTheme.bodySmall?.copyWith(
-                color: colors.protected,
+                color: colors.guardrail,
                 fontWeight: FontWeight.w600,
               ),
             ),

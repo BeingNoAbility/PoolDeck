@@ -35,11 +35,11 @@ class AccessModeSelectorCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
-    final protectedColor = context.semanticColors.protected;
+    final guardrailColor = context.semanticColors.guardrail;
 
     return Card(
       color: readOnlyMode
-          ? protectedColor.withValues(alpha: 0.08)
+          ? context.semanticColors.guardrailContainer.withValues(alpha: 0.55)
           : theme.colorScheme.surfaceContainerLow,
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -54,7 +54,7 @@ class AccessModeSelectorCard extends StatelessWidget {
                       : Icons.admin_panel_settings_outlined,
                   size: 18,
                   color: readOnlyMode
-                      ? protectedColor
+                      ? guardrailColor
                       : theme.colorScheme.primary,
                 ),
                 const SizedBox(width: 8),
@@ -118,9 +118,11 @@ class ReadOnlyModePill extends StatelessWidget {
   const ReadOnlyModePill({
     super.key,
     this.compact = false,
+    this.subtleWhenAdmin = false,
   });
 
   final bool compact;
+  final bool subtleWhenAdmin;
 
   Future<void> _confirmToggle(
     BuildContext context,
@@ -199,15 +201,48 @@ class ReadOnlyModePill extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final conn = context.watch<ConnectionViewModel>();
     final mode = conn.accessMode;
-    final protectedColor = context.semanticColors.protected;
+    final colors = context.semanticColors;
+    final guardrailColor = colors.guardrail;
+    final theme = Theme.of(context);
 
     if (mode == SessionAccessMode.fullAdmin) {
       if (compact) return const SizedBox.shrink();
-      return OutlinedButton.icon(
-        key: const Key('lock_readonly_btn'),
-        onPressed: () => _confirmToggle(context, conn),
-        icon: const Icon(Icons.shield_outlined, size: 16),
-        label: Text(l10n.readOnlyLockAction),
+      if (subtleWhenAdmin) {
+        return Tooltip(
+          message: l10n.readOnlyLockAction,
+          child: SizedBox(
+            height: 34,
+            child: OutlinedButton(
+              key: const Key('lock_readonly_btn'),
+              onPressed: () => _confirmToggle(context, conn),
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                minimumSize: const Size(34, 34),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                side: BorderSide(color: colors.cardBorder),
+                foregroundColor: theme.colorScheme.onSurfaceVariant,
+              ),
+              child: const Icon(Icons.lock_open_rounded, size: 16),
+            ),
+          ),
+        );
+      }
+      return SizedBox(
+        height: 34,
+        child: OutlinedButton.icon(
+          key: const Key('lock_readonly_btn'),
+          onPressed: () => _confirmToggle(context, conn),
+          style: OutlinedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            side: BorderSide(color: colors.cardBorder),
+          ),
+          icon: const Icon(Icons.shield_outlined, size: 15),
+          label: Text(
+            l10n.readOnlyLockAction,
+            style: const TextStyle(fontSize: 12.5),
+          ),
+        ),
       );
     }
 
@@ -226,31 +261,39 @@ class ReadOnlyModePill extends StatelessWidget {
                 ? (isZh ? '服务端只读隔离' : 'Server Read-Only')
                 : l10n.readOnlyBadgeClient));
 
-    return ActionChip(
-      key: const Key('readonly_status_pill'),
-      visualDensity: compact ? VisualDensity.compact : VisualDensity.standard,
-      padding: compact
-          ? const EdgeInsets.symmetric(horizontal: 4, vertical: 0)
-          : null,
-      labelPadding: compact
-          ? const EdgeInsets.only(left: 2, right: 4)
-          : null,
-      avatar: Icon(
-        Icons.lock_outline_rounded,
-        size: compact ? 14 : 16,
-        color: protectedColor,
-      ),
-      backgroundColor: protectedColor.withValues(alpha: 0.12),
-      side: BorderSide(color: protectedColor.withValues(alpha: 0.45)),
-      label: Text(
-        badgeText,
-        style: TextStyle(
-          color: protectedColor,
-          fontWeight: FontWeight.w700,
-          fontSize: compact ? 11.5 : 12,
+    return SizedBox(
+      height: compact ? 28 : 34,
+      child: OutlinedButton.icon(
+        key: const Key('readonly_status_pill'),
+        onPressed: isServerRo ? null : () => _confirmToggle(context, conn),
+        style: OutlinedButton.styleFrom(
+          minimumSize: Size.zero,
+          padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 11),
+          visualDensity: compact ? VisualDensity.compact : VisualDensity.standard,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          backgroundColor: colors.guardrailContainer,
+          disabledBackgroundColor: colors.guardrailContainer,
+          foregroundColor: guardrailColor,
+          disabledForegroundColor: guardrailColor,
+          side: BorderSide(color: guardrailColor.withValues(alpha: 0.38)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+          ),
+        ),
+        icon: Icon(
+          Icons.lock_outline_rounded,
+          size: compact ? 13 : 15,
+          color: guardrailColor,
+        ),
+        label: Text(
+          badgeText,
+          style: TextStyle(
+            color: guardrailColor,
+            fontWeight: FontWeight.w700,
+            fontSize: compact ? 11.5 : 12,
+          ),
         ),
       ),
-      onPressed: isServerRo ? null : () => _confirmToggle(context, conn),
     );
   }
 }
@@ -1235,8 +1278,8 @@ class _ConfigVaultPageState extends State<ConfigVaultPage> {
                     width: double.infinity,
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: context.semanticColors.protected
-                          .withValues(alpha: 0.1),
+                      color: context.semanticColors.guardrailContainer
+                          .withValues(alpha: 0.65),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
@@ -1246,7 +1289,7 @@ class _ConfigVaultPageState extends State<ConfigVaultPage> {
                               : 'Client Read-Only Inspection Mode is active: unlock Full Management from the top bar before downloading official config archives.')
                           : l10n.configVaultServerRoDisabledHint,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: context.semanticColors.protected,
+                            color: context.semanticColors.guardrail,
                           ),
                     ),
                   ),
@@ -1803,8 +1846,8 @@ class _ConfigVaultPageState extends State<ConfigVaultPage> {
                 children: [
                   SquircleIconBadge(
                     icon: Icons.edit_note_rounded,
-                    color: context.semanticColors.protected,
-                    backgroundColor: context.semanticColors.protectedContainer,
+                    color: context.semanticColors.neutralBadge,
+                    backgroundColor: context.semanticColors.neutralBadgeContainer,
                     size: 36,
                   ),
                   Text(

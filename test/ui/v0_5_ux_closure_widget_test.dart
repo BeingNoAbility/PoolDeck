@@ -253,7 +253,7 @@ void main() {
     // Onboarding has language switcher
     expect(find.byKey(const Key('onboarding_lang_switcher')), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('desktop_demo_connect_btn')));
+    await tester.tap(find.byKey(const Key('welcome_branch_try_demo')));
     await _pumpUntil(
       tester,
       () => find.byKey(const Key('system_pulse_card')).evaluate().isNotEmpty,
@@ -304,10 +304,12 @@ void main() {
     await tester.tap(find.text('关闭'));
     await tester.pumpAndSettle();
 
-    // 3. System Management -> Security & Basics hosts Power Controls; Preferences stays 100% pure client settings!
+    // 3. Pro Mode System -> General & Power hosts Power Controls; Preferences stays 100% pure client settings!
+    await tester.tap(find.byKey(const Key('workspace_mode_pro')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('desktop_nav_item_4')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('安全与基础'));
+    await tester.tap(find.byKey(const Key('system_nav_general')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('device_reboot_nas_btn')), findsOneWidget);
     expect(find.byKey(const Key('device_shutdown_nas_btn')), findsOneWidget);
@@ -393,7 +395,7 @@ void main() {
       () => find.byKey(const Key('system_pulse_card')).evaluate().isNotEmpty,
     );
 
-    await tester.tap(find.text('管理'));
+    await tester.tap(find.text('系统'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const Key('mobile_readonly_lock_switch')));
     expect(find.byKey(const Key('mobile_readonly_lock_switch')), findsOneWidget);

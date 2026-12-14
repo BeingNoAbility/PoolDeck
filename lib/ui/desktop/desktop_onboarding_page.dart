@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/core/widgets/config_vault_page.dart';
 import 'package:pooldeck/ui/core/widgets/connection_form_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/first_launch_welcome_view.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
@@ -24,7 +23,7 @@ class DesktopOnboardingPage extends StatefulWidget {
 class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
   final _formCtrl = ConnectionFormController();
   final _manualFormKey = GlobalKey();
-  bool _readOnlyMode = true;
+  bool _readOnlyMode = false;
   bool _userToggledAccessMode = false;
   bool _showingTofuDialog = false;
 
@@ -257,61 +256,53 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                   ),
                   const SizedBox(height: 22),
 
-                  // Demo Sandbox Card
-                  PoolDeckHoverCard(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            SquircleIconBadge(
-                              icon: Icons.science_rounded,
-                              color: colors.protected,
-                              backgroundColor: colors.protectedContainer,
-                              size: 38,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                l10n.onboardingTryDemoButton,
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
+                  // Demo Sandbox Card (hidden on cold-start when FirstLaunchWelcomeCard already surfaces it)
+                  if (!(prefs.isInitialized &&
+                      !prefs.hasCompletedWelcomeGuide &&
+                      vm.savedProfiles.isEmpty)) ...[
+                    PoolDeckHoverCard(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              SquircleIconBadge(
+                                icon: Icons.science_rounded,
+                                color: colors.sandbox,
+                                backgroundColor: colors.sandboxContainer,
+                                size: 38,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  l10n.onboardingTryDemoButton,
+                                  style: theme.textTheme.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        Text(
-                          l10n.onboardingDemoSubtitle,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
+                            ],
                           ),
-                        ),
-                        const SizedBox(height: 16),
-                        FilledButton.tonalIcon(
-                          key: const Key('desktop_demo_connect_btn'),
-                          onPressed:
-                              vm.isConnecting ? null : () => _connectDemo(vm),
-                          icon: const Icon(Icons.play_arrow_rounded),
-                          label: Text(l10n.onboardingTryDemoButton),
-                        ),
-                      ],
+                          const SizedBox(height: 10),
+                          Text(
+                            l10n.onboardingDemoSubtitle,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          FilledButton.tonalIcon(
+                            key: const Key('desktop_demo_connect_btn'),
+                            onPressed:
+                                vm.isConnecting ? null : () => _connectDemo(vm),
+                            icon: const Icon(Icons.play_arrow_rounded),
+                            label: Text(l10n.onboardingTryDemoButton),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-
-                  const SizedBox(height: 16),
-                  AccessModeSelectorCard(
-                    readOnlyMode: _readOnlyMode,
-                    onChanged: (v) {
-                      setState(() {
-                        _readOnlyMode = v;
-                        _userToggledAccessMode = true;
-                      });
-                      _formCtrl.setReadOnly(v);
-                    },
-                  ),
+                  ],
                   if (vm.savedProfiles.isNotEmpty) ...[
                     const SizedBox(height: 24),
                     Text(
@@ -572,9 +563,11 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                               initialReadOnlyMode: _readOnlyMode,
                               isCompactMobile: false,
                               showInlineLanScan: false,
-                              showAccessModeToggle: false,
-                              onReadOnlyChanged: (v) =>
-                                  setState(() => _readOnlyMode = v),
+                              showAccessModeToggle: true,
+                              onReadOnlyChanged: (v) => setState(() {
+                                _readOnlyMode = v;
+                                _userToggledAccessMode = true;
+                              }),
                               onConnected: () {
                                 prefs.completeWelcomeGuide();
                                 context.go('/overview');

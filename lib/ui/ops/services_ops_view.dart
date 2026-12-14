@@ -152,6 +152,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
     await confirmAndRunOpsAction(
       context,
       plan: plan,
+      riskTier: start ? OperationRiskTier.low : OperationRiskTier.medium,
       action: () => vm.executeToggleService(
         serviceName: svc.service,
         start: start,
@@ -160,6 +161,41 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
           ? '服务「${svc.service}」已${start ? '启动' : '停止'}。'
           : 'Service "${svc.service}" ${start ? 'started' : 'stopped'}.',
     );
+  }
+
+  Future<void> _setAutostart(
+    BuildContext context,
+    SystemOpsViewModel vm,
+    ServiceStatusDto svc,
+    bool enable,
+  ) async {
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final theme = Theme.of(context);
+    try {
+      await vm.executeSetServiceAutostart(
+        service: svc,
+        enable: enable,
+      );
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isZh
+                ? '已将「${svc.service}」开机自启设为 ${enable ? '开启' : '关闭'}。'
+                : 'Set "${svc.service}" autostart to ${enable ? 'ON' : 'OFF'}.',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('$e'),
+          backgroundColor: theme.colorScheme.error,
+        ),
+      );
+    }
   }
 
   Future<void> _restartService(
@@ -207,6 +243,73 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
         summaryHint: svc.enabled
             ? (isZh ? '开机自启' : 'Autostart')
             : (isZh ? '手动启动' : 'Manual'),
+        inlineTrailingActions: showTech
+            ? [
+                Tooltip(
+                  message: svc.isRunning
+                      ? (isZh ? '停止服务' : 'Stop service')
+                      : (isZh ? '启动服务' : 'Start service'),
+                  child: SizedBox(
+                    height: 26,
+                    child: Transform.scale(
+                      scale: 0.74,
+                      child: Switch(
+                        key: Key('service_inline_run_${svc.service}'),
+                        value: svc.isRunning,
+                        onChanged: (vm.isReadOnlySession || vm.isBusy)
+                            ? null
+                            : (v) => _toggleService(context, vm, svc, v),
+                      ),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  key: Key('service_inline_autostart_${svc.service}'),
+                  tooltip: svc.enabled
+                      ? (isZh ? '已开启开机自启（点击关闭）' : 'Autostart ON (tap to turn off)')
+                      : (isZh ? '已关闭开机自启（点击开启）' : 'Autostart OFF (tap to turn on)'),
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints.tightFor(width: 28, height: 28),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: (vm.isReadOnlySession || vm.isBusy)
+                      ? null
+                      : () => _setAutostart(context, vm, svc, !svc.enabled),
+                  icon: Icon(
+                    Icons.power_settings_new_rounded,
+                    size: 16,
+                    color: svc.enabled
+                        ? colors.healthy
+                        : theme.colorScheme.onSurfaceVariant
+                            .withValues(alpha: 0.55),
+                  ),
+                ),
+                if (svc.isRunning)
+                  IconButton(
+                    key: Key('service_inline_restart_${svc.service}'),
+                    tooltip: isZh ? '重启服务' : 'Restart',
+                    padding: EdgeInsets.zero,
+                    constraints:
+                        const BoxConstraints.tightFor(width: 28, height: 28),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: (vm.isReadOnlySession || vm.isBusy)
+                        ? null
+                        : () => _restartService(context, vm, svc),
+                    icon: const Icon(Icons.restart_alt_rounded, size: 16),
+                  ),
+                if (_hasNativeConfig(svc.service))
+                  IconButton(
+                    key: Key('service_inline_config_${svc.service}'),
+                    tooltip: isZh ? '配置参数' : 'Configure',
+                    padding: EdgeInsets.zero,
+                    constraints:
+                        const BoxConstraints.tightFor(width: 28, height: 28),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _openConfigSheet(context, svc.service),
+                    icon: const Icon(Icons.tune_rounded, size: 16),
+                  ),
+              ]
+            : const [],
         expandedBody: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -236,33 +339,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
                 value: svc.enabled,
                 onChanged: (vm.isReadOnlySession || vm.isBusy)
                     ? null
-                    : (v) async {
-                        try {
-                          await vm.executeSetServiceAutostart(
-                            service: svc,
-                            enable: v,
-                          );
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                isZh
-                                    ? '已将「${svc.service}」开机自启设为 ${v ? '开启' : '关闭'}。'
-                                    : 'Set "${svc.service}" autostart to ${v ? 'ON' : 'OFF'}.',
-                              ),
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
-                        } catch (e) {
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('$e'),
-                              backgroundColor: theme.colorScheme.error,
-                            ),
-                          );
-                        }
-                      },
+                    : (v) => _setAutostart(context, vm, svc, v),
               ),
             ),
             const SizedBox(height: 6),
@@ -408,7 +485,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
                 : '${otherServices.length} auxiliary system daemon(s)',
             trailingBadge: SoftBadgePill(
               label: '${otherServices.length}',
-              color: colors.protected,
+              color: colors.neutralBadge,
             ),
             initiallyExpanded: false,
             child: Column(

@@ -9,7 +9,6 @@ import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
-import 'package:pooldeck/ui/storage/smart_self_tests_card.dart';
 import 'package:provider/provider.dart';
 
 /// Interactive One-Click Recommended Care Pack Sheet ("一键系统护航包").
@@ -294,8 +293,6 @@ class _RecommendedCarePackSheetState extends State<RecommendedCarePackSheet> {
               ),
             ),
           ],
-          const SizedBox(height: 6),
-          const SmartSelfTestsCard(),
         ],
       ),
     );

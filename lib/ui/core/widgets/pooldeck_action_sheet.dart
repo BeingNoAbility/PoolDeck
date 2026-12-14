@@ -220,7 +220,8 @@ class _PoolDeckSheetScaffoldState extends State<PoolDeckSheetScaffold> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final isDesktop = MediaQuery.sizeOf(context).width >= 760;
+    final isDesktop =
+        MediaQuery.sizeOf(context).width >= kPoolDeckWideLayoutBreakpoint;
     final horizontalPad = isDesktop ? 24.0 : 20.0;
 
     final hasSlivers = widget.bodySlivers != null;

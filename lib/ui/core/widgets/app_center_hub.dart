@@ -187,9 +187,10 @@ class _AppCenterHubState extends State<AppCenterHub> {
         ? virtVm.lxcContainers.length
         : 0;
     final workloadCount = vmCount + lxcCount;
-    // Smart Presence Auto-Reveal: even in Simple Mode, show the VMs & LXC tab
-    // automatically if the server already has VMs or LXC containers configured!
-    final showVmsTab = hasVirtVm &&
+    // Desktop has a dedicated top-level `/virtualization` nav item; Mobile
+    // hosts Virtualization (VM / LXC) inside the Apps shell with an isolated header.
+    final showVmsTab = widget.isCompactMobile &&
+        hasVirtVm &&
         (isPro || workloadCount > 0 || _activeTab == AppCenterTab.vms);
 
     // If user hasn't manually switched tabs yet and snapshot arrived lazily,
@@ -269,13 +270,11 @@ class _AppCenterHubState extends State<AppCenterHub> {
                       ButtonSegment<AppCenterTab>(
                         value: AppCenterTab.vms,
                         label: Text(
-                          !isPro && vmCount > 0
-                              ? (widget.isCompactMobile && !isZh
-                                  ? 'VMs ($vmCount)'
-                                  : '${l10n.appsTabVms} ($vmCount)')
-                              : (widget.isCompactMobile && !isZh
-                                  ? 'VMs'
-                                  : l10n.appsTabVms),
+                          workloadCount > 0
+                              ? (isZh
+                                  ? '虚拟化 ($workloadCount)'
+                                  : 'VM / LXC ($workloadCount)')
+                              : (isZh ? '虚拟化' : 'VM / LXC'),
                           key: const Key('app_center_tab_vms'),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -285,34 +284,79 @@ class _AppCenterHubState extends State<AppCenterHub> {
                   onSelectionChanged: (sel) => _selectTab(sel.first),
                 ),
               ),
-              if (isPro && dockerReady && _activeTab != AppCenterTab.vms)
+              if (_activeTab != AppCenterTab.vms && (dockerReady || isPro))
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    OutlinedButton.icon(
-                      key: const Key('app_center_import_compose_btn'),
-                      onPressed: vm.isReadOnlySession
-                          ? null
-                          : () => ComposeImportAndAdaptSheet.show(context),
-                      icon: const Icon(
-                        Icons.integration_instructions_outlined,
-                        size: 16,
+                    if (dockerReady)
+                      Container(
+                        key: const Key('apps_engine_inline_pill'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: context.semanticColors.healthy
+                              .withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: context.semanticColors.healthy
+                                .withValues(alpha: 0.30),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(
+                                color: context.semanticColors.healthy,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              l10n.appsEngineRunningBadge(docker?.pool ?? ''),
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .labelSmall
+                                  ?.copyWith(
+                                    color: context.semanticColors.healthy,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                            ),
+                          ],
+                        ),
                       ),
-                      label: Text(isZh ? '导入 Compose' : 'Import Compose'),
-                    ),
-                    OutlinedButton.icon(
-                      key: const Key('app_center_manage_stores_btn'),
-                      onPressed: () => ExternalStoreManagerSheet.show(context),
-                      icon: const Icon(Icons.storefront_outlined, size: 16),
-                      label: Text(
-                        vm.externalStoreSources.isEmpty
-                            ? (isZh ? '商店源管理' : 'App Stores')
-                            : (isZh
-                                ? '商店源 (${vm.externalStoreSources.length})'
-                                : 'Stores (${vm.externalStoreSources.length})'),
+                    if (isPro && dockerReady) ...[
+                      OutlinedButton.icon(
+                        key: const Key('app_center_import_compose_btn'),
+                        onPressed: vm.isReadOnlySession
+                            ? null
+                            : () => ComposeImportAndAdaptSheet.show(context),
+                        icon: const Icon(
+                          Icons.integration_instructions_outlined,
+                          size: 16,
+                        ),
+                        label: Text(isZh ? '导入 Compose' : 'Import Compose'),
                       ),
-                    ),
+                      OutlinedButton.icon(
+                        key: const Key('app_center_manage_stores_btn'),
+                        onPressed: () =>
+                            ExternalStoreManagerSheet.show(context),
+                        icon: const Icon(Icons.storefront_outlined, size: 16),
+                        label: Text(
+                          vm.externalStoreSources.isEmpty
+                              ? (isZh ? '商店源管理' : 'App Stores')
+                              : (isZh
+                                  ? '商店源 (${vm.externalStoreSources.length})'
+                                  : 'Stores (${vm.externalStoreSources.length})'),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
             ],
@@ -339,27 +383,10 @@ class _AppCenterHubState extends State<AppCenterHub> {
                           _activeTab != AppCenterTab.vms)
                         const AppInstallSuccessBanner(),
 
-                      // 1. Docker Engine Status or 1-Click Setup Banner (not needed on KVM VMs tab)
-                      if (_activeTab != AppCenterTab.vms) ...[
-                        if (!dockerReady) ...[
-                          const AppsPoolSetupBanner(),
-                          const SizedBox(height: 14),
-                        ] else ...[
-                          Align(
-                            alignment: Alignment.centerLeft,
-                            child: Chip(
-                              avatar: Icon(
-                                Icons.check_circle_rounded,
-                                size: 16,
-                                color: context.semanticColors.healthy,
-                              ),
-                              label: Text(
-                                l10n.appsEngineRunningBadge(docker?.pool ?? ''),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                        ],
+                      // 1. Docker Engine 1-Click Setup Banner when not yet initialized
+                      if (_activeTab != AppCenterTab.vms && !dockerReady) ...[
+                        const AppsPoolSetupBanner(),
+                        const SizedBox(height: 14),
                       ],
                     ],
                   ),
@@ -584,17 +611,56 @@ class _AppCenterHubState extends State<AppCenterHub> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ?bulkUpgradeBanner,
-        Wrap(
-          spacing: 14,
-          runSpacing: 14,
-          children: installedApps
-              .map(
-                (app) => SizedBox(
-                  width: 360,
-                  child: InstalledAppCard(app: app),
+        LayoutBuilder(
+          builder: (ctx, constraints) {
+            final cols = constraints.maxWidth >= 1060
+                ? 3
+                : (constraints.maxWidth >= 660 ? 2 : 1);
+            if (cols == 1) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final app in installedApps) ...[
+                    InstalledAppCard(app: app),
+                    const SizedBox(height: 12),
+                  ],
+                ],
+              );
+            }
+            final rows = <Widget>[];
+            for (var i = 0; i < installedApps.length; i += cols) {
+              final slice = installedApps.sublist(
+                i,
+                (i + cols).clamp(0, installedApps.length),
+              );
+              rows.add(
+                Padding(
+                  padding: EdgeInsets.only(
+                    bottom: i + cols < installedApps.length ? 14 : 0,
+                  ),
+                  child: IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var c = 0; c < cols; c++) ...[
+                          if (c > 0) const SizedBox(width: 14),
+                          Expanded(
+                            child: c < slice.length
+                                ? InstalledAppCard(app: slice[c])
+                                : const SizedBox.shrink(),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
-              )
-              .toList(),
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: rows,
+            );
+          },
         ),
       ],
     );
@@ -626,8 +692,14 @@ class _AppCenterHubState extends State<AppCenterHub> {
             : vm.curatedAppsUseCase.templatesForCategory(_selectedScenarioCategory!))
         .toList();
 
-    Widget buildScenarioCard(CuratedAppTemplate template) {
+    final isPro =
+        Provider.of<AppPreferencesViewModel?>(context)?.isProMode ?? false;
+
+    Widget buildScenarioCard(CuratedAppTemplate template, {bool stretch = false}) {
       final existing = detectedByFingerprint[template.defaultAppName];
+      final existingPortal = existing != null
+          ? vm.effectivePortalUrlFor(existing.app)
+          : null;
       final bestFor = isZh ? template.bestForZh : template.bestForEn;
       final installBtnKey = Key(
         '${widget.isCompactMobile ? 'mobile' : 'desktop'}_install_app_${template.defaultAppName}',
@@ -664,37 +736,54 @@ class _AppCenterHubState extends State<AppCenterHub> {
                             .titleMedium
                             ?.copyWith(fontWeight: FontWeight.w700),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        template.prefersOfficialCatalog
-                            ? (isZh ? 'TrueNAS 官方目录底座' : 'Official TrueNAS Catalog')
-                            : (isZh ? '精选声明式 Compose' : 'Curated Compose'),
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                              color: template.prefersOfficialCatalog
-                                  ? context.semanticColors.healthy
-                                  : Theme.of(context).colorScheme.primary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                      ),
+                      if (isPro) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          template.prefersOfficialCatalog
+                              ? (isZh
+                                  ? 'TrueNAS 官方目录底座'
+                                  : 'Official TrueNAS Catalog')
+                              : (isZh ? '精选声明式 Compose' : 'Curated Compose'),
+                          style:
+                              Theme.of(context).textTheme.labelSmall?.copyWith(
+                                    color: template.prefersOfficialCatalog
+                                        ? context.semanticColors.healthy
+                                        : Theme.of(context).colorScheme.primary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
+                if (existing != null)
+                  Container(
+                    key: Key('detected_badge_${template.defaultAppName}'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: context.semanticColors.healthy
+                          .withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      isPro
+                          ? l10n.appsDetectedExistingBadge(
+                              existing.isCatalogInstall ? 'Catalog' : 'Compose',
+                            )
+                          : (isZh ? '已安装' : 'Installed'),
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            fontSize: 10.5,
+                            color: context.semanticColors.healthy,
+                            fontWeight: FontWeight.w700,
+                          ),
+                    ),
+                  ),
               ],
             ),
-            if (existing != null) ...[
-              const SizedBox(height: 6),
-              Chip(
-                key: Key('detected_badge_${template.defaultAppName}'),
-                visualDensity: VisualDensity.compact,
-                label: Text(
-                  l10n.appsDetectedExistingBadge(
-                    existing.isCatalogInstall ? 'Catalog' : 'Compose',
-                  ),
-                  style: const TextStyle(fontSize: 11),
-                ),
-              ),
-            ],
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             Text(
               descriptionForCuratedApp(l10n, template.id),
               style: Theme.of(context).textTheme.bodySmall,
@@ -720,19 +809,82 @@ class _AppCenterHubState extends State<AppCenterHub> {
                 ),
               ),
             ],
-            const SizedBox(height: 12),
+            if (stretch) const Spacer() else const SizedBox(height: 12),
+            if (stretch) const SizedBox(height: 12),
             Wrap(
               spacing: 8,
               runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                FilledButton.tonalIcon(
-                  key: installBtnKey,
-                  onPressed: (!dockerReady || vm.isReadOnlySession)
-                      ? null
-                      : () => _openScenarioInstall(context, template),
-                  icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
-                  label: Text(l10n.appsInstallAction),
-                ),
+                if (existing != null) ...[
+                  if (existing.app.isRunning && existingPortal != null)
+                    FilledButton.icon(
+                      key: Key('open_existing_app_${template.defaultAppName}'),
+                      onPressed: () {
+                        final uri = Uri.tryParse(existingPortal);
+                        if (uri != null) vm.openNativeWebUi(uri);
+                      },
+                      icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                      label: Text(isZh ? '打开应用' : 'Open App'),
+                    ),
+                  OutlinedButton.icon(
+                    key: Key('manage_existing_app_${template.defaultAppName}'),
+                    onPressed: () => _selectTab(AppCenterTab.installed),
+                    icon: const Icon(Icons.tune_rounded, size: 16),
+                    label: Text(isZh ? '管理实例' : 'Manage'),
+                  ),
+                  PopupMenuButton<String>(
+                    key: Key('existing_app_more_${template.defaultAppName}'),
+                    tooltip: isZh ? '更多选项' : 'More',
+                    onSelected: (v) {
+                      if (v == 'install_another') {
+                        _openScenarioInstall(context, template);
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      PopupMenuItem<String>(
+                        key: installBtnKey,
+                        value: 'install_another',
+                        enabled: dockerReady && !vm.isReadOnlySession,
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(
+                            Icons.add_circle_outline_rounded,
+                            size: 18,
+                          ),
+                          title: Text(
+                            isZh ? '安装新实例' : 'Install New Instance',
+                          ),
+                        ),
+                      ),
+                    ],
+                    child: Container(
+                      height: 34,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: context.semanticColors.cardBorder,
+                        ),
+                      ),
+                      child: Icon(
+                        Icons.more_horiz_rounded,
+                        size: 18,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ] else
+                  FilledButton.tonalIcon(
+                    key: installBtnKey,
+                    onPressed: (!dockerReady || vm.isReadOnlySession)
+                        ? null
+                        : () => _openScenarioInstall(context, template),
+                    icon:
+                        const Icon(Icons.add_circle_outline_rounded, size: 18),
+                    label: Text(l10n.appsInstallAction),
+                  ),
                 if (template.supportsSyncthingPairing)
                   FilledButton.icon(
                     key: syncthingPairKey,
@@ -761,7 +913,7 @@ class _AppCenterHubState extends State<AppCenterHub> {
 
       return widget.isCompactMobile
           ? Padding(padding: const EdgeInsets.only(bottom: 10), child: card)
-          : SizedBox(width: 344, child: card);
+          : card;
     }
 
     return Column(
@@ -832,12 +984,58 @@ class _AppCenterHubState extends State<AppCenterHub> {
         ],
 
         if (widget.isCompactMobile)
-          ...visibleScenarios.map(buildScenarioCard)
+          ...visibleScenarios.map((t) => buildScenarioCard(t))
         else
-          Wrap(
-            spacing: 16,
-            runSpacing: 16,
-            children: visibleScenarios.map(buildScenarioCard).toList(),
+          LayoutBuilder(
+            builder: (ctx, constraints) {
+              final cols = constraints.maxWidth >= 1040
+                  ? 3
+                  : (constraints.maxWidth >= 660 ? 2 : 1);
+              if (cols == 1) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final t in visibleScenarios) ...[
+                      buildScenarioCard(t),
+                      const SizedBox(height: 14),
+                    ],
+                  ],
+                );
+              }
+              final rows = <Widget>[];
+              for (var i = 0; i < visibleScenarios.length; i += cols) {
+                final slice = visibleScenarios.sublist(
+                  i,
+                  (i + cols).clamp(0, visibleScenarios.length),
+                );
+                rows.add(
+                  Padding(
+                    padding: EdgeInsets.only(
+                      bottom: i + cols < visibleScenarios.length ? 16 : 0,
+                    ),
+                    child: IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (var c = 0; c < cols; c++) ...[
+                            if (c > 0) const SizedBox(width: 16),
+                            Expanded(
+                              child: c < slice.length
+                                  ? buildScenarioCard(slice[c], stretch: true)
+                                  : const SizedBox.shrink(),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: rows,
+              );
+            },
           ),
       ],
     );

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/system_ops_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/ops/service_config_sheets.dart';
@@ -193,6 +194,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
     await confirmAndRunOpsAction(
       context,
       plan: plan,
+      riskTier: OperationRiskTier.low,
       action: () => vm.executeSendTestMail(toEmail: recipient, isZh: isZh),
       successMessage: isZh
           ? '测试邮件发送成功！请查收收件箱（如未收到请检查垃圾箱）。'
@@ -387,9 +389,12 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
     final showAlertClassesCard = isPro || vm.alertClasses.rules.isNotEmpty;
     final upsConfigured = vm.upsConfig.configured;
 
-    return ListView(
+    return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 80),
-      children: [
+      child: PoolDeckFormConstrainedBody(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
         if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
         if (vm.loadingNotifications && !vm.notificationsLoaded)
           Padding(
@@ -718,10 +723,9 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
         ),
         const SizedBox(height: 14),
 
-        // 2b. Simple Mode UPS Power Protection Quick Card (elevated out of Services daemon list!)
-        if (!isPro) ...[
-          Card(
-            key: const Key('simple_ups_protection_card'),
+        // 2b. UPS Power Outage Protection (Mode-invariant: stays in Alerts & UPS in BOTH Simple and Pro)
+        Card(
+          key: const Key('simple_ups_protection_card'),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Row(
@@ -775,8 +779,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
               ),
             ),
           ),
-          const SizedBox(height: 14),
-        ],
+        const SizedBox(height: 14),
 
         // 3. Alert Notification Services (`alertservice.*`)
         if (showExternalChannelsCard) ...[
@@ -1027,6 +1030,8 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
           messageEn: 'Need raw SMTP tuning, Telegram/Slack/Webhook channels, or per-class alert muting?',
         ),
       ],
+      ),
+      ),
     );
   }
 

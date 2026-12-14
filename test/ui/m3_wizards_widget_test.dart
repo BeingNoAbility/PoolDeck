@@ -10,7 +10,6 @@ import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/desktop/desktop_dashboard_page.dart';
 import 'package:pooldeck/ui/desktop/desktop_secondary_pages.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
@@ -110,29 +109,27 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Open Time Machine dialog for FamilyPhotos
+    // Open Version History dialog for FamilyPhotos via More menu
+    await tester.tap(find.byKey(const Key('desktop_space_more_menu')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('desktop_time_machine_btn')));
     await pumpAcrossLoopback(
       tester,
       () => find.byKey(const Key('tm_take_snapshot_btn')).evaluate().isNotEmpty,
     );
-    expect(find.text('auto-2026-12-08_03-00'), findsOneWidget);
+    expect(find.textContaining('auto-2026-12-08_03-00'), findsOneWidget);
 
-    // 1. Take manual snapshot with label "before-cleanup"
+    // 1. Take manual snapshot (L1 direct execution + "View RPC" SnackBar)
     await tester.enterText(
       find.byKey(const Key('tm_label_input')),
       'before-cleanup',
     );
     await tester.tap(find.byKey(const Key('tm_take_snapshot_btn')));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Take Instant Snapshot'), findsOneWidget);
-
-    await tester.tap(find.text('Run Now'));
     await pumpAcrossLoopback(
       tester,
       () => find.textContaining('manual-before-cleanup').evaluate().isNotEmpty,
     );
-    expect(find.textContaining('manual-before-cleanup'), findsOneWidget);
+    expect(find.textContaining('manual-before-cleanup'), findsWidgets);
 
     // 2. Run Safe Clone Recovery on existing daily snapshot
     await tester.tap(
@@ -198,7 +195,7 @@ void main() {
       wrapWithProviders(
         dashboardVm: dashVm,
         prefsVm: prefsVm,
-        child: const DesktopDashboardPage(),
+        child: const DesktopStoragePage(),
       ),
     );
     await tester.pumpAndSettle();

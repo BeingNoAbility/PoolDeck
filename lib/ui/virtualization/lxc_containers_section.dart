@@ -188,7 +188,7 @@ class LxcContainersSection extends StatelessWidget {
         key: const Key('lxc_containers_section'),
         headerKey: const Key('lxc_containers_header'),
         leadingIcon: Icons.widgets_rounded,
-        accentColor: colors.protected,
+        accentColor: colors.neutralBadge,
         title: isZh ? 'LXC 系统容器' : 'LXC System Containers',
         summaryText: isZh
             ? '共 ${containers.length} 个容器 • ${vm.runningContainerCount} 个运行中${cfg?.preferredPool != null ? " • 默认池 ${cfg!.preferredPool}" : ""}'

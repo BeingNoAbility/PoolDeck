@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/data_protection_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
+import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/data_protection_view_model.dart';
 import 'package:provider/provider.dart';
@@ -244,22 +246,18 @@ class _SnapshotTaskEditorSheetState extends State<SnapshotTaskEditorSheet> {
       ...datasets.map((d) => d.dataset.name),
     }.where((s) => s.isNotEmpty).toList();
 
-    return AlertDialog(
-      title: Text(
-        widget.existing != null
-            ? (isZh ? '编辑定期快照任务' : 'Edit Periodic Snapshot Task')
-            : (isZh ? '新建定期快照任务' : 'New Periodic Snapshot Task'),
-      ),
-      content: SizedBox(
-        width: 480,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              DropdownButtonFormField<String>(
-                isExpanded: true,
-                key: const Key('snap_task_dataset_dropdown'),
+    return PoolDeckSheetScaffold(
+      icon: Icons.history_rounded,
+      title: widget.existing != null
+          ? (isZh ? '编辑定期快照任务' : 'Edit Periodic Snapshot Task')
+          : (isZh ? '新建定期快照任务' : 'New Periodic Snapshot Task'),
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            key: const Key('snap_task_dataset_dropdown'),
                 initialValue: dsOptions.contains(_dataset) ? _dataset : dsOptions.first,
                 decoration: InputDecoration(
                   labelText: isZh ? '保护数据集' : 'Target Dataset',
@@ -338,8 +336,6 @@ class _SnapshotTaskEditorSheetState extends State<SnapshotTaskEditorSheet> {
                 ),
               ),
             ],
-          ),
-        ),
       ),
       actions: [
         TextButton(
@@ -532,21 +528,17 @@ class _CloudCredentialEditorSheetState extends State<CloudCredentialEditorSheet>
       _ => isZh ? '自定义 Endpoint (阿里云 OSS / MinIO / R2 可填)' : 'Custom Endpoint (optional)',
     };
 
-    return AlertDialog(
-      title: Text(
-        widget.existing != null
-            ? (isZh ? '编辑云存储凭证' : 'Edit Cloud Credential')
-            : (isZh ? '新增云存储凭证' : 'Add Cloud Credential'),
-      ),
-      content: SizedBox(
-        width: 480,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                key: const Key('cloud_cred_name_field'),
+    return PoolDeckSheetScaffold(
+      icon: Icons.key_rounded,
+      title: widget.existing != null
+          ? (isZh ? '编辑云存储凭证' : 'Edit Cloud Credential')
+          : (isZh ? '新增云存储凭证' : 'Add Cloud Credential'),
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            key: const Key('cloud_cred_name_field'),
                 controller: _nameCtrl,
                 decoration: InputDecoration(
                   labelText: isZh ? '凭证名称' : 'Credential Name',
@@ -681,8 +673,6 @@ class _CloudCredentialEditorSheetState extends State<CloudCredentialEditorSheet>
                 ),
               ],
             ],
-          ),
-        ),
       ),
       actions: [
         TextButton(
@@ -843,21 +833,17 @@ class _CloudSyncTaskEditorSheetState extends State<CloudSyncTaskEditorSheet> {
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final creds = context.watch<DataProtectionViewModel>().cloudCredentials;
 
-    return AlertDialog(
-      title: Text(
-        widget.existing != null
-            ? (isZh ? '编辑云同步任务' : 'Edit Cloud Sync Task')
-            : (isZh ? '新建云同步任务' : 'New Cloud Sync Task'),
-      ),
-      content: SizedBox(
-        width: 500,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                key: const Key('cloudsync_desc_field'),
+    return PoolDeckSheetScaffold(
+      icon: Icons.cloud_sync_outlined,
+      title: widget.existing != null
+          ? (isZh ? '编辑云同步任务' : 'Edit Cloud Sync Task')
+          : (isZh ? '新建云同步任务' : 'New Cloud Sync Task'),
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            key: const Key('cloudsync_desc_field'),
                 controller: _descCtrl,
                 decoration: InputDecoration(
                   labelText: isZh ? '任务名称' : 'Task Description',
@@ -889,8 +875,9 @@ class _CloudSyncTaskEditorSheetState extends State<CloudSyncTaskEditorSheet> {
                         onPressed: () async {
                           final dpVm = context.read<DataProtectionViewModel>();
                           final beforeIds = creds.map((c) => c.id).toSet();
-                          final created = await showDialog<bool>(
+                          final created = await showPoolDeckActionSheet<bool>(
                             context: context,
+                            desktopWidth: 520,
                             builder: (_) => const CloudCredentialEditorSheet(),
                           );
                           if (created == true && mounted) {
@@ -943,8 +930,9 @@ class _CloudSyncTaskEditorSheetState extends State<CloudSyncTaskEditorSheet> {
                       onPressed: () async {
                         final dpVm = context.read<DataProtectionViewModel>();
                         final beforeIds = creds.map((c) => c.id).toSet();
-                        final created = await showDialog<bool>(
+                        final created = await showPoolDeckActionSheet<bool>(
                           context: context,
+                          desktopWidth: 520,
                           builder: (_) => const CloudCredentialEditorSheet(),
                         );
                         if (created == true && mounted) {
@@ -1080,8 +1068,6 @@ class _CloudSyncTaskEditorSheetState extends State<CloudSyncTaskEditorSheet> {
                 ),
               ),
             ],
-          ),
-        ),
       ),
       actions: [
         TextButton(
@@ -1232,21 +1218,17 @@ class _CloudBackupTaskEditorSheetState extends State<CloudBackupTaskEditorSheet>
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final creds = context.watch<DataProtectionViewModel>().cloudCredentials;
 
-    return AlertDialog(
-      title: Text(
-        widget.existing != null
-            ? (isZh ? '编辑加密云备份 (Restic)' : 'Edit Encrypted Cloud Backup')
-            : (isZh ? '新建加密云备份 (Restic)' : 'New Encrypted Cloud Backup'),
-      ),
-      content: SizedBox(
-        width: 500,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                key: const Key('cloudbackup_desc_field'),
+    return PoolDeckSheetScaffold(
+      icon: Icons.enhanced_encryption_outlined,
+      title: widget.existing != null
+          ? (isZh ? '编辑加密云备份 (Restic)' : 'Edit Encrypted Cloud Backup')
+          : (isZh ? '新建加密云备份 (Restic)' : 'New Encrypted Cloud Backup'),
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            key: const Key('cloudbackup_desc_field'),
                 controller: _descCtrl,
                 decoration: InputDecoration(
                   labelText: isZh ? '任务名称' : 'Description',
@@ -1336,8 +1318,6 @@ class _CloudBackupTaskEditorSheetState extends State<CloudBackupTaskEditorSheet>
                 ),
               ),
             ],
-          ),
-        ),
       ),
       actions: [
         TextButton(
@@ -1467,16 +1447,14 @@ class _SshKeychainEditorSheetState extends State<SshKeychainEditorSheet> {
         .toList();
     _selectedKeyPairId ??= keyPairs.isNotEmpty ? keyPairs.first.id : null;
 
-    return AlertDialog(
-      title: Text(isZh ? '新增 SSH 密钥链凭证' : 'Add SSH Keychain Credential'),
-      content: SizedBox(
-        width: 500,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SegmentedButton<String>(
+    return PoolDeckSheetScaffold(
+      icon: Icons.vpn_key_outlined,
+      title: isZh ? '新增 SSH 密钥链凭证' : 'Add SSH Keychain Credential',
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SegmentedButton<String>(
                 segments: [
                   ButtonSegment(
                     value: 'SSH_KEY_PAIR',
@@ -1590,8 +1568,6 @@ class _SshKeychainEditorSheetState extends State<SshKeychainEditorSheet> {
                 ),
               ],
             ],
-          ),
-        ),
       ),
       actions: [
         TextButton(
@@ -1771,21 +1747,17 @@ class _ReplicationTaskEditorSheetState extends State<ReplicationTaskEditorSheet>
         .where((k) => k.isSshConnection)
         .toList();
 
-    return AlertDialog(
-      title: Text(
-        widget.existing != null
-            ? (isZh ? '编辑 ZFS 复制任务' : 'Edit ZFS Replication Task')
-            : (isZh ? '新建 ZFS 复制任务' : 'New ZFS Replication Task'),
-      ),
-      content: SizedBox(
-        width: 500,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                key: const Key('repl_name_field'),
+    return PoolDeckSheetScaffold(
+      icon: Icons.sync_alt_rounded,
+      title: widget.existing != null
+          ? (isZh ? '编辑 ZFS 复制任务' : 'Edit ZFS Replication Task')
+          : (isZh ? '新建 ZFS 复制任务' : 'New ZFS Replication Task'),
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            key: const Key('repl_name_field'),
                 controller: _nameCtrl,
                 decoration: InputDecoration(labelText: isZh ? '任务名称' : 'Task Name'),
               ),
@@ -1962,8 +1934,6 @@ class _ReplicationTaskEditorSheetState extends State<ReplicationTaskEditorSheet>
                 ),
               ),
             ],
-          ),
-        ),
       ),
       actions: [
         TextButton(
@@ -2113,21 +2083,17 @@ class _RsyncTaskEditorSheetState extends State<RsyncTaskEditorSheet> {
   @override
   Widget build(BuildContext context) {
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    return AlertDialog(
-      title: Text(
-        widget.existing != null
-            ? (isZh ? '编辑 Rsync 同步任务' : 'Edit Rsync Task')
-            : (isZh ? '新建 Rsync 同步任务' : 'New Rsync Task'),
-      ),
-      content: SizedBox(
-        width: 500,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                key: const Key('rsync_desc_field'),
+    return PoolDeckSheetScaffold(
+      icon: Icons.compare_arrows_rounded,
+      title: widget.existing != null
+          ? (isZh ? '编辑 Rsync 同步任务' : 'Edit Rsync Task')
+          : (isZh ? '新建 Rsync 同步任务' : 'New Rsync Task'),
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            key: const Key('rsync_desc_field'),
                 controller: _descCtrl,
                 decoration: InputDecoration(labelText: isZh ? '任务说明' : 'Description'),
               ),
@@ -2317,8 +2283,6 @@ class _RsyncTaskEditorSheetState extends State<RsyncTaskEditorSheet> {
                 ),
               ),
             ],
-          ),
-        ),
       ),
       actions: [
         TextButton(
@@ -2368,29 +2332,32 @@ class _ThreeTwoOneBackupWizardSheetState
   @override
   Widget build(BuildContext context) {
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final isPro =
+        Provider.of<AppPreferencesViewModel?>(context)?.isProMode ?? false;
     final datasets = context.watch<DashboardViewModel>().snapshot?.datasets ?? const [];
+    final effectiveKind = (!isPro &&
+            (_protectionKind == 'cloudbackup' ||
+                _protectionKind == 'replication'))
+        ? 'snapshot'
+        : _protectionKind;
 
-    return AlertDialog(
-      title: Row(
+    return PoolDeckSheetScaffold(
+      icon: Icons.shield_rounded,
+      title: isPro
+          ? (isZh ? '3-2-1 数据保护向导' : '3-2-1 Backup Wizard')
+          : (isZh ? '一键备份向导' : 'Backup Wizard'),
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.shield_rounded),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(isZh ? '3-2-1 数据保护向导' : '3-2-1 Backup Wizard'),
-          ),
-        ],
-      ),
-      content: SizedBox(
-        width: 480,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
               Text(
-                isZh
-                    ? '黄金 3-2-1 法则：3 份数据副本、2 种不同介质、1 份异地/云端留存。选好目录和防线类型，我们帮您自动填好默认安全参数。'
-                    : 'Golden 3-2-1 rule: 3 copies, 2 media types, 1 offsite copy. Pick a folder and protection layer to prefill safe defaults.',
+                isPro
+                    ? (isZh
+                        ? '黄金 3-2-1 法则：3 份数据副本、2 种不同介质、1 份异地/云端留存。选好目录和防线类型，我们帮您自动填好默认安全参数。'
+                        : 'Golden 3-2-1 rule: 3 copies, 2 media types, 1 offsite copy. Pick a folder and protection layer to prefill safe defaults.')
+                    : (isZh
+                        ? '选好需要保护的共享空间和备份方式，我们会自动填好安全的默认频率与保留策略。'
+                        : 'Choose a shared space and backup layer to prefill safe default schedules.'),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: 14),
@@ -2429,7 +2396,7 @@ class _ThreeTwoOneBackupWizardSheetState
               ),
               const SizedBox(height: 8),
               RadioGroup<String>(
-                groupValue: _protectionKind,
+                groupValue: effectiveKind,
                 onChanged: (v) {
                   if (v != null) setState(() => _protectionKind = v);
                 },
@@ -2452,43 +2419,51 @@ class _ThreeTwoOneBackupWizardSheetState
                       child: RadioListTile<String>(
                         contentPadding: EdgeInsets.zero,
                         value: 'cloudsync',
-                        title: Text(isZh ? '云端对象存储/网盘同步 (CloudSync)' : 'Cloud Sync (S3 / B2 / WebDAV)'),
+                        title: Text(
+                          isPro
+                              ? (isZh
+                                  ? '云端对象存储/网盘同步 (CloudSync)'
+                                  : 'Cloud Sync (S3 / B2 / WebDAV)')
+                              : (isZh
+                                  ? '云端网盘加密同步备份'
+                                  : 'Encrypted Cloud Backup'),
+                        ),
                         subtitle: Text(
                           isZh ? '定时同步到阿里云 OSS / B2 / WebDAV 异地容灾' : 'Scheduled offsite cloud sync',
                           style: const TextStyle(fontSize: 12),
                         ),
                       ),
                     ),
-                    Material(
-                      type: MaterialType.transparency,
-                      child: RadioListTile<String>(
-                        contentPadding: EdgeInsets.zero,
-                        value: 'cloudbackup',
-                        title: Text(isZh ? '端到端加密去重云备份 (Restic)' : 'Encrypted Deduplicated Cloud Backup'),
-                        subtitle: Text(
-                          isZh ? '自动去重并保留多版本，云服务商无法解密' : 'Multi-version encrypted Restic backup',
-                          style: const TextStyle(fontSize: 12),
+                    if (isPro) ...[
+                      Material(
+                        type: MaterialType.transparency,
+                        child: RadioListTile<String>(
+                          contentPadding: EdgeInsets.zero,
+                          value: 'cloudbackup',
+                          title: Text(isZh ? '端到端加密去重云备份 (Restic)' : 'Encrypted Deduplicated Cloud Backup'),
+                          subtitle: Text(
+                            isZh ? '自动去重并保留多版本，云服务商无法解密' : 'Multi-version encrypted Restic backup',
+                            style: const TextStyle(fontSize: 12),
+                          ),
                         ),
                       ),
-                    ),
-                    Material(
-                      type: MaterialType.transparency,
-                      child: RadioListTile<String>(
-                        contentPadding: EdgeInsets.zero,
-                        value: 'replication',
-                        title: Text(isZh ? 'ZFS 跨池/异地 TrueNAS 增量复制' : 'ZFS Pool / Offsite Replication'),
-                        subtitle: Text(
-                          isZh ? '块级增量高速复制至另一存储池或异地 TrueNAS' : 'Fast block-level ZFS replication',
-                          style: const TextStyle(fontSize: 12),
+                      Material(
+                        type: MaterialType.transparency,
+                        child: RadioListTile<String>(
+                          contentPadding: EdgeInsets.zero,
+                          value: 'replication',
+                          title: Text(isZh ? 'ZFS 跨池/异地 TrueNAS 增量复制' : 'ZFS Pool / Offsite Replication'),
+                          subtitle: Text(
+                            isZh ? '块级增量高速复制至另一存储池或异地 TrueNAS' : 'Fast block-level ZFS replication',
+                            style: const TextStyle(fontSize: 12),
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
             ],
-          ),
-        ),
       ),
       actions: [
         TextButton(
@@ -2499,7 +2474,7 @@ class _ThreeTwoOneBackupWizardSheetState
           key: const Key('wizard_321_continue_btn'),
           onPressed: () {
             Navigator.of(context).pop((
-              kind: _protectionKind,
+              kind: effectiveKind,
               dataset: _selectedDataset,
               path: _selectedPath,
             ));

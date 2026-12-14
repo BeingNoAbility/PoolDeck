@@ -1,8 +1,16 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Semantic health, guardrail, bay-role, and soft gradient colors aligned with
-/// PoolDeck's warm consumer personal-cloud aesthetic (fnOS / ZSpace inspired).
+/// Semantic health, hardware bay-role, guardrail, sandbox, and Pro-mode color
+/// tokens for PoolDeck.
+///
+/// Color roles are strictly separated to avoid semantic collisions:
+/// - [healthy], [attention], [critical]: system health & operational risk ONLY.
+/// - [neutralBadge]: count badges and neutral metadata tags.
+/// - [guardrail]: read-only protection lock & RBAC-restricted states (Slate).
+/// - [sandbox]: built-in demo sandbox indicator (soft amber, dashed border).
+/// - [proBadge]: Pro Mode badges & auto-reveal banners (Indigo outline).
+/// - [protected]: ZFS Special / Dedup hardware bay roles ONLY (Violet).
 @immutable
 class PoolDeckSemanticColors extends ThemeExtension<PoolDeckSemanticColors> {
   const PoolDeckSemanticColors({
@@ -14,6 +22,14 @@ class PoolDeckSemanticColors extends ThemeExtension<PoolDeckSemanticColors> {
     required this.criticalContainer,
     required this.protected,
     required this.protectedContainer,
+    required this.neutralBadge,
+    required this.neutralBadgeContainer,
+    required this.guardrail,
+    required this.guardrailContainer,
+    required this.sandbox,
+    required this.sandboxContainer,
+    required this.proBadge,
+    required this.proBadgeContainer,
     required this.cardBorder,
     required this.cardShadow,
     required this.heroGradientStart,
@@ -38,6 +54,14 @@ class PoolDeckSemanticColors extends ThemeExtension<PoolDeckSemanticColors> {
   final Color criticalContainer;
   final Color protected;
   final Color protectedContainer;
+  final Color neutralBadge;
+  final Color neutralBadgeContainer;
+  final Color guardrail;
+  final Color guardrailContainer;
+  final Color sandbox;
+  final Color sandboxContainer;
+  final Color proBadge;
+  final Color proBadgeContainer;
   final Color cardBorder;
   final Color cardShadow;
   final Color heroGradientStart;
@@ -63,6 +87,14 @@ class PoolDeckSemanticColors extends ThemeExtension<PoolDeckSemanticColors> {
     criticalContainer: Color(0xFFFFE4E6),
     protected: Color(0xFF7C3AED),
     protectedContainer: Color(0xFFF3E8FF),
+    neutralBadge: Color(0xFF475569),
+    neutralBadgeContainer: Color(0xFFF1F5F9),
+    guardrail: Color(0xFF334155),
+    guardrailContainer: Color(0xFFE2E8F0),
+    sandbox: Color(0xFFB45309),
+    sandboxContainer: Color(0xFFFFFBEB),
+    proBadge: Color(0xFF4338CA),
+    proBadgeContainer: Color(0xFFEEF2FF),
     cardBorder: Color(0xFFE2E8F0),
     cardShadow: Color(0x0D0F172A),
     heroGradientStart: Color(0xFF0EA5E9),
@@ -88,6 +120,14 @@ class PoolDeckSemanticColors extends ThemeExtension<PoolDeckSemanticColors> {
     criticalContainer: Color(0xFF3A1320),
     protected: Color(0xFFC084FC),
     protectedContainer: Color(0xFF2B1B42),
+    neutralBadge: Color(0xFF94A3B8),
+    neutralBadgeContainer: Color(0xFF1E293B),
+    guardrail: Color(0xFFCBD5E1),
+    guardrailContainer: Color(0xFF1E293B),
+    sandbox: Color(0xFFFBBF24),
+    sandboxContainer: Color(0xFF2D230E),
+    proBadge: Color(0xFF818CF8),
+    proBadgeContainer: Color(0xFF1E1B4B),
     cardBorder: Color(0xFF25344E),
     cardShadow: Color(0x40000000),
     heroGradientStart: Color(0xFF0284C7),
@@ -114,6 +154,14 @@ class PoolDeckSemanticColors extends ThemeExtension<PoolDeckSemanticColors> {
     Color? criticalContainer,
     Color? protected,
     Color? protectedContainer,
+    Color? neutralBadge,
+    Color? neutralBadgeContainer,
+    Color? guardrail,
+    Color? guardrailContainer,
+    Color? sandbox,
+    Color? sandboxContainer,
+    Color? proBadge,
+    Color? proBadgeContainer,
     Color? cardBorder,
     Color? cardShadow,
     Color? heroGradientStart,
@@ -138,6 +186,15 @@ class PoolDeckSemanticColors extends ThemeExtension<PoolDeckSemanticColors> {
       criticalContainer: criticalContainer ?? this.criticalContainer,
       protected: protected ?? this.protected,
       protectedContainer: protectedContainer ?? this.protectedContainer,
+      neutralBadge: neutralBadge ?? this.neutralBadge,
+      neutralBadgeContainer:
+          neutralBadgeContainer ?? this.neutralBadgeContainer,
+      guardrail: guardrail ?? this.guardrail,
+      guardrailContainer: guardrailContainer ?? this.guardrailContainer,
+      sandbox: sandbox ?? this.sandbox,
+      sandboxContainer: sandboxContainer ?? this.sandboxContainer,
+      proBadge: proBadge ?? this.proBadge,
+      proBadgeContainer: proBadgeContainer ?? this.proBadgeContainer,
       cardBorder: cardBorder ?? this.cardBorder,
       cardShadow: cardShadow ?? this.cardShadow,
       heroGradientStart: heroGradientStart ?? this.heroGradientStart,
@@ -176,6 +233,18 @@ class PoolDeckSemanticColors extends ThemeExtension<PoolDeckSemanticColors> {
       protected: Color.lerp(protected, other.protected, t)!,
       protectedContainer:
           Color.lerp(protectedContainer, other.protectedContainer, t)!,
+      neutralBadge: Color.lerp(neutralBadge, other.neutralBadge, t)!,
+      neutralBadgeContainer:
+          Color.lerp(neutralBadgeContainer, other.neutralBadgeContainer, t)!,
+      guardrail: Color.lerp(guardrail, other.guardrail, t)!,
+      guardrailContainer:
+          Color.lerp(guardrailContainer, other.guardrailContainer, t)!,
+      sandbox: Color.lerp(sandbox, other.sandbox, t)!,
+      sandboxContainer:
+          Color.lerp(sandboxContainer, other.sandboxContainer, t)!,
+      proBadge: Color.lerp(proBadge, other.proBadge, t)!,
+      proBadgeContainer:
+          Color.lerp(proBadgeContainer, other.proBadgeContainer, t)!,
       cardBorder: Color.lerp(cardBorder, other.cardBorder, t)!,
       cardShadow: Color.lerp(cardShadow, other.cardShadow, t)!,
       heroGradientStart:
@@ -219,7 +288,13 @@ class PoolDeckTheme {
           ? 'Roboto'
           : null;
 
-  static ThemeData light() {
+  static ThemeData light({bool compactPro = false}) {
+    final cardRadius = compactPro ? 12.0 : 18.0;
+    final controlRadius = compactPro ? 9.0 : 13.0;
+    final dialogRadius = compactPro ? 16.0 : 22.0;
+    final buttonPad = compactPro
+        ? const EdgeInsets.symmetric(horizontal: 15, vertical: 10)
+        : const EdgeInsets.symmetric(horizontal: 18, vertical: 13);
     final scheme = ColorScheme.fromSeed(
       seedColor: _lightSeed,
       brightness: Brightness.light,
@@ -248,7 +323,7 @@ class PoolDeckTheme {
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return TextStyle(
-            fontSize: 12,
+            fontSize: 11.5,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             color: selected ? const Color(0xFF0369A1) : const Color(0xFF64748B),
           );
@@ -260,9 +335,9 @@ class PoolDeckTheme {
         surfaceTintColor: Colors.transparent,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(cardRadius),
           side: BorderSide(
-            color: const Color(0xFFE2E8F0).withValues(alpha: 0.85),
+            color: const Color(0xFFE2E8F0).withValues(alpha: 0.9),
           ),
         ),
       ),
@@ -270,19 +345,19 @@ class PoolDeckTheme {
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(dialogRadius),
         ),
       ),
-      bottomSheetTheme: const BottomSheetThemeData(
+      bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(dialogRadius)),
         ),
       ),
       chipTheme: ChipThemeData(
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(compactPro ? 8 : 999),
         ),
         side: BorderSide(
           color: const Color(0xFFCBD5E1).withValues(alpha: 0.65),
@@ -291,34 +366,35 @@ class PoolDeckTheme {
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: const Color(0xFFF8FAFC),
+        isDense: compactPro,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(controlRadius),
           borderSide: const BorderSide(color: Color(0xFFCBD5E1)),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(controlRadius),
           borderSide: BorderSide(
             color: const Color(0xFFCBD5E1).withValues(alpha: 0.8),
           ),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(controlRadius),
           borderSide: const BorderSide(color: Color(0xFF0369A1), width: 1.6),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          padding: buttonPad,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(controlRadius),
           ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          padding: buttonPad,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(controlRadius),
           ),
           side: BorderSide(
             color: const Color(0xFFCBD5E1).withValues(alpha: 0.9),
@@ -326,12 +402,18 @@ class PoolDeckTheme {
         ),
       ),
       dividerTheme: DividerThemeData(
-        color: const Color(0xFFE2E8F0).withValues(alpha: 0.7),
+        color: const Color(0xFFE2E8F0).withValues(alpha: 0.75),
       ),
     );
   }
 
-  static ThemeData dark() {
+  static ThemeData dark({bool compactPro = false}) {
+    final cardRadius = compactPro ? 12.0 : 18.0;
+    final controlRadius = compactPro ? 9.0 : 13.0;
+    final dialogRadius = compactPro ? 16.0 : 22.0;
+    final buttonPad = compactPro
+        ? const EdgeInsets.symmetric(horizontal: 15, vertical: 10)
+        : const EdgeInsets.symmetric(horizontal: 18, vertical: 13);
     final scheme = ColorScheme.fromSeed(
       seedColor: _darkSeed,
       brightness: Brightness.dark,
@@ -360,7 +442,7 @@ class PoolDeckTheme {
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return TextStyle(
-            fontSize: 12,
+            fontSize: 11.5,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             color: selected ? const Color(0xFF38BDF8) : const Color(0xFF94A3B8),
           );
@@ -372,7 +454,7 @@ class PoolDeckTheme {
         surfaceTintColor: Colors.transparent,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(cardRadius),
           side: const BorderSide(color: Color(0xFF25344E)),
         ),
       ),
@@ -380,51 +462,52 @@ class PoolDeckTheme {
         backgroundColor: const Color(0xFF151F33),
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(dialogRadius),
         ),
       ),
-      bottomSheetTheme: const BottomSheetThemeData(
-        backgroundColor: Color(0xFF151F33),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: const Color(0xFF151F33),
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(dialogRadius)),
         ),
       ),
       chipTheme: ChipThemeData(
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(compactPro ? 8 : 999),
         ),
         side: const BorderSide(color: Color(0xFF2B3C59)),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: const Color(0xFF0F172A),
+        isDense: compactPro,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(controlRadius),
           borderSide: const BorderSide(color: Color(0xFF334155)),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(controlRadius),
           borderSide: const BorderSide(color: Color(0xFF2B3C59)),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(controlRadius),
           borderSide: const BorderSide(color: Color(0xFF38BDF8), width: 1.6),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          padding: buttonPad,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(controlRadius),
           ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          padding: buttonPad,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(controlRadius),
           ),
           side: const BorderSide(color: Color(0xFF334155)),
         ),
@@ -440,4 +523,19 @@ extension PoolDeckThemeContext on BuildContext {
   PoolDeckSemanticColors get semanticColors =>
       Theme.of(this).extension<PoolDeckSemanticColors>() ??
       PoolDeckSemanticColors.light;
+
+  /// Resolves the active card border radius (12px in compact Pro mode, 18px in Simple mode).
+  double get poolDeckCardRadius {
+    final shape = Theme.of(this).cardTheme.shape;
+    if (shape is RoundedRectangleBorder) {
+      final br = shape.borderRadius;
+      if (br is BorderRadius) {
+        return br.topLeft.x;
+      }
+    }
+    return 16.0;
+  }
+
+  /// True when the active theme is tightened for ProOps density.
+  bool get isCompactProTheme => poolDeckCardRadius <= 13.0;
 }

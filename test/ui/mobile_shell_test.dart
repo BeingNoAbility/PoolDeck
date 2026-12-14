@@ -40,9 +40,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Verify Mobile Onboarding renders in Chinese
+    // Verify Mobile Onboarding renders in Chinese with single clean Welcome Card
     expect(find.text('你好，PoolDeck'), findsOneWidget);
-    final demoBtn = find.byKey(const Key('mobile_demo_connect_btn'));
+    final demoBtn = find.byKey(const Key('welcome_branch_try_demo'));
     expect(demoBtn, findsOneWidget);
 
     // Connect to local real JSON-RPC Demo NAS (pump FakeAsync microtasks across loopback I/O steps)
@@ -59,9 +59,10 @@ void main() {
     }
     await tester.pumpAndSettle();
 
-    // Verify Mobile Bottom Navigation Bar + Demo Sandbox badge + Pools + Guardrail
+    // Verify Mobile 5-Tab Bottom Navigation Bar + Server Switcher + Pools + Guardrail
     expect(find.byType(NavigationBar), findsOneWidget);
-    expect(find.text('本地模拟沙盒'), findsOneWidget);
+    expect(find.byKey(const Key('mobile_server_switcher_btn')), findsOneWidget);
+    expect(find.byKey(const Key('mobile_workspace_mode_toggle')), findsOneWidget);
     expect(find.text('tank'), findsWidgets);
     expect(find.text('pro-vault'), findsWidgets);
     expect(find.text('只读安全保护'), findsWidgets);
@@ -77,10 +78,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('update.run'), findsOneWidget);
 
-    // Close preview dialog and navigate to Spaces tab
+    // Close preview dialog and navigate to Shares tab
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('共享空间'));
+    await tester.tap(find.text('共享'));
     await tester.pumpAndSettle();
 
     expect(find.text('FamilyPhotos'), findsOneWidget);

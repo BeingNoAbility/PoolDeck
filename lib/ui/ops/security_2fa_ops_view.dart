@@ -3,15 +3,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/system_ops_dtos.dart';
 import 'package:pooldeck/domain/security/totp_verifier.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/qr_code_widget.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/ops/tls_certificates_and_acme_card.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
-import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
 
@@ -179,7 +178,6 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
   Widget build(BuildContext context) {
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.watch<SystemOpsViewModel>();
-    final dash = Provider.of<DashboardViewModel?>(context);
     final conn = Provider.of<ConnectionViewModel?>(context);
     final prefs = context.watch<AppPreferencesViewModel>();
     final isPro = prefs.isProMode;
@@ -203,9 +201,10 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 80),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+      child: PoolDeckFormConstrainedBody(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
         if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
         if (vm.loadingSecurity && !vm.securityLoaded)
           Padding(
@@ -568,14 +567,14 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                   Row(
                     children: [
                       Icon(
-                        Icons.settings_power_rounded,
+                        Icons.info_outline_rounded,
                         color: theme.colorScheme.primary,
                         size: 20,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          isZh ? '系统基础状态与主机电源' : 'System Basics & Host Power',
+                          isZh ? '系统基础状态' : 'System Basics',
                           style: theme.textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.w800,
                           ),
@@ -624,47 +623,15 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                         ),
                     ],
                   ),
-                  if (dash?.snapshot != null) ...[
-                    const Divider(height: 22),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 8,
-                      children: [
-                        OutlinedButton.icon(
-                          key: const Key('device_reboot_nas_btn'),
-                          onPressed: dash!.isReadOnlySession
-                              ? null
-                              : () => runSystemPowerFlow(
-                                    context,
-                                    dash,
-                                    isShutdown: false,
-                                    showTech: prefs.isProMode,
-                                  ),
-                          icon: const Icon(Icons.restart_alt_rounded, size: 17),
-                          label: Text(isZh ? '重启 NAS' : 'Reboot NAS'),
-                        ),
-                        OutlinedButton.icon(
-                          key: const Key('device_shutdown_nas_btn'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: colors.critical,
-                          ),
-                          onPressed: dash.isReadOnlySession
-                              ? null
-                              : () => runSystemPowerFlow(
-                                    context,
-                                    dash,
-                                    isShutdown: true,
-                                    showTech: prefs.isProMode,
-                                  ),
-                          icon: const Icon(
-                            Icons.power_settings_new_rounded,
-                            size: 17,
-                          ),
-                          label: Text(isZh ? '安全关机' : 'Shut Down NAS'),
-                        ),
-                      ],
+                  const SizedBox(height: 8),
+                  Text(
+                    isZh
+                        ? '重启与安全关机已统一收口至顶部服务器切换菜单（以及专业模式的「常规、密钥与诊断」）。'
+                        : 'Host reboot and safe shutdown are consolidated in the top Server Switcher menu (and General & API in Pro Mode).',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
                     ),
-                  ],
+                  ),
                 ],
               ),
             ),
@@ -676,6 +643,7 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
           ),
         ],
         ],
+      ),
       ),
     );
   }

@@ -131,7 +131,9 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
               : 'WebUI TLS Certificates & ACME',
           summaryText: summaryText,
           accentColor: headerColor,
-          initiallyExpanded: true,
+          initiallyExpanded: isPro ||
+              (activeCert?.isExpired ?? false) ||
+              (activeCert?.isExpiringSoon ?? false),
           trailingBadge: SoftBadgePill(
             label: activeDays == null
                 ? (isZh ? '${vm.certificates.length} 张' : '${vm.certificates.length}')

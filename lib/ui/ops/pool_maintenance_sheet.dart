@@ -220,6 +220,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
     final ok = await confirmAndRunOpsAction(
       context,
       plan: plan,
+      riskTier: OperationRiskTier.low,
       action: () => vm.executeUpdatePoolAutoTrim(
         poolId: widget.pool.dto.id,
         enable: enable,
@@ -242,33 +243,18 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
     final theme = Theme.of(context);
     final media = _inspectPoolMedia();
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
+    return PoolDeckSheetScaffold(
+      icon: Icons.build_circle_outlined,
+      title: isZh
+          ? '存储池维护：${widget.pool.dto.name}'
+          : 'Pool Maintenance: ${widget.pool.dto.name}',
+      subtitle: isZh
+          ? '定时 Scrub 体检、SSD Auto-TRIM 与存储池生命周期维护'
+          : 'Scheduled Scrub checks, SSD Auto-TRIM & pool lifecycle',
+      body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(Icons.build_circle_outlined, color: theme.colorScheme.primary),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  isZh
-                      ? '存储池维护：${widget.pool.dto.name}'
-                      : 'Pool Maintenance: ${widget.pool.dto.name}',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-              IconButton(
-                onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(Icons.close_rounded),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
           if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
 
           // 1. Periodic Scrub Schedule Card
@@ -510,6 +496,12 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
           ),
         ],
       ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(isZh ? '完成' : 'Done'),
+        ),
+      ],
     );
   }
 }

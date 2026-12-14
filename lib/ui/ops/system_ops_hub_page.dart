@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/config_vault_page.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
 import 'package:pooldeck/ui/ops/automation_and_boot_view.dart';
@@ -8,28 +9,35 @@ import 'package:pooldeck/ui/ops/notifications_ops_view.dart';
 import 'package:pooldeck/ui/ops/security_2fa_ops_view.dart';
 import 'package:pooldeck/ui/ops/services_ops_view.dart';
 import 'package:pooldeck/ui/ops/system_general_and_keys_view.dart';
+import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
 
-/// Canonical sub-tabs inside PoolDeck's unified System Management Hub (`/system`).
+/// Canonical sub-sections inside PoolDeck's unified System Hub (`/system`).
 enum SystemOpsTab {
   notifications,
   audit,
-  services,
-  network,
-  automation,
   security,
+  network,
+  services,
+  automation,
   general;
 
+  /// Strict superset rule: Notifications/UPS, Security Audit, 2FA/TLS, and
+  /// Static IP / DNS Network stay anchored in Simple Mode; Pro Mode adds
+  /// Services, Automation/Boot, and General/Keys/API Diagnostics in-place
+  /// without ever teleporting existing items.
   bool get isProOnly => switch (this) {
         SystemOpsTab.services ||
-        SystemOpsTab.network ||
         SystemOpsTab.automation ||
         SystemOpsTab.general =>
           true,
         SystemOpsTab.notifications ||
         SystemOpsTab.audit ||
-        SystemOpsTab.security =>
+        SystemOpsTab.security ||
+        SystemOpsTab.network =>
           false,
       };
 
@@ -39,24 +47,34 @@ enum SystemOpsTab {
       'services' => SystemOpsTab.services,
       'network' || 'interfaces' || 'dns' => SystemOpsTab.network,
       'automation' || 'cron' || 'boot' => SystemOpsTab.automation,
-      'security' || '2fa' => SystemOpsTab.security,
-      'general' || 'keys' => SystemOpsTab.general,
+      'security' || '2fa' || 'tls' => SystemOpsTab.security,
+      'general' || 'keys' || 'compat' || 'diagnostics' => SystemOpsTab.general,
       _ => SystemOpsTab.notifications,
     };
   }
 }
 
-/// Unified Desktop System Management Hub hosting dual-tier TrueNAS operations:
-/// - **Simple Mode (default, 3 clean tabs)**:
-///   1. Notifications & UPS (`notifications`)
-///   2. Security Audit & Config Backup (`audit`)
-///   3. Security & Basics (`security` — 2FA, TLS status, timezone/HTTPS & power)
-/// - **Pro Mode (all 7 tabs)**:
-///   Notifications, Audit & Config Vault, Services, Anti-Lockout Network,
-///   Automation & Boot Environments, Security/2FA/TLS, General/NTP/API Keys.
+class _SystemNavGroup {
+  const _SystemNavGroup({
+    required this.titleZh,
+    required this.titleEn,
+    required this.tabs,
+  });
+
+  final String titleZh;
+  final String titleEn;
+  final List<SystemOpsTab> tabs;
+}
+
+/// Unified Desktop System Hub featuring a Linear/Vercel-style 196px vertical
+/// secondary navigation sidebar organized into 4 semantic groups:
+/// 1. Alerts & UPS (`notifications`) — mode-invariant (zero teleportation)
+/// 2. Security & Audit (`audit`, `security`)
+/// 3. Network & Services (`network`, `[Pro] services`)
+/// 4. System & Automation (`[Pro] automation`, `[Pro] general` + API compat)
 ///
-/// Deep links to any Pro tab while in Simple Mode seamlessly reveal that tab
-/// with a non-blocking [ProRouteAutoRevealBanner] instead of dead-ending.
+/// Deep links to any Pro section while in Simple Mode reveal that section in
+/// place with [ProRouteAutoRevealBanner] without mutating global WorkspaceMode.
 class SystemOpsHubPage extends StatefulWidget {
   const SystemOpsHubPage({
     super.key,
@@ -71,6 +89,29 @@ class SystemOpsHubPage extends StatefulWidget {
 
 class _SystemOpsHubPageState extends State<SystemOpsHubPage> {
   late SystemOpsTab _activeTab;
+
+  static const _groups = <_SystemNavGroup>[
+    _SystemNavGroup(
+      titleZh: '告警与保护',
+      titleEn: 'ALERTS & UPS',
+      tabs: [SystemOpsTab.notifications],
+    ),
+    _SystemNavGroup(
+      titleZh: '安全与体检',
+      titleEn: 'SECURITY & AUDIT',
+      tabs: [SystemOpsTab.audit, SystemOpsTab.security],
+    ),
+    _SystemNavGroup(
+      titleZh: '网络与服务',
+      titleEn: 'NETWORK & SERVICES',
+      tabs: [SystemOpsTab.network, SystemOpsTab.services],
+    ),
+    _SystemNavGroup(
+      titleZh: '系统与自动化',
+      titleEn: 'SYSTEM & AUTOMATION',
+      tabs: [SystemOpsTab.automation, SystemOpsTab.general],
+    ),
+  ];
 
   @override
   void initState() {
@@ -88,141 +129,334 @@ class _SystemOpsHubPageState extends State<SystemOpsHubPage> {
     }
   }
 
-  ButtonSegment<SystemOpsTab> _segmentFor(
+  (IconData, String) _navMeta(
     SystemOpsTab tab,
     AppLocalizations l10n,
     bool isZh,
     bool isPro,
   ) {
     return switch (tab) {
-      SystemOpsTab.notifications => ButtonSegment(
-          value: SystemOpsTab.notifications,
-          icon: const Icon(Icons.notifications_active_outlined, size: 17),
-          label: Text(
-            isPro
-                ? l10n.opsTabNotifications
-                : (isZh ? '通知与保护' : 'Alerts & UPS'),
-          ),
+      SystemOpsTab.notifications => (
+          Icons.notifications_active_outlined,
+          isZh ? '告警与 UPS' : 'Alerts & UPS',
         ),
-      SystemOpsTab.audit => ButtonSegment(
-          value: SystemOpsTab.audit,
-          icon: const Icon(Icons.shield_outlined, size: 17),
-          label: Text(
-            isPro
-                ? (isZh ? '体检与配置库' : 'Audit & Vault')
-                : (isZh ? '体检与备份' : 'Audit & Backup'),
-          ),
+      SystemOpsTab.audit => (
+          Icons.shield_outlined,
+          isPro
+              ? (isZh ? '体检与配置库' : 'Audit & Vault')
+              : (isZh ? '体检与配置备份' : 'Audit & Backup'),
         ),
-      SystemOpsTab.services => ButtonSegment(
-          value: SystemOpsTab.services,
-          icon: const Icon(Icons.miscellaneous_services_outlined, size: 17),
-          label: Text(l10n.opsTabServices),
+      SystemOpsTab.security => (
+          Icons.verified_user_outlined,
+          isZh ? '2FA 与证书' : '2FA & TLS',
         ),
-      SystemOpsTab.network => ButtonSegment(
-          value: SystemOpsTab.network,
-          icon: const Icon(Icons.lan_outlined, size: 17),
-          label: Text(l10n.opsTabNetwork),
+      SystemOpsTab.network => (
+          Icons.lan_outlined,
+          isPro ? l10n.opsTabNetwork : (isZh ? '网络与静态 IP' : 'Network & IP'),
         ),
-      SystemOpsTab.automation => ButtonSegment(
-          value: SystemOpsTab.automation,
-          icon: const Icon(Icons.schedule_rounded, size: 17),
-          label: Text(l10n.opsTabAutomation),
+      SystemOpsTab.services => (
+          Icons.miscellaneous_services_outlined,
+          l10n.opsTabServices,
         ),
-      SystemOpsTab.security => ButtonSegment(
-          value: SystemOpsTab.security,
-          icon: const Icon(Icons.verified_user_outlined, size: 17),
-          label: Text(
-            isPro
-                ? l10n.opsTabSecurity
-                : (isZh ? '安全与基础' : 'Security & Basics'),
-          ),
+      SystemOpsTab.automation => (
+          Icons.schedule_rounded,
+          l10n.opsTabAutomation,
         ),
-      SystemOpsTab.general => ButtonSegment(
-          value: SystemOpsTab.general,
-          icon: const Icon(Icons.tune_rounded, size: 17),
-          label: Text(l10n.opsTabGeneral),
+      SystemOpsTab.general => (
+          Icons.tune_rounded,
+          isZh ? '常规、密钥与诊断' : 'General & API',
         ),
     };
   }
 
   ({String zh, String en}) _proTitleFor(SystemOpsTab tab) => switch (tab) {
         SystemOpsTab.services => (zh: '系统服务', en: 'System Services'),
-        SystemOpsTab.network => (zh: '防失联网络管理', en: 'Anti-Lockout Network'),
         SystemOpsTab.automation => (
             zh: '自动化与系统启动环境',
             en: 'Automation & Boot Environments',
           ),
-        SystemOpsTab.general => (zh: '系统常规、NTP 与 API 密钥', en: 'General, NTP & API Keys'),
+        SystemOpsTab.general => (
+            zh: '系统常规、密钥与接口诊断',
+            en: 'General, Keys & API Diagnostics',
+          ),
         _ => (zh: '系统管理', en: 'System Management'),
       };
+
+  /// Live micro status dot surfaced in the secondary vertical nav so Pro admins
+  /// can spot unconfigured alerts, pending network drafts, expiring certs, or
+  /// API compat locks at a glance.
+  Color? _statusDotColor(
+    BuildContext context,
+    SystemOpsTab tab,
+    SystemOpsViewModel? opsVm,
+    NetworkAndAutomationViewModel? netAutoVm,
+    ApiCompatibilityViewModel? compatVm,
+  ) {
+    final colors = context.semanticColors;
+    return switch (tab) {
+      SystemOpsTab.notifications =>
+        (opsVm != null &&
+                opsVm.notificationsLoaded &&
+                opsVm.alertServices.every((s) => !s.enabled))
+            ? colors.attention
+            : null,
+      SystemOpsTab.network =>
+        (netAutoVm != null && netAutoVm.pendingState.hasPendingChanges)
+            ? colors.attention
+            : null,
+      SystemOpsTab.security =>
+        (opsVm != null &&
+                opsVm.certificates.any(
+                  (c) =>
+                      c.id == opsVm.activeUiCertificateId &&
+                      (c.isExpired || c.isExpiringSoon),
+                ))
+            ? colors.critical
+            : null,
+      SystemOpsTab.general =>
+        (compatVm != null && compatVm.summary.incompatibleCount > 0)
+            ? colors.attention
+            : null,
+      _ => null,
+    };
+  }
+
+  Widget _buildActiveBody() {
+    return switch (_activeTab) {
+      SystemOpsTab.notifications => const NotificationsOpsView(),
+      SystemOpsTab.audit => const ConfigVaultPage(),
+      SystemOpsTab.services => const ServicesOpsView(),
+      SystemOpsTab.network => const NetworkOpsView(),
+      SystemOpsTab.automation => const AutomationAndBootView(),
+      SystemOpsTab.security => const Security2faOpsView(),
+      SystemOpsTab.general => const SystemGeneralAndKeysView(),
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final prefs = context.watch<AppPreferencesViewModel>();
+    final opsVm = Provider.of<SystemOpsViewModel?>(context);
+    final netAutoVm = Provider.of<NetworkAndAutomationViewModel?>(context);
+    final compatVm = Provider.of<ApiCompatibilityViewModel?>(context);
     final isPro = prefs.isProMode;
     final theme = Theme.of(context);
+    final colors = context.semanticColors;
 
-    final visibleTabs = isPro
-        ? const <SystemOpsTab>[
-            SystemOpsTab.notifications,
-            SystemOpsTab.audit,
-            SystemOpsTab.services,
-            SystemOpsTab.network,
-            SystemOpsTab.automation,
-            SystemOpsTab.security,
-            SystemOpsTab.general,
-          ]
-        : <SystemOpsTab>[
-            SystemOpsTab.notifications,
-            SystemOpsTab.audit,
-            SystemOpsTab.security,
-            // Preserve seamless deep-link access when a Pro tab is explicitly targeted
-            if (_activeTab.isProOnly) _activeTab,
-          ];
+    final visibleTabs = <SystemOpsTab>[
+      for (final g in _groups)
+        for (final t in g.tabs)
+          if (isPro || !t.isProOnly || _activeTab == t) t,
+    ];
 
     final showAutoReveal = !isPro && _activeTab.isProOnly;
     final proTitle = _proTitleFor(_activeTab);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: SegmentedButton<SystemOpsTab>(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final useVerticalNav = constraints.maxWidth >= 720;
+
+        if (!useVerticalNav) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SingleChildScrollView(
+                key: const Key('system_ops_tab_selector'),
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                child: Row(
+                  children: [
+                    for (final tab in visibleTabs) ...[
+                      Builder(
+                        builder: (ctx) {
+                          final (icon, label) = _navMeta(tab, l10n, isZh, isPro);
+                          final selected = _activeTab == tab;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              key: Key('system_nav_${tab.name}'),
+                              selected: selected,
+                              avatar: Icon(icon, size: 16),
+                              label: Text(label),
+                              onSelected: (_) =>
+                                  setState(() => _activeTab = tab),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (showAutoReveal)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+                  child: ProRouteAutoRevealBanner(
+                    featureTitleZh: proTitle.zh,
+                    featureTitleEn: proTitle.en,
+                  ),
+                ),
+              Divider(height: 1, color: colors.cardBorder),
+              Expanded(child: _buildActiveBody()),
+            ],
+          );
+        }
+
+        final navSurface = theme.brightness == Brightness.dark
+            ? const Color(0xFF0E1627)
+            : const Color(0xFFF8FAFD);
+        final activeBg = theme.brightness == Brightness.dark
+            ? const Color(0xFF16324F)
+            : const Color(0xFFE0F2FE);
+
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // 196px Linear/Vercel-style grouped vertical secondary sidebar
+            Container(
               key: const Key('system_ops_tab_selector'),
-              segments: [
-                for (final t in visibleTabs) _segmentFor(t, l10n, isZh, isPro),
-              ],
-              selected: {_activeTab},
-              onSelectionChanged: (s) => setState(() => _activeTab = s.first),
+              width: 198,
+              decoration: BoxDecoration(
+                color: navSurface,
+                border: Border(right: BorderSide(color: colors.cardBorder)),
+              ),
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(10, 14, 10, 20),
+                children: [
+                  for (final group in _groups) ...[
+                    Builder(
+                      builder: (ctx) {
+                        final groupTabs = group.tabs
+                            .where((t) => visibleTabs.contains(t))
+                            .toList();
+                        if (groupTabs.isEmpty) return const SizedBox.shrink();
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(10, 10, 10, 5),
+                              child: Text(
+                                isZh ? group.titleZh : group.titleEn,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.45,
+                                  color: theme.colorScheme.onSurfaceVariant
+                                      .withValues(alpha: 0.8),
+                                ),
+                              ),
+                            ),
+                            for (final tab in groupTabs) ...[
+                              Builder(
+                                builder: (ctx) {
+                                  final (icon, label) =
+                                      _navMeta(tab, l10n, isZh, isPro);
+                                  final selected = _activeTab == tab;
+                                  final dotColor = _statusDotColor(
+                                    ctx,
+                                    tab,
+                                    opsVm,
+                                    netAutoVm,
+                                    compatVm,
+                                  );
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 2),
+                                    child: Material(
+                                      color: selected
+                                          ? activeBg
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(9),
+                                      child: InkWell(
+                                        key: Key('system_nav_${tab.name}'),
+                                        borderRadius: BorderRadius.circular(9),
+                                        onTap: () =>
+                                            setState(() => _activeTab = tab),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 9,
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Icon(
+                                                icon,
+                                                size: 17,
+                                                color: selected
+                                                    ? theme.colorScheme.primary
+                                                    : theme.colorScheme
+                                                        .onSurfaceVariant,
+                                              ),
+                                              const SizedBox(width: 9),
+                                              Expanded(
+                                                child: Text(
+                                                  label,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: theme
+                                                      .textTheme.bodySmall
+                                                      ?.copyWith(
+                                                    fontSize: 12.5,
+                                                    fontWeight: selected
+                                                        ? FontWeight.w700
+                                                        : FontWeight.w500,
+                                                    color: selected
+                                                        ? theme
+                                                            .colorScheme.primary
+                                                        : theme.colorScheme
+                                                            .onSurface,
+                                                  ),
+                                                ),
+                                              ),
+                                              if (dotColor != null) ...[
+                                                const SizedBox(width: 6),
+                                                Container(
+                                                  width: 7,
+                                                  height: 7,
+                                                  decoration: BoxDecoration(
+                                                    color: dotColor,
+                                                    shape: BoxShape.circle,
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
+                          ],
+                        );
+                      },
+                    ),
+                  ],
+                ],
+              ),
             ),
-          ),
-        ),
-        if (showAutoReveal)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-            child: ProRouteAutoRevealBanner(
-              featureTitleZh: proTitle.zh,
-              featureTitleEn: proTitle.en,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (showAutoReveal)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+                      child: ProRouteAutoRevealBanner(
+                        featureTitleZh: proTitle.zh,
+                        featureTitleEn: proTitle.en,
+                      ),
+                    ),
+                  Expanded(child: _buildActiveBody()),
+                ],
+              ),
             ),
-          ),
-        Divider(height: 1, color: theme.dividerColor.withValues(alpha: 0.4)),
-        Expanded(
-          child: switch (_activeTab) {
-            SystemOpsTab.notifications => const NotificationsOpsView(),
-            SystemOpsTab.audit => const ConfigVaultPage(),
-            SystemOpsTab.services => const ServicesOpsView(),
-            SystemOpsTab.network => const NetworkOpsView(),
-            SystemOpsTab.automation => const AutomationAndBootView(),
-            SystemOpsTab.security => const Security2faOpsView(),
-            SystemOpsTab.general => const SystemGeneralAndKeysView(),
-          },
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
 }

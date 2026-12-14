@@ -118,7 +118,7 @@ class _WebShareCardState extends State<WebShareCard> {
                           : (isZh ? 'AI MCP (只读)' : 'AI MCP (Read-Only)'),
                       color: cfg.mcpAllowWrite
                           ? colors.attention
-                          : colors.protected,
+                          : colors.neutralBadge,
                     ),
                 ],
               ),
@@ -180,7 +180,7 @@ class _WebShareCardState extends State<WebShareCard> {
                                 if (share.isHomeBase)
                                   SoftBadgePill(
                                     label: isZh ? '用户主目录根' : 'Home Base',
-                                    color: colors.protected,
+                                    color: colors.neutralBadge,
                                   ),
                               ],
                             ),

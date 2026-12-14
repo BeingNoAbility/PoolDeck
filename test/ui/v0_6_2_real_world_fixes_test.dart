@@ -535,7 +535,7 @@ void main() {
     );
 
     testWidgets(
-      'OpsProtectionSummaryStrip names error VM and opens transparent VmOverviewSheet with diagnostic hint',
+      'OpsProtectionSummaryStrip names error VM and routes natively inside PoolDeck',
       (tester) async {
         tester.view.physicalSize = const Size(1280, 800);
         tester.view.devicePixelRatio = 1.0;
@@ -604,6 +604,7 @@ void main() {
           fetchedAt: DateTime.now(),
         );
 
+        final navigated = <String>[];
         await tester.pumpWidget(
           wrapApp(
             dashboardVm: dashVm,
@@ -612,7 +613,7 @@ void main() {
               padding: const EdgeInsets.all(20),
               child: OpsProtectionSummaryStrip(
                 snapshot: snap,
-                onOpenNativeWebUi: ([_]) async => true,
+                onNavigate: navigated.add,
               ),
             ),
           ),
@@ -624,12 +625,7 @@ void main() {
         await tester.tap(find.byKey(const Key('ops_vm_error_chip')));
         await tester.pumpAndSettle();
 
-        expect(find.byKey(const Key('vm_overview_sheet')), findsOneWidget);
-        expect(find.byKey(const Key('vm_overview_error_hint')), findsOneWidget);
-        expect(find.byKey(const Key('vm_overview_item_RouterVM')), findsOneWidget);
-        expect(find.byKey(const Key('vm_overview_item_DevBox')), findsOneWidget);
-        expect(find.textContaining('6 vCPU'), findsOneWidget);
-        expect(find.textContaining('PID 4321'), findsOneWidget);
+        expect(navigated, contains('/virtualization'));
         expect(tester.takeException(), isNull);
       },
     );

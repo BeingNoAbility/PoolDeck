@@ -56,13 +56,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 1. Explicitly toggle Full Management -> Read-Only on Onboarding before Demo!
-    await tester.tap(find.text('Full Management'));
-    await tester.pumpAndSettle();
+    // 1. Explicitly toggle Full Admin -> Read-Only on Onboarding before Demo!
     await tester.tap(find.text('Read-Only'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('desktop_demo_connect_btn')));
+    await tester.tap(find.byKey(const Key('welcome_branch_try_demo')));
     await pumpAcrossLoopback(
       tester,
       () =>
@@ -70,10 +68,12 @@ void main() {
           find.text('tank').evaluate().isNotEmpty,
     );
 
-    // 2. Verify Read-Only Pill is shown & write button is disabled!
+    // Navigate to Storage to verify write button is disabled under Read-Only!
+    await tester.tap(find.byKey(const Key('desktop_nav_item_1')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('readonly_status_pill')), findsOneWidget);
     final createPoolBtn = tester.widget<FilledButton>(
-      find.byKey(const Key('desktop_create_pool_btn')),
+      find.byKey(const Key('desktop_storage_create_pool_btn')),
     );
     expect(createPoolBtn.onPressed, isNull);
 
@@ -85,14 +85,14 @@ void main() {
 
     expect(find.byKey(const Key('lock_readonly_btn')), findsOneWidget);
     final unlockedBtn = tester.widget<FilledButton>(
-      find.byKey(const Key('desktop_create_pool_btn')),
+      find.byKey(const Key('desktop_storage_create_pool_btn')),
     );
     expect(unlockedBtn.onPressed, isNotNull);
 
-    // 4. Open Audit & Config Backup under System Management -> Download official backup + Capture audit + Add note
+    // 4. Open Audit & Config Backup under System -> Security & Audit
     await tester.tap(find.byKey(const Key('desktop_nav_item_4')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Audit & Backup'));
+    await tester.tap(find.byKey(const Key('system_nav_audit')));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('config_download_backup_btn')));
@@ -154,16 +154,16 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('mobile_demo_connect_btn')));
+    await tester.tap(find.byKey(const Key('welcome_branch_try_demo')));
     await pumpAcrossLoopback(
       tester,
       () =>
-          find.text('App Center').evaluate().isNotEmpty &&
+          find.text('Apps').evaluate().isNotEmpty &&
           find.text('tank').evaluate().isNotEmpty,
     );
 
-    // 1. Navigate to Mobile App Center tab -> switch to Curated Scenarios -> verify existing Jellyfin detected via fingerprint
-    await tester.tap(find.text('App Center'));
+    // 1. Navigate to Mobile Apps tab -> switch to Curated Scenarios -> verify existing Jellyfin detected via fingerprint
+    await tester.tap(find.text('Apps'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('app_center_tab_scenarios')));
     await tester.pumpAndSettle();
@@ -172,7 +172,7 @@ void main() {
     await tester.ensureVisible(mediaChip);
     await tester.tap(mediaChip);
     await tester.pumpAndSettle();
-    expect(find.textContaining('Detected Existing'), findsOneWidget);
+    expect(find.byKey(const Key('detected_badge_jellyfin')), findsOneWidget);
 
     final peerChip = find.text('Encrypted Friend Backup');
     await tester.ensureVisible(peerChip);

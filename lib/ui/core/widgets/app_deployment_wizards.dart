@@ -1456,6 +1456,8 @@ class _InstallCuratedAppDialogState extends State<InstallCuratedAppDialog> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final vm = context.watch<DashboardViewModel>();
+    final isPro =
+        Provider.of<AppPreferencesViewModel?>(context)?.isProMode ?? false;
     final datasets = vm.snapshot?.datasets ?? const <DatasetSpaceSummary>[];
 
     return PoolDeckSheetScaffold(
@@ -1469,17 +1471,19 @@ class _InstallCuratedAppDialogState extends State<InstallCuratedAppDialog> {
                 descriptionForCuratedApp(l10n, widget.template.id),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
-              const SizedBox(height: 6),
-              Text(
-                Localizations.localeOf(context).languageCode == 'zh'
-                    ? '锁定镜像: ${widget.template.pinnedImage}'
-                    : 'Image: ${widget.template.pinnedImage}',
-                style: const TextStyle(
-                  fontFamily: 'monospace',
-                  fontFamilyFallback: kPoolDeckMonoFontFallback,
-                  fontSize: 12,
+              if (isPro) ...[
+                const SizedBox(height: 6),
+                Text(
+                  Localizations.localeOf(context).languageCode == 'zh'
+                      ? '锁定镜像: ${widget.template.pinnedImage}'
+                      : 'Image: ${widget.template.pinnedImage}',
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontFamilyFallback: kPoolDeckMonoFontFallback,
+                    fontSize: 12,
+                  ),
                 ),
-              ),
+              ],
               const SizedBox(height: 14),
               if (_validationError != null) ...[
                 Text(
@@ -1689,6 +1693,7 @@ class _TailscaleRemoteWizardDialogState
     );
     if (ok == true && mounted) {
       _authKeyCtrl.clear();
+      setState(() => _step = 1);
       await vm.refresh();
     }
   }
@@ -1766,9 +1771,12 @@ class _TailscaleRemoteWizardDialogState
     }
   }
 
+  int _step = 0;
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.watch<DashboardViewModel>();
     final dockerReady = vm.snapshot?.dockerStatus?.isConfigured ?? false;
 
@@ -1779,196 +1787,260 @@ class _TailscaleRemoteWizardDialogState
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-              if (_error != null) ...[
-                Text(
-                  _error!,
-                  style: TextStyle(
-                    color: context.semanticColors.critical,
-                    fontWeight: FontWeight.w600,
+          SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<int>(
+              key: const Key('tailscale_step_selector'),
+              showSelectedIcon: false,
+              segments: [
+                ButtonSegment<int>(
+                  value: 0,
+                  label: Text(
+                    isZh ? '1. 部署到 NAS' : '1. Deploy on NAS',
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                const SizedBox(height: 10),
-              ],
-              if (_savedBanner != null) ...[
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color:
-                        context.semanticColors.healthy.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    _savedBanner!,
-                    style: TextStyle(
-                      color: context.semanticColors.healthy,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-              ],
-
-              // Step 1: Deploy Tailscale Container
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: Theme.of(context)
-                      .colorScheme
-                      .primaryContainer
-                      .withValues(alpha: 0.35),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      Localizations.localeOf(context).languageCode == 'zh'
-                          ? '3 步开启点对点加密远程访问：\n1. 打开 Tailscale 控制台生成一条 Reusable Auth Key（tskey-auth-...）\n2. 在下方粘贴密钥部署到 NAS\n3. 将 NAS 的 MagicDNS 或 100.x 地址填入第二步并测试连通'
-                          : '3-Step Zero-Relay Remote Setup:\n1. Generate a reusable Auth Key (tskey-auth-...) in Tailscale Admin\n2. Paste it below to deploy Tailscale onto TrueNAS\n3. Enter the NAS MagicDNS / 100.x IP in Step 2 & test connectivity',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    const SizedBox(height: 6),
-                    TextButton.icon(
-                      key: const Key('tailscale_open_keys_console_btn'),
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                      ),
-                      onPressed: () => vm.openNativeWebUi(
-                        Uri.parse('https://login.tailscale.com/admin/settings/keys'),
-                      ),
-                      icon: const Icon(Icons.open_in_new_rounded, size: 15),
-                      label: Text(
-                        Localizations.localeOf(context).languageCode == 'zh'
-                            ? '打开 Tailscale Keys 控制台获取密钥'
-                            : 'Open Tailscale Keys Console',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                l10n.tailscaleStep1Title,
-                style: Theme.of(context)
-                    .textTheme
-                    .titleSmall
-                    ?.copyWith(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                key: const Key('tailscale_auth_key_input'),
-                controller: _authKeyCtrl,
-                obscureText: true,
-                decoration: InputDecoration(
-                  labelText: l10n.tailscaleAuthKeyLabel,
-                  hintText: l10n.tailscaleAuthKeyHint,
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _hostnameCtrl,
-                decoration: InputDecoration(
-                  labelText: l10n.tailscaleHostnameLabel,
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(l10n.tailscaleExitNodeToggle),
-                value: _advertiseExitNode,
-                onChanged: (v) => setState(() => _advertiseExitNode = v),
-              ),
-              FilledButton.tonalIcon(
-                key: const Key('tailscale_deploy_btn'),
-                onPressed:
-                    (dockerReady && !vm.isReadOnlySession) ? _deployTailscale : null,
-                icon: const Icon(Icons.cloud_upload_outlined, size: 18),
-                label: Text(l10n.tailscaleDeployBtn),
-              ),
-              const SizedBox(height: 16),
-              const Divider(),
-              const SizedBox(height: 12),
-
-              // Step 2: Bind Remote Endpoint into PoolDeck Profile
-              Text(
-                l10n.tailscaleStep2Title,
-                style: Theme.of(context)
-                    .textTheme
-                    .titleSmall
-                    ?.copyWith(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                key: const Key('tailscale_remote_host_input'),
-                controller: _remoteHostCtrl,
-                decoration: InputDecoration(
-                  labelText: l10n.tailscaleRemoteHostLabel,
-                  hintText: l10n.tailscaleRemoteHostHint,
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              if (_probeBanner != null) ...[
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  margin: const EdgeInsets.only(bottom: 10),
-                  decoration: BoxDecoration(
-                    color: (_probeOk
-                            ? context.semanticColors.healthy
-                            : context.semanticColors.attention)
-                        .withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    _probeBanner!,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: _probeOk
-                              ? context.semanticColors.healthy
-                              : context.semanticColors.attention,
-                          fontWeight: FontWeight.w600,
-                        ),
+                ButtonSegment<int>(
+                  value: 1,
+                  label: Text(
+                    isZh ? '2. 绑定远程地址' : '2. Bind Remote Address',
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
               ],
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
+              selected: {_step},
+              onSelectionChanged: (s) => setState(() => _step = s.first),
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (_error != null) ...[
+            Text(
+              _error!,
+              style: TextStyle(
+                color: context.semanticColors.critical,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+          if (_savedBanner != null) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: context.semanticColors.healthy.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                _savedBanner!,
+                style: TextStyle(
+                  color: context.semanticColors.healthy,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (_step == 0) ...[
+            // Step 1: Deploy Tailscale Container
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Theme.of(context)
+                    .colorScheme
+                    .primaryContainer
+                    .withValues(alpha: 0.35),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  FilledButton.icon(
-                    key: const Key('tailscale_save_remote_btn'),
-                    onPressed: _savingRemote ? null : _saveRemoteEndpoint,
-                    icon: const Icon(Icons.save_rounded, size: 18),
-                    label: Text(l10n.tailscaleSaveRemoteBtn),
+                  Text(
+                    isZh
+                        ? '在 Tailscale 控制台生成一条可复用登录密钥（Reusable Auth Key，相当于给 NAS 签发的加密门禁卡），粘贴到下方即可把 NAS 接入你的私密组网。'
+                        : 'Generate a Reusable Auth Key (a revocable join key for your NAS) in the Tailscale console, paste it below, and deploy.',
+                    style: Theme.of(context).textTheme.bodySmall,
                   ),
-                  OutlinedButton.icon(
-                    key: const Key('tailscale_test_conn_btn'),
-                    onPressed: _testingConn ? null : _testRemoteConnectivity,
-                    icon: _testingConn
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.network_check_rounded, size: 18),
+                  const SizedBox(height: 6),
+                  TextButton.icon(
+                    key: const Key('tailscale_open_keys_console_btn'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () => vm.openNativeWebUi(
+                      Uri.parse(
+                        'https://login.tailscale.com/admin/settings/keys',
+                      ),
+                    ),
+                    icon: const Icon(Icons.open_in_new_rounded, size: 15),
                     label: Text(
-                      Localizations.localeOf(context).languageCode == 'zh'
-                          ? '测试远程连通性'
-                          : 'Test Connectivity',
+                      isZh
+                          ? '打开 Tailscale 密钥控制台'
+                          : 'Open Tailscale Keys Console',
                     ),
                   ),
                 ],
               ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              l10n.tailscaleStep1Title,
+              style: Theme.of(context)
+                  .textTheme
+                  .titleSmall
+                  ?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const Key('tailscale_auth_key_input'),
+              controller: _authKeyCtrl,
+              obscureText: true,
+              decoration: InputDecoration(
+                labelText: l10n.tailscaleAuthKeyLabel,
+                hintText: l10n.tailscaleAuthKeyHint,
+                helperText: isZh
+                    ? '在 Tailscale 控制台勾选 Reusable 后生成的 tskey-auth-... 密钥。'
+                    : 'Paste the tskey-auth-... key generated with Reusable enabled.',
+                helperMaxLines: 2,
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _hostnameCtrl,
+              decoration: InputDecoration(
+                labelText: l10n.tailscaleHostnameLabel,
+                helperText: isZh
+                    ? '这台 NAS 在 Tailscale 设备列表里的展示名称。'
+                    : 'Display hostname for this NAS inside your Tailscale network.',
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 4),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.tailscaleExitNodeToggle),
+              subtitle: Text(
+                isZh
+                    ? '开启后，外出时手机或电脑可将流量经由家里 NAS 加密转发（可选）。'
+                    : 'Optional: route mobile/laptop traffic through your home NAS when away.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              value: _advertiseExitNode,
+              onChanged: (v) => setState(() => _advertiseExitNode = v),
+            ),
+          ] else ...[
+            // Step 2: Bind Remote Endpoint into PoolDeck Profile
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Theme.of(context)
+                    .colorScheme
+                    .primaryContainer
+                    .withValues(alpha: 0.35),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                isZh
+                    ? '将 Tailscale 分配给这台 NAS 的专属域名（MagicDNS，如 truenas.tailxxxx.ts.net）或 100.x 地址填入下方。以后离家时 PoolDeck 会自动切换该加密地址。'
+                    : 'Enter the NAS MagicDNS name (e.g. truenas.tailxxxx.ts.net) or 100.x IP from Tailscale. PoolDeck will automatically fail over to it away from home.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              l10n.tailscaleStep2Title,
+              style: Theme.of(context)
+                  .textTheme
+                  .titleSmall
+                  ?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const Key('tailscale_remote_host_input'),
+              controller: _remoteHostCtrl,
+              decoration: InputDecoration(
+                labelText: l10n.tailscaleRemoteHostLabel,
+                hintText: l10n.tailscaleRemoteHostHint,
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            if (_probeBanner != null) ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                margin: const EdgeInsets.only(bottom: 10),
+                decoration: BoxDecoration(
+                  color: (_probeOk
+                          ? context.semanticColors.healthy
+                          : context.semanticColors.attention)
+                      .withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  _probeBanner!,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: _probeOk
+                            ? context.semanticColors.healthy
+                            : context.semanticColors.attention,
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+              ),
             ],
-          ),
+          ],
+        ],
+      ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(l10n.dryRunCancel),
-        ),
+        if (_step == 0) ...[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(l10n.dryRunCancel),
+          ),
+          OutlinedButton(
+            onPressed: () => setState(() => _step = 1),
+            child: Text(isZh ? '已部署？去第 2 步' : 'Next: Bind Address'),
+          ),
+          FilledButton.icon(
+            key: const Key('tailscale_deploy_btn'),
+            onPressed: (dockerReady && !vm.isReadOnlySession)
+                ? () async {
+                    await _deployTailscale();
+                    if (mounted && _error == null) {
+                      setState(() => _step = 1);
+                    }
+                  }
+                : null,
+            icon: const Icon(Icons.cloud_upload_outlined, size: 18),
+            label: Text(l10n.tailscaleDeployBtn),
+          ),
+        ] else ...[
+          TextButton(
+            onPressed: () => setState(() => _step = 0),
+            child: Text(isZh ? '上一步' : 'Back'),
+          ),
+          OutlinedButton.icon(
+            key: const Key('tailscale_test_conn_btn'),
+            onPressed: _testingConn ? null : _testRemoteConnectivity,
+            icon: _testingConn
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.network_check_rounded, size: 18),
+            label: Text(isZh ? '测试连通' : 'Test'),
+          ),
+          FilledButton.icon(
+            key: const Key('tailscale_save_remote_btn'),
+            onPressed: _savingRemote ? null : _saveRemoteEndpoint,
+            icon: const Icon(Icons.save_rounded, size: 18),
+            label: Text(l10n.tailscaleSaveRemoteBtn),
+          ),
+        ],
       ],
     );
   }

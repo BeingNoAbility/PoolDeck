@@ -176,30 +176,20 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Compact Top Bar: Brand + Dynamic Demo Pill + Language Switcher
+              // Tagline sits on its own full-width line below so English copy never truncates.
               Row(
                 children: [
-                  const PoolDeckLogo(size: 36, showShadow: true),
+                  const PoolDeckLogo(size: 34, showShadow: true),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          l10n.appTitle,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.2,
-                          ),
-                        ),
-                        Text(
-                          l10n.appTagline,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
+                    child: Text(
+                      l10n.appTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.2,
+                      ),
                     ),
                   ),
                   if (hasSaved) ...[
@@ -211,7 +201,7 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
                         avatar: Icon(
                           Icons.science_rounded,
                           size: 15,
-                          color: colors.protected,
+                          color: colors.sandbox,
                         ),
                         label: Text(
                           isZh ? '模拟' : 'Demo',
@@ -237,6 +227,13 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
                     onSelectionChanged: (s) => prefs.setLocale(Locale(s.first)),
                   ),
                 ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                l10n.appTagline,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
               const SizedBox(height: 16),
 
@@ -446,44 +443,46 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
                 const SizedBox(height: 18),
               ],
 
-              // Primary CTA: "+ Add TrueNAS Server" opens clean modal sheet
-              FilledButton.icon(
-                key: const Key('mobile_new_connection_btn'),
-                style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14),
+              // Cold-start shows a single cohesive 3-branch Welcome Card (no duplicate buttons)
+              if (!hasSaved &&
+                  prefs.isInitialized &&
+                  !prefs.hasCompletedWelcomeGuide) ...[
+                FirstLaunchWelcomeCard(
+                  compact: true,
+                  onHaveTrueNas: () => ConnectionFormSheet.show(context),
+                  onTryDemo: () => _connectDemo(vm),
                 ),
-                onPressed: vm.isConnecting
-                    ? null
-                    : () => ConnectionFormSheet.show(context),
-                icon: const Icon(Icons.add_rounded, size: 20),
-                label: Text(
-                  isZh ? '新建 TrueNAS 连接' : 'Add TrueNAS Server',
-                  style: const TextStyle(fontWeight: FontWeight.w700),
-                ),
-              ),
-
-              if (!hasSaved) ...[
-                const SizedBox(height: 10),
-                OutlinedButton.icon(
-                  key: const Key('mobile_demo_connect_btn'),
-                  onPressed: vm.isConnecting ? null : () => _connectDemo(vm),
-                  icon: Icon(
-                    Icons.science_rounded,
-                    size: 18,
-                    color: colors.protected,
+              ] else ...[
+                // Primary CTA: "+ Add TrueNAS Server" opens clean modal sheet
+                FilledButton.icon(
+                  key: const Key('mobile_new_connection_btn'),
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
+                  onPressed: vm.isConnecting
+                      ? null
+                      : () => ConnectionFormSheet.show(context),
+                  icon: const Icon(Icons.add_rounded, size: 20),
                   label: Text(
-                    isZh
-                        ? '还没 TrueNAS？先体验内置模拟机'
-                        : 'No NAS yet? Try Built-in Demo Sandbox',
+                    isZh ? '新建 TrueNAS 连接' : 'Add TrueNAS Server',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
-                if (prefs.isInitialized && !prefs.hasCompletedWelcomeGuide) ...[
-                  const SizedBox(height: 14),
-                  FirstLaunchWelcomeCard(
-                    compact: true,
-                    onHaveTrueNas: () => ConnectionFormSheet.show(context),
-                    onTryDemo: () => _connectDemo(vm),
+                if (!hasSaved) ...[
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    key: const Key('mobile_demo_connect_btn'),
+                    onPressed: vm.isConnecting ? null : () => _connectDemo(vm),
+                    icon: Icon(
+                      Icons.science_rounded,
+                      size: 18,
+                      color: colors.sandbox,
+                    ),
+                    label: Text(
+                      isZh
+                          ? '还没 TrueNAS？先体验内置模拟机'
+                          : 'No NAS yet? Try Built-in Demo Sandbox',
+                    ),
                   ),
                 ],
               ],

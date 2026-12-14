@@ -4,13 +4,12 @@ import 'package:pooldeck/domain/use_cases/recommended_care_pack_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
 import 'package:pooldeck/ui/core/widgets/first_launch_welcome_view.dart';
+import 'package:pooldeck/ui/core/widgets/global_jobs_and_alerts_sheets.dart';
 import 'package:pooldeck/ui/core/widgets/pool_and_space_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pool_capacity_bays_card.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/system_pulse_card.dart';
-import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
 import 'package:pooldeck/ui/ops/recommended_care_pack_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
@@ -28,21 +27,6 @@ class MobileDashboardPage extends StatefulWidget {
 }
 
 class _MobileDashboardPageState extends State<MobileDashboardPage> {
-  final GlobalKey _alertsSectionKey = GlobalKey();
-
-  void _scrollToAlerts() {
-    final target = _alertsSectionKey.currentContext;
-    if (target == null) return;
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    Scrollable.ensureVisible(
-      target,
-      duration: disableAnimations
-          ? Duration.zero
-          : const Duration(milliseconds: 320),
-      curve: Curves.easeOutCubic,
-      alignment: 0.08,
-    );
-  }
 
   Future<void> _previewAndRunUpdate(
     BuildContext context,
@@ -128,11 +112,76 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
       );
     }
 
+    final opsVm = Provider.of<SystemOpsViewModel?>(context);
+    final netAutoVm = Provider.of<NetworkAndAutomationViewModel?>(context);
+    final care = (opsVm != null && netAutoVm != null)
+        ? const RecommendedCarePackUseCase().assess(
+            snapshot: snapshot,
+            generalConfig: opsVm.generalConfig,
+            ntpServers: opsVm.ntpServers,
+            cronJobs: netAutoVm.cronJobs,
+            isZh: isZh,
+          )
+        : null;
+    final showChecklist = !prefs.onboardingChecklistDismissed &&
+        (snapshot.pools.isEmpty ||
+            snapshot.datasets.isEmpty ||
+            (snapshot.familyMembers.isEmpty && snapshot.allSmbShares.isEmpty));
+    final hasUpdate = snapshot.officialUpdate?.isAvailable == true;
+    final updateVer = snapshot.officialUpdate?.newVersion ?? '';
+
+    Widget compactKpi({
+      Key? key,
+      required IconData icon,
+      required Color accent,
+      required String label,
+      required String value,
+      VoidCallback? onTap,
+    }) {
+      return PoolDeckHoverCard(
+        key: key,
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+        onTap: onTap,
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: accent),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontSize: 10.5,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     return RefreshIndicator(
       onRefresh: vm.refresh,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 28),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -140,21 +189,20 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
             level: snapshot.overallHealth,
             alertCount: snapshot.activeAlerts.length,
             hasNoPools: snapshot.pools.isEmpty,
-            onTapAlerts:
-                snapshot.activeAlerts.isNotEmpty ? _scrollToAlerts : null,
+            onTapAlerts: snapshot.activeAlerts.isNotEmpty
+                ? () => GlobalAlertsDrawerSheet.show(context)
+                : null,
           ),
           const JustInTimeBiometricPromptBanner(),
-          if (snapshot.pools.isEmpty ||
-              snapshot.datasets.isEmpty ||
-              (snapshot.familyMembers.isEmpty &&
-                  snapshot.allSmbShares.isEmpty)) ...[
-            const SizedBox(height: 12),
+          if (showChecklist) ...[
+            const SizedBox(height: 10),
             BeginnerOnboardingChecklistCard(
               hasPool: snapshot.pools.isNotEmpty,
               hasFamilyMember: snapshot.familyMembers.isNotEmpty,
-              hasSharedSpace: snapshot.datasets.isNotEmpty,
+              hasSharedSpace: snapshot.allSmbShares.isNotEmpty,
               isReadOnly: vm.isReadOnlySession,
               hasUnusedDisks: snapshot.unusedDisks.isNotEmpty,
+              onDismiss: prefs.dismissOnboardingChecklist,
               onCreatePool: () => _openCreatePoolSheet(context),
               onAddMember: () => _openAddMemberSheet(context),
               onCreateSpace: () => _openCreateSpaceSheet(context),
@@ -190,67 +238,62 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
                   : null,
             ),
           ],
-          if (snapshot.hasOpsProtectionStripData) ...[
-            const SizedBox(height: 12),
-            OpsProtectionSummaryStrip(
-              snapshot: snapshot,
-              onOpenNativeWebUi: vm.openNativeWebUi,
-            ),
-          ],
-          const SizedBox(height: 14),
 
-          // Official TrueNAS Update Card
-          if (snapshot.officialUpdate?.isAvailable == true) ...[
-            PoolDeckHoverCard(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      SquircleIconBadge(
-                        icon: Icons.system_update_alt_rounded,
-                        color: theme.colorScheme.primary,
-                        size: 36,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          l10n.dashboardUpdateAvailableTitle,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
+          // Compact 2x2 KPI grid replacing stacked Care Pack + Audit + 140px Update card
+          if (snapshot.pools.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: compactKpi(
+                    key: const Key('mobile_care_pack_kpi'),
+                    icon: Icons.health_and_safety_outlined,
+                    accent: (care?.isFullyCovered ?? false)
+                        ? colors.healthy
+                        : theme.colorScheme.primary,
+                    label: isZh ? '自动养护' : 'Auto-Care',
+                    value: (care?.isFullyCovered ?? false)
+                        ? (isZh ? '已就绪' : 'Ready')
+                        : (isZh
+                            ? '${care?.pendingCount ?? 1} 项待开'
+                            : '${care?.pendingCount ?? 1} pending'),
+                    onTap: () => RecommendedCarePackSheet.show(context),
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    l10n.dashboardUpdateAvailableBody(
-                      snapshot.officialUpdate!.newVersion ?? '',
-                    ),
-                    style: theme.textTheme.bodySmall,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: compactKpi(
+                    key: const Key('mobile_overview_audit_btn'),
+                    icon: Icons.verified_user_outlined,
+                    accent: theme.colorScheme.primary,
+                    label: isZh ? '安全体检' : 'Audit',
+                    value: isZh ? '21 项基线' : '21 Checks',
+                    onTap: () => context.push('/device/config-vault'),
                   ),
-                  const SizedBox(height: 12),
-                  FilledButton.tonalIcon(
-                    key: const Key('mobile_preview_update_btn'),
-                    onPressed: vm.isReadOnlySession
-                        ? null
-                        : () => _previewAndRunUpdate(
-                              context,
-                              vm,
-                              prefs.isProMode,
-                            ),
-                    icon: const Icon(Icons.preview_rounded, size: 18),
-                    label: Text(l10n.dashboardPreviewUpdateAction),
-                  ),
-                ],
+                ),
+              ],
+            ),
+            if (hasUpdate) ...[
+              const SizedBox(height: 8),
+              compactKpi(
+                key: const Key('mobile_preview_update_btn'),
+                icon: Icons.system_update_alt_rounded,
+                accent: colors.attention,
+                label: isZh ? '官方系统更新（可随时启动环境回滚）' : 'Official Update (Safe Rollback)',
+                value: isZh ? '预览并升级至 $updateVer' : 'Preview & Update $updateVer',
+                onTap: vm.isReadOnlySession
+                    ? null
+                    : () => _previewAndRunUpdate(context, vm, prefs.isProMode),
               ),
-            ),
-            const SizedBox(height: 14),
+            ],
           ],
+          if (snapshot.hasOpsProtectionStripData) ...[
+            const SizedBox(height: 10),
+            OpsProtectionSummaryStrip(snapshot: snapshot),
+          ],
+          const SizedBox(height: 12),
 
-          // Storage Pools + Integrated Drive Bays
+          // Compact Storage Pool Summary Tiles (full bays + SMART live in `/storage`)
           Row(
             children: [
               Expanded(
@@ -261,7 +304,13 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
                   ),
                 ),
               ),
-              if (snapshot.unusedDisks.isNotEmpty)
+              if (snapshot.pools.isNotEmpty)
+                TextButton(
+                  key: const Key('mobile_overview_open_storage_btn'),
+                  onPressed: () => context.go('/storage'),
+                  child: Text(isZh ? '盘位与 SMART ›' : 'Bays & SMART ›'),
+                )
+              else if (!showChecklist && snapshot.unusedDisks.isNotEmpty)
                 TextButton.icon(
                   key: const Key('mobile_create_pool_btn'),
                   onPressed: vm.isReadOnlySession
@@ -272,10 +321,10 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
                 ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           if (snapshot.pools.isEmpty)
             PoolDeckHoverCard(
-              padding: const EdgeInsets.all(18),
+              padding: const EdgeInsets.all(16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -290,8 +339,8 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
                     l10n.dashboardNoPoolsBody(snapshot.unusedDisks.length),
                     style: theme.textTheme.bodySmall,
                   ),
-                  if (snapshot.unusedDisks.isNotEmpty) ...[
-                    const SizedBox(height: 12),
+                  if (!showChecklist && snapshot.unusedDisks.isNotEmpty) ...[
+                    const SizedBox(height: 10),
                     FilledButton.icon(
                       onPressed: vm.isReadOnlySession
                           ? null
@@ -305,110 +354,52 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
             )
           else
             for (final pool in snapshot.pools) ...[
-              PoolCapacityAndBaysCard(
+              PoolSummaryTile(
                 pool: pool,
-                allDisks: snapshot.physicalDisks,
-                scrubTask: snapshot.scrubTaskForPool(pool.dto.name),
                 faultyCandidates: vm.faultyDisksForPool(pool.dto.id),
-                compact: true,
                 isProMode: prefs.isProMode,
-                onRunScrub: vm.isReadOnlySession
-                    ? null
-                    : () => runPoolScrubFlow(
-                          context,
-                          vm,
-                          pool.dto,
-                          prefs.isProMode,
-                        ),
-                onOpenNativeWebUi: pool.guardrail.isReadOnly
-                    ? () => vm.openNativeWebUi(pool.guardrail.nativeWebUiUri)
-                    : null,
+                onTap: () => context.go(
+                  '/storage?pool=${Uri.encodeQueryComponent(pool.dto.name)}',
+                ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
             ],
-
           if (snapshot.unusedDisks.isNotEmpty) ...[
-            UnusedDriveBaysTray(
-              unusedDisks: snapshot.unusedDisks,
-              compact: true,
-              onCreatePool: vm.canCreatePool
-                  ? () => _openCreatePoolSheet(context)
-                  : null,
-              onWipeDisk: vm.canWipeUnusedDisks
-                  ? (disk) => runWipeUnusedDiskFlow(
-                        context,
-                        vm,
-                        disk,
-                        prefs.isProMode,
-                      )
-                  : null,
-            ),
-            const SizedBox(height: 16),
-          ],
-
-          if (snapshot.pools.isNotEmpty) ...[
-            Builder(
-              builder: (ctx) {
-                final isZh = Localizations.localeOf(ctx).languageCode == 'zh';
-                final opsVm = Provider.of<SystemOpsViewModel?>(ctx);
-                final netAutoVm =
-                    Provider.of<NetworkAndAutomationViewModel?>(ctx);
-                final care = (opsVm != null && netAutoVm != null)
-                    ? const RecommendedCarePackUseCase().assess(
-                        snapshot: snapshot,
-                        generalConfig: opsVm.generalConfig,
-                        ntpServers: opsVm.ntpServers,
-                        cronJobs: netAutoVm.cronJobs,
-                        isZh: isZh,
-                      )
-                    : null;
-                final allDone = care?.isFullyCovered ?? false;
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    StorageAutoCareChip(
-                      compact: true,
-                      isHealthyAndConfigured: allDone,
-                      summaryText: allDone
-                          ? (isZh
-                              ? '自动养护运行中：定期数据校验与硬盘体检已就绪'
-                              : 'Auto-Care active: Scrub & disk self-tests ready')
-                          : (isZh
-                              ? '存储自动养护与硬盘体检（还有 ${care?.pendingCount ?? 1} 项推荐开启）'
-                              : 'Storage Auto-Care & SMART Tests (${care?.pendingCount ?? 1} pending)'),
-                      actionLabel: allDone
-                          ? (isZh ? '查看详情' : 'Details')
-                          : (isZh ? '查看 / 一键开启' : 'Configure'),
-                      onTap: () => RecommendedCarePackSheet.show(ctx),
-                    ),
-                    const SizedBox(height: 10),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: ActionChip(
-                        key: const Key('mobile_overview_audit_btn'),
-                        avatar: Icon(
-                          Icons.verified_user_outlined,
-                          size: 16,
-                          color: theme.colorScheme.primary,
-                        ),
-                        label: Text(
-                          isZh ? '21 项安全体检与配置备份' : '21-Check Security Audit',
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        onPressed: () => ctx.push('/device/config-vault'),
+            PoolDeckHoverCard(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              onTap: () => context.go('/storage'),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.album_outlined,
+                    size: 18,
+                    color: colors.neutralBadge,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      isZh
+                          ? '${snapshot.unusedDisks.length} 块空闲硬盘可用，前往「存储」管理'
+                          : '${snapshot.unusedDisks.length} unused drive(s) — manage in Storage',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ],
-                );
-              },
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
           ],
 
           // Active Alerts
           Text(
             l10n.dashboardAlertsTitle,
-            key: _alertsSectionKey,
             style: theme.textTheme.titleMedium?.copyWith(
               fontWeight: FontWeight.w800,
             ),

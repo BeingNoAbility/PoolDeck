@@ -439,7 +439,7 @@ class _SavedServersAndTofuSheetState extends State<SavedServersAndTofuSheet> {
                 child: ListTile(
                   leading: Icon(
                     Icons.fingerprint_rounded,
-                    color: colors.protected,
+                    color: colors.guardrail,
                   ),
                   title: Text(
                     entry.key,

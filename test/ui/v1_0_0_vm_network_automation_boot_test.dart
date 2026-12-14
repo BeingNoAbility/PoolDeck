@@ -573,16 +573,14 @@ void main() {
           initialLocale: const Locale('zh'),
         ),
       );
-      await _pumpUntilFound(tester, find.byKey(const Key('desktop_demo_connect_btn')));
-      await tester.tap(find.byKey(const Key('desktop_demo_connect_btn')));
+      await _pumpUntilFound(tester, find.byKey(const Key('welcome_branch_try_demo')));
+      await tester.tap(find.byKey(const Key('welcome_branch_try_demo')));
       await _pumpUntilFound(tester, find.byKey(const Key('desktop_sidebar')));
       await tester.tap(find.byKey(const Key('workspace_mode_pro')));
       await _pumpBrief(tester, ticks: 4);
 
-      // 1. Navigate to Apps -> VMs tab
-      await tester.tap(find.byKey(const Key('desktop_nav_item_3')));
-      await _pumpUntilFound(tester, find.byKey(const Key('app_center_tab_vms')));
-      await tester.tap(find.byKey(const Key('app_center_tab_vms')));
+      // 1. Navigate to dedicated Desktop Virtualization sidebar item
+      await tester.tap(find.byKey(const Key('desktop_nav_item_virtualization')));
       await _pumpUntilFound(tester, find.byKey(const Key('virtual_machines_view')));
       expect(find.text('HomeAssistantOS'), findsOneWidget);
       expect(find.byKey(const Key('incus_ro_card_header')), findsOneWidget);
@@ -597,10 +595,10 @@ void main() {
       await _confirmDryRunDialog(tester);
       await _pumpUntilFound(tester, find.text('OpenWrt-Gateway'));
 
-      // 2. Navigate to System Management (index 4) -> Network tab -> br0 Wizard -> 60s Check-in!
+      // 2. Navigate to System (index 4) -> Network -> br0 Wizard -> single-confirmation 60s Check-in!
       await tester.tap(find.byKey(const Key('desktop_nav_item_4')));
       await _pumpUntilFound(tester, find.byKey(const Key('system_ops_tab_selector')));
-      await tester.tap(find.text('网络管理'));
+      await tester.tap(find.byKey(const Key('system_nav_network')));
       await _pumpUntilFound(tester, find.byKey(const Key('network_ops_view')));
       expect(find.textContaining('当前管理网卡：enp1s0'), findsOneWidget);
 
@@ -610,28 +608,23 @@ void main() {
       await tester.tap(find.byKey(const Key('bridge_wizard_submit_btn')));
       await _confirmDryRunDialog(tester);
 
-      // Pending banner appears -> click Test Changes (60s)
-      await _pumpUntilFound(tester, find.byKey(const Key('network_pending_banner')));
-      await tester.tap(find.byKey(const Key('network_test_commit_btn')));
-      await _confirmDryRunDialog(tester);
-
-      // Live 60s countdown banner appears -> click Keep Changes (Check-in)
+      // Single-confirmation wizard enters live 60s countdown banner directly (no double Dry-Run!)
       await _pumpUntilFound(tester, find.byKey(const Key('network_checkin_banner')));
       await tester.tap(find.byKey(const Key('network_checkin_btn')));
       await _pumpBrief(tester, ticks: 12);
       expect(find.byKey(const Key('network_checkin_banner')), findsNothing);
       expect(find.textContaining('br0 (BRIDGE)'), findsOneWidget);
 
-      // 3. Switch to Automation & Boot Environments tab
-      await tester.tap(find.text('自动化与启动'));
+      // 3. Switch to Automation & Boot Environments nav
+      await tester.tap(find.byKey(const Key('system_nav_automation')));
       await _pumpUntilFound(tester, find.byKey(const Key('automation_and_boot_view')));
       expect(find.byKey(const Key('auto_cron_card')), findsOneWidget);
       expect(find.byKey(const Key('auto_init_card')), findsOneWidget);
       expect(find.byKey(const Key('auto_boot_card')), findsOneWidget);
       expect(find.byKey(const Key('boot_scrub_btn')), findsOneWidget);
 
-      // 4. Audit & Config Vault tab -> Download backup & verify Restore button present
-      await tester.tap(find.text('体检与配置库'));
+      // 4. Audit & Config Vault nav -> Download backup & verify Restore button present
+      await tester.tap(find.byKey(const Key('system_nav_audit')));
       await _pumpUntilFound(tester, find.byKey(const Key('config_restore_from_file_btn')));
       await tester.tap(find.byKey(const Key('config_download_backup_btn')));
       await _pumpUntilFound(tester, find.byKey(const Key('config_vault_status_banner')));
@@ -668,8 +661,8 @@ void main() {
           initialLocale: const Locale('en'),
         ),
       );
-      await _pumpUntilFound(tester, find.byKey(const Key('mobile_demo_connect_btn')));
-      await tester.tap(find.byKey(const Key('mobile_demo_connect_btn')));
+      await _pumpUntilFound(tester, find.byKey(const Key('welcome_branch_try_demo')));
+      await tester.tap(find.byKey(const Key('welcome_branch_try_demo')));
       await _pumpUntilFound(tester, find.byType(NavigationBar));
       await _pumpBrief(tester, ticks: 12);
 
@@ -678,7 +671,7 @@ void main() {
       await _pumpBrief(tester, ticks: 4);
 
       // Apps -> VMs tab
-      await tester.tap(find.byIcon(Icons.cloud_outlined));
+      await tester.tap(find.text('Apps'));
       await _pumpUntilFound(tester, find.byKey(const Key('app_center_tab_vms')));
       await tester.ensureVisible(find.byKey(const Key('app_center_tab_vms')));
       await _pumpBrief(tester, ticks: 2);
@@ -686,8 +679,8 @@ void main() {
       await _pumpUntilFound(tester, find.byKey(const Key('virtual_machines_view')));
       expect(find.text('HomeAssistantOS'), findsOneWidget);
 
-      // Manage -> Pro Ops -> Network & Automation routes
-      await tester.tap(find.byIcon(Icons.memory_outlined));
+      // System -> Pro Ops -> Network & Automation routes
+      await tester.tap(find.text('System'));
       await _pumpUntilFound(tester, find.byKey(const Key('mobile_system_ops_launcher_card')));
 
       // Scroll to Network tile and open

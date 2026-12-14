@@ -2,6 +2,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/sharing_and_accounts_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
@@ -117,8 +118,9 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
                 key: const Key('nfs_add_share_btn'),
                 onPressed: ro
                     ? null
-                    : () => showDialog<bool>(
+                    : () => showPoolDeckActionSheet<bool>(
                           context: context,
+                          desktopWidth: 540,
                           builder: (_) => const NfsShareEditorSheet(),
                         ),
                 icon: const Icon(Icons.add_rounded, size: 18),
@@ -298,8 +300,9 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
                 key: Key('nfs_edit_btn_${share.id}'),
                 onPressed: ro
                     ? null
-                    : () => showDialog<bool>(
+                    : () => showPoolDeckActionSheet<bool>(
                           context: context,
+                          desktopWidth: 540,
                           builder: (_) => NfsShareEditorSheet(existing: share),
                         ),
                 icon: const Icon(Icons.edit_outlined, size: 16),
@@ -439,19 +442,18 @@ class _NfsShareEditorSheetState extends State<NfsShareEditorSheet> {
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final datasets = context.watch<DashboardViewModel>().snapshot?.datasets ?? const [];
 
-    return AlertDialog(
-      title: Text(
-        widget.existing != null
-            ? (isZh ? '编辑 NFS 共享' : 'Edit NFS Share')
-            : (isZh ? '新建 NFS 共享' : 'New NFS Share'),
-      ),
-      content: SizedBox(
-        width: 500,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+    return PoolDeckSheetScaffold(
+      icon: Icons.folder_shared_outlined,
+      title: widget.existing != null
+          ? (isZh ? '编辑 NFS 共享' : 'Edit NFS Share')
+          : (isZh ? '新建 NFS 共享' : 'New NFS Share'),
+      subtitle: isZh
+          ? '配置 Linux / Proxmox / 虚拟化主机挂载路径与网段权限'
+          : 'Configure export path and allowed networks for Linux / hypervisor clients',
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
               if (datasets.isNotEmpty)
                 Wrap(
                   spacing: 6,
@@ -590,8 +592,6 @@ class _NfsShareEditorSheetState extends State<NfsShareEditorSheet> {
                 ),
               ),
             ],
-          ),
-        ),
       ),
       actions: [
         TextButton(

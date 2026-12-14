@@ -19,12 +19,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get navOverview => 'Overview';
 
   @override
-  String get navSpaces => 'Spaces';
-
-  @override
-  String get navStorage => 'Storage';
-
-  @override
   String get onboardingWelcomeTitle => 'Meet PoolDeck';
 
   @override
@@ -186,18 +180,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'No active alerts. Your NAS is quiet and happy.';
 
   @override
-  String get dashboardUpdateAvailableTitle =>
-      'Official TrueNAS Update Available';
-
-  @override
-  String dashboardUpdateAvailableBody(String version) {
-    return 'Official TrueNAS $version is ready to preview and install.';
-  }
-
-  @override
-  String get dashboardPreviewUpdateAction => 'Preview & Update';
-
-  @override
   String get dashboardRefresh => 'Refresh';
 
   @override
@@ -219,9 +201,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String poolUsedOfTotal(String used, String total) {
     return '$used used of $total';
   }
-
-  @override
-  String get poolTermHint => 'Underlying: ZFS Storage Pool';
 
   @override
   String get driveStatusUnused => 'Ready to Use';
@@ -447,11 +426,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editPermissionsAction => 'Edit Permissions';
 
   @override
-  String get timeMachineAction => 'Time Machine';
+  String get timeMachineAction => 'Version History';
 
   @override
   String timeMachineTitle(String space) {
-    return 'Time Machine — $space';
+    return 'File Version History — $space';
   }
 
   @override
@@ -797,9 +776,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get configVaultFixSafelyAction => 'Open Guided View';
 
   @override
-  String get navCloudServices => 'App Center';
-
-  @override
   String get catRemoteAccess => 'Remote Home';
 
   @override
@@ -903,9 +879,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Disabled for TrueNAS Read-Only Role: TrueNAS restricts config.save archive exports to Full Admin accounts because backups can include encryption keys. Declarative audit snapshots and local notes remain fully available below.';
 
   @override
-  String get opsStripTitle => 'System Protection & Virtualization';
-
-  @override
   String opsUpsConfigured(String mode) {
     return 'UPS Protected ($mode)';
   }
@@ -927,7 +900,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String opsVmErrorAlert(int count) {
-    return '$count VM Error — Open WebUI';
+    return '$count VM Error — Inspect';
   }
 
   @override
@@ -1028,9 +1001,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get onboardingPillReadOnlySafe => 'Read-Only Mode';
 
   @override
-  String get navSystemOps => 'System Ops';
-
-  @override
   String get opsTabNotifications => 'Alerts & Mail';
 
   @override
@@ -1052,16 +1022,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get spacesTabSmb => 'SMB Shares';
 
   @override
-  String get spacesTabTree => 'All Datasets';
-
-  @override
   String get spacesTabNfs => 'NFS & Block';
 
   @override
   String get spacesTabAccounts => 'Users & Groups';
-
-  @override
-  String get appsTabVms => 'Virtual Machines';
 
   @override
   String get opsTabNetwork => 'Network';

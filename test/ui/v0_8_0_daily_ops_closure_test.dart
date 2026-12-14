@@ -459,14 +459,19 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const Key('desktop_demo_connect_btn')));
+        await tester.tap(find.byKey(const Key('welcome_branch_try_demo')));
+        await _pumpUntilFound(
+          tester,
+          find.byKey(const Key('pool_summary_tile_tank')),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Navigate to Storage -> Open Pool Maintenance Sheet and verify Scrub & Auto-TRIM
+        await tester.tap(find.byKey(const Key('desktop_nav_item_1')));
         await _pumpUntilFound(
           tester,
           find.byKey(const Key('pool_maintenance_btn_tank')),
         );
-        await tester.pumpAndSettle();
-
-        // 1. Open Pool Maintenance Sheet directly from Overview/Storage and save Auto-TRIM
         final maintBtn = find.byKey(const Key('pool_maintenance_btn_tank'));
         await tester.ensureVisible(maintBtn);
         await tester.tap(maintBtn);
@@ -515,8 +520,8 @@ void main() {
         );
         await _confirmDryRun(tester);
 
-        // 3. Switch to Services tab -> open SSH Config -> verify Anti-Lockout Guard blocks disabling password auth without SSH key!
-        await tester.tap(find.text('系统服务'));
+        // 3. Switch to Services nav -> open SSH Config -> verify Anti-Lockout Guard blocks disabling password auth without SSH key!
+        await tester.tap(find.byKey(const Key('system_nav_services')));
         await tester.pumpAndSettle();
         await _pumpUntilFound(tester, find.byKey(const Key('service_row_ssh')));
         await tester.pumpAndSettle();
@@ -538,8 +543,8 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 4. Switch to Security & 2FA tab -> Generate QR -> Verify enable button is BLOCKED until valid 6-digit TOTP entered!
-        await tester.tap(find.text('安全与 2FA'));
+        // 4. Switch to Security & 2FA nav -> Generate QR -> Verify enable button is BLOCKED until valid 6-digit TOTP entered!
+        await tester.tap(find.byKey(const Key('system_nav_security')));
         await tester.pumpAndSettle();
         await _pumpUntilFound(tester, find.byKey(const Key('twofa_generate_secret_btn')));
         await tester.pumpAndSettle();
@@ -587,8 +592,8 @@ void main() {
         await _confirmDryRun(tester);
         expect(find.byKey(const Key('twofa_disable_global_btn')), findsOneWidget);
 
-        // 5. Switch to General & Keys tab -> verify NTP & API Key manager render cleanly
-        await tester.tap(find.text('常规与密钥'));
+        // 5. Switch to General & Keys nav -> verify NTP & API Key manager render cleanly
+        await tester.tap(find.byKey(const Key('system_nav_general')));
         await tester.pumpAndSettle();
         await _pumpUntilFound(tester, find.text('PoolDeck Demo Key'));
         await tester.pumpAndSettle();
@@ -596,8 +601,8 @@ void main() {
         expect(find.byKey(const Key('general_apikeys_card')), findsOneWidget);
         expect(find.text('PoolDeck Demo Key'), findsOneWidget);
 
-        // 6. Verify Audit & Config Vault tab lives cleanly inside System Management
-        await tester.tap(find.text('体检与配置库'));
+        // 6. Verify Audit & Config Vault nav lives cleanly inside System
+        await tester.tap(find.byKey(const Key('system_nav_audit')));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('config_download_backup_btn')), findsOneWidget);
 
@@ -623,12 +628,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const Key('mobile_demo_connect_btn')));
+        await tester.tap(find.byKey(const Key('welcome_branch_try_demo')));
         await _pumpUntilFound(tester, find.text('tank'));
         await tester.pumpAndSettle();
 
-        // Go to Manage tab -> enable Pro Mode -> verify System Ops launcher card & open Services + General
-        await tester.tap(find.text('Manage'));
+        // Go to System tab -> enable Pro Mode -> verify System Ops launcher card & open Services + General
+        await tester.tap(find.text('System'));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('mobile_workspace_mode_toggle')));
         await tester.pumpAndSettle();

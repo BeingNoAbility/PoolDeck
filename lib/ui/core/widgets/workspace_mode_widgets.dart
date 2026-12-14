@@ -174,13 +174,13 @@ class ProRouteAutoRevealBanner extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: colors.protectedContainer.withValues(alpha: 0.65),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colors.protected.withValues(alpha: 0.4)),
+        color: colors.proBadgeContainer.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colors.proBadge.withValues(alpha: 0.35)),
       ),
       child: Row(
         children: [
-          Icon(Icons.tune_rounded, size: 18, color: colors.protected),
+          Icon(Icons.tune_rounded, size: 18, color: colors.proBadge),
           const SizedBox(width: 10),
           Expanded(
             child: Text(

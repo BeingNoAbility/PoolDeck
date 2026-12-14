@@ -154,8 +154,21 @@ class _PoolCreationWizardDialogState extends State<PoolCreationWizardDialog> {
   PoolRedundancyProfile _profile = PoolRedundancyProfile.mirror;
   bool _showDangerStripe = false;
   bool _userPickedProfile = false;
-  bool _wipeDataAcked = false;
   bool _enableAutoTrimForSsd = true;
+
+  String _localizedProfileShort(
+    PoolRedundancyProfile profile,
+    bool isZh,
+    bool isPro,
+  ) {
+    if (isPro) return profile.rpcVdevType;
+    return switch (profile) {
+      PoolRedundancyProfile.mirror => isZh ? '双盘镜像冗余' : 'Mirror Redundancy',
+      PoolRedundancyProfile.raidz1 => isZh ? '容忍 1 块盘损坏' : '1-Drive Tolerance',
+      PoolRedundancyProfile.raidz2 => isZh ? '容忍 2 块盘损坏' : '2-Drive Tolerance',
+      PoolRedundancyProfile.stripe => isZh ? '无冗余扩容' : 'No Redundancy',
+    };
+  }
 
   @override
   void initState() {
@@ -211,7 +224,8 @@ class _PoolCreationWizardDialogState extends State<PoolCreationWizardDialog> {
       context: context,
       builder: (_) => DryRunPreviewDialog(
         plan: plan,
-        initiallyExpanded: showTech,
+        initiallyExpanded: false,
+        requireDestructiveAck: true,
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -476,8 +490,8 @@ class _PoolCreationWizardDialogState extends State<PoolCreationWizardDialog> {
                           icon: const Icon(Icons.auto_awesome_rounded, size: 16),
                           label: Text(
                             isZh
-                                ? '一键切换最优零浪费方案（仅选 ${optimalProposal.disks.length} 块同容量盘 • ${optimalProposal.profile.rpcVdevType} • 可用 ${PoolDeckFormatters.formatBytes(optimalProposal.usableBytes)}）'
-                                : 'Switch to Optimal Zero-Waste Layout (${optimalProposal.disks.length} matched drives • ${optimalProposal.profile.rpcVdevType} • ${PoolDeckFormatters.formatBytes(optimalProposal.usableBytes)} usable)',
+                                ? '一键切换最优零浪费方案（仅选 ${optimalProposal.disks.length} 块同容量盘 • ${_localizedProfileShort(optimalProposal.profile, true, prefs.isProMode)} • 可用 ${PoolDeckFormatters.formatBytes(optimalProposal.usableBytes)}）'
+                                : 'Switch to Optimal Zero-Waste Layout (${optimalProposal.disks.length} matched drives • ${_localizedProfileShort(optimalProposal.profile, false, prefs.isProMode)} • ${PoolDeckFormatters.formatBytes(optimalProposal.usableBytes)} usable)',
                           ),
                         ),
                       ],
@@ -525,65 +539,45 @@ class _PoolCreationWizardDialogState extends State<PoolCreationWizardDialog> {
                 ),
                 const SizedBox(height: 10),
               ],
-              Material(
-                color: context.semanticColors.critical.withValues(alpha: 0.08),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  side: BorderSide(
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: context.semanticColors.critical.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
                     color:
-                        context.semanticColors.critical.withValues(alpha: 0.35),
+                        context.semanticColors.critical.withValues(alpha: 0.30),
                   ),
                 ),
-                clipBehavior: Clip.antiAlias,
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  child: CheckboxListTile(
-                    key: const Key('pool_wizard_wipe_ack_checkbox'),
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    value: _wipeDataAcked,
-                    onChanged: (v) =>
-                        setState(() => _wipeDataAcked = v ?? false),
-                    title: Text(
-                      isZh
-                          ? '我已知晓：创建存储池将永久格式化并清空所选硬盘上的全部旧数据！'
-                          : 'I understand creating this pool will permanently wipe all existing data on the selected drives.',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: context.semanticColors.critical,
-                            fontWeight: FontWeight.w700,
-                          ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      Icons.warning_amber_rounded,
+                      size: 18,
+                      color: context.semanticColors.critical,
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        isZh
+                            ? '创建存储池将清空所选硬盘上的全部旧数据，下一步将提供最终红框确认与完整命令预览。'
+                            : 'Creating a pool erases existing data on the selected drives. You will confirm this in the next preview step.',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: context.semanticColors.critical,
+                              fontWeight: FontWeight.w600,
+                            ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
           ),
-      footerHint: (estimate.isValid && !_wipeDataAcked)
-          ? Row(
-              key: const Key('pool_wizard_ack_footer_hint'),
-              children: [
-                Icon(
-                  Icons.info_outline_rounded,
-                  size: 16,
-                  color: context.semanticColors.attention,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    isZh
-                        ? '请先向下勾选红框“清空旧数据确认”，即可预览并创建存储池。'
-                        : 'Scroll down and tick the data-wipe acknowledgement to enable pool creation.',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: context.semanticColors.attention,
-                          fontWeight: FontWeight.w600,
-                        ),
-                  ),
-                ),
-              ],
-            )
-          : null,
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
@@ -591,7 +585,7 @@ class _PoolCreationWizardDialogState extends State<PoolCreationWizardDialog> {
         ),
         FilledButton(
           key: const Key('pool_wizard_submit_btn'),
-          onPressed: (estimate.isValid && _wipeDataAcked)
+          onPressed: estimate.isValid
               ? () => _previewAndCreate(
                     vm,
                     selectedDisks,
@@ -734,6 +728,12 @@ class CreateSpaceWizardDialog extends StatefulWidget {
 class _CreateSpaceWizardDialogState extends State<CreateSpaceWizardDialog> {
   final _nameCtrl = TextEditingController();
   final _descCtrl = TextEditingController();
+  final _inlineUserCtrl = TextEditingController();
+  final _inlineFullNameCtrl = TextEditingController();
+  final _inlinePassCtrl = TextEditingController();
+  bool _showInlineAddMember = false;
+  bool _creatingInlineMember = false;
+  String? _inlineMemberError;
   String? _selectedPool;
   bool _enableDailySnapshots = true;
   final Map<int, FamilyAccessLevel> _accessByUid = {};
@@ -756,6 +756,9 @@ class _CreateSpaceWizardDialogState extends State<CreateSpaceWizardDialog> {
   void dispose() {
     _nameCtrl.dispose();
     _descCtrl.dispose();
+    _inlineUserCtrl.dispose();
+    _inlineFullNameCtrl.dispose();
+    _inlinePassCtrl.dispose();
     super.dispose();
   }
 
@@ -769,7 +772,8 @@ class _CreateSpaceWizardDialogState extends State<CreateSpaceWizardDialog> {
       context: context,
       builder: (_) => DryRunPreviewDialog(
         plan: plan,
-        initiallyExpanded: showTech,
+        initiallyExpanded: false,
+        requireDestructiveAck: true,
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -854,6 +858,39 @@ class _CreateSpaceWizardDialogState extends State<CreateSpaceWizardDialog> {
                   onChanged: (v) => setState(() => _selectedPool = v),
                 ),
               const SizedBox(height: 12),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final preset in const [
+                    (slug: 'photos', zh: '家庭照片', en: 'Family Photos'),
+                    (slug: 'media', zh: '影音库', en: 'Media Library'),
+                    (slug: 'docs', zh: '文档资料', en: 'Documents'),
+                    (slug: 'backup', zh: '设备备份', en: 'Device Backups'),
+                  ])
+                    ActionChip(
+                      key: Key('space_preset_${preset.slug}'),
+                      visualDensity: VisualDensity.compact,
+                      label: Text(
+                        Localizations.localeOf(context).languageCode == 'zh'
+                            ? '${preset.zh} (${preset.slug})'
+                            : '${preset.en} (${preset.slug})',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      onPressed: () => setState(() {
+                        _nameCtrl.text = preset.slug;
+                        if (_descCtrl.text.trim().isEmpty) {
+                          _descCtrl.text =
+                              Localizations.localeOf(context).languageCode ==
+                                      'zh'
+                                  ? preset.zh
+                                  : preset.en;
+                        }
+                      }),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
               TextField(
                 key: const Key('space_wizard_name_field'),
                 controller: _nameCtrl,
@@ -957,30 +994,133 @@ class _CreateSpaceWizardDialogState extends State<CreateSpaceWizardDialog> {
                       const SizedBox(height: 8),
                       FilledButton.tonalIcon(
                         key: const Key('space_wizard_quick_add_family_btn'),
-                        onPressed: () async {
-                          final added =
-                              await showPoolDeckActionSheet<NasUserDto>(
-                            context: context,
-                            desktopWidth: 460,
-                            builder: (_) => const AddFamilyMemberDialog(),
-                          );
-                          if (added != null && mounted) {
-                            setState(() {
-                              _accessByUid[added.uid] =
-                                  FamilyAccessLevel.readWrite;
-                            });
-                          }
-                        },
-                        icon: const Icon(
-                          Icons.person_add_alt_1_rounded,
+                        onPressed: () => setState(
+                          () => _showInlineAddMember = !_showInlineAddMember,
+                        ),
+                        icon: Icon(
+                          _showInlineAddMember
+                              ? Icons.expand_less_rounded
+                              : Icons.person_add_alt_1_rounded,
                           size: 16,
                         ),
                         label: Text(
                           Localizations.localeOf(context).languageCode == 'zh'
-                              ? '先创建第一个家庭账号'
-                              : 'Create First Family Account',
+                              ? (_showInlineAddMember
+                                  ? '收起快速创建'
+                                  : '先创建第一个家庭账号')
+                              : (_showInlineAddMember
+                                  ? 'Hide Quick Add'
+                                  : 'Create First Family Account'),
                         ),
                       ),
+                      if (_showInlineAddMember) ...[
+                        const SizedBox(height: 10),
+                        TextField(
+                          key: const Key('space_inline_member_user_field'),
+                          controller: _inlineUserCtrl,
+                          decoration: InputDecoration(
+                            isDense: true,
+                            labelText: Localizations.localeOf(context)
+                                        .languageCode ==
+                                    'zh'
+                                ? '登录名（如 xiaoming）'
+                                : 'Username (e.g. alex)',
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: _inlineFullNameCtrl,
+                          decoration: InputDecoration(
+                            isDense: true,
+                            labelText: Localizations.localeOf(context)
+                                        .languageCode ==
+                                    'zh'
+                                ? '昵称（可选，如 小明）'
+                                : 'Display Name (optional)',
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        TextField(
+                          key: const Key('space_inline_member_pass_field'),
+                          controller: _inlinePassCtrl,
+                          obscureText: true,
+                          decoration: InputDecoration(
+                            isDense: true,
+                            labelText: Localizations.localeOf(context)
+                                        .languageCode ==
+                                    'zh'
+                                ? '密码（至少 4 位）'
+                                : 'Password (min 4 chars)',
+                            errorText: _inlineMemberError,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        FilledButton(
+                          key: const Key('space_inline_member_submit_btn'),
+                          onPressed: _creatingInlineMember
+                              ? null
+                              : () async {
+                                  final isZh = Localizations.localeOf(context)
+                                          .languageCode ==
+                                      'zh';
+                                  final u = _inlineUserCtrl.text.trim();
+                                  final p = _inlinePassCtrl.text;
+                                  if (!RegExp(r'^[a-z_][a-z0-9_-]{1,31}$')
+                                      .hasMatch(u)) {
+                                    setState(
+                                      () => _inlineMemberError = isZh
+                                          ? '请使用小写英文字母与数字（2-32 位）'
+                                          : 'Use 2-32 lowercase ASCII letters/digits',
+                                    );
+                                    return;
+                                  }
+                                  if (p.length < 4) {
+                                    setState(
+                                      () => _inlineMemberError = isZh
+                                          ? '密码至少 4 位'
+                                          : 'Password must be at least 4 chars',
+                                    );
+                                    return;
+                                  }
+                                  setState(() {
+                                    _creatingInlineMember = true;
+                                    _inlineMemberError = null;
+                                  });
+                                  try {
+                                    final created =
+                                        await vm.createFamilyMember(
+                                      username: u,
+                                      fullName:
+                                          _inlineFullNameCtrl.text.trim().isEmpty
+                                              ? u
+                                              : _inlineFullNameCtrl.text.trim(),
+                                      password: p,
+                                    );
+                                    if (!mounted) return;
+                                    setState(() {
+                                      _accessByUid[created.uid] =
+                                          FamilyAccessLevel.readWrite;
+                                      _inlineUserCtrl.clear();
+                                      _inlineFullNameCtrl.clear();
+                                      _inlinePassCtrl.clear();
+                                      _showInlineAddMember = false;
+                                      _creatingInlineMember = false;
+                                    });
+                                  } catch (e) {
+                                    if (!mounted) return;
+                                    setState(() {
+                                      _inlineMemberError = '$e';
+                                      _creatingInlineMember = false;
+                                    });
+                                  }
+                                },
+                          child: Text(
+                            Localizations.localeOf(context).languageCode == 'zh'
+                                ? '创建并自动授予读写权限'
+                                : 'Create & Grant Read/Write',
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -1115,10 +1255,6 @@ class _AddFamilyMemberDialogState extends State<AddFamilyMemberDialog> {
 
     // Honor PoolDeck's 100% write-preview promise with strict secret redaction:
     // the password is ALWAYS masked as '••••••' in Dry-Run preview!
-    bool showTech = false;
-    try {
-      showTech = context.read<AppPreferencesViewModel>().isProMode;
-    } catch (_) {}
     final plan = ExecutionPlan(
       title: isZh ? '添加家庭成员账号：$fullName' : 'Create Family Member: $fullName',
       summary: isZh
@@ -1146,7 +1282,8 @@ class _AddFamilyMemberDialogState extends State<AddFamilyMemberDialog> {
       context: context,
       builder: (_) => DryRunPreviewDialog(
         plan: plan,
-        initiallyExpanded: showTech,
+        initiallyExpanded: false,
+        requireDestructiveAck: true,
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -1264,266 +1401,6 @@ class _AddFamilyMemberDialogState extends State<AddFamilyMemberDialog> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : Text(l10n.familyAddMemberAction),
-        ),
-      ],
-    );
-  }
-}
-
-/// Modal to manage existing family SMB members (reset password or delete).
-class ManageFamilyMembersDialog extends StatefulWidget {
-  const ManageFamilyMembersDialog({super.key});
-
-  /// Strongly-typed entry point for managing family SMB accounts.
-  static Future<void> show(BuildContext context) {
-    return showPoolDeckActionSheet<void>(
-      context: context,
-      desktopWidth: 520,
-      builder: (_) => const ManageFamilyMembersDialog(),
-    );
-  }
-
-  @override
-  State<ManageFamilyMembersDialog> createState() =>
-      _ManageFamilyMembersDialogState();
-}
-
-class _ManageFamilyMembersDialogState extends State<ManageFamilyMembersDialog> {
-  String? _status;
-  String? _error;
-
-  Future<void> _resetPassword(NasUserDto user) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final vm = context.read<DashboardViewModel>();
-    final showTech =
-        context.read<AppPreferencesViewModel>().isProMode;
-
-    final newPass = await showDialog<String>(
-      context: context,
-      builder: (_) => _ResetFamilyPasswordDialog(user: user),
-    );
-    if (newPass == null || !mounted) return;
-
-    final plan = vm.shareSpaceUseCase.buildUpdateFamilyPasswordPlan(user);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (_) => DryRunPreviewDialog(
-        plan: plan,
-        initiallyExpanded: showTech,
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-
-    try {
-      await vm.updateFamilyMemberPassword(userId: user.id, newPassword: newPass);
-      if (mounted) {
-        setState(() {
-          _error = null;
-          _status = isZh
-              ? '已更新 ${user.username} 的密码。'
-              : 'Updated password for ${user.username}.';
-        });
-      }
-    } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
-    }
-  }
-
-  Future<void> _deleteMember(NasUserDto user) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final vm = context.read<DashboardViewModel>();
-    final showTech =
-        context.read<AppPreferencesViewModel>().isProMode;
-    final plan = vm.shareSpaceUseCase.buildDeleteFamilyMemberPlan(user);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (_) => DryRunPreviewDialog(
-        plan: plan,
-        initiallyExpanded: showTech,
-        confirmationTextTarget: user.username,
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-
-    try {
-      await vm.deleteFamilyMember(user.id);
-      if (mounted) {
-        setState(() {
-          _error = null;
-          _status = isZh
-              ? '已删除家庭账号 ${user.username}。'
-              : 'Deleted family account ${user.username}.';
-        });
-      }
-    } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final vm = context.watch<DashboardViewModel>();
-    final members = vm.snapshot?.familyMembers ?? const <NasUserDto>[];
-    final readOnly = vm.isReadOnlySession;
-
-    return PoolDeckSheetScaffold(
-      title: isZh ? '管理家庭 SMB 账号' : 'Manage Family Accounts',
-      icon: Icons.manage_accounts_rounded,
-      body: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (_error != null) ...[
-            Text(
-              _error!,
-              style: TextStyle(color: context.semanticColors.critical),
-            ),
-            const SizedBox(height: 8),
-          ],
-          if (_status != null) ...[
-            Text(
-              _status!,
-              style: TextStyle(
-                color: context.semanticColors.healthy,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 8),
-          ],
-          if (members.isEmpty)
-            Text(
-              isZh
-                  ? '暂无家庭账号，请先添加一个家庭成员。'
-                  : 'No family accounts yet. Add a member first.',
-            )
-          else
-            for (final m in members)
-              Card(
-                margin: const EdgeInsets.only(bottom: 8),
-                child: ListTile(
-                  leading: const Icon(Icons.person_outline_rounded),
-                  title: Text(
-                    m.fullName,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: Text('${m.username} • UID ${m.uid}'),
-                  trailing: Wrap(
-                    spacing: 4,
-                    children: [
-                      IconButton(
-                        key: Key('reset_family_pw_${m.username}'),
-                        tooltip: isZh ? '修改密码' : 'Reset password',
-                        icon: const Icon(Icons.key_rounded, size: 18),
-                        onPressed: readOnly ? null : () => _resetPassword(m),
-                      ),
-                      IconButton(
-                        key: Key('delete_family_user_${m.username}'),
-                        tooltip: isZh ? '删除成员' : 'Delete member',
-                        icon: Icon(
-                          Icons.delete_outline_rounded,
-                          size: 18,
-                          color: readOnly
-                              ? null
-                              : context.semanticColors.critical,
-                        ),
-                        onPressed: readOnly ? null : () => _deleteMember(m),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(MaterialLocalizations.of(context).closeButtonLabel),
-        ),
-      ],
-    );
-  }
-}
-
-class _ResetFamilyPasswordDialog extends StatefulWidget {
-  const _ResetFamilyPasswordDialog({required this.user});
-  final NasUserDto user;
-
-  @override
-  State<_ResetFamilyPasswordDialog> createState() =>
-      _ResetFamilyPasswordDialogState();
-}
-
-class _ResetFamilyPasswordDialogState extends State<_ResetFamilyPasswordDialog> {
-  final _passCtrl = TextEditingController();
-  final _confirmCtrl = TextEditingController();
-  String? _err;
-
-  @override
-  void dispose() {
-    _passCtrl.dispose();
-    _confirmCtrl.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    return AlertDialog(
-      title: Text(
-        isZh
-            ? '修改密码：${widget.user.fullName}'
-            : 'Reset Password: ${widget.user.fullName}',
-      ),
-      content: SizedBox(
-        width: 380,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: _passCtrl,
-              obscureText: true,
-              decoration: InputDecoration(
-                labelText:
-                    isZh ? '新密码（至少 4 位）' : 'New Password (min 4 chars)',
-                border: const OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _confirmCtrl,
-              obscureText: true,
-              decoration: InputDecoration(
-                labelText: isZh ? '确认新密码' : 'Confirm New Password',
-                errorText: _err,
-                border: const OutlineInputBorder(),
-              ),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(AppLocalizations.of(context).dryRunCancel),
-        ),
-        FilledButton(
-          onPressed: () {
-            if (_passCtrl.text.length < 4) {
-              setState(() {
-                _err = isZh ? '密码至少 4 位' : 'Minimum 4 characters';
-              });
-              return;
-            }
-            if (_passCtrl.text != _confirmCtrl.text) {
-              setState(() {
-                _err = isZh ? '两次密码不一致' : 'Passwords do not match';
-              });
-              return;
-            }
-            Navigator.of(context).pop(_passCtrl.text);
-          },
-          child: Text(isZh ? '下一步预览' : 'Preview'),
         ),
       ],
     );

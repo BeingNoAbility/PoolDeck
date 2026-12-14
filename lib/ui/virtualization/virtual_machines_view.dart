@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/virtualization_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
@@ -88,68 +89,28 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
       return;
     }
 
-    await showDialog<void>(
-      context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: Row(
-          children: [
-            const Icon(Icons.desktop_windows_rounded, size: 22),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                isZh
-                    ? 'noVNC 网页控制台 · ${vm.name}'
-                    : 'noVNC Web Console · ${vm.name}',
-              ),
-            ),
-          ],
+    // L1 Direct launch: open noVNC/SPICE console directly without a blocking
+    // relay modal; provide quick Copy URL fallback in a floating SnackBar.
+    final uri = Uri.tryParse(url);
+    final launched = uri != null &&
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          launched
+              ? (isZh
+                  ? '已拉起「${vm.name}」的 noVNC 网页控制台'
+                  : 'Opened noVNC console for "${vm.name}"')
+              : (isZh
+                  ? '无法自动打开浏览器，可复制地址手动访问：$url'
+                  : 'Could not open browser automatically: $url'),
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              isZh
-                  ? '已从 TrueNAS 实时获取该虚拟机的 noVNC/SPICE 控制台地址：'
-                  : 'Resolved live noVNC/SPICE web console URL from TrueNAS:',
-            ),
-            const SizedBox(height: 10),
-            SelectableText(
-              url,
-              key: const Key('vm_console_resolved_url'),
-              style: Theme.of(dialogCtx).textTheme.bodySmall?.copyWith(
-                    fontFamily: 'monospace',
-                  ),
-            ),
-          ],
+        behavior: SnackBarBehavior.floating,
+        action: SnackBarAction(
+          label: isZh ? '复制地址' : 'Copy URL',
+          onPressed: () => Clipboard.setData(ClipboardData(text: url)),
         ),
-        actions: [
-          TextButton.icon(
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: url));
-              Navigator.of(dialogCtx).pop();
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(isZh ? '已复制控制台地址' : 'Console URL copied'),
-                  behavior: SnackBarBehavior.floating,
-                ),
-              );
-            },
-            icon: const Icon(Icons.copy_rounded, size: 16),
-            label: Text(isZh ? '复制地址' : 'Copy URL'),
-          ),
-          FilledButton.icon(
-            onPressed: () async {
-              Navigator.of(dialogCtx).pop();
-              final uri = Uri.tryParse(url);
-              if (uri != null) {
-                await launchUrl(uri, mode: LaunchMode.externalApplication);
-              }
-            },
-            icon: const Icon(Icons.open_in_new_rounded, size: 16),
-            label: Text(isZh ? '在浏览器打开' : 'Open in Browser'),
-          ),
-        ],
       ),
     );
   }
@@ -206,82 +167,77 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
     final virtVm = context.read<VirtualizationViewModel>();
     var deleteZvols = false;
 
-    final proceed = await showDialog<bool>(
+    // Single combined L3 red Dry-Run confirmation (eliminates double popups).
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(isZh ? '删除虚拟机「${vm.name}」' : 'Delete VM "${vm.name}"'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                isZh
-                    ? '安全默认：仅删除虚拟机配置定义，保留底层 ZVOL 虚拟磁盘以防数据丢失。'
-                    : 'Safe default: removes VM definition only and keeps underlying ZVOL disks intact.',
-              ),
-              const SizedBox(height: 12),
-              Material(
-                type: MaterialType.transparency,
-                child: CheckboxListTile(
-                  key: const Key('vm_delete_zvols_checkbox'),
-                  contentPadding: EdgeInsets.zero,
-                  value: deleteZvols,
-                  onChanged: (v) => setDialogState(() => deleteZvols = v ?? false),
-                  title: Text(
-                    isZh
-                        ? '同时永久销毁关联 ZVOL 虚拟磁盘（不可恢复）'
-                        : 'Also permanently destroy attached ZVOL disks',
-                    style: TextStyle(
-                      color: Theme.of(ctx).colorScheme.error,
-                      fontWeight: FontWeight.w600,
-                    ),
+        builder: (ctx, setDialogState) {
+          final plan = virtVm.planDeleteVm(
+            vm: vm,
+            deleteZvols: deleteZvols,
+            isZh: isZh,
+          );
+          return DryRunPreviewDialog(
+            plan: plan,
+            initiallyExpanded: false,
+            confirmationTextTarget: vm.name,
+            extraOptions: Material(
+              type: MaterialType.transparency,
+              child: CheckboxListTile(
+                key: const Key('vm_delete_zvols_checkbox'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: deleteZvols,
+                onChanged: (v) =>
+                    setDialogState(() => deleteZvols = v ?? false),
+                title: Text(
+                  isZh
+                      ? '同时永久销毁关联 ZVOL 虚拟磁盘（默认保留磁盘以防误删）'
+                      : 'Also permanently destroy attached ZVOL disks (kept safe by default)',
+                  style: TextStyle(
+                    color: deleteZvols
+                        ? Theme.of(ctx).colorScheme.error
+                        : Theme.of(ctx).colorScheme.onSurface,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
                   ),
                 ),
               ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(false),
-              child: Text(isZh ? '取消' : 'Cancel'),
             ),
-            FilledButton(
-              key: const Key('vm_delete_next_btn'),
-              style: FilledButton.styleFrom(
-                backgroundColor: Theme.of(ctx).colorScheme.error,
-              ),
-              onPressed: () => Navigator.of(dialogCtx).pop(true),
-              child: Text(isZh ? '继续预览' : 'Continue'),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
-    if (proceed != true || !mounted) return;
+    if (confirmed != true || !mounted) return;
 
-    final plan = virtVm.planDeleteVm(
-      vm: vm,
-      deleteZvols: deleteZvols,
-      isZh: isZh,
-    );
-    await confirmAndRunOpsAction(
-      context,
-      plan: plan,
-      confirmationTextTarget: deleteZvols ? vm.name : null,
-      action: () async {
-        final ok = await virtVm.deleteVm(
-          vmId: vm.id,
-          deleteZvols: deleteZvols,
-        );
-        if (!ok) {
-          throw Exception(virtVm.lastActionError ?? 'Delete failed');
-        }
-      },
-      successMessage: isZh
-          ? '已删除虚拟机「${vm.name}」'
-          : 'Deleted VM "${vm.name}"',
-    );
+    try {
+      final ok = await virtVm.deleteVm(
+        vmId: vm.id,
+        deleteZvols: deleteZvols,
+      );
+      if (!ok) {
+        throw Exception(virtVm.lastActionError ?? 'Delete failed');
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isZh ? '已删除虚拟机「${vm.name}」' : 'Deleted VM "${vm.name}"',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(isZh ? '操作未完成：$e' : 'Operation failed: $e'),
+          backgroundColor: Theme.of(context).colorScheme.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   @override

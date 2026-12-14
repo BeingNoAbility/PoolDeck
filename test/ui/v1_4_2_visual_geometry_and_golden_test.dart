@@ -14,6 +14,7 @@ import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/router/app_router.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
 
 import '../fakes/strict_demo_server.dart';
@@ -376,6 +377,7 @@ void main() {
         prefsVm.setRefreshPreset(DashboardRefreshPreset.manual);
         final connVm = ctx.read<ConnectionViewModel>();
 
+        final dashVm = ctx.read<DashboardViewModel>();
         await tester.runAsync(() async {
           await connVm.connectServer(
             profile: NasServerProfile(
@@ -388,7 +390,18 @@ void main() {
             apiKey: '1-demo-pooldeck-key',
           );
         });
-        await _pumpSettleSafe(tester, ticks: 12);
+        for (var i = 0; i < 60; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+          await tester.pump(const Duration(milliseconds: 25));
+          if (dashVm.snapshot != null && !dashVm.isLoading) break;
+        }
+        expect(dashVm.snapshot, isNotNull);
+        // Complete the 300ms GoRouter onboarding->overview transition so
+        // ZoomPageTransitionsBuilder drops its frame-0 raster snapshot.
+        await tester.pump(const Duration(milliseconds: 500));
+        await _pumpSettleSafe(tester, ticks: 8);
 
         final router = GoRouter.of(tester.element(find.byType(Scaffold).first));
         for (final route in routes) {
@@ -422,10 +435,11 @@ void main() {
       '/storage',
       '/spaces',
       '/apps',
+      '/virtualization',
       '/system?tab=services',
       '/settings',
     ];
-    const mobileRoutes = ['/overview', '/spaces', '/apps', '/device'];
+    const mobileRoutes = ['/overview', '/storage', '/spaces', '/apps', '/device'];
 
     testWidgets('Desktop 1280x720 Light routes pass geometry audit with 0 overlaps & 0 clipped labels', (tester) async {
       await runGeometryAudit(
@@ -530,6 +544,7 @@ void main() {
       prefsVm.setRefreshPreset(DashboardRefreshPreset.manual);
       final connVm = ctx.read<ConnectionViewModel>();
 
+      final dashVm = ctx.read<DashboardViewModel>();
       await tester.runAsync(() async {
         await connVm.connectServer(
           profile: NasServerProfile(
@@ -542,11 +557,25 @@ void main() {
           apiKey: '1-demo-pooldeck-key',
         );
       });
-      await _pumpSettleSafe(tester, ticks: 12);
+      for (var i = 0; i < 60; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 25)),
+        );
+        await tester.pump(const Duration(milliseconds: 25));
+        if (dashVm.snapshot != null && !dashVm.isLoading) break;
+      }
+      expect(dashVm.snapshot, isNotNull);
+      // Complete the 300ms GoRouter onboarding->overview transition so
+      // ZoomPageTransitionsBuilder drops its frame-0 raster snapshot.
+      await tester.pump(const Duration(milliseconds: 500));
+      await _pumpSettleSafe(tester, ticks: 10);
 
       if (route != '/overview') {
         GoRouter.of(tester.element(find.byType(Scaffold).first)).go(route);
+        await tester.pump(const Duration(milliseconds: 500));
         await _pumpSettleSafe(tester, ticks: 10);
+      } else {
+        expect(find.byKey(const Key('pool_summary_tile_tank')), findsOneWidget);
       }
 
       expect(strict.validator.violations, isEmpty);

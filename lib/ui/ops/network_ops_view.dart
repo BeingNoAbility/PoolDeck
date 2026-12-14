@@ -1,11 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/network_and_automation_dtos.dart';
+import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
 import 'package:provider/provider.dart';
 
@@ -203,6 +206,8 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final vm = context.watch<NetworkAndAutomationViewModel>();
+    final isPro =
+        Provider.of<AppPreferencesViewModel?>(context)?.isProMode ?? false;
     final compat = Provider.of<ApiCompatibilityViewModel?>(context);
     final ifaceLocked = compat?.isAnyMethodLocked(
           const ['interface.create', 'interface.update'],
@@ -224,10 +229,13 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
     final wsNic = vm.pendingState.websocketInterface;
     final wsIp = vm.pendingState.websocketLocalIp;
 
-    return ListView(
+    return SingleChildScrollView(
       key: const Key('network_ops_view'),
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-      children: [
+      child: PoolDeckFormConstrainedBody(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
         if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
         const ApiCompatLockBanner(domain: 'network', nativeWebUiPath: '/network'),
         if (vm.networkError != null)
@@ -456,29 +464,31 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
                           },
                     icon: const Icon(Icons.refresh_rounded, size: 18),
                   ),
-                  FilledButton.tonalIcon(
-                    key: const Key('network_bridge_wizard_btn'),
-                    onPressed: (vm.isReadOnlySession || ifaceLocked)
-                        ? null
-                        : () => _VmBridgeWizardSheet.show(context),
-                    icon: Icon(
-                      ifaceLocked
-                          ? Icons.lock_outline_rounded
-                          : Icons.device_hub_rounded,
-                      size: 18,
+                  if (isPro) ...[
+                    FilledButton.tonalIcon(
+                      key: const Key('network_bridge_wizard_btn'),
+                      onPressed: (vm.isReadOnlySession || ifaceLocked)
+                          ? null
+                          : () => _VmBridgeWizardSheet.show(context),
+                      icon: Icon(
+                        ifaceLocked
+                            ? Icons.lock_outline_rounded
+                            : Icons.device_hub_rounded,
+                        size: 18,
+                      ),
+                      label: Text(
+                        isZh ? '虚拟机网桥 br0 向导' : 'VM Bridge br0 Wizard',
+                      ),
                     ),
-                    label: Text(
-                      isZh ? '虚拟机网桥 br0 向导' : 'VM Bridge br0 Wizard',
+                    OutlinedButton.icon(
+                      key: const Key('network_create_interface_btn'),
+                      onPressed: (vm.isReadOnlySession || ifaceLocked)
+                          ? null
+                          : () => _NetworkInterfaceEditorSheet.show(context),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: Text(isZh ? '新建接口' : 'New Interface'),
                     ),
-                  ),
-                  OutlinedButton.icon(
-                    key: const Key('network_create_interface_btn'),
-                    onPressed: (vm.isReadOnlySession || ifaceLocked)
-                        ? null
-                        : () => _NetworkInterfaceEditorSheet.show(context),
-                    icon: const Icon(Icons.add_rounded, size: 18),
-                    label: Text(isZh ? '新建接口' : 'New Interface'),
-                  ),
+                  ],
                 ],
               ),
             ],
@@ -488,10 +498,16 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
         // 2. Network Interfaces Card
         PoolDeckCollapsibleCard(
           headerKey: const Key('network_interfaces_card'),
-          title: isZh ? '网络接口与网桥 (Interfaces)' : 'Network Interfaces & Bridges',
-          summaryText: isZh
-              ? '共 ${vm.interfaces.length} 个接口 · 支持静态 IP / DHCP / 网桥 / 60 秒防失联提交'
-              : '${vm.interfaces.length} interface(s) · Static IP / DHCP / Bridge with 60s rollback protection',
+          title: isPro
+              ? (isZh ? '网络接口与网桥 (Interfaces)' : 'Network Interfaces & Bridges')
+              : (isZh ? '网卡与静态 IP 设置' : 'Network Interface & Static IP'),
+          summaryText: isPro
+              ? (isZh
+                  ? '共 ${vm.interfaces.length} 个接口 · 支持静态 IP / DHCP / 网桥 / 60 秒防失联提交'
+                  : '${vm.interfaces.length} interface(s) · Static IP / DHCP / Bridge with 60s rollback protection')
+              : (isZh
+                  ? '修改固定局域网 IP，支持 60 秒断连自动回滚保护'
+                  : 'Configure static LAN IP with 60s auto-rollback protection'),
           leadingIcon: Icons.lan_rounded,
           accentColor: theme.colorScheme.primary,
           initiallyExpanded: true,
@@ -517,13 +533,32 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
 
               return PoolDeckCollapsibleRow(
                 rowKey: Key('network_iface_row_${iface.id}'),
-                title: '${iface.name} (${iface.type})',
+                title: isPro ? '${iface.name} (${iface.type})' : iface.name,
                 summaryHint: ipSummary,
                 statusLabel: statusLabel,
                 icon: iface.isBridge
                     ? Icons.device_hub_rounded
                     : Icons.settings_ethernet_rounded,
                 accentColor: accent,
+                inlineTrailingActions: [
+                  IconButton(
+                    key: Key('network_inline_edit_${iface.id}'),
+                    tooltip: isZh ? '编辑 IP / 参数' : 'Edit Interface',
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 28,
+                      height: 28,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: vm.isReadOnlySession
+                        ? null
+                        : () => _NetworkInterfaceEditorSheet.show(
+                              context,
+                              existing: iface,
+                            ),
+                    icon: const Icon(Icons.edit_outlined, size: 16),
+                  ),
+                ],
                 expandedBody: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -748,30 +783,36 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        controller: _dns3Ctrl,
-                        enabled: !vm.isReadOnlySession,
-                        decoration: InputDecoration(
-                          labelText: isZh ? '第三 DNS (可选)' : 'Nameserver 3 (optional)',
+                if (isPro) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: _dns3Ctrl,
+                          enabled: !vm.isReadOnlySession,
+                          decoration: InputDecoration(
+                            labelText: isZh
+                                ? '第三 DNS (可选)'
+                                : 'Nameserver 3 (optional)',
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _proxyCtrl,
-                        enabled: !vm.isReadOnlySession,
-                        decoration: InputDecoration(
-                          labelText: isZh ? 'HTTP 代理（可选）' : 'HTTP Proxy (optional)',
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextFormField(
+                          controller: _proxyCtrl,
+                          enabled: !vm.isReadOnlySession,
+                          decoration: InputDecoration(
+                            labelText: isZh
+                                ? 'HTTP 代理（可选）'
+                                : 'HTTP Proxy (optional)',
+                          ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
+                ],
                 const SizedBox(height: 14),
                 Align(
                   alignment: Alignment.centerRight,
@@ -790,7 +831,8 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
         ),
         const SizedBox(height: 12),
 
-        // 4. Static Routes Card
+        // 4. Static Routes Card (Pro Mode or Smart Presence if configured)
+        if (isPro || vm.staticRoutes.isNotEmpty)
         PoolDeckCollapsibleCard(
           headerKey: const Key('network_routes_card'),
           title: isZh ? '静态路由 (Static Routes)' : 'Static Routes',
@@ -888,6 +930,8 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
           ),
         ),
       ],
+      ),
+      ),
     );
   }
 }
@@ -949,6 +993,8 @@ class _VmBridgeWizardSheetState extends State<_VmBridgeWizardSheet> {
     }
   }
 
+  bool _autoCommitTest = true;
+
   @override
   void dispose() {
     _bridgeNameCtrl.dispose();
@@ -969,15 +1015,32 @@ class _VmBridgeWizardSheetState extends State<_VmBridgeWizardSheet> {
       netmask: int.tryParse(_prefixCtrl.text.trim()) ?? 24,
     );
 
-    final plan = vm.planCreateVmBridgeWizard(
+    final stagePlan = vm.planCreateVmBridgeWizard(
       physicalNic: nic,
       bridgeName: bridgeName,
       bridgeAlias: alias,
       isZh: isZh,
     );
+    final commitPlan = _autoCommitTest
+        ? vm.planCommitNetworkChanges(checkinTimeoutSeconds: 60, isZh: isZh)
+        : null;
+    final combinedPlan = commitPlan == null
+        ? stagePlan
+        : ExecutionPlan(
+            title: isZh
+                ? '创建网桥 $bridgeName 并进入 60 秒安全测试'
+                : 'Stage Bridge $bridgeName & Enter 60s Test Window',
+            summary: isZh
+                ? '单次确认将自动清空 ${nic.name} IP、创建网桥 $bridgeName 并立即进入 60 秒防失联自动回滚测试窗口。'
+                : 'Stages bridge $bridgeName on ${nic.name} and starts the 60s auto-rollback test window in a single confirmation.',
+            steps: [...stagePlan.steps, ...commitPlan.steps],
+            warnings: [...stagePlan.warnings, ...commitPlan.warnings],
+          );
+
     final ok = await confirmAndRunOpsAction(
       context,
-      plan: plan,
+      plan: combinedPlan,
+      riskTier: OperationRiskTier.medium,
       action: () async {
         final staged = await vm.executeCreateVmBridgeWizard(
           physicalNic: nic,
@@ -987,10 +1050,22 @@ class _VmBridgeWizardSheetState extends State<_VmBridgeWizardSheet> {
         if (!staged) {
           throw Exception(vm.lastActionError ?? 'Bridge staging failed');
         }
+        if (_autoCommitTest) {
+          final committed = await vm.commitNetworkChanges(
+            checkinTimeoutSeconds: 60,
+          );
+          if (!committed) {
+            throw Exception(vm.lastActionError ?? 'Commit failed');
+          }
+        }
       },
-      successMessage: isZh
-          ? '网桥 $bridgeName 已暂存！请点击顶部「测试应用更改 (60 秒自动回滚)」完成切换'
-          : 'Bridge $bridgeName staged! Click "Test Changes (60s)" at the top to apply',
+      successMessage: _autoCommitTest
+          ? (isZh
+              ? '网桥 $bridgeName 已进入 60 秒安全测试窗口：请确认连接正常后点击「保持更改」固化'
+              : 'Bridge $bridgeName entered 60s test window: click "Keep Changes" once verified')
+          : (isZh
+              ? '网桥 $bridgeName 已暂存！请点击顶部「测试应用更改 (60 秒自动回滚)」完成切换'
+              : 'Bridge $bridgeName staged! Click "Test Changes (60s)" at the top to apply'),
     );
     if (ok && mounted) Navigator.of(context).pop();
   }
@@ -1094,19 +1169,28 @@ class _VmBridgeWizardSheetState extends State<_VmBridgeWizardSheet> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 14),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.secondaryContainer
-                          .withValues(alpha: 0.45),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      isZh
-                          ? '操作流程：向导先将「清空物理口 IP + 创建网桥」写入暂存队列（不会立即断网）。关闭向导后点击顶部「测试应用更改 (60 秒自动回滚)」即可安全验证切换。'
-                          : 'Safety flow: this wizard stages both steps without dropping your connection. Then click "Test Changes (60s auto-rollback)" to verify safely.',
-                      style: theme.textTheme.bodySmall,
+                  const SizedBox(height: 10),
+                  Material(
+                    type: MaterialType.transparency,
+                    child: SwitchListTile(
+                      key: const Key('bridge_wizard_auto_commit_switch'),
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        isZh
+                            ? '暂存后直接进入 60 秒防失联测试（单次确认）'
+                            : 'Enter 60s anti-lockout test window immediately (single confirmation)',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: Text(
+                        isZh
+                            ? '若 60 秒内未点击「保持更改」，TrueNAS 将自动回滚原网络配置，绝不失联。'
+                            : 'TrueNAS automatically rolls back if you do not click "Keep Changes" within 60 seconds.',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                      value: _autoCommitTest,
+                      onChanged: (v) => setState(() => _autoCommitTest = v),
                     ),
                   ),
                 ],
@@ -1123,7 +1207,11 @@ class _VmBridgeWizardSheetState extends State<_VmBridgeWizardSheet> {
               ? null
               : _submit,
           icon: const Icon(Icons.playlist_add_check_rounded, size: 18),
-          label: Text(isZh ? '预览并暂存网桥方案' : 'Preview & Stage Bridge'),
+          label: Text(
+            _autoCommitTest
+                ? (isZh ? '预览并开始 60 秒测试' : 'Review & Start 60s Test')
+                : (isZh ? '预览并暂存网桥方案' : 'Preview & Stage Bridge'),
+          ),
         ),
       ],
     );

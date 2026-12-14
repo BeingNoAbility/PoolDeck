@@ -50,7 +50,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('PoolDeck'), findsWidgets);
-    final demoBtn = find.byKey(const Key('desktop_demo_connect_btn'));
+    final demoBtn = find.byKey(const Key('welcome_branch_try_demo'));
     expect(demoBtn, findsOneWidget);
 
     await tester.tap(demoBtn);
@@ -70,13 +70,13 @@ void main() {
     expect(find.text('pro-vault'), findsOneWidget);
     expect(find.text('Read-Only Protected'), findsWidgets);
 
-    // Toggle Workspace Mode ("Simple" -> "Pro")
+    // Toggle Workspace Mode ("Simple" -> "Pro") and verify Pro nav expansion
     await tester.tap(find.byKey(const Key('workspace_mode_pro')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('ZFS Storage Pool'), findsWidgets);
+    expect(find.byKey(const Key('desktop_nav_item_virtualization')), findsOneWidget);
 
-    // Navigate via Sidebar to Spaces Master-Detail Inspector
-    await tester.tap(find.text('Spaces'));
+    // Navigate via Sidebar to Shares Master-Detail Inspector
+    await tester.tap(find.byKey(const Key('desktop_nav_item_2')));
     await tester.pumpAndSettle();
 
     expect(find.text('FamilyPhotos'), findsWidgets);

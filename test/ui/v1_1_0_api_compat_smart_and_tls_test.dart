@@ -542,8 +542,8 @@ void main() {
           initialLocale: const Locale('zh'),
         ),
       );
-      await _pumpUntilFound(tester, find.byKey(const Key('desktop_demo_connect_btn')));
-      await tester.tap(find.byKey(const Key('desktop_demo_connect_btn')));
+      await _pumpUntilFound(tester, find.byKey(const Key('welcome_branch_try_demo')));
+      await tester.tap(find.byKey(const Key('welcome_branch_try_demo')));
       await _pumpUntilFound(tester, find.byKey(const Key('desktop_sidebar')));
       await _pumpUntilFound(tester, find.text('tank'));
       await _pumpBrief(tester, ticks: 6);
@@ -573,24 +573,26 @@ void main() {
       await _confirmDryRunDialog(tester);
       await _pumpUntilFound(tester, find.textContaining('运输 CONVEYANCE'));
 
-      // 2. System Management (index 4) -> Security & 2FA -> TLS Certificates & ACME
+      // 2. System (index 4) -> Security & 2FA -> TLS Certificates & ACME
       await tester.tap(find.byKey(const Key('desktop_nav_item_4')));
       await _pumpUntilFound(tester, find.byKey(const Key('system_ops_tab_selector')));
-      await tester.tap(find.text('安全与 2FA'));
+      await tester.tap(find.byKey(const Key('system_nav_security')));
       await _pumpUntilFound(tester, find.byKey(const Key('tls_certs_card_header')));
       await _pumpUntilFound(tester, find.text('truenas_default'));
       expect(find.text('truenas_default'), findsOneWidget);
       expect(find.text('Cloudflare-HomeDNS'), findsOneWidget);
 
-      // 3. Preferences (index 5) -> Connection Diagnostics -> Live API Compatibility Matrix
-      await tester.tap(find.byKey(const Key('desktop_nav_item_5')));
+      // 3. System -> General & Diagnostics -> Live API Compatibility Matrix (no longer leaks in Client Preferences!)
+      await tester.tap(find.byKey(const Key('system_nav_general')));
+      await _pumpUntilFound(tester, find.byKey(const Key('general_settings_card')));
+      await tester.drag(find.byType(ListView).last, const Offset(0, -450));
       await _pumpUntilFound(tester, find.byKey(const Key('api_compat_matrix_card_header')));
       await tester.ensureVisible(find.byKey(const Key('api_compat_matrix_card_header')));
       await _pumpBrief(tester, ticks: 4);
       await tester.tap(find.byKey(const Key('api_compat_matrix_card_header')));
       await _pumpUntilFound(tester, find.byKey(const Key('api_compat_rescan_btn')));
 
-      // 4. Simulate TrueNAS 28.0 breaking schema on vm.create -> Verify UI Auto-Lock!
+      // 4. Simulate TrueNAS 28.0 breaking schema on vm.create -> Verify UI Auto-Lock on /virtualization!
       final compatVm = tester
           .element(find.byKey(const Key('api_compat_matrix_card_header')))
           .read<ApiCompatibilityViewModel>();
@@ -613,9 +615,7 @@ void main() {
       );
       await _pumpBrief(tester, ticks: 4);
 
-      await tester.tap(find.byKey(const Key('desktop_nav_item_3')));
-      await _pumpUntilFound(tester, find.byKey(const Key('app_center_tab_vms')));
-      await tester.tap(find.byKey(const Key('app_center_tab_vms')));
+      await tester.tap(find.byKey(const Key('desktop_nav_item_virtualization')));
       await _pumpUntilFound(tester, find.byKey(const Key('api_compat_lock_banner')));
       final createBtn = tester.widget<ButtonStyleButton>(
         find.byKey(const Key('vm_create_btn')),
@@ -653,49 +653,43 @@ void main() {
           initialLocale: const Locale('en'),
         ),
       );
-      await _pumpUntilFound(tester, find.byKey(const Key('mobile_demo_connect_btn')));
-      await tester.tap(find.byKey(const Key('mobile_demo_connect_btn')));
+      await _pumpUntilFound(tester, find.byKey(const Key('welcome_branch_try_demo')));
+      await tester.tap(find.byKey(const Key('welcome_branch_try_demo')));
       await _pumpUntilFound(tester, find.byType(NavigationBar));
       await _pumpBrief(tester, ticks: 12);
 
-      // Overview -> compact Storage Auto-Care chip opens Care Pack + S.M.A.R.T. Self-Tests sheet
+      // Switch to Pro Mode, then verify Mobile Storage mounts standalone SmartSelfTestsCard!
+      await tester.tap(find.byKey(const Key('mobile_workspace_mode_toggle')));
+      await _pumpBrief(tester, ticks: 6);
+      await tester.tap(find.text('Storage'));
+      await _pumpUntilFound(tester, find.byKey(const Key('pool_capacity_bays_card_tank')));
       for (var i = 0; i < 6; i++) {
-        if (find.byKey(const Key('storage_auto_care_chip')).evaluate().isNotEmpty) {
+        if (find.byKey(const Key('smart_self_tests_card_header')).evaluate().isNotEmpty) {
           break;
         }
-        await tester.drag(find.byType(ListView).first, const Offset(0, -300));
-        await _pumpBrief(tester, ticks: 2);
+        await tester.drag(find.byType(ListView).first, const Offset(0, -320));
+        await _pumpBrief(tester, ticks: 3);
       }
-      expect(find.byKey(const Key('storage_auto_care_chip')), findsOneWidget);
-      await tester.ensureVisible(find.byKey(const Key('storage_auto_care_chip')));
-      await _pumpBrief(tester, ticks: 4);
-      await tester.tap(find.byKey(const Key('storage_auto_care_chip')));
-      await _pumpUntilFound(tester, find.byKey(const Key('smart_self_tests_card_header')));
-      await _pumpBrief(tester, ticks: 14);
-      await tester.tap(find.byKey(const Key('sheet_close_btn')).last);
-      await _pumpBrief(tester, ticks: 14);
+      expect(find.byKey(const Key('smart_self_tests_card_header')), findsOneWidget);
 
-      // Manage -> Security (TLS/ACME) & Pro Mode API Compat Diagnostics
-      await tester.tap(find.byIcon(Icons.memory_outlined));
+      // System -> Security (TLS/ACME) & Pro Mode API Compat Diagnostics
+      await tester.tap(find.text('System'));
       await _pumpUntilFound(tester, find.byKey(const Key('mobile_ops_security_btn')));
       await tester.tap(find.byKey(const Key('mobile_ops_security_btn')));
       await _pumpUntilFound(tester, find.byKey(const Key('tls_certs_card_header')));
       await tester.tap(find.byKey(const Key('mobile_ops_security_back_btn')));
       await _pumpBrief(tester, ticks: 18);
 
-      await tester.ensureVisible(find.byKey(const Key('mobile_workspace_mode_toggle')));
-      await tester.tap(find.byKey(const Key('mobile_workspace_mode_toggle')));
-      await _pumpBrief(tester, ticks: 6);
+      await tester.ensureVisible(find.byKey(const Key('mobile_ops_general_btn')));
+      await tester.tap(find.byKey(const Key('mobile_ops_general_btn')));
+      await _pumpUntilFound(tester, find.byKey(const Key('general_settings_card')));
       for (var i = 0; i < 6; i++) {
         if (find.byKey(const Key('api_compat_matrix_card_header')).evaluate().isNotEmpty) {
           break;
         }
-        await tester.drag(find.byType(ListView).first, const Offset(0, -300));
-        await _pumpBrief(tester, ticks: 2);
+        await tester.drag(find.byType(ListView).first, const Offset(0, -320));
+        await _pumpBrief(tester, ticks: 3);
       }
-      await tester.ensureVisible(
-        find.byKey(const Key('api_compat_matrix_card_header')),
-      );
       expect(find.byKey(const Key('api_compat_matrix_card_header')), findsOneWidget);
     } finally {
       FlutterError.onError = prevOnError;

@@ -333,7 +333,7 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: colors.protectedContainer.withValues(alpha: 0.5),
+                  color: colors.guardrailContainer.withValues(alpha: 0.6),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
@@ -341,7 +341,7 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
                       ? '当前处于只读巡检模式：你可以自由查阅或复制当前 Compose YAML，解锁完整管理后即可在线保存更新。'
                       : 'Read-Only Inspection Mode: you can inspect or copy the live Compose YAML; unlock Full Management to apply changes.',
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.protected,
+                    color: colors.guardrail,
                     fontWeight: FontWeight.w600,
                   ),
                 ),

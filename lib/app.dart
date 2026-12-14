@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/repositories/data_protection_repository.dart';
 import 'package:pooldeck/data/repositories/nas_repository.dart';
 import 'package:pooldeck/data/repositories/network_and_automation_repository.dart';
@@ -84,6 +85,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   bool _wasConnected = false;
   bool _wasActiveSession = false;
   bool _wasReadOnly = false;
+  bool _wasServerReadOnly = false;
   String? _lastConnectedServerId;
   bool _prefsReady = false;
   bool _biometricLocked = false;
@@ -205,6 +207,9 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     final nowConnected = _connectionVm.isConnected;
     final nowActiveSession = _connectionVm.hasActiveSession;
     final nowReadOnly = _connectionVm.isReadOnlySession;
+    final nowServerReadOnly =
+        _connectionVm.accessMode == SessionAccessMode.serverReadOnly ||
+        _connectionVm.isServerDowngradedReadOnly;
     final nowServerId = _connectionVm.activeProfile?.id;
     final switchedServer = nowConnected &&
         nowServerId != null &&
@@ -233,17 +238,31 @@ class _PoolDeckAppState extends State<PoolDeckApp>
       _clearAllDomainViewModels();
       _lastConnectedServerId = null;
     } else if (nowConnected && nowReadOnly != _wasReadOnly) {
-      _dashboardVm.notifySessionChanged();
-      _opsVm.clear();
-      _protectionVm.clear();
-      _sharingAndPoolVm.clear();
-      _virtualizationVm.clear();
-      _networkAndAutomationVm.clear();
-      _apiCompatVm.inspectConnectedServer(force: true);
+      if (nowServerReadOnly != _wasServerReadOnly) {
+        // True server-side privilege change: clear & re-inspect RBAC methods.
+        _dashboardVm.notifySessionChanged();
+        _opsVm.clear();
+        _protectionVm.clear();
+        _sharingAndPoolVm.clear();
+        _virtualizationVm.clear();
+        _networkAndAutomationVm.clear();
+        _apiCompatVm.inspectConnectedServer(force: true);
+      } else {
+        // Local client-side Read-Only lock toggle on the SAME connected server:
+        // preserve all 5 domain caches (zero flicker/reload) and only notify UI
+        // widgets to lock/unlock write controls in place.
+        _dashboardVm.notifySessionChanged();
+        _opsVm.notifySessionChanged();
+        _protectionVm.notifySessionChanged();
+        _sharingAndPoolVm.notifySessionChanged();
+        _virtualizationVm.notifySessionChanged();
+        _networkAndAutomationVm.notifySessionChanged();
+      }
     }
     _wasConnected = nowConnected;
     _wasActiveSession = nowActiveSession;
     _wasReadOnly = nowReadOnly;
+    _wasServerReadOnly = nowServerReadOnly;
     if (nowConnected && nowServerId != null) {
       _lastConnectedServerId = nowServerId;
     }
@@ -428,8 +447,8 @@ class _PoolDeckAppState extends State<PoolDeckApp>
           return MaterialApp.router(
             title: 'PoolDeck',
             debugShowCheckedModeBanner: false,
-            theme: PoolDeckTheme.light(),
-            darkTheme: PoolDeckTheme.dark(),
+            theme: PoolDeckTheme.light(compactPro: prefs.isProMode),
+            darkTheme: PoolDeckTheme.dark(compactPro: prefs.isProMode),
             themeMode: prefs.themeMode,
             locale: prefs.locale,
             localizationsDelegates: const [

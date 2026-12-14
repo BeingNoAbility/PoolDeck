@@ -21,7 +21,6 @@ import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/space_file_browser_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
-import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
 import 'package:pooldeck/ui/ops/dataset_edit_and_unlock_sheet.dart';
 import 'package:pooldeck/ui/ops/recommended_care_pack_sheet.dart';
 import 'package:pooldeck/ui/ops/service_config_sheets.dart';
@@ -37,12 +36,18 @@ import 'package:pooldeck/ui/sharing/smb_share_edit_sheet.dart';
 import 'package:pooldeck/ui/sharing/webshare_card.dart';
 import 'package:pooldeck/ui/storage/pool_lifecycle_sheets.dart';
 import 'package:pooldeck/ui/storage/smart_self_tests_card.dart';
+import 'package:pooldeck/ui/storage/storage_datasets_and_zvols_view.dart';
 import 'package:provider/provider.dart';
 
 class DesktopStoragePage extends StatefulWidget {
-  const DesktopStoragePage({super.key, this.initialTab});
+  const DesktopStoragePage({
+    super.key,
+    this.initialTab,
+    this.focusPool,
+  });
 
   final String? initialTab;
+  final String? focusPool;
 
   @override
   State<DesktopStoragePage> createState() => _DesktopStoragePageState();
@@ -51,8 +56,11 @@ class DesktopStoragePage extends StatefulWidget {
 class _DesktopStoragePageState extends State<DesktopStoragePage> {
   late String _activeTab;
 
-  String _normalizeTab(String? raw) =>
-      raw == 'protection' ? 'protection' : 'pools';
+  String _normalizeTab(String? raw) => switch (raw?.trim().toLowerCase()) {
+        'datasets' || 'tree' || 'zvols' => 'datasets',
+        'protection' || 'backup' => 'protection',
+        _ => 'pools',
+      };
 
   @override
   void initState() {
@@ -97,6 +105,10 @@ class _DesktopStoragePageState extends State<DesktopStoragePage> {
           )
         : null;
 
+    final exportedZpoolDisks =
+        snapshot.unusedDisks.where((d) => d.hasExportedZpool).toList();
+    final showDatasetsTab = isPro || _activeTab == 'datasets';
+
     return Column(
       children: [
         Padding(
@@ -118,9 +130,17 @@ class _DesktopStoragePageState extends State<DesktopStoragePage> {
                       label: Text(
                         isPro
                             ? l10n.storageTabPools
-                            : (isZh ? '硬盘与空间' : 'Drives & Pools'),
+                            : (isZh ? '存储池与盘位' : 'Pools & Bays'),
                       ),
                     ),
+                    if (showDatasetsTab)
+                      ButtonSegment(
+                        value: 'datasets',
+                        icon: const Icon(Icons.account_tree_outlined, size: 16),
+                        label: Text(
+                          isZh ? '数据集与 ZVOL' : 'Datasets & ZVOLs',
+                        ),
+                      ),
                     ButtonSegment(
                       value: 'protection',
                       icon: const Icon(Icons.verified_user_outlined, size: 16),
@@ -140,7 +160,7 @@ class _DesktopStoragePageState extends State<DesktopStoragePage> {
                     spacing: 10,
                     runSpacing: 8,
                     children: [
-                      if (hasSharingPoolVm && isPro)
+                      if (hasSharingPoolVm)
                         OutlinedButton.icon(
                           key: const Key('desktop_storage_import_pool_btn'),
                           onPressed: () => PoolImportWizardSheet.show(context),
@@ -167,141 +187,135 @@ class _DesktopStoragePageState extends State<DesktopStoragePage> {
         ),
         const Divider(height: 1),
         Expanded(
-          child: _activeTab == 'protection'
-              ? const DataProtectionHubView()
-              : SingleChildScrollView(
-                  padding: const EdgeInsets.all(26),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        l10n.dashboardPoolsTitle,
-                        style: theme.textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w800),
-                      ),
-                      const SizedBox(height: 14),
-        for (final pool in snapshot.pools) ...[
-          PoolCapacityAndBaysCard(
-            pool: pool,
-            allDisks: snapshot.physicalDisks,
-            scrubTask: snapshot.scrubTaskForPool(pool.dto.name),
-            faultyCandidates: vm.faultyDisksForPool(pool.dto.id),
-            isProMode: prefs.isProMode,
-            showGuardrailReasons: true,
-            onRunScrub: vm.isReadOnlySession
-                ? null
-                : () => runPoolScrubFlow(
-                      context,
-                      vm,
-                      pool.dto,
-                      prefs.isProMode,
-                    ),
-            onOpenNativeWebUi: pool.guardrail.isReadOnly
-                ? () => vm.openNativeWebUi(pool.guardrail.nativeWebUiUri)
-                : null,
-          ),
-          const SizedBox(height: 16),
-        ],
-        if (snapshot.unusedDisks.isNotEmpty) ...[
-          UnusedDriveBaysTray(
-            unusedDisks: snapshot.unusedDisks,
-            onCreatePool: vm.canCreatePool
-                ? () => _openCreatePoolSheet(context)
-                : null,
-            onWipeDisk: vm.canWipeUnusedDisks
-                ? (disk) => runWipeUnusedDiskFlow(
-                      context,
-                      vm,
-                      disk,
-                      prefs.isProMode,
-                    )
-                : null,
-          ),
-          const SizedBox(height: 20),
-        ],
-        if (isPro) ...[
-          const SmartSelfTestsCard(),
-          const SizedBox(height: 16),
-        ] else if (snapshot.pools.isNotEmpty) ...[
-          StorageAutoCareChip(
-            isHealthyAndConfigured: careAssessment?.isFullyCovered ?? false,
-            summaryText: (careAssessment?.isFullyCovered ?? false)
-                ? (isZh
-                    ? '存储自动养护运行中：月度数据校验、固态盘优化与定时硬盘体检均已就绪'
-                    : 'Storage Auto-Care active: Scrub, Auto-TRIM & SMART self-tests ready')
-                : (isZh
-                    ? '存储自动养护与硬盘定期体检（还有 ${careAssessment?.pendingCount ?? 1} 项推荐开启）'
-                    : 'Storage Auto-Care & Scheduled Disk Self-Tests (${careAssessment?.pendingCount ?? 1} pending)'),
-            actionLabel: isZh ? '查看 / 一键配置' : 'Manage',
-            onTap: () => RecommendedCarePackSheet.show(context),
-          ),
-          const SizedBox(height: 16),
-        ],
-        if (isPro && snapshot.zvols.isNotEmpty) ...[
-          Text(
-            '${l10n.storageZvolsTitle} (${snapshot.zvols.length})',
-            style: theme.textTheme.titleMedium
-                ?.copyWith(fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 14,
-            runSpacing: 14,
-            children: snapshot.zvols
-                .map(
-                  (zvol) => SizedBox(
-                    width: 296,
-                    child: PoolDeckHoverCard(
-                      key: Key('storage_zvol_${zvol.id}'),
-                      padding: const EdgeInsets.all(16),
-                      child: Row(
-                        children: [
-                          SquircleIconBadge(
-                            icon: Icons.sd_storage_outlined,
-                            color: theme.colorScheme.primary,
-                            size: 38,
+          child: switch (_activeTab) {
+            'datasets' => const StorageDatasetsAndZvolsView(),
+            'protection' => const DataProtectionHubView(),
+            _ => SingleChildScrollView(
+                padding: const EdgeInsets.all(26),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (hasSharingPoolVm && exportedZpoolDisks.isNotEmpty) ...[
+                      Container(
+                        key: const Key('desktop_exported_zpool_smart_banner'),
+                        margin: const EdgeInsets.only(bottom: 14),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.primaryContainer
+                              .withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: theme.colorScheme.primary
+                                .withValues(alpha: 0.35),
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  zvol.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  '${PoolDeckFormatters.formatBytes(zvol.usedBytes)} • ZVOL',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.drive_folder_upload_rounded,
+                              color: theme.colorScheme.primary,
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                isZh
+                                    ? '检测到 ${exportedZpoolDisks.length} 块硬盘带有离线 ZFS 存储池，可直接无损导入上线，无需格式化。'
+                                    : '${exportedZpoolDisks.length} drive(s) carry an existing exported ZFS pool ready for non-destructive import.',
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            FilledButton.tonalIcon(
+                              onPressed: () => PoolImportWizardSheet.show(context),
+                              icon: const Icon(Icons.drive_folder_upload_rounded, size: 17),
+                              label: Text(isZh ? '导入已有池' : 'Import Pool'),
+                            ),
+                          ],
+                        ),
                       ),
+                    ],
+                    Text(
+                      l10n.dashboardPoolsTitle,
+                      style: theme.textTheme.titleMedium
+                          ?.copyWith(fontWeight: FontWeight.w800),
                     ),
-                  ),
-                )
-                .toList(),
-          ),
-        ],
-        const ProModeSignpostBanner(
-          signpostId: 'storage_pro',
-          messageZh: '需要导入已有 ZFS 存储池、查看块存储卷 (ZVOL) 或精细调整 S.M.A.R.T. 硬盘自检计划？',
-          messageEn: 'Need to import existing ZFS pools, inspect ZVOLs, or fine-tune S.M.A.R.T. self-tests?',
-        ),
-      ],
-      ),
-    ),
+                    const SizedBox(height: 14),
+                    for (var i = 0; i < snapshot.pools.length; i++) ...[
+                      PoolCapacityAndBaysCard(
+                        pool: snapshot.pools[i],
+                        allDisks: snapshot.physicalDisks,
+                        scrubTask:
+                            snapshot.scrubTaskForPool(snapshot.pools[i].dto.name),
+                        faultyCandidates:
+                            vm.faultyDisksForPool(snapshot.pools[i].dto.id),
+                        isProMode: prefs.isProMode,
+                        showGuardrailReasons: true,
+                        expandBaysByDefault: widget.focusPool != null
+                            ? snapshot.pools[i].dto.name == widget.focusPool
+                            : (i == 0 ? null : false),
+                        onRunScrub: vm.isReadOnlySession
+                            ? null
+                            : () => runPoolScrubFlow(
+                                  context,
+                                  vm,
+                                  snapshot.pools[i].dto,
+                                  prefs.isProMode,
+                                ),
+                        onOpenNativeWebUi: snapshot.pools[i].guardrail.isReadOnly
+                            ? () => vm.openNativeWebUi(
+                                  snapshot.pools[i].guardrail.nativeWebUiUri,
+                                )
+                            : null,
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                    if (snapshot.unusedDisks.isNotEmpty) ...[
+                      UnusedDriveBaysTray(
+                        unusedDisks: snapshot.unusedDisks,
+                        onCreatePool: vm.canCreatePool
+                            ? () => _openCreatePoolSheet(context)
+                            : null,
+                        onWipeDisk: vm.canWipeUnusedDisks
+                            ? (disk) => runWipeUnusedDiskFlow(
+                                  context,
+                                  vm,
+                                  disk,
+                                  prefs.isProMode,
+                                )
+                            : null,
+                      ),
+                      const SizedBox(height: 20),
+                    ],
+                    if (isPro) ...[
+                      const SmartSelfTestsCard(),
+                      const SizedBox(height: 16),
+                    ] else if (snapshot.pools.isNotEmpty) ...[
+                      StorageAutoCareChip(
+                        isHealthyAndConfigured:
+                            careAssessment?.isFullyCovered ?? false,
+                        summaryText: (careAssessment?.isFullyCovered ?? false)
+                            ? (isZh
+                                ? '存储自动养护运行中：月度数据校验、固态盘优化与定时硬盘体检均已就绪'
+                                : 'Storage Auto-Care active: Scrub, Auto-TRIM & SMART self-tests ready')
+                            : (isZh
+                                ? '存储自动养护与硬盘定期体检（还有 ${careAssessment?.pendingCount ?? 1} 项推荐开启）'
+                                : 'Storage Auto-Care & Scheduled Disk Self-Tests (${careAssessment?.pendingCount ?? 1} pending)'),
+                        actionLabel: isZh ? '查看 / 一键配置' : 'Manage',
+                        onTap: () => RecommendedCarePackSheet.show(context),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                    const ProModeSignpostBanner(
+                      signpostId: 'storage_pro',
+                      messageZh: '需要查看底层 ZFS 数据集与块存储卷 (ZVOL) 或精细调整 S.M.A.R.T. 硬盘自检计划？',
+                      messageEn: 'Need ZFS datasets/ZVOLs or custom S.M.A.R.T. self-test schedules?',
+                    ),
+                  ],
+                ),
+              ),
+          },
         ),
       ],
     );
@@ -369,6 +383,19 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
       space.dataset.id,
       () => Map<int, FamilyAccessLevel>.from(space.familyAccess),
     );
+  }
+
+  bool _isAccessDirty(DatasetSpaceSummary space) {
+    final draft = _draftAccessBySpace[space.dataset.id];
+    if (draft == null) return false;
+    final original = space.familyAccess;
+    final allUids = <int>{...draft.keys, ...original.keys};
+    for (final uid in allUids) {
+      final d = draft[uid] ?? FamilyAccessLevel.hidden;
+      final o = original[uid] ?? FamilyAccessLevel.hidden;
+      if (d != o) return true;
+    }
+    return false;
   }
 
   Future<void> _savePermissions(
@@ -703,16 +730,33 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
       if (_activeTab == 'accounts' && hasSharingPoolVm) {
         return const UsersAndGroupsView();
       }
-      return Row(
+      return Column(
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 220),
+            child: const SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(20, 8, 20, 0),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SmbLiveSessionsCard(),
+                  WebShareCard(),
+                ],
+              ),
+            ),
+          ),
+          Expanded(
+            child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Left Master List + Create Space & Add Family Member Toolbar
+        // Left Master List + Single Create Space Toolbar
         SizedBox(
           width: 340,
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 10),
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -739,30 +783,17 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                           ),
                           label: Text(l10n.spaceCreateAction),
                         ),
-                        OutlinedButton.icon(
-                          key: const Key('desktop_add_family_btn'),
-                          onPressed: vm.canManageFamilyMembers
-                              ? () => AddFamilyMemberDialog.show(context)
-                              : null,
-                          icon: const Icon(
-                            Icons.person_add_alt_1_rounded,
-                            size: 18,
-                          ),
-                          label: Text(l10n.familyAddMemberAction),
-                        ),
-                        if (familyMembers.isNotEmpty)
+                        if (!hasSharingPoolVm)
                           OutlinedButton.icon(
-                            key: const Key('desktop_manage_family_btn'),
+                            key: const Key('desktop_add_family_btn'),
                             onPressed: vm.canManageFamilyMembers
-                                ? () => ManageFamilyMembersDialog.show(context)
+                                ? () => AddFamilyMemberDialog.show(context)
                                 : null,
                             icon: const Icon(
-                              Icons.manage_accounts_outlined,
+                              Icons.person_add_alt_1_rounded,
                               size: 18,
                             ),
-                            label: Text(
-                              isZh ? '管理成员' : 'Manage Members',
-                            ),
+                            label: Text(l10n.familyAddMemberAction),
                           ),
                       ],
                     ),
@@ -855,7 +886,7 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                                   ? 'ix-apps / .system（只读保护，防误操作）'
                                   : 'ix-apps / .system (read-only protected)',
                               leadingIcon: Icons.shield_outlined,
-                              accentColor: colors.protected,
+                              accentColor: colors.guardrail,
                               expanded: _expandSystemGroup,
                               onExpansionChanged: (v) =>
                                   setState(() => _expandSystemGroup = v),
@@ -986,6 +1017,8 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                                           ),
                                         GuardrailBadge(
                                           assessment: space.guardrail,
+                                          hideStandardEditable:
+                                              !prefs.isProMode,
                                         ),
                                         if (share != null && !share.browsable)
                                           Chip(
@@ -1044,240 +1077,354 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const SmbLiveSessionsCard(),
-                      const WebShareCard(),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 10,
-                        crossAxisAlignment: WrapCrossAlignment.center,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            selectedItem.displayName,
-                            style: Theme.of(context)
-                                .textTheme
-                                .headlineSmall
-                                ?.copyWith(fontWeight: FontWeight.w800),
-                          ),
-                          if (selectedItem.isSubdirectoryShare)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .secondaryContainer,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.subdirectory_arrow_right_rounded,
-                                    size: 14,
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSecondaryContainer,
-                                  ),
-                                  const SizedBox(width: 4),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Wrap(
+                                  spacing: 10,
+                                  runSpacing: 6,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      selectedItem.displayName,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .headlineSmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                    ),
+                                    if (selectedItem.isSubdirectoryShare)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: colors.neutralBadgeContainer,
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons
+                                                  .subdirectory_arrow_right_rounded,
+                                              size: 13,
+                                              color: colors.neutralBadge,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              isZh
+                                                  ? '子目录 · ${selectedItem.backingDatasetTitle}'
+                                                  : 'Subfolder · ${selectedItem.backingDatasetTitle}',
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .labelSmall
+                                                  ?.copyWith(
+                                                    fontWeight: FontWeight.w700,
+                                                    color: colors.neutralBadge,
+                                                  ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    GuardrailBadge(
+                                      assessment: selected.guardrail,
+                                      hideStandardEditable: !prefs.isProMode,
+                                    ),
+                                  ],
+                                ),
+                                if (selectedItem.plainDescription.isNotEmpty) ...[
+                                  const SizedBox(height: 6),
                                   Text(
-                                    isZh
-                                        ? '子目录共享 · 归属 ${selectedItem.backingDatasetTitle}'
-                                        : 'Subfolder Share · in ${selectedItem.backingDatasetTitle}',
+                                    selectedItem.plainDescription,
+                                    key: const Key(
+                                      'space_detail_plain_description',
+                                    ),
                                     style: Theme.of(context)
                                         .textTheme
-                                        .labelSmall
+                                        .bodyMedium
                                         ?.copyWith(
-                                          fontWeight: FontWeight.w700,
                                           color: Theme.of(context)
                                               .colorScheme
-                                              .onSecondaryContainer,
+                                              .onSurfaceVariant,
+                                          fontWeight: FontWeight.w500,
                                         ),
                                   ),
                                 ],
-                              ),
+                              ],
                             ),
-                          GuardrailBadge(assessment: selected.guardrail),
-                          if (selectedItem.plainDescription.isNotEmpty)
-                            Container(
-                              key: const Key('space_detail_plain_description'),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .surfaceContainerHighest
-                                    .withValues(alpha: 0.65),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                selectedItem.plainDescription,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
-                                    ?.copyWith(fontWeight: FontWeight.w600),
-                              ),
-                            ),
-                          OutlinedButton.icon(
-                            key: const Key('space_browse_files_btn'),
-                            onPressed: (!selected.dataset.locked &&
-                                    selectedItem.browsePath.startsWith('/mnt/'))
-                                ? () => showPoolDeckActionSheet<void>(
-                                      context: context,
-                                      desktopWidth: 620,
-                                      builder: (_) => SpaceFileBrowserSheet(
-                                        space: selected,
-                                        initialRootPath:
-                                            selectedItem.browsePath,
-                                        titleOverride: selectedItem.displayName,
-                                        smbShareNameOverride:
-                                            selectedShare?.name,
-                                      ),
-                                    )
-                                : null,
-                            icon: const Icon(
-                              Icons.folder_open_rounded,
-                              size: 16,
-                            ),
-                            label: Text(isZh ? '浏览文件' : 'Browse Files'),
                           ),
-                          OutlinedButton.icon(
-                            key: const Key('desktop_time_machine_btn'),
-                            onPressed: () => showPoolDeckActionSheet<void>(
-                              context: context,
-                              desktopWidth: 580,
-                              builder: (_) =>
-                                  TimeMachineDialog(space: selected),
-                            ),
-                            icon: const Icon(Icons.history_rounded, size: 16),
-                            label: Text(l10n.timeMachineAction),
-                          ),
-                          if (Provider.of<SystemOpsViewModel?>(
+                          const SizedBox(width: 12),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              if (Provider.of<SystemOpsViewModel?>(
+                                        context,
+                                        listen: false,
+                                      ) !=
+                                      null &&
+                                  !isSystemInternalDatasetName(
+                                    selected.dataset.name,
+                                  ) &&
+                                  selected.dataset.locked &&
+                                  selected.dataset.isEncryptionRoot)
+                                FilledButton.icon(
+                                  key: Key(
+                                    'dataset_unlock_btn_${selected.dataset.id}',
+                                  ),
+                                  onPressed: () =>
+                                      DatasetEditAndUnlockSheet.show(
                                     context,
-                                    listen: false,
-                                  ) !=
-                                  null &&
-                              !isSystemInternalDatasetName(
-                                selected.dataset.name,
-                              ))
-                            if (selected.dataset.locked &&
-                                selected.dataset.isEncryptionRoot)
-                              FilledButton.icon(
-                                key: Key(
-                                  'dataset_unlock_btn_${selected.dataset.id}',
+                                    dataset: selected.dataset,
+                                    initialFocusUnlock: true,
+                                  ),
+                                  icon: const Icon(
+                                    Icons.lock_open_rounded,
+                                    size: 16,
+                                  ),
+                                  label: Text(
+                                    isZh ? '解锁加密卷' : 'Unlock Dataset',
+                                  ),
+                                )
+                              else if (selectedShare != null &&
+                                  vm.supportsOneClickSmbMount)
+                                FilledButton.icon(
+                                  key: const Key('desktop_mount_smb_btn'),
+                                  onPressed: () async {
+                                    final ok = await vm.mountSmbShare(
+                                      selectedShare.name,
+                                      space: selected,
+                                    );
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          ok
+                                              ? (isZh
+                                                  ? '已在系统文件管理器打开共享：${selectedShare.name}'
+                                                  : 'Opened share ${selectedShare.name}')
+                                              : (isZh
+                                                  ? '未能拉起系统文件管理器，请使用“发给家人的连接卡片”手动连接'
+                                                  : 'Could not launch OS SMB mount'),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                  icon: const Icon(
+                                    Icons.drive_folder_upload_rounded,
+                                    size: 17,
+                                  ),
+                                  label: Text(l10n.mountSmbAction),
                                 ),
-                                onPressed: () =>
-                                    DatasetEditAndUnlockSheet.show(
-                                  context,
-                                  dataset: selected.dataset,
-                                  initialFocusUnlock: true,
-                                ),
-                                icon: const Icon(
-                                  Icons.lock_open_rounded,
-                                  size: 16,
-                                ),
-                                label: Text(
-                                  isZh ? '解锁加密卷' : 'Unlock Dataset',
-                                ),
-                              )
-                            else
                               OutlinedButton.icon(
-                                key: Key(
-                                  'dataset_edit_btn_${selected.dataset.id}',
-                                ),
-                                onPressed: () =>
-                                    DatasetEditAndUnlockSheet.show(
-                                  context,
-                                  dataset: selected.dataset,
-                                ),
+                                key: const Key('space_browse_files_btn'),
+                                onPressed: (!selected.dataset.locked &&
+                                        selectedItem.browsePath
+                                            .startsWith('/mnt/'))
+                                    ? () => showPoolDeckActionSheet<void>(
+                                          context: context,
+                                          desktopWidth: 620,
+                                          builder: (_) => SpaceFileBrowserSheet(
+                                            space: selected,
+                                            initialRootPath:
+                                                selectedItem.browsePath,
+                                            titleOverride:
+                                                selectedItem.displayName,
+                                            smbShareNameOverride:
+                                                selectedShare?.name,
+                                          ),
+                                        )
+                                    : null,
                                 icon: const Icon(
-                                  Icons.tune_rounded,
+                                  Icons.folder_open_rounded,
                                   size: 16,
                                 ),
-                                label: Text(
-                                  isZh ? '数据集属性' : 'Dataset Properties',
-                                ),
+                                label: Text(isZh ? '浏览文件' : 'Browse Files'),
                               ),
-                          if (selectedShare != null && hasSharingPoolVm)
-                            OutlinedButton.icon(
-                              key: Key('smb_edit_btn_${selectedShare.id}'),
-                              onPressed: () => showDialog<bool>(
-                                context: context,
-                                builder: (_) => SmbShareEditSheet(
-                                  share: selectedShare,
-                                  isProtectedDataset:
-                                      selected.guardrail.isReadOnly,
-                                ),
-                              ),
-                              icon: const Icon(Icons.edit_note_rounded, size: 16),
-                              label: Text(isZh ? '编辑共享' : 'Edit Share'),
-                            ),
-                          if (selectedShare != null)
-                            OutlinedButton.icon(
-                              key: const Key('desktop_family_card_btn'),
-                              onPressed: () => _openFamilyCard(
-                                context,
-                                vm,
-                                selectedShare.name,
-                                space: selected,
-                              ),
-                              icon: const Icon(Icons.share_rounded, size: 16),
-                              label: Text(l10n.familyCardAction),
-                            ),
-                          if (selectedShare != null &&
-                              vm.supportsOneClickSmbMount)
-                            FilledButton.icon(
-                              onPressed: () async {
-                                final ok = await vm.mountSmbShare(
-                                  selectedShare.name,
-                                  space: selected,
-                                );
-                                if (!context.mounted) return;
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      ok
-                                          ? (isZh
-                                              ? '已在系统文件管理器打开共享：${selectedShare.name}'
-                                              : 'Opened share ${selectedShare.name}')
-                                          : (isZh
-                                              ? '未能拉起系统文件管理器，请使用“发给家人的连接卡片”手动连接'
-                                              : 'Could not launch OS SMB mount'),
+                              PopupMenuButton<String>(
+                                key: const Key('desktop_space_more_menu'),
+                                tooltip: isZh ? '更多操作' : 'More actions',
+                                onSelected: (action) {
+                                  switch (action) {
+                                    case 'history':
+                                      showPoolDeckActionSheet<void>(
+                                        context: context,
+                                        desktopWidth: 580,
+                                        builder: (_) =>
+                                            TimeMachineDialog(space: selected),
+                                      );
+                                    case 'family_card':
+                                      if (selectedShare != null) {
+                                        _openFamilyCard(
+                                          context,
+                                          vm,
+                                          selectedShare.name,
+                                          space: selected,
+                                        );
+                                      }
+                                    case 'edit_share':
+                                      if (selectedShare != null) {
+                                        showPoolDeckActionSheet<bool>(
+                                          context: context,
+                                          desktopWidth: 540,
+                                          builder: (_) => SmbShareEditSheet(
+                                            share: selectedShare,
+                                            isProtectedDataset:
+                                                selected.guardrail.isReadOnly,
+                                          ),
+                                        );
+                                      }
+                                    case 'dataset_props':
+                                      DatasetEditAndUnlockSheet.show(
+                                        context,
+                                        dataset: selected.dataset,
+                                      );
+                                    case 'delete':
+                                      if (!vm.isReadOnlySession) {
+                                        _deleteManagedSpace(
+                                          context,
+                                          vm,
+                                          selected,
+                                          prefs.isProMode,
+                                        );
+                                      }
+                                  }
+                                },
+                                itemBuilder: (_) => [
+                                  PopupMenuItem<String>(
+                                    key: const Key('desktop_time_machine_btn'),
+                                    value: 'history',
+                                    child: ListTile(
+                                      dense: true,
+                                      contentPadding: EdgeInsets.zero,
+                                      leading: const Icon(
+                                        Icons.history_rounded,
+                                        size: 18,
+                                      ),
+                                      title: Text(
+                                        isZh ? '文件版本历史' : 'Version History',
+                                      ),
                                     ),
                                   ),
-                                );
-                              },
-                              icon: const Icon(
-                                Icons.drive_folder_upload_rounded,
-                                size: 18,
-                              ),
-                              label: Text(l10n.mountSmbAction),
-                            ),
-                          if (!selectedItem.isSubdirectoryShare &&
-                              vm.shareSpaceUseCase
-                                  .canSafelyDeleteSpace(selected))
-                            TextButton.icon(
-                              key: const Key('desktop_delete_space_btn'),
-                              style: TextButton.styleFrom(
-                                foregroundColor: colors.critical,
-                              ),
-                              onPressed: vm.isReadOnlySession
-                                  ? null
-                                  : () => _deleteManagedSpace(
-                                        context,
-                                        vm,
-                                        selected,
-                                        prefs.isProMode,
+                                  if (selectedShare != null)
+                                    PopupMenuItem<String>(
+                                      key: const Key('desktop_family_card_btn'),
+                                      value: 'family_card',
+                                      child: ListTile(
+                                        dense: true,
+                                        contentPadding: EdgeInsets.zero,
+                                        leading: const Icon(
+                                          Icons.share_rounded,
+                                          size: 18,
+                                        ),
+                                        title: Text(l10n.familyCardAction),
                                       ),
-                              icon: const Icon(
-                                Icons.delete_outline_rounded,
-                                size: 16,
+                                    ),
+                                  if (selectedShare != null && hasSharingPoolVm)
+                                    PopupMenuItem<String>(
+                                      key: Key(
+                                        'smb_edit_btn_${selectedShare.id}',
+                                      ),
+                                      value: 'edit_share',
+                                      child: ListTile(
+                                        dense: true,
+                                        contentPadding: EdgeInsets.zero,
+                                        leading: const Icon(
+                                          Icons.edit_note_rounded,
+                                          size: 18,
+                                        ),
+                                        title: Text(
+                                          isZh ? '编辑共享设置' : 'Edit Share',
+                                        ),
+                                      ),
+                                    ),
+                                  if (Provider.of<SystemOpsViewModel?>(
+                                            context,
+                                            listen: false,
+                                          ) !=
+                                          null &&
+                                      !isSystemInternalDatasetName(
+                                        selected.dataset.name,
+                                      ))
+                                    PopupMenuItem<String>(
+                                      key: Key(
+                                        'dataset_edit_btn_${selected.dataset.id}',
+                                      ),
+                                      value: 'dataset_props',
+                                      child: ListTile(
+                                        dense: true,
+                                        contentPadding: EdgeInsets.zero,
+                                        leading: const Icon(
+                                          Icons.tune_rounded,
+                                          size: 18,
+                                        ),
+                                        title: Text(
+                                          isZh
+                                              ? '数据集属性'
+                                              : 'Dataset Properties',
+                                        ),
+                                      ),
+                                    ),
+                                  if (!selectedItem.isSubdirectoryShare &&
+                                      vm.shareSpaceUseCase
+                                          .canSafelyDeleteSpace(selected)) ...[
+                                    const PopupMenuDivider(),
+                                    PopupMenuItem<String>(
+                                      key: const Key(
+                                        'desktop_delete_space_btn',
+                                      ),
+                                      value: 'delete',
+                                      enabled: !vm.isReadOnlySession,
+                                      child: ListTile(
+                                        dense: true,
+                                        contentPadding: EdgeInsets.zero,
+                                        leading: Icon(
+                                          Icons.delete_outline_rounded,
+                                          size: 18,
+                                          color: colors.critical,
+                                        ),
+                                        title: Text(
+                                          isZh ? '删除空间' : 'Delete Space',
+                                          style: TextStyle(
+                                            color: colors.critical,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                                child: Container(
+                                  height: 36,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: colors.cardBorder,
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    Icons.more_horiz_rounded,
+                                    size: 18,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                  ),
+                                ),
                               ),
-                              label: Text(isZh ? '删除空间' : 'Delete Space'),
-                            ),
+                            ],
+                          ),
                         ],
                       ),
                       const SizedBox(height: 14),
@@ -1489,7 +1636,7 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                                       .textTheme
                                       .titleSmall
                                       ?.copyWith(
-                                        color: colors.protected,
+                                        color: colors.guardrail,
                                         fontWeight: FontWeight.w700,
                                       ),
                                 ),
@@ -1532,22 +1679,51 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                                             ),
                                       ),
                                     ),
-                                    FilledButton.icon(
-                                      key: const Key('desktop_save_acl_btn'),
-                                      onPressed: (familyMembers.isEmpty ||
-                                              vm.isReadOnlySession)
-                                          ? null
-                                          : () => _savePermissions(
-                                                context,
-                                                vm,
-                                                selected,
-                                                prefs.isProMode,
-                                              ),
-                                      icon: const Icon(
-                                        Icons.save_outlined,
-                                        size: 18,
-                                      ),
-                                      label: Text(l10n.spaceSavePermissions),
+                                    Builder(
+                                      builder: (_) {
+                                        final isDirty =
+                                            _isAccessDirty(selected);
+                                        final canSave = isDirty &&
+                                            familyMembers.isNotEmpty &&
+                                            !vm.isReadOnlySession;
+                                        if (canSave) {
+                                          return FilledButton.icon(
+                                            key: const Key(
+                                              'desktop_save_acl_btn',
+                                            ),
+                                            onPressed: () => _savePermissions(
+                                              context,
+                                              vm,
+                                              selected,
+                                              prefs.isProMode,
+                                            ),
+                                            icon: const Icon(
+                                              Icons.save_outlined,
+                                              size: 18,
+                                            ),
+                                            label: Text(
+                                              l10n.spaceSavePermissions,
+                                            ),
+                                          );
+                                        }
+                                        return OutlinedButton.icon(
+                                          key: const Key(
+                                            'desktop_save_acl_btn',
+                                          ),
+                                          onPressed: null,
+                                          icon: const Icon(
+                                            Icons.check_rounded,
+                                            size: 16,
+                                          ),
+                                          label: Text(
+                                            familyMembers.isEmpty
+                                                ? l10n.spaceSavePermissions
+                                                : (isZh
+                                                    ? '权限已同步'
+                                                    : 'Saved'),
+                                          ),
+                                        );
+                                      },
                                     ),
                                   ],
                                 ),
@@ -1561,6 +1737,22 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                                     });
                                   },
                                 ),
+                                if (familyMembers.isEmpty &&
+                                    vm.canManageFamilyMembers) ...[
+                                  const SizedBox(height: 10),
+                                  OutlinedButton.icon(
+                                    key: const Key(
+                                      'desktop_empty_member_quick_add_btn',
+                                    ),
+                                    onPressed: () =>
+                                        AddFamilyMemberDialog.show(context),
+                                    icon: const Icon(
+                                      Icons.person_add_alt_1_rounded,
+                                      size: 16,
+                                    ),
+                                    label: Text(l10n.familyAddMemberAction),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -1570,7 +1762,10 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                 ),
         ),
       ],
-    );
+            ),
+          ),
+        ],
+      );
     }
 
     final sharingVm = Provider.of<SharingAndPoolViewModel?>(context);
@@ -1578,7 +1773,6 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
     final hasNfs = sharingVm?.nfsShares.isNotEmpty ?? false;
     final hasS3 = sharingVm?.s3Buckets.isNotEmpty ?? false;
     final supportsS3 = sharingVm?.supportsNativeS3 ?? false;
-    final showTreeTab = isPro || _activeTab == 'tree';
     final showNfsTab = isPro || hasNfs || hasS3 || _activeTab == 'nfs';
 
     return Column(
@@ -1603,12 +1797,6 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                                 : (isZh ? '共享文件夹' : 'Shared Folders'),
                           ),
                         ),
-                        if (showTreeTab)
-                          ButtonSegment(
-                            value: 'tree',
-                            icon: const Icon(Icons.account_tree_outlined, size: 16),
-                            label: Text(l10n.spacesTabTree),
-                          ),
                         if (showNfsTab)
                           ButtonSegment(
                             value: 'nfs',
@@ -1633,7 +1821,7 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                           ),
                         ),
                       ],
-                      selected: {_activeTab},
+                      selected: {_activeTab == 'tree' ? 'smb' : _activeTab},
                       onSelectionChanged: (s) =>
                           setState(() => _activeTab = s.first),
                     ),
@@ -1641,11 +1829,8 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                 ),
                 if (_activeTab == 'smb' || _activeTab == 'nfs') ...[
                   const SizedBox(width: 8),
-                  IconButton.outlined(
+                  OutlinedButton.icon(
                     key: const Key('spaces_service_settings_btn'),
-                    tooltip: _activeTab == 'smb'
-                        ? (isZh ? 'SMB 文件共享全局服务设置' : 'SMB Service Settings')
-                        : (isZh ? 'NFS 全局服务设置' : 'NFS Service Settings'),
                     onPressed: vm.isReadOnlySession
                         ? null
                         : () {
@@ -1655,7 +1840,12 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                               NfsGlobalConfigSheet.show(context);
                             }
                           },
-                    icon: const Icon(Icons.settings_outlined, size: 18),
+                    icon: const Icon(Icons.settings_outlined, size: 16),
+                    label: Text(
+                      _activeTab == 'smb'
+                          ? (isZh ? 'SMB 服务设置' : 'SMB Settings')
+                          : (isZh ? 'NFS 服务设置' : 'NFS Settings'),
+                    ),
                   ),
                 ],
               ],
@@ -1728,6 +1918,25 @@ class DesktopSettingsPage extends StatelessWidget {
                   ),
                   trailing: const WorkspaceModeSwitcher(compact: true),
                 ),
+                if (prefs.isProMode) ...[
+                  const Divider(height: 1),
+                  SwitchListTile(
+                    key: const Key('settings_always_preview_rpc_switch'),
+                    secondary: const Icon(Icons.code_rounded),
+                    title: Text(
+                      isZh
+                          ? '低危操作也强制弹出 Dry-Run 预览'
+                          : 'Always Preview Low-Risk RPC Calls',
+                    ),
+                    subtitle: Text(
+                      isZh
+                          ? '默认开启快捷直执行（测试邮件、手动快照、自启切换等通过底部「查看 RPC」审阅）；开启后所有写操作均弹窗确认'
+                          : 'When off, reversible actions run directly with a "View RPC" SnackBar; turn on to confirm every call',
+                    ),
+                    value: prefs.alwaysPreviewLowRiskRpc,
+                    onChanged: prefs.setAlwaysPreviewLowRiskRpc,
+                  ),
+                ],
                 const Divider(height: 1),
                 ListTile(
                   key: const Key('settings_refresh_preset_tile'),
@@ -1875,13 +2084,6 @@ class DesktopSettingsPage extends StatelessWidget {
             ),
           ),
         ),
-        if (dash.snapshot != null) ...[
-          const SizedBox(height: 16),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 680),
-            child: const ApiCompatibilityMatrixCard(),
-          ),
-        ],
       ],
     );
   }

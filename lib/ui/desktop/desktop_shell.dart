@@ -7,6 +7,7 @@ import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/command_palette_dialog.dart';
 import 'package:pooldeck/ui/core/widgets/config_vault_page.dart';
 import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
+import 'package:pooldeck/ui/core/widgets/global_jobs_and_alerts_sheets.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/server_switcher_menu.dart';
@@ -15,6 +16,7 @@ import 'package:pooldeck/ui/ops/recommended_care_pack_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/virtualization_view_model.dart';
 import 'package:provider/provider.dart';
 
 /// Dedicated Desktop Workspace Shell with collapsible soft Sidebar (232px <->
@@ -72,36 +74,65 @@ class _DesktopShellState extends State<DesktopShell> {
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final isCollapsed = _manualCollapsed ?? (screenWidth < 1080);
 
-    final navItems = [
-      (Icons.dashboard_rounded, l10n.navOverview),
+    final dashVmCount = context.select<DashboardViewModel, int>(
+      (vm) => vm.snapshot?.vms.length ?? 0,
+    );
+    final lxcCount =
+        Provider.of<VirtualizationViewModel?>(context)?.lxcContainers.length ??
+            0;
+    final showVirtualizationNav = isPro ||
+        (dashVmCount + lxcCount) > 0 ||
+        widget.navigationShell.currentIndex == 6;
+
+    // Mode-invariant top-level labels (never renamed on Simple <-> Pro toggle).
+    // Branch indices preserve canonical 0..5 ordering; Virtualization is branch 6
+    // rendered visually directly below Apps when Pro Mode or VM/LXC is present.
+    final navItems = <(int, IconData, String, Key)>[
+      (0, Icons.dashboard_rounded, l10n.navOverview, const Key('desktop_nav_item_0')),
       (
+        1,
         Icons.storage_rounded,
-        isPro
-            ? l10n.navStorage
-            : (isZh ? '存储与备份' : 'Storage & Backup'),
+        isZh ? '存储' : 'Storage',
+        const Key('desktop_nav_item_1'),
       ),
       (
+        2,
         Icons.folder_shared_rounded,
-        isPro
-            ? l10n.navSpaces
-            : (isZh ? '共享与成员' : 'Shares & Family'),
+        isZh ? '共享' : 'Shares',
+        const Key('desktop_nav_item_2'),
       ),
-      (Icons.cloud_done_rounded, l10n.navCloudServices),
       (
+        3,
+        Icons.apps_rounded,
+        isZh ? '应用' : 'Apps',
+        const Key('desktop_nav_item_3'),
+      ),
+      if (showVirtualizationNav)
+        (
+          6,
+          Icons.developer_board_rounded,
+          isZh ? '虚拟化' : 'Virtualization',
+          const Key('desktop_nav_item_virtualization'),
+        ),
+      (
+        4,
         Icons.tune_rounded,
-        isPro
-            ? l10n.navSystemOps
-            : (isZh ? '系统管理' : 'System'),
+        isZh ? '系统' : 'System',
+        const Key('desktop_nav_item_4'),
       ),
       (
+        5,
         Icons.settings_rounded,
         isZh ? '偏好设置' : 'Preferences',
+        const Key('desktop_nav_item_5'),
       ),
     ];
 
-    final currentTitle = navItems[
-            widget.navigationShell.currentIndex.clamp(0, navItems.length - 1)]
-        .$2;
+    final currentTitle = navItems
+            .where((item) => item.$1 == widget.navigationShell.currentIndex)
+            .firstOrNull
+            ?.$3 ??
+        l10n.navOverview;
 
     final bindings = <ShortcutActivator, VoidCallback>{
       const SingleActivator(LogicalKeyboardKey.keyK, control: true):
@@ -263,11 +294,14 @@ class _DesktopShellState extends State<DesktopShell> {
                                             ServerSwitcherSheet.show(context),
                                         child: Container(
                                           width: double.infinity,
-                                          padding: const EdgeInsets.all(12),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 10,
+                                          ),
                                           decoration: BoxDecoration(
                                             color: colors.baySurface,
                                             borderRadius:
-                                                BorderRadius.circular(14),
+                                                BorderRadius.circular(12),
                                             border: Border.all(
                                               color: colors.cardBorder,
                                             ),
@@ -282,17 +316,20 @@ class _DesktopShellState extends State<DesktopShell> {
                                                     child: Text(
                                                       conn.activeProfile?.name ??
                                                           'TrueNAS',
-                                                      maxLines: 1,
+                                                      maxLines: 2,
                                                       overflow:
                                                           TextOverflow.ellipsis,
                                                       style: theme
-                                                          .textTheme.labelLarge
+                                                          .textTheme.labelMedium
                                                           ?.copyWith(
+                                                        fontSize: 13,
                                                         fontWeight:
                                                             FontWeight.w700,
+                                                        height: 1.25,
                                                       ),
                                                     ),
                                                   ),
+                                                  const SizedBox(width: 4),
                                                   Icon(
                                                     Icons
                                                         .unfold_more_rounded,
@@ -348,7 +385,7 @@ class _DesktopShellState extends State<DesktopShell> {
                                         ActiveEndpointType.remote =>
                                           theme.colorScheme.primary,
                                         ActiveEndpointType.demo =>
-                                          colors.protected,
+                                          colors.sandbox,
                                       },
                                     ),
                                   ),
@@ -363,12 +400,13 @@ class _DesktopShellState extends State<DesktopShell> {
                                 horizontal: 12,
                                 vertical: 12,
                               ),
-                              itemCount: navItems.length,
-                              itemBuilder: (context, index) {
-                                final (icon, label) = navItems[index];
+                                itemCount: navItems.length,
+                                itemBuilder: (context, index) {
+                                final (branchIndex, icon, label, itemKey) =
+                                    navItems[index];
                                 final selected =
                                     widget.navigationShell.currentIndex ==
-                                        index;
+                                        branchIndex;
                                 final activeBg =
                                     theme.brightness == Brightness.dark
                                         ? const Color(0xFF16324F)
@@ -391,18 +429,19 @@ class _DesktopShellState extends State<DesktopShell> {
                                               ? activeBg
                                               : Colors.transparent,
                                           borderRadius:
-                                              BorderRadius.circular(12),
+                                              BorderRadius.circular(10),
                                           child: InkWell(
-                                            key: Key('desktop_nav_item_$index'),
+                                            key: itemKey,
                                             borderRadius:
-                                                BorderRadius.circular(12),
-                                            onTap: () => _selectBranch(index),
+                                                BorderRadius.circular(10),
+                                            onTap: () =>
+                                                _selectBranch(branchIndex),
                                             child: SizedBox(
-                                              height: 44,
+                                              height: 42,
                                               child: Center(
                                                 child: Icon(
                                                   icon,
-                                                  size: 21,
+                                                  size: 20,
                                                   color: fgColor,
                                                 ),
                                               ),
@@ -420,24 +459,24 @@ class _DesktopShellState extends State<DesktopShell> {
                                     color: selected
                                         ? activeBg
                                         : Colors.transparent,
-                                    borderRadius: BorderRadius.circular(12),
+                                    borderRadius: BorderRadius.circular(10),
                                     child: InkWell(
-                                      key: Key('desktop_nav_item_$index'),
-                                      borderRadius: BorderRadius.circular(12),
-                                      onTap: () => _selectBranch(index),
+                                      key: itemKey,
+                                      borderRadius: BorderRadius.circular(10),
+                                      onTap: () => _selectBranch(branchIndex),
                                       child: Padding(
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 12,
-                                          vertical: 10,
+                                          vertical: 9.5,
                                         ),
                                         child: Row(
                                           children: [
                                             Icon(
                                               icon,
-                                              size: 20,
+                                              size: 19,
                                               color: fgColor,
                                             ),
-                                            const SizedBox(width: 12),
+                                            const SizedBox(width: 11),
                                             Expanded(
                                               child: Text(
                                                 label,
@@ -528,24 +567,41 @@ class _DesktopShellState extends State<DesktopShell> {
                                         compact: true,
                                       ),
                                       const SizedBox(height: 8),
-                                      SizedBox(
-                                        width: double.infinity,
-                                        child: OutlinedButton.icon(
-                                          key: const Key(
-                                            'desktop_disconnect_btn',
+                                        SizedBox(
+                                          width: double.infinity,
+                                          height: 36,
+                                          child: OutlinedButton.icon(
+                                            key: const Key(
+                                              'desktop_disconnect_btn',
+                                            ),
+                                            style: OutlinedButton.styleFrom(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 12,
+                                              ),
+                                              tapTargetSize:
+                                                  MaterialTapTargetSize
+                                                      .shrinkWrap,
+                                            ),
+                                            onPressed: () => runDisconnectFlow(
+                                              context,
+                                              conn,
+                                              context
+                                                  .read<DashboardViewModel>(),
+                                            ),
+                                            icon: const Icon(
+                                              Icons.logout_rounded,
+                                              size: 16,
+                                            ),
+                                            label: Text(
+                                              isZh ? '断开连接' : 'Disconnect',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style:
+                                                  const TextStyle(fontSize: 13),
+                                            ),
                                           ),
-                                          onPressed: () => runDisconnectFlow(
-                                            context,
-                                            conn,
-                                            context.read<DashboardViewModel>(),
-                                          ),
-                                          icon: const Icon(
-                                            Icons.logout_rounded,
-                                            size: 16,
-                                          ),
-                                          label: Text(l10n.dashboardDisconnect),
                                         ),
-                                      ),
                                     ],
                                   ),
                           ),
@@ -593,81 +649,154 @@ class _DesktopShellState extends State<DesktopShell> {
                               if (veryCompact)
                                 Tooltip(
                                   message: isZh ? '速查 Ctrl+K' : 'Search ⌘K',
-                                  child: IconButton.outlined(
-                                    key: const Key('desktop_command_palette_btn'),
-                                    onPressed: _openCommandPalette,
-                                    icon: const Icon(Icons.search_rounded, size: 18),
+                                  child: SizedBox(
+                                    height: 34,
+                                    width: 34,
+                                    child: OutlinedButton(
+                                      key: const Key('desktop_command_palette_btn'),
+                                      style: OutlinedButton.styleFrom(
+                                        padding: EdgeInsets.zero,
+                                        minimumSize: const Size(34, 34),
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                        side: BorderSide(
+                                          color: colors.cardBorder,
+                                        ),
+                                      ),
+                                      onPressed: _openCommandPalette,
+                                      child: const Icon(
+                                        Icons.search_rounded,
+                                        size: 17,
+                                      ),
+                                    ),
                                   ),
                                 )
                               else
-                                OutlinedButton.icon(
-                                  key: const Key('desktop_command_palette_btn'),
-                                  style: OutlinedButton.styleFrom(
-                                    visualDensity: VisualDensity.compact,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 8,
+                                SizedBox(
+                                  height: 34,
+                                  child: OutlinedButton.icon(
+                                    key: const Key('desktop_command_palette_btn'),
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                      ),
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                      side: BorderSide(
+                                        color: colors.cardBorder,
+                                      ),
+                                    ),
+                                    onPressed: _openCommandPalette,
+                                    icon: const Icon(
+                                      Icons.search_rounded,
+                                      size: 15,
+                                    ),
+                                    label: Text(
+                                      isZh ? '速查 Ctrl+K' : 'Search ⌘K',
+                                      style: const TextStyle(fontSize: 12),
                                     ),
                                   ),
-                                  onPressed: _openCommandPalette,
-                                  icon: const Icon(Icons.search_rounded, size: 16),
-                                  label: Text(
-                                    isZh ? '速查 Ctrl+K' : 'Search ⌘K',
-                                    style: const TextStyle(fontSize: 12),
-                                  ),
                                 ),
-                              const SizedBox(width: 10),
-                              const ReadOnlyModePill(),
-                              const SizedBox(width: 10),
-                              if (compactActions)
+                              const SizedBox(width: 8),
+                              const GlobalJobsAndAlertsActions(),
+                              const SizedBox(width: 8),
+                              ReadOnlyModePill(subtleWhenAdmin: !isPro),
+                              const SizedBox(width: 8),
+                              if (!isPro || compactActions)
                                 Tooltip(
                                   message: l10n.dashboardOpenNativeUi,
+                                  child: SizedBox(
+                                    height: 34,
+                                    child: OutlinedButton(
+                                      style: OutlinedButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                        ),
+                                        minimumSize: const Size(34, 34),
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                        side: BorderSide(
+                                          color: colors.cardBorder,
+                                        ),
+                                        foregroundColor: theme
+                                            .colorScheme.onSurfaceVariant,
+                                      ),
+                                      onPressed: () => context
+                                          .read<DashboardViewModel>()
+                                          .openNativeWebUi(),
+                                      child: const Icon(
+                                        Icons.open_in_new_rounded,
+                                        size: 16,
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              else
+                                SizedBox(
+                                  height: 34,
                                   child: OutlinedButton.icon(
                                     style: OutlinedButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 8,
+                                        horizontal: 10,
                                       ),
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                      side: BorderSide(
+                                        color: colors.cardBorder,
+                                      ),
+                                      foregroundColor:
+                                          theme.colorScheme.onSurfaceVariant,
                                     ),
                                     onPressed: () => context
                                         .read<DashboardViewModel>()
                                         .openNativeWebUi(),
                                     icon: const Icon(
                                       Icons.open_in_new_rounded,
-                                      size: 16,
+                                      size: 15,
                                     ),
-                                    label: Text(isZh ? '原版后台' : 'WebUI'),
+                                    label: Text(
+                                      isZh ? '原版后台' : 'WebUI',
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
                                   ),
-                                )
-                              else
-                                OutlinedButton.icon(
-                                  onPressed: () => context
-                                      .read<DashboardViewModel>()
-                                      .openNativeWebUi(),
-                                  icon: const Icon(
-                                    Icons.open_in_new_rounded,
-                                    size: 16,
-                                  ),
-                                  label: Text(l10n.dashboardOpenNativeUi),
                                 ),
-                              const SizedBox(width: 10),
-                              FilledButton.tonalIcon(
-                                onPressed: dashLoading
-                                    ? null
-                                    : () => context
-                                        .read<DashboardViewModel>()
-                                        .refresh(),
-                                icon: dashLoading
-                                    ? const SizedBox(
-                                        width: 14,
-                                        height: 14,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(Icons.refresh_rounded, size: 18),
-                                label: Text(l10n.dashboardRefresh),
+                              const SizedBox(width: 8),
+                              Tooltip(
+                                message: l10n.dashboardRefresh,
+                                child: SizedBox(
+                                  height: 34,
+                                  child: OutlinedButton(
+                                    key: const Key('desktop_refresh_btn'),
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                      ),
+                                      minimumSize: const Size(34, 34),
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                      side: BorderSide(
+                                        color: colors.cardBorder,
+                                      ),
+                                    ),
+                                    onPressed: dashLoading
+                                        ? null
+                                        : () => context
+                                            .read<DashboardViewModel>()
+                                            .refresh(),
+                                    child: dashLoading
+                                        ? const SizedBox(
+                                            width: 14,
+                                            height: 14,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          )
+                                        : const Icon(
+                                            Icons.refresh_rounded,
+                                            size: 17,
+                                          ),
+                                  ),
+                                ),
                               ),
                             ],
                           );

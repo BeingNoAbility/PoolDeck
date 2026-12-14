@@ -3,6 +3,7 @@ import 'package:pooldeck/data/models/sharing_and_accounts_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
@@ -13,8 +14,9 @@ class PoolImportWizardSheet extends StatefulWidget {
   const PoolImportWizardSheet({super.key});
 
   static Future<bool?> show(BuildContext context) {
-    return showDialog<bool>(
+    return showPoolDeckActionSheet<bool>(
       context: context,
+      desktopWidth: 540,
       builder: (_) => const PoolImportWizardSheet(),
     );
   }
@@ -58,23 +60,16 @@ class _PoolImportWizardSheetState extends State<PoolImportWizardSheet> {
     final colors = context.semanticColors;
     final ro = vm.isReadOnlySession;
 
-    return AlertDialog(
-      title: Row(
+    return PoolDeckSheetScaffold(
+      icon: Icons.drive_folder_upload_rounded,
+      title: isZh ? '导入已有 ZFS 存储池' : 'Import Existing ZFS Pool',
+      subtitle: isZh
+          ? '扫描并上线存量 ZFS 池，保留原有数据'
+          : 'Scan and import unmounted ZFS pools without erasing data',
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.drive_folder_upload_rounded),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(isZh ? '导入已有 ZFS 存储池' : 'Import Existing ZFS Pool'),
-          ),
-        ],
-      ),
-      content: SizedBox(
-        width: 500,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
               Text(
                 isZh
                     ? '自动扫描本机硬盘中尚未挂载的存量 ZFS 池，按原有结构直接挂载上线，保留已有数据。'
@@ -156,8 +151,6 @@ class _PoolImportWizardSheetState extends State<PoolImportWizardSheet> {
                     ),
                   ),
             ],
-          ),
-        ),
       ),
       actions: [
         TextButton.icon(

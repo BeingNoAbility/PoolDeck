@@ -8,6 +8,7 @@ import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
+import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
@@ -119,6 +120,7 @@ class TimeMachineDialog extends StatefulWidget {
 class _TimeMachineDialogState extends State<TimeMachineDialog> {
   final _labelCtrl = TextEditingController();
   SnapshotTimeMachineState? _state;
+  TimeMachinePreset? _pendingPreset;
   bool _loading = true;
   bool _busy = false;
   bool _shareRecoveryOverSmb = true;
@@ -149,6 +151,7 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
       if (!mounted) return;
       setState(() {
         _state = state;
+        _pendingPreset = state.activePreset;
         _loading = false;
       });
     } catch (e) {
@@ -166,8 +169,6 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
     if (preset == state.activePreset) return;
 
     final vm = context.read<DashboardViewModel>();
-    final showTech =
-        context.read<AppPreferencesViewModel>().isProMode;
     final plan = vm.timeMachineUseCase.buildApplyPresetPlan(
       dataset: widget.space.dataset.name,
       preset: preset,
@@ -178,7 +179,7 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
       context: context,
       builder: (_) => DryRunPreviewDialog(
         plan: plan,
-        initiallyExpanded: showTech,
+        initiallyExpanded: false,
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -203,9 +204,8 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
 
   Future<void> _takeManualSnapshot() async {
     if (_busy) return;
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.read<DashboardViewModel>();
-    final showTech =
-        context.read<AppPreferencesViewModel>().isProMode;
     final snapName = vm.timeMachineUseCase.generateManualSnapshotName(
       label: _labelCtrl.text,
     );
@@ -214,59 +214,82 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
       snapshotName: snapName,
     );
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (_) => DryRunPreviewDialog(
-        plan: plan,
-        initiallyExpanded: showTech,
-      ),
+    await runPoolDeckOperation(
+      context,
+      plan: plan,
+      riskTier: OperationRiskTier.low,
+      action: () async {
+        setState(() {
+          _busy = true;
+          _error = null;
+        });
+        try {
+          await vm.createManualSnapshot(
+            dataset: widget.space.dataset.name,
+            name: snapName,
+          );
+          _labelCtrl.clear();
+          await _load();
+        } finally {
+          if (mounted) setState(() => _busy = false);
+        }
+      },
+      successMessage: isZh
+          ? '已拍下快照「$snapName」'
+          : 'Captured snapshot "$snapName"',
     );
-    if (confirmed != true || !mounted) return;
-
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await vm.createManualSnapshot(
-        dataset: widget.space.dataset.name,
-        name: snapName,
-      );
-      _labelCtrl.clear();
-      await _load();
-    } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
   }
 
   Future<void> _safeClone(SnapshotDto snapshot) async {
     if (_busy) return;
     final l10n = AppLocalizations.of(context);
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.read<DashboardViewModel>();
-    final showTech =
-        context.read<AppPreferencesViewModel>().isProMode;
     final targetDataset =
         vm.timeMachineUseCase.generateSafeCloneDatasetName(snapshot);
-    final shareName = _shareRecoveryOverSmb
-        ? vm.timeMachineUseCase.generateRecoveryShareName(targetDataset)
-        : null;
-
-    final plan = vm.timeMachineUseCase.buildSafeCloneRecoveryPlan(
-      snapshot: snapshot,
-      targetDataset: targetDataset,
-      recoveryShareName: shareName,
-    );
+    var shareOverSmb = _shareRecoveryOverSmb;
 
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (_) => DryRunPreviewDialog(
-        plan: plan,
-        initiallyExpanded: showTech,
+      builder: (_) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final shareName = shareOverSmb
+              ? vm.timeMachineUseCase.generateRecoveryShareName(targetDataset)
+              : null;
+          final plan = vm.timeMachineUseCase.buildSafeCloneRecoveryPlan(
+            snapshot: snapshot,
+            targetDataset: targetDataset,
+            recoveryShareName: shareName,
+          );
+          return DryRunPreviewDialog(
+            plan: plan,
+            initiallyExpanded: false,
+            extraOptions: Material(
+              type: MaterialType.transparency,
+              child: SwitchListTile(
+                key: const Key('tm_share_recovery_smb_switch'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: Text(l10n.timeMachineShareRecoveryToggle),
+                subtitle: Text(
+                  isZh
+                      ? '开启后可直接在电脑/手机挂载恢复目录，拷贝误删文件'
+                      : 'Expose the cloned recovery folder via SMB to copy files out',
+                  style: Theme.of(ctx).textTheme.bodySmall,
+                ),
+                value: shareOverSmb,
+                onChanged: (v) => setDialogState(() => shareOverSmb = v),
+              ),
+            ),
+          );
+        },
       ),
     );
     if (confirmed != true || !mounted) return;
+    _shareRecoveryOverSmb = shareOverSmb;
+    final shareName = shareOverSmb
+        ? vm.timeMachineUseCase.generateRecoveryShareName(targetDataset)
+        : null;
 
     setState(() {
       _busy = true;
@@ -412,8 +435,8 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
                     padding: const EdgeInsets.all(10),
                     margin: const EdgeInsets.only(bottom: 12),
                     decoration: BoxDecoration(
-                      color: context.semanticColors.protected
-                          .withValues(alpha: 0.10),
+                      color: context.semanticColors.guardrailContainer
+                          .withValues(alpha: 0.65),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
@@ -421,7 +444,7 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
                           ? '该数据集处于只读保护状态：你可以随时浏览历史快照并使用「安全克隆恢复」（不影响原目录），快照策略修改与原地回滚已锁定。'
                           : 'This dataset is Read-Only Protected: you can inspect snapshots and run Safe Clone Recovery (non-destructive), while schedule edits and in-place rollback are locked.',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: context.semanticColors.protected,
+                            color: context.semanticColors.guardrail,
                             fontWeight: FontWeight.w600,
                           ),
                     ),
@@ -541,49 +564,69 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
                         ChoiceChip(
                           key: const Key('tm_preset_off'),
                           label: Text(l10n.timeMachinePresetOff),
-                          selected: state?.activePreset == TimeMachinePreset.off,
+                          selected: (_pendingPreset ?? state?.activePreset) ==
+                              TimeMachinePreset.off,
                           onSelected: (_busy || !canMutatePolicyOrRollback)
                               ? null
-                              : (_) => _applyPreset(TimeMachinePreset.off),
+                              : (_) => setState(
+                                    () => _pendingPreset = TimeMachinePreset.off,
+                                  ),
                         ),
                         ChoiceChip(
                           key: const Key('tm_preset_light'),
                           label: Text(l10n.timeMachinePresetLight),
-                          selected: state?.activePreset ==
+                          selected: (_pendingPreset ?? state?.activePreset) ==
                               TimeMachinePreset.light7Days,
                           onSelected: (_busy || !canMutatePolicyOrRollback)
                               ? null
-                              : (_) =>
-                                  _applyPreset(TimeMachinePreset.light7Days),
+                              : (_) => setState(
+                                    () => _pendingPreset =
+                                        TimeMachinePreset.light7Days,
+                                  ),
                         ),
                         ChoiceChip(
                           key: const Key('tm_preset_daily14'),
                           label: Text(l10n.timeMachinePresetDaily14),
-                          selected: state?.activePreset ==
+                          selected: (_pendingPreset ?? state?.activePreset) ==
                               TimeMachinePreset.daily14Days,
                           onSelected: (_busy || !canMutatePolicyOrRollback)
                               ? null
-                              : (_) =>
-                                  _applyPreset(TimeMachinePreset.daily14Days),
+                              : (_) => setState(
+                                    () => _pendingPreset =
+                                        TimeMachinePreset.daily14Days,
+                                  ),
                         ),
                         ChoiceChip(
                           key: const Key('tm_preset_hourly'),
                           label: Text(l10n.timeMachinePresetHourly),
-                          selected: state?.activePreset ==
+                          selected: (_pendingPreset ?? state?.activePreset) ==
                               TimeMachinePreset.intensiveHourly,
                           onSelected: (_busy || !canMutatePolicyOrRollback)
                               ? null
-                              : (_) => _applyPreset(
-                                    TimeMachinePreset.intensiveHourly,
+                              : (_) => setState(
+                                    () => _pendingPreset =
+                                        TimeMachinePreset.intensiveHourly,
                                   ),
                         ),
                         if (state?.activePreset == TimeMachinePreset.custom)
                           Chip(
                             label: Text(l10n.timeMachinePresetCustom),
+                          ),
+                        if (_pendingPreset != null &&
+                            _pendingPreset != state?.activePreset &&
+                            canMutatePolicyOrRollback)
+                          FilledButton.tonalIcon(
+                            key: const Key('tm_save_preset_btn'),
+                            onPressed: _busy
+                                ? null
+                                : () => _applyPreset(_pendingPreset!),
+                            icon: const Icon(Icons.save_outlined, size: 16),
+                            label: Text(isZh ? '保存策略' : 'Save Policy'),
                           ),
                       ],
                     ),
@@ -627,23 +670,6 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
                           .titleSmall
                           ?.copyWith(fontWeight: FontWeight.w700),
                     ),
-                    const SizedBox(height: 4),
-                    SwitchListTile(
-                      key: const Key('tm_share_recovery_smb_switch'),
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      title: Text(l10n.timeMachineShareRecoveryToggle),
-                      subtitle: Text(
-                        isZh
-                            ? '仅在点击下方「安全克隆恢复」时生效，方便电脑直接挂载找回误删文件'
-                            : 'Applies only when clicking Safe Clone Recovery below',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                      value: _shareRecoveryOverSmb,
-                      onChanged: _busy
-                          ? null
-                          : (v) => setState(() => _shareRecoveryOverSmb = v),
-                    ),
                     const SizedBox(height: 8),
                     if (state == null || state.snapshots.isEmpty)
                       Padding(
@@ -671,20 +697,19 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
                             Row(
                               children: [
                                 const Icon(
-                                  Icons.bookmark_border_rounded,
+                                  Icons.history_rounded,
                                   size: 18,
                                 ),
                                 const SizedBox(width: 6),
                                 Expanded(
                                   child: Text(
-                                    snap.snapshotName,
+                                    _formatCreatedAt(snap.createdAt).isNotEmpty
+                                        ? _formatCreatedAt(snap.createdAt)
+                                        : snap.snapshotName,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontFamily: 'monospace',
-                                      fontFamilyFallback:
-                                          kPoolDeckMonoFontFallback,
+                                      fontWeight: FontWeight.w800,
                                     ),
                                   ),
                                 ),
@@ -694,12 +719,17 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
                             Text(
                               Localizations.localeOf(context).languageCode ==
                                       'zh'
-                                  ? '${_formatCreatedAt(snap.createdAt)}  •  增量占用: ${PoolDeckFormatters.formatBytes(snap.usedBytes)}'
-                                  : '${_formatCreatedAt(snap.createdAt)}  •  Delta: ${PoolDeckFormatters.formatBytes(snap.usedBytes)}',
+                                  ? '${snap.snapshotName}  •  增量占用: ${PoolDeckFormatters.formatBytes(snap.usedBytes)}'
+                                  : '${snap.snapshotName}  •  Delta: ${PoolDeckFormatters.formatBytes(snap.usedBytes)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: Theme.of(context)
                                   .textTheme
                                   .labelSmall
                                   ?.copyWith(
+                                    fontFamily: 'monospace',
+                                    fontFamilyFallback:
+                                        kPoolDeckMonoFontFallback,
                                     color: Theme.of(context)
                                         .colorScheme
                                         .onSurfaceVariant,
@@ -802,6 +832,7 @@ class _DiskReplacementWizardDialogState
     extends State<DiskReplacementWizardDialog> {
   String? _selectedReplacementName;
   bool _offlinedInWizard = false;
+  bool _directHotSpareReplace = false;
   bool _busy = false;
   String? _error;
 
@@ -1041,14 +1072,60 @@ class _DiskReplacementWizardDialogState
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 )
-              else
-                OutlinedButton.icon(
-                  key: const Key('replace_offline_btn'),
-                  onPressed:
-                      (_busy || vm.isReadOnlySession) ? null : _offlineDrive,
-                  icon: const Icon(Icons.power_settings_new_rounded, size: 18),
-                  label: Text(l10n.replaceOfflineNowAction),
+              else ...[
+                SegmentedButton<bool>(
+                  key: const Key('replace_path_mode_selector'),
+                  showSelectedIcon: false,
+                  segments: [
+                    ButtonSegment<bool>(
+                      value: false,
+                      label: Text(
+                        Localizations.localeOf(context).languageCode == 'zh'
+                            ? '拔插原盘位（需先离线）'
+                            : 'Swap Same Bay (Offline First)',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    ButtonSegment<bool>(
+                      value: true,
+                      label: Text(
+                        Localizations.localeOf(context).languageCode == 'zh'
+                            ? '用机箱内空闲盘直接替换'
+                            : 'Online Replace to Spare Bay',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                  selected: {_directHotSpareReplace},
+                  onSelectionChanged: (s) =>
+                      setState(() => _directHotSpareReplace = s.first),
                 ),
+                const SizedBox(height: 8),
+                if (_directHotSpareReplace)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: context.semanticColors.healthy
+                          .withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      Localizations.localeOf(context).languageCode == 'zh'
+                          ? '在线热替换模式：保持原盘在线参与数据重建，完成后会自动下线旧盘，整个过程冗余不断线。'
+                          : 'Online replace keeps the aging drive online while resilvering onto the spare bay, preserving redundancy.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  )
+                else
+                  OutlinedButton.icon(
+                    key: const Key('replace_offline_btn'),
+                    onPressed:
+                        (_busy || vm.isReadOnlySession) ? null : _offlineDrive,
+                    icon: const Icon(Icons.power_settings_new_rounded, size: 18),
+                    label: Text(l10n.replaceOfflineNowAction),
+                  ),
+              ],
               const SizedBox(height: 16),
 
               // Step 3: Select Replacement Drive
@@ -1145,6 +1222,24 @@ class _DiskReplacementWizardDialogState
                     .titleSmall
                     ?.copyWith(fontWeight: FontWeight.w700),
               ),
+              const SizedBox(height: 6),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: context.semanticColors.cardBorder),
+                ),
+                child: Text(
+                  Localizations.localeOf(context).languageCode == 'zh'
+                      ? '开始重建（Resilver）后，NAS 文件仍可正常读写；大容量硬盘重建通常需要数小时，期间切勿同时拔出其他硬盘，可在顶部「后台任务队列」实时查看进度。'
+                      : 'Your files remain accessible during resilvering. Large drives may take several hours — do not pull another drive until rebuild completes. Track progress in the top-bar Jobs Queue.',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                ),
+              ),
             ],
           ),
       actions: [
@@ -1154,7 +1249,10 @@ class _DiskReplacementWizardDialogState
         ),
         FilledButton.icon(
           key: const Key('replace_start_rebuild_btn'),
-          onPressed: (_busy || selectedOption == null || vm.isReadOnlySession)
+          onPressed: (_busy ||
+                  selectedOption == null ||
+                  vm.isReadOnlySession ||
+                  (needsOffline && !_directHotSpareReplace))
               ? null
               : () => _startReplace(selectedOption.disk),
           icon: const Icon(Icons.healing_rounded, size: 18),

@@ -264,7 +264,7 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
                             label: isZh
                                 ? '系统定时任务'
                                 : 'System Cron Task',
-                            color: colors.protected,
+                            color: colors.neutralBadge,
                           ),
                       ],
                     ),

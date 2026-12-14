@@ -585,7 +585,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Connect Demo NAS & wait for live snapshot
-        await tester.tap(find.byKey(const Key('desktop_demo_connect_btn')));
+        await tester.tap(find.byKey(const Key('welcome_branch_try_demo')));
         await _pumpUntil(tester, find.text('tank'));
         await tester.pumpAndSettle();
 
@@ -599,6 +599,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 250));
         await tester.tap(find.byKey(const Key('desktop_storage_import_pool_btn')));
         await _pumpUntil(tester, find.byKey(const Key('importable_pool_card_legacy-archive')));
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('pool_import_confirm_btn_legacy-archive')));
         await _confirmDryRun(tester);
 
@@ -620,20 +621,23 @@ void main() {
         await tester.tap(find.text('取消'));
         await tester.pump(const Duration(milliseconds: 250));
 
-        // 3. Spaces -> SMB Share Edit Sheet
+        // 3. Shares -> SMB Share Edit Sheet (opened cleanly from More overflow menu)
         await tester.tap(find.byKey(const Key('desktop_nav_item_2')));
         await _pumpUntil(tester, find.byKey(const Key('desktop_spaces_tab_selector')));
         await tester.pump(const Duration(milliseconds: 250));
+        await _pumpUntil(tester, find.byKey(const Key('desktop_space_more_menu')));
+        await tester.tap(find.byKey(const Key('desktop_space_more_menu')));
+        await tester.pumpAndSettle();
         await _pumpUntil(tester, find.byKey(const Key('smb_edit_btn_1')));
         await tester.tap(find.byKey(const Key('smb_edit_btn_1')));
+        await tester.pumpAndSettle();
         await _pumpUntil(tester, find.byKey(const Key('smb_edit_abe_switch')));
-        await tester.pump(const Duration(milliseconds: 250));
         await tester.ensureVisible(find.byKey(const Key('smb_edit_abe_switch')));
         await tester.tap(find.byKey(const Key('smb_edit_abe_switch')));
         await tester.pump(const Duration(milliseconds: 150));
         await tester.tap(find.byKey(const Key('smb_edit_save_btn')));
         await _confirmDryRun(tester);
-        expect(find.byType(AlertDialog), findsNothing);
+        expect(find.byKey(const Key('smb_edit_save_btn')), findsNothing);
 
         // 4. Spaces -> NFS & Block Storage tab -> Create LAN-restricted NFS share
         await tester.tap(find.text('NFS 与块存储'));
@@ -684,16 +688,16 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const Key('mobile_demo_connect_btn')));
+        await tester.tap(find.byKey(const Key('welcome_branch_try_demo')));
         await _pumpUntil(tester, find.text('tank'));
         await tester.pumpAndSettle();
 
-        // Switch to Pro Mode to test all 4 Mobile Spaces tabs (SMB/Datasets/NFS/Users)
+        // Switch to Pro Mode to test Mobile Shares tabs (SMB/NFS/Users) & Storage Backup
         await tester.tap(find.byKey(const Key('mobile_workspace_mode_toggle')));
         await tester.pumpAndSettle();
 
-        // 1. Mobile Spaces 4-tab switching (SMB -> NFS & Block -> Users & Groups)
-        await tester.tap(find.text('Spaces').last);
+        // 1. Mobile Shares 3-tab switching (SMB -> NFS & Block -> Users & Groups)
+        await tester.tap(find.text('Shares').last);
         await _pumpUntil(tester, find.byKey(const Key('mobile_spaces_tab_nfs')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('mobile_spaces_tab_nfs')));
@@ -706,18 +710,14 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('accounts_groups_card')), findsOneWidget);
 
-        // 2. Mobile Manage -> Data Protection Hub (crisp single AppBar + BackButton)
-        await tester.tap(find.text('Manage').last);
-        await _pumpUntil(tester, find.byKey(const Key('mobile_open_protection_hub_btn')));
+        // 2. Mobile Storage -> Data Protection Hub (3-2-1)
+        await tester.tap(find.text('Storage').last);
+        await _pumpUntil(tester, find.byKey(const Key('mobile_storage_tab_protection')));
         await tester.pumpAndSettle();
-        await tester.ensureVisible(
-          find.byKey(const Key('mobile_open_protection_hub_btn')),
-        );
-        await tester.tap(find.byKey(const Key('mobile_open_protection_hub_btn')));
+        await tester.ensureVisible(find.byKey(const Key('mobile_storage_tab_protection')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('mobile_storage_tab_protection')));
         await _pumpUntil(tester, find.byKey(const Key('protection_321_posture_strip')));
-        await tester.pumpAndSettle();
-        expect(find.byKey(const Key('mobile_protection_back_btn')), findsOneWidget);
-        await tester.tap(find.byKey(const Key('mobile_protection_back_btn')));
         await tester.pumpAndSettle();
 
         await _cleanupApp(tester);

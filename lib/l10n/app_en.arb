@@ -3,8 +3,6 @@
   "appTitle": "PoolDeck",
   "appTagline": "Plain-language local control deck for TrueNAS",
   "navOverview": "Overview",
-  "navSpaces": "Spaces",
-  "navStorage": "Storage",
   "onboardingWelcomeTitle": "Meet PoolDeck",
   "onboardingWelcomeSubtitle": "Manage your TrueNAS 25.10+ server directly on your network with clear guided workflows and official APIs.",
   "onboardingScanLan": "Scan Local Network",
@@ -73,16 +71,6 @@
   },
   "dashboardAlertsTitle": "Health Alerts",
   "dashboardNoAlerts": "No active alerts. Your NAS is quiet and happy.",
-  "dashboardUpdateAvailableTitle": "Official TrueNAS Update Available",
-  "dashboardUpdateAvailableBody": "Official TrueNAS {version} is ready to preview and install.",
-  "@dashboardUpdateAvailableBody": {
-    "placeholders": {
-      "version": {
-        "type": "String"
-      }
-    }
-  },
-  "dashboardPreviewUpdateAction": "Preview & Update",
   "dashboardRefresh": "Refresh",
   "dashboardOpenNativeUi": "Open Native TrueNAS UI",
   "dashboardDisconnect": "Switch / Disconnect NAS",
@@ -100,7 +88,6 @@
       }
     }
   },
-  "poolTermHint": "Underlying: ZFS Storage Pool",
   "driveStatusUnused": "Ready to Use",
   "guardrailManagedLabel": "PoolDeck Managed",
   "guardrailEditableLabel": "Standard Editable",
@@ -198,8 +185,8 @@
   "familyCardCopied": "Connection instructions copied to clipboard",
   "mountSmbAction": "Mount SMB Drive",
   "editPermissionsAction": "Edit Permissions",
-  "timeMachineAction": "Time Machine",
-  "timeMachineTitle": "Time Machine — {space}",
+  "timeMachineAction": "Version History",
+  "timeMachineTitle": "File Version History — {space}",
   "@timeMachineTitle": {
     "placeholders": {
       "space": {
@@ -414,7 +401,6 @@
   "configVaultAddNoteAction": "Add / Edit Note",
   "configVaultNoteHint": "e.g. Family media library for living room TV — do not delete",
   "configVaultFixSafelyAction": "Open Guided View",
-  "navCloudServices": "App Center",
   "catRemoteAccess": "Remote Home",
   "catPhotoLibrary": "Family Photos",
   "catMediaCenter": "Media & Downloads",
@@ -459,7 +445,6 @@
   "otpSubmitAction": "Verify & Sign In",
   "otpUseApiKeyHint": "Tip: You can also sign in directly with a TrueNAS API Key (Settings > My API Keys) to skip interactive 2FA.",
   "configVaultServerRoDisabledHint": "Disabled for TrueNAS Read-Only Role: TrueNAS restricts config.save archive exports to Full Admin accounts because backups can include encryption keys. Declarative audit snapshots and local notes remain fully available below.",
-  "opsStripTitle": "System Protection & Virtualization",
   "opsUpsConfigured": "UPS Protected ({mode})",
   "@opsUpsConfigured": {
     "placeholders": {
@@ -495,7 +480,7 @@
       }
     }
   },
-  "opsVmErrorAlert": "{count} VM Error — Open WebUI",
+  "opsVmErrorAlert": "{count} VM Error — Inspect",
   "@opsVmErrorAlert": {
     "placeholders": {
       "count": {
@@ -575,7 +560,6 @@
   "onboardingPillZeroMod": "Official API",
   "onboardingPillLocalFirst": "Local Direct",
   "onboardingPillReadOnlySafe": "Read-Only Mode",
-  "navSystemOps": "System Ops",
   "opsTabNotifications": "Alerts & Mail",
   "opsTabServices": "Services",
   "opsTabSecurity": "2FA & Security",
@@ -583,10 +567,8 @@
   "storageTabPools": "Pools & Drives",
   "storageTabProtection": "Data Protection (3-2-1)",
   "spacesTabSmb": "SMB Shares",
-  "spacesTabTree": "All Datasets",
   "spacesTabNfs": "NFS & Block",
   "spacesTabAccounts": "Users & Groups",
-  "appsTabVms": "Virtual Machines",
   "opsTabNetwork": "Network",
   "opsTabAutomation": "Automation & Boot"
 }

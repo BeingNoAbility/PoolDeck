@@ -150,20 +150,20 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(
-          find.byKey(const Key('desktop_demo_connect_btn')),
+          find.byKey(const Key('welcome_branch_try_demo')),
           findsOneWidget,
         );
-        await tester.tap(find.byKey(const Key('desktop_demo_connect_btn')));
+        await tester.tap(find.byKey(const Key('welcome_branch_try_demo')));
         await _pumpUntilFound(
           tester,
-          find.byKey(const Key('pool_capacity_bays_card_tank')),
+          find.byKey(const Key('pool_summary_tile_tank')),
         );
         await tester.pumpAndSettle();
 
-        // Navigate to Audit & Config Backup under System Management
+        // Navigate to Audit & Config Backup under System -> Security & Audit
         await tester.tap(find.byKey(const Key('desktop_nav_item_4')));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('体检与备份'));
+        await tester.tap(find.byKey(const Key('system_nav_audit')));
         await _pumpUntilFound(
           tester,
           find.byKey(const Key('config_download_backup_btn')),
@@ -258,12 +258,12 @@ void main() {
         await tester.tap(demoBtn);
         await _pumpUntilFound(
           tester,
-          find.byKey(const Key('pool_capacity_bays_card_tank')),
+          find.byKey(const Key('pool_summary_tile_tank')),
         );
         await tester.pumpAndSettle();
 
-        // 3. Navigate to Manage -> Audit & Config Backup -> assert ONLY ONE AppBar & filename width > 120px
-        await tester.tap(find.text('管理'));
+        // 3. Navigate to System -> Audit & Config Backup -> assert ONLY ONE AppBar & filename width > 120px
+        await tester.tap(find.text('系统'));
         await _pumpUntilFound(
           tester,
           find.byKey(const Key('mobile_open_config_vault_btn')),
@@ -314,7 +314,7 @@ void main() {
         await tester.tap(find.byKey(const Key('mobile_config_vault_back_btn')));
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('共享空间'));
+        await tester.tap(find.text('共享'));
         await tester.pumpAndSettle();
         final browseBtn =
             find.byKey(const Key('mobile_browse_files_btn_tank/photos'));
@@ -356,10 +356,10 @@ void main() {
 
         // Connect to Demo NAS and directly test the typed static factories used by
         // DesktopDashboardPage & MobileDashboardPage's 3-step checklist!
-        await tester.tap(find.byKey(const Key('desktop_demo_connect_btn')));
+        await tester.tap(find.byKey(const Key('welcome_branch_try_demo')));
         await _pumpUntilFound(
           tester,
-          find.byKey(const Key('pool_capacity_bays_card_tank')),
+          find.byKey(const Key('pool_summary_tile_tank')),
         );
         await tester.pumpAndSettle();
 
@@ -453,18 +453,18 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-
-        await tester.tap(find.byKey(const Key('desktop_demo_connect_btn')));
+        // Reconnect test: connect Demo -> System -> Audit & Config Backup
+        await tester.tap(find.byKey(const Key('welcome_branch_try_demo')));
         await _pumpUntilFound(
           tester,
-          find.byKey(const Key('pool_capacity_bays_card_tank')),
+          find.byKey(const Key('pool_summary_tile_tank')),
         );
         await tester.pumpAndSettle();
 
-        // Navigate to Audit & Config Backup under System Management
+        // Navigate to Audit & Config Backup under System -> Security & Audit
         await tester.tap(find.byKey(const Key('desktop_nav_item_4')));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('体检与备份'));
+        await tester.tap(find.byKey(const Key('system_nav_audit')));
         await _pumpUntilFound(
           tester,
           find.byKey(const Key('config_download_backup_btn')),

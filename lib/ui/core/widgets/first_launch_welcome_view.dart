@@ -164,7 +164,7 @@ class FirstLaunchWelcomeCard extends StatelessWidget {
                   icon: Icon(
                     Icons.science_rounded,
                     size: 16,
-                    color: colors.protected,
+                    color: colors.sandbox,
                   ),
                   label: Text(
                     isZh ? '先体验模拟机' : 'Try Demo NAS',
@@ -362,10 +362,10 @@ class JustInTimeBiometricPromptBanner extends StatelessWidget {
         key: const Key('jit_biometric_prompt_banner'),
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: colors.protectedContainer.withValues(alpha: 0.6),
-          borderRadius: BorderRadius.circular(14),
+          color: colors.guardrailContainer.withValues(alpha: 0.65),
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: colors.protected.withValues(alpha: 0.45),
+            color: colors.guardrail.withValues(alpha: 0.35),
           ),
         ),
         child: Column(
@@ -376,7 +376,7 @@ class JustInTimeBiometricPromptBanner extends StatelessWidget {
                 Icon(
                   Icons.fingerprint_rounded,
                   size: 20,
-                  color: colors.protected,
+                  color: colors.guardrail,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -386,7 +386,7 @@ class JustInTimeBiometricPromptBanner extends StatelessWidget {
                         : 'Server credentials saved — protect with Biometric Lock?',
                     style: theme.textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w700,
-                      color: colors.protected,
+                      color: colors.guardrail,
                     ),
                   ),
                 ),

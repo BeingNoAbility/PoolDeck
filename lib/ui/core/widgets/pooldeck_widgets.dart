@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
@@ -9,7 +10,6 @@ import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/zh_plan_localizer.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:provider/provider.dart';
@@ -52,8 +52,8 @@ class SquircleIconBadge extends StatelessWidget {
   }
 }
 
-/// Warm consumer 20px surface card with soft diffused shadow and subtle
-/// desktop hover elevation lift.
+/// Surface card adapting to Simple (18px warm soft shadow) and Pro (12px crisp
+/// 1px border) visual density with subtle desktop hover lift.
 class PoolDeckHoverCard extends StatefulWidget {
   const PoolDeckHoverCard({
     super.key,
@@ -61,7 +61,7 @@ class PoolDeckHoverCard extends StatefulWidget {
     this.padding,
     this.onTap,
     this.borderColor,
-    this.borderRadius = 20,
+    this.borderRadius,
     this.backgroundColor,
   });
 
@@ -69,7 +69,7 @@ class PoolDeckHoverCard extends StatefulWidget {
   final EdgeInsetsGeometry? padding;
   final VoidCallback? onTap;
   final Color? borderColor;
-  final double borderRadius;
+  final double? borderRadius;
   final Color? backgroundColor;
 
   @override
@@ -83,6 +83,7 @@ class _PoolDeckHoverCardState extends State<PoolDeckHoverCard> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
+    final isCompactPro = context.isCompactProTheme;
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final surface = widget.backgroundColor ??
         theme.cardTheme.color ??
@@ -91,7 +92,9 @@ class _PoolDeckHoverCardState extends State<PoolDeckHoverCard> {
     final activeBorder = _hovered
         ? theme.colorScheme.primary.withValues(alpha: 0.42)
         : defaultBorder;
-    final radius = BorderRadius.circular(widget.borderRadius);
+    final radius = BorderRadius.circular(
+      widget.borderRadius ?? context.poolDeckCardRadius,
+    );
 
     final inner = widget.padding != null
         ? Padding(padding: widget.padding!, child: widget.child)
@@ -114,13 +117,23 @@ class _PoolDeckHoverCardState extends State<PoolDeckHoverCard> {
           color: surface,
           borderRadius: radius,
           border: Border.all(color: activeBorder),
-          boxShadow: [
-            BoxShadow(
-              color: colors.cardShadow,
-              blurRadius: _hovered ? 22 : 14,
-              offset: Offset(0, _hovered ? 8 : 4),
-            ),
-          ],
+          boxShadow: isCompactPro
+              ? (_hovered && widget.onTap != null
+                  ? [
+                      BoxShadow(
+                        color: colors.cardShadow,
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ]
+                  : null)
+              : [
+                  BoxShadow(
+                    color: colors.cardShadow,
+                    blurRadius: _hovered ? 18 : 10,
+                    offset: Offset(0, _hovered ? 6 : 3),
+                  ),
+                ],
         ),
         child: Material(
           type: MaterialType.transparency,
@@ -135,6 +148,63 @@ class _PoolDeckHoverCardState extends State<PoolDeckHoverCard> {
               : inner,
         ),
       ),
+    );
+  }
+}
+
+/// Constrains single-column desktop forms and settings views to a comfortable
+/// reading width (default 920px, left-aligned) so inputs never stretch across
+/// ultra-wide monitors.
+class PoolDeckFormConstrainedBody extends StatelessWidget {
+  const PoolDeckFormConstrainedBody({
+    super.key,
+    required this.child,
+    this.maxWidth = 920,
+  });
+
+  final Widget child;
+  final double maxWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.topLeft,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// Renders static, non-interactive metadata segments separated by crisp middots
+/// so read-only facts are visually distinct from clickable action buttons.
+class PoolDeckMetaDotRow extends StatelessWidget {
+  const PoolDeckMetaDotRow({
+    super.key,
+    required this.items,
+  });
+
+  final List<Widget> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final sepColor = theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.45);
+    return Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (var i = 0; i < items.length; i++) ...[
+          if (i > 0)
+            Text(
+              '•',
+              style: theme.textTheme.bodySmall?.copyWith(color: sepColor),
+            ),
+          items[i],
+        ],
+      ],
     );
   }
 }
@@ -169,8 +239,8 @@ class ConnectionBadgePill extends StatelessWidget {
         ),
       ActiveEndpointType.demo => (
           l10n.connBadgeDemo,
-          colors.protected,
-          colors.protectedContainer,
+          colors.sandbox,
+          colors.sandboxContainer,
           Icons.science_rounded,
         ),
     };
@@ -182,7 +252,10 @@ class ConnectionBadgePill extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(endpointType == ActiveEndpointType.demo ? 8 : 999),
+        border: endpointType == ActiveEndpointType.demo
+            ? Border.all(color: color.withValues(alpha: 0.45))
+            : null,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -229,165 +302,168 @@ class HealthStatusBanner extends StatelessWidget {
     final theme = Theme.of(context);
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
 
-    final (title, subtitle, gradStart, gradEnd, icon) = switch (level) {
+    final (title, subtitle, accentColor, icon) = switch (level) {
       OverallHealthLevel.healthy => (
           l10n.healthAllGoodTitle,
           l10n.healthAllGoodSubtitle,
-          colors.heroGradientStart,
-          colors.heroGradientEnd,
+          colors.healthy,
           Icons.verified_user_rounded,
         ),
       OverallHealthLevel.attention when hasNoPools && alertCount == 0 => (
           isZh ? '新 NAS 待初始化：请先创建存储池' : 'Ready to Set Up Your First Pool',
           isZh
-              ? '还没有配置存储池。按下方 3 步开荒引导，几分钟即可安全上线家庭存储空间。'
-              : 'No storage pool exists yet. Follow the 3-step setup guide below to bring your first protected space online.',
-          colors.attentionGradientStart,
-          colors.attentionGradientEnd,
+              ? '按下方 3 步开荒引导，几分钟即可安全上线家庭存储空间。'
+              : 'Follow the 3-step setup guide below to create your first pool.',
+          theme.colorScheme.primary,
           Icons.rocket_launch_rounded,
         ),
       OverallHealthLevel.attention => (
           l10n.healthAttentionTitle,
           l10n.healthAttentionSubtitle(alertCount == 0 ? 1 : alertCount),
-          colors.attentionGradientStart,
-          colors.attentionGradientEnd,
+          colors.attention,
           Icons.info_outline_rounded,
         ),
       OverallHealthLevel.critical => (
           l10n.healthCriticalTitle,
           l10n.healthCriticalSubtitle,
-          colors.criticalGradientStart,
-          colors.criticalGradientEnd,
+          colors.critical,
           Icons.gpp_maybe_rounded,
         ),
     };
 
     final canTapAlerts = onTapAlerts != null && alertCount > 0;
+    final surface = theme.cardTheme.color ?? theme.colorScheme.surface;
+    final radius = BorderRadius.circular(context.isCompactProTheme ? 10 : 12);
 
     final innerContent = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 20),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: Row(
         children: [
           Container(
-            width: 50,
-            height: 50,
+            width: 4,
+            height: 24,
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.18),
-              borderRadius: BorderRadius.circular(15),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.22),
-              ),
+              color: accentColor,
+              borderRadius: BorderRadius.circular(4),
             ),
-            child: Icon(icon, color: Colors.white, size: 28),
           ),
-          const SizedBox(width: 16),
+          const SizedBox(width: 10),
+          Icon(icon, color: accentColor, size: 19),
+          const SizedBox(width: 9),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+            child: LayoutBuilder(
+              builder: (ctx, c) {
+                final inlineSub = c.maxWidth >= 480;
+                if (inlineSub) {
+                  return Row(
+                    children: [
+                      Flexible(
+                        flex: 0,
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.1,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                }
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
                       title,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.1,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
-                    if (canTapAlerts)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.22),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              isZh ? '点击查看提醒' : 'View alerts',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const SizedBox(width: 2),
-                            const Icon(
-                              Icons.chevron_right_rounded,
-                              size: 14,
-                              color: Colors.white,
-                            ),
-                          ],
-                        ),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
                       ),
+                    ),
                   ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  subtitle,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: Colors.white.withValues(alpha: 0.90),
-                  ),
-                ),
-              ],
+                );
+              },
             ),
           ),
-          if (trailing != null) ...[
-            const SizedBox(width: 14),
-            Theme(
-              data: theme.copyWith(
-                filledButtonTheme: FilledButtonThemeData(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.white,
-                    foregroundColor: gradStart,
-                    disabledBackgroundColor: Colors.white.withValues(alpha: 0.35),
-                    disabledForegroundColor: Colors.white.withValues(alpha: 0.85),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+          if (canTapAlerts) ...[
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(
+                color: accentColor.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: accentColor.withValues(alpha: 0.3)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    isZh ? '查看 $alertCount 条告警' : 'View $alertCount alert(s)',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: accentColor,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                ),
+                  const SizedBox(width: 2),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 14,
+                    color: accentColor,
+                  ),
+                ],
               ),
-              child: trailing!,
             ),
+          ],
+          if (trailing != null) ...[
+            const SizedBox(width: 10),
+            trailing!,
           ],
         ],
       ),
     );
 
-    return DecoratedBox(
+    return Container(
+      key: const Key('health_status_banner'),
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [gradStart, gradEnd],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+        color: surface,
+        borderRadius: radius,
+        border: Border.all(
+          color: level == OverallHealthLevel.healthy
+              ? colors.cardBorder
+              : accentColor.withValues(alpha: 0.32),
         ),
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: [
-          BoxShadow(
-            color: gradStart.withValues(alpha: 0.24),
-            blurRadius: 22,
-            offset: const Offset(0, 8),
-          ),
-        ],
       ),
       child: canTapAlerts
           ? Material(
               color: Colors.transparent,
+              borderRadius: radius,
+              clipBehavior: Clip.antiAlias,
               child: InkWell(
                 key: const Key('health_status_banner_alerts_tap'),
-                borderRadius: BorderRadius.circular(22),
+                borderRadius: radius,
                 onTap: onTapAlerts,
                 child: innerContent,
               ),
@@ -463,12 +539,18 @@ class GuardrailBadge extends StatelessWidget {
   const GuardrailBadge({
     super.key,
     required this.assessment,
+    this.hideStandardEditable = false,
   });
 
   final GuardrailAssessment assessment;
+  final bool hideStandardEditable;
 
   @override
   Widget build(BuildContext context) {
+    if (hideStandardEditable &&
+        assessment.status == GuardrailStatus.standardEditable) {
+      return const SizedBox.shrink();
+    }
     final l10n = AppLocalizations.of(context);
     final colors = context.semanticColors;
 
@@ -481,23 +563,26 @@ class GuardrailBadge extends StatelessWidget {
         ),
       GuardrailStatus.standardEditable => (
           l10n.guardrailEditableLabel,
-          Theme.of(context).colorScheme.primary,
-          Theme.of(context).colorScheme.primaryContainer,
+          colors.neutralBadge,
+          colors.neutralBadgeContainer,
           Icons.tune_rounded,
         ),
       GuardrailStatus.readOnlyProtected => (
           l10n.guardrailReadOnlyLabel,
-          colors.protected,
-          colors.protectedContainer,
+          colors.guardrail,
+          colors.guardrailContainer,
           Icons.shield_outlined,
         ),
     };
 
     final badge = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(6),
+        border: assessment.isReadOnly
+            ? Border.all(color: fg.withValues(alpha: 0.25))
+            : null,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -773,6 +858,8 @@ class DryRunPreviewDialog extends StatefulWidget {
     this.initiallyExpanded = false,
     this.confirmationTextTarget,
     this.requireDestructiveAck = true,
+    this.extraOptions,
+    this.readOnlyPreview = false,
   });
 
   final ExecutionPlan plan;
@@ -785,6 +872,13 @@ class DryRunPreviewDialog extends StatefulWidget {
   /// When true and [plan.hasDestructiveSteps] is true (without a text target),
   /// requires checking an explicit danger acknowledgment box before running.
   final bool requireDestructiveAck;
+
+  /// Optional embedded option widget (e.g., ZVOL destruction toggle inside a
+  /// single unified VM-deletion confirmation dialog).
+  final Widget? extraOptions;
+
+  /// When true, renders as a read-only post-execution RPC audit viewer.
+  final bool readOnlyPreview;
 
   @override
   State<DryRunPreviewDialog> createState() => _DryRunPreviewDialogState();
@@ -928,6 +1022,10 @@ class _DryRunPreviewDialogState extends State<DryRunPreviewDialog> {
                 ),
                 const SizedBox(height: 12),
               ],
+              if (widget.extraOptions != null) ...[
+                widget.extraOptions!,
+                const SizedBox(height: 12),
+              ],
               InkWell(
                 borderRadius: BorderRadius.circular(8),
                 onTap: () => setState(() => _showRawRpc = !_showRawRpc),
@@ -1003,7 +1101,7 @@ class _DryRunPreviewDialogState extends State<DryRunPreviewDialog> {
                     ),
                   ),
               ],
-              if (needsCheckboxConfirm) ...[
+              if (!widget.readOnlyPreview && needsCheckboxConfirm) ...[
                 const SizedBox(height: 10),
                 CheckboxListTile(
                   key: const Key('dry_run_destructive_ack_checkbox'),
@@ -1024,7 +1122,7 @@ class _DryRunPreviewDialogState extends State<DryRunPreviewDialog> {
                   ),
                 ),
               ],
-              if (needsTextConfirm) ...[
+              if (!widget.readOnlyPreview && needsTextConfirm) ...[
                 const SizedBox(height: 10),
                 TextField(
                   key: const Key('dry_run_confirm_target_input'),
@@ -1043,24 +1141,32 @@ class _DryRunPreviewDialogState extends State<DryRunPreviewDialog> {
           ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: Text(l10n.dryRunCancel),
-        ),
-        FilledButton(
-          key: const Key('dry_run_confirm_btn'),
-          style: isDestructive
-              ? FilledButton.styleFrom(backgroundColor: colors.critical)
-              : null,
-          onPressed: canConfirm ? () => Navigator.of(context).pop(true) : null,
-          child: Text(
-            isDestructive
-                ? (isZh ? '确认高危执行' : l10n.dryRunConfirm)
-                : l10n.dryRunConfirm,
-          ),
-        ),
-      ],
+      actions: widget.readOnlyPreview
+          ? [
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: Text(isZh ? '关闭' : 'Close'),
+              ),
+            ]
+          : [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: Text(l10n.dryRunCancel),
+              ),
+              FilledButton(
+                key: const Key('dry_run_confirm_btn'),
+                style: isDestructive
+                    ? FilledButton.styleFrom(backgroundColor: colors.critical)
+                    : null,
+                onPressed:
+                    canConfirm ? () => Navigator.of(context).pop(true) : null,
+                child: Text(
+                  isDestructive
+                      ? (isZh ? '确认高危执行' : l10n.dryRunConfirm)
+                      : l10n.dryRunConfirm,
+                ),
+              ),
+            ],
     );
   }
 }
@@ -1156,6 +1262,7 @@ class BeginnerOnboardingChecklistCard extends StatelessWidget {
     required this.onAddMember,
     required this.onCreateSpace,
     this.onUnlockFullAdmin,
+    this.onDismiss,
   });
 
   final bool hasPool;
@@ -1167,6 +1274,7 @@ class BeginnerOnboardingChecklistCard extends StatelessWidget {
   final VoidCallback onAddMember;
   final VoidCallback onCreateSpace;
   final VoidCallback? onUnlockFullAdmin;
+  final VoidCallback? onDismiss;
 
   @override
   Widget build(BuildContext context) {
@@ -1282,6 +1390,12 @@ class BeginnerOnboardingChecklistCard extends StatelessWidget {
                   ],
                 ),
               ),
+              if (onDismiss != null)
+                TextButton(
+                  key: const Key('checklist_dismiss_btn'),
+                  onPressed: onDismiss,
+                  child: Text(isZh ? '不再提示' : 'Dismiss'),
+                ),
             ],
           ),
           const SizedBox(height: 12),
@@ -1464,23 +1578,35 @@ class _TwoFactorOtpDialogState extends State<TwoFactorOtpDialog> {
   }
 }
 
-/// Lightweight read-only ops & protection capsule strip rendered on Overview
-/// ONLY when UPS, ZFS Replication, Cloud Sync, or KVM VMs are configured.
+/// Interactive ops & protection summary strip rendered on Overview ONLY when
+/// UPS, ZFS Replication, Cloud Sync, or KVM/LXC virtualization are configured.
+/// Every item routes natively inside PoolDeck (zero external WebUI kick-outs).
 class OpsProtectionSummaryStrip extends StatelessWidget {
   const OpsProtectionSummaryStrip({
     super.key,
     required this.snapshot,
-    required this.onOpenNativeWebUi,
+    this.onNavigate,
   });
 
   final DashboardSnapshot snapshot;
-  final Future<bool> Function([Uri? overrideUri]) onOpenNativeWebUi;
+
+  /// Optional navigation override for tests; defaults to GoRouter `context.go`.
+  final ValueChanged<String>? onNavigate;
+
+  void _go(BuildContext context, String location) {
+    if (onNavigate != null) {
+      onNavigate!(location);
+      return;
+    }
+    GoRouter.maybeOf(context)?.go(location);
+  }
 
   @override
   Widget build(BuildContext context) {
     if (!snapshot.hasOpsProtectionStripData) return const SizedBox.shrink();
     final l10n = AppLocalizations.of(context);
     final colors = context.semanticColors;
+    final theme = Theme.of(context);
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final ups = snapshot.upsStatus;
     final runningVms = snapshot.vms.where((v) => v.isRunning).length;
@@ -1489,14 +1615,6 @@ class OpsProtectionSummaryStrip extends StatelessWidget {
     final errorVms = errorVmList.length;
     final replErrors = snapshot.replications.where((r) => r.hasError).length;
     final cloudErrors = snapshot.cloudSyncs.where((c) => c.hasError).length;
-
-    void openVmOverview() {
-      VmOverviewSheet.show(
-        context,
-        snapshot: snapshot,
-        onOpenNativeWebUi: onOpenNativeWebUi,
-      );
-    }
 
     String vmErrorChipLabel() {
       if (errorVmList.length == 1) {
@@ -1512,365 +1630,96 @@ class OpsProtectionSummaryStrip extends StatelessWidget {
       return l10n.opsVmErrorAlert(errorVms);
     }
 
-    return PoolDeckHoverCard(
-      key: const Key('ops_protection_strip'),
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              SquircleIconBadge(
-                icon: Icons.shield_outlined,
-                color: Theme.of(context).colorScheme.primary,
-                size: 28,
-                iconSize: 16,
-                borderRadius: 9,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  l10n.opsStripTitle,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context)
-                      .textTheme
-                      .labelLarge
-                      ?.copyWith(fontWeight: FontWeight.w700),
-                ),
-              ),
-            ],
+    Widget buildLinkButton({
+      Key? key,
+      required IconData icon,
+      required Color iconColor,
+      required String label,
+      required String route,
+      bool danger = false,
+    }) {
+      return SizedBox(
+        height: 30,
+        child: OutlinedButton.icon(
+          key: key,
+          onPressed: () => _go(context, route),
+          style: OutlinedButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            backgroundColor: danger ? colors.critical.withValues(alpha: 0.08) : null,
+            foregroundColor: danger ? colors.critical : theme.colorScheme.onSurface,
+            side: BorderSide(
+              color: danger
+                  ? colors.critical.withValues(alpha: 0.45)
+                  : colors.cardBorder,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
+            textStyle: TextStyle(
+              fontSize: 12,
+              fontWeight: danger ? FontWeight.w700 : FontWeight.w600,
+            ),
           ),
-          const SizedBox(height: 10),
-          Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (ups != null && ups.configured)
-                  Chip(
-                    visualDensity: VisualDensity.compact,
-                    avatar: Icon(
-                      Icons.battery_charging_full_rounded,
-                      size: 16,
-                      color: colors.healthy,
-                    ),
-                    label: Text(
-                      l10n.opsUpsConfigured(
-                        PoolDeckZhLocalizer.localizeUpsMode(
-                          ups.mode,
-                          isZh: Localizations.localeOf(context).languageCode ==
-                              'zh',
-                        ),
-                      ),
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                  ),
-                if (snapshot.replications.isNotEmpty)
-                  ActionChip(
-                    visualDensity: VisualDensity.compact,
-                    avatar: Icon(
-                      replErrors > 0
-                          ? Icons.sync_problem_rounded
-                          : Icons.sync_rounded,
-                      size: 16,
-                      color: replErrors > 0 ? colors.critical : colors.healthy,
-                    ),
-                    label: Text(
-                      l10n.opsReplicationStatus(snapshot.replications.length),
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                    onPressed: () => onOpenNativeWebUi(
-                      snapshot.endpoint.nativeWebUiUri
-                          .replace(path: '/data-protection'),
-                    ),
-                  ),
-                if (snapshot.cloudSyncs.isNotEmpty)
-                  ActionChip(
-                    visualDensity: VisualDensity.compact,
-                    avatar: Icon(
-                      cloudErrors > 0
-                          ? Icons.cloud_off_rounded
-                          : Icons.cloud_done_outlined,
-                      size: 16,
-                      color: cloudErrors > 0 ? colors.critical : colors.healthy,
-                    ),
-                    label: Text(
-                      l10n.opsCloudSyncStatus(snapshot.cloudSyncs.length),
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                    onPressed: () => onOpenNativeWebUi(
-                      snapshot.endpoint.nativeWebUiUri
-                          .replace(path: '/data-protection'),
-                    ),
-                  ),
-                if (snapshot.vms.isNotEmpty)
-                  ActionChip(
-                    key: const Key('ops_vm_summary_chip'),
-                    visualDensity: VisualDensity.compact,
-                    avatar: Icon(
-                      Icons.computer_rounded,
-                      size: 16,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                    label: Text(
-                      l10n.opsVmsSummary(runningVms, snapshot.vms.length),
-                      style: const TextStyle(fontSize: 12),
-                    ),
-                    onPressed: openVmOverview,
-                  ),
-                if (errorVms > 0)
-                  ActionChip(
-                    key: const Key('ops_vm_error_chip'),
-                    visualDensity: VisualDensity.compact,
-                    backgroundColor: colors.critical.withValues(alpha: 0.12),
-                    side: BorderSide(color: colors.critical.withValues(alpha: 0.5)),
-                    avatar: Icon(
-                      Icons.error_outline_rounded,
-                      size: 16,
-                      color: colors.critical,
-                    ),
-                    label: Text(
-                      vmErrorChipLabel(),
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: colors.critical,
-                      ),
-                    ),
-                    onPressed: openVmOverview,
-                  ),
-              ],
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Transparent read-only VM diagnostic sheet showing every KVM VM reported by
-/// TrueNAS `vm.query`, including exact `status.state` / `domain_state` / `pid`
-/// and plain-language guidance when a powered-off VM reports `ERROR`.
-class VmOverviewSheet extends StatelessWidget {
-  const VmOverviewSheet({
-    super.key,
-    required this.snapshot,
-    required this.onOpenNativeWebUi,
-  });
-
-  final DashboardSnapshot snapshot;
-  final Future<bool> Function([Uri? overrideUri]) onOpenNativeWebUi;
-
-  static Future<void> show(
-    BuildContext context, {
-    required DashboardSnapshot snapshot,
-    required Future<bool> Function([Uri? overrideUri]) onOpenNativeWebUi,
-  }) {
-    return showPoolDeckActionSheet<void>(
-      context: context,
-      desktopWidth: 580,
-      builder: (_) => VmOverviewSheet(
-        snapshot: snapshot,
-        onOpenNativeWebUi: onOpenNativeWebUi,
-      ),
-    );
-  }
-
-  String _formatRam(int memoryMiB) {
-    if (memoryMiB <= 0) return '—';
-    if (memoryMiB >= 1024) {
-      final gib = memoryMiB / 1024;
-      final text =
-          memoryMiB % 1024 == 0 ? gib.toStringAsFixed(0) : gib.toStringAsFixed(1);
-      return '$text GiB';
+          icon: Icon(icon, size: 15, color: iconColor),
+          label: Text(label),
+        ),
+      );
     }
-    return '$memoryMiB MiB';
-  }
 
-  @override
-  Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final theme = Theme.of(context);
-    final colors = context.semanticColors;
-    final vms = snapshot.vms;
-    final errorVms = vms.where((v) => v.hasError).toList(growable: false);
-    final hasStoppedError = errorVms.any((v) => v.isStoppedDomainError);
-
-    return PoolDeckSheetScaffold(
-      title: isZh ? '虚拟机状态总览' : 'Virtual Machines Overview',
-      subtitle: isZh
-          ? '实时同步自 TrueNAS `vm.query`（只读查看）'
-          : 'Live status reported by TrueNAS `vm.query` (read-only)',
-      icon: Icons.computer_rounded,
-      actions: [
-        OutlinedButton.icon(
-          key: const Key('vm_overview_open_native_btn'),
-          onPressed: () {
-            onOpenNativeWebUi(
-              snapshot.endpoint.nativeWebUiUri.replace(path: '/vm'),
-            );
-          },
-          icon: const Icon(Icons.open_in_new_rounded, size: 16),
-          label: Text(isZh ? '打开 TrueNAS 虚拟机管理' : 'Open TrueNAS VMs'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(isZh ? '关闭' : 'Close'),
-        ),
+    return Wrap(
+      key: const Key('ops_protection_strip'),
+      spacing: 8,
+      runSpacing: 6,
+      children: [
+        if (ups != null && ups.configured)
+          buildLinkButton(
+            key: const Key('ops_ups_summary_btn'),
+            icon: Icons.battery_charging_full_rounded,
+            iconColor: colors.healthy,
+            label: l10n.opsUpsConfigured(
+              PoolDeckZhLocalizer.localizeUpsMode(ups.mode, isZh: isZh),
+            ),
+            route: '/system?tab=notifications',
+          ),
+        if (snapshot.replications.isNotEmpty)
+          buildLinkButton(
+            key: const Key('ops_replication_summary_btn'),
+            icon: replErrors > 0 ? Icons.sync_problem_rounded : Icons.sync_rounded,
+            iconColor: replErrors > 0 ? colors.critical : colors.healthy,
+            label: l10n.opsReplicationStatus(snapshot.replications.length),
+            route: '/storage?tab=protection',
+            danger: replErrors > 0,
+          ),
+        if (snapshot.cloudSyncs.isNotEmpty)
+          buildLinkButton(
+            key: const Key('ops_cloudsync_summary_btn'),
+            icon: cloudErrors > 0
+                ? Icons.cloud_off_rounded
+                : Icons.cloud_done_outlined,
+            iconColor: cloudErrors > 0 ? colors.critical : colors.healthy,
+            label: l10n.opsCloudSyncStatus(snapshot.cloudSyncs.length),
+            route: '/storage?tab=protection',
+            danger: cloudErrors > 0,
+          ),
+        if (snapshot.vms.isNotEmpty)
+          buildLinkButton(
+            key: const Key('ops_vm_summary_chip'),
+            icon: Icons.developer_board_rounded,
+            iconColor: theme.colorScheme.primary,
+            label: l10n.opsVmsSummary(runningVms, snapshot.vms.length),
+            route: '/virtualization',
+          ),
+        if (errorVms > 0)
+          buildLinkButton(
+            key: const Key('ops_vm_error_chip'),
+            icon: Icons.error_outline_rounded,
+            iconColor: colors.critical,
+            label: vmErrorChipLabel(),
+            route: '/virtualization',
+            danger: true,
+          ),
       ],
-      body: Column(
-        key: const Key('vm_overview_sheet'),
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (errorVms.isNotEmpty) ...[
-            Container(
-              key: const Key('vm_overview_error_hint'),
-              width: double.infinity,
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: colors.attentionContainer.withValues(alpha: 0.55),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: colors.attention.withValues(alpha: 0.4),
-                ),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(
-                    Icons.info_outline_rounded,
-                    size: 18,
-                    color: colors.attention,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      hasStoppedError
-                          ? (isZh
-                              ? '为什么提示异常？TrueNAS 底层 libvirt 对「${errorVms.map((v) => v.name).join('、')}」返回了 ERROR 状态（当前无运行进程 PID）。这通常发生在已关机的虚拟机上，例如直通 PCIe/USB 设备变动、驱动绑定冲突或域状态检查报错，不会影响其他正在正常运行的虚拟机；可点击下方按钮在 TrueNAS 原生后台核对设备直通配置。'
-                              : 'Why is an error shown? TrueNAS libvirt reported ERROR (with no live PID) for ${errorVms.map((v) => v.name).join(', ')}. On powered-off VMs this is commonly caused by PCIe/USB passthrough device changes or libvirt domain checks and does not affect your other running VMs. Open TrueNAS VMs to review device attachments.')
-                          : (isZh
-                              ? 'TrueNAS 底层对「${errorVms.map((v) => v.name).join('、')}」返回了 ERROR 状态，建议打开 TrueNAS 原生虚拟机页面查看详细日志。'
-                              : 'TrueNAS reported ERROR for ${errorVms.map((v) => v.name).join(', ')}. Open the native TrueNAS VM screen for full libvirt logs.'),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        height: 1.4,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-          ],
-          for (final vm in vms) ...[
-            Builder(
-              builder: (context) {
-                final (badgeLabel, badgeFg, badgeBg, icon) = vm.isRunning
-                    ? (
-                        isZh ? '运行中' : 'Running',
-                        colors.healthy,
-                        colors.healthyContainer,
-                        Icons.play_circle_outline_rounded,
-                      )
-                    : vm.hasError
-                        ? (
-                            isZh ? 'TrueNAS 报告异常' : 'Reported ERROR',
-                            colors.critical,
-                            colors.criticalContainer,
-                            Icons.error_outline_rounded,
-                          )
-                        : (
-                            isZh ? '已关机' : 'Stopped',
-                            theme.colorScheme.onSurfaceVariant,
-                            theme.colorScheme.surfaceContainerHighest,
-                            Icons.power_settings_new_rounded,
-                          );
-
-                final metaParts = <String>[
-                  '${vm.vcpus} vCPU',
-                  _formatRam(vm.memoryMiB),
-                  if (vm.autostart) (isZh ? '开机自启' : 'Autostart'),
-                  if (vm.pid != null) 'PID ${vm.pid}',
-                  if (vm.hasError && vm.pid == null)
-                    (isZh ? '未运行 (PID 无)' : 'Not running (no PID)'),
-                ];
-
-                return Card(
-                  key: Key('vm_overview_item_${vm.name}'),
-                  margin: const EdgeInsets.only(bottom: 10),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                vm.name,
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 9,
-                                vertical: 4,
-                              ),
-                              decoration: BoxDecoration(
-                                color: badgeBg,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(icon, size: 14, color: badgeFg),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    badgeLabel,
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: badgeFg,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          metaParts.join('  •  '),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                        if (vm.hasError && vm.domainState != null) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            'TrueNAS status: ${vm.status} (domain_state: ${vm.domainState})',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              fontFamily: 'monospace',
-                              fontFamilyFallback: const [
-                                'Roboto',
-                                'DejaVu Sans Mono',
-                                'sans-serif',
-                              ],
-                              color: colors.critical,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                );
-              },
-            ),
-          ],
-        ],
-      ),
     );
   }
 }

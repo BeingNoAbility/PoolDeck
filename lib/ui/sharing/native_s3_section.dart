@@ -65,7 +65,7 @@ class _NativeS3SectionState extends State<NativeS3Section> {
           key: const Key('s3_buckets_card'),
           headerKey: const Key('s3_buckets_card_header'),
           leadingIcon: Icons.cloud_queue_rounded,
-          accentColor: colors.protected,
+          accentColor: colors.neutralBadge,
           title: isZh
               ? '原生 S3 对象存储桶'
               : 'Native S3 Object Buckets',
@@ -76,7 +76,7 @@ class _NativeS3SectionState extends State<NativeS3Section> {
                   : '${buckets.length} bucket(s) • $listenerSummary${cfg?.region.isNotEmpty == true ? " • ${cfg!.region}" : ""}'),
           trailingBadge: SoftBadgePill(
             label: '${buckets.length}',
-            color: buckets.isNotEmpty ? colors.healthy : colors.protected,
+            color: buckets.isNotEmpty ? colors.healthy : colors.neutralBadge,
           ),
           initiallyExpanded: true,
           child: Column(

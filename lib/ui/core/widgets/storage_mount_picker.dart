@@ -180,7 +180,7 @@ class _PoolDeckStorageMountPickerState
                     Icon(
                       Icons.lock_outline_rounded,
                       size: 14,
-                      color: colors.protected,
+                      color: colors.guardrail,
                     ),
                     const SizedBox(width: 6),
                     Expanded(
@@ -190,7 +190,7 @@ class _PoolDeckStorageMountPickerState
                             : '${p.smbShare?.name ?? p.dataset.name} (Protected · Auto-ACL disabled)',
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: colors.protected.withValues(alpha: 0.78),
+                          color: colors.guardrail.withValues(alpha: 0.85),
                           fontSize: 12.5,
                         ),
                       ),

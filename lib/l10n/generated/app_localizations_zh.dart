@@ -19,12 +19,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get navOverview => '总览';
 
   @override
-  String get navSpaces => '共享空间';
-
-  @override
-  String get navStorage => '存储与盘位';
-
-  @override
   String get onboardingWelcomeTitle => '你好，PoolDeck';
 
   @override
@@ -175,17 +169,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get dashboardNoAlerts => '当前无任何异常提醒，NAS 运行平稳安静。';
 
   @override
-  String get dashboardUpdateAvailableTitle => '发现 TrueNAS 官方新版本';
-
-  @override
-  String dashboardUpdateAvailableBody(String version) {
-    return 'TrueNAS 官方版本 $version 已就绪，可在线预览并直接应用更新。';
-  }
-
-  @override
-  String get dashboardPreviewUpdateAction => '预览并升级';
-
-  @override
   String get dashboardRefresh => '刷新状态';
 
   @override
@@ -207,9 +190,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String poolUsedOfTotal(String used, String total) {
     return '已用 $used / 共 $total';
   }
-
-  @override
-  String get poolTermHint => '底层概念：ZFS Storage Pool';
 
   @override
   String get driveStatusUnused => '空闲可用';
@@ -419,11 +399,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editPermissionsAction => '调整权限';
 
   @override
-  String get timeMachineAction => '时光机快照';
+  String get timeMachineAction => '文件版本历史';
 
   @override
   String timeMachineTitle(String space) {
-    return '防误删时光机 — $space';
+    return '文件版本历史 / 防误删快照 — $space';
   }
 
   @override
@@ -754,9 +734,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get configVaultFixSafelyAction => '去安全向导修改';
 
   @override
-  String get navCloudServices => '应用中心';
-
-  @override
   String get catRemoteAccess => '远程回家';
 
   @override
@@ -853,9 +830,6 @@ class AppLocalizationsZh extends AppLocalizations {
       'TrueNAS 服务端只读账号无权导出官方原始配置包（因归档可包含密钥种子）；你仍可正常使用下方的 7 域声明式配置审计、Diff 对比与本地备忘本。';
 
   @override
-  String get opsStripTitle => '系统保护与虚拟化概览';
-
-  @override
   String opsUpsConfigured(String mode) {
     return 'UPS 断电保护（$mode）';
   }
@@ -877,7 +851,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String opsVmErrorAlert(int count) {
-    return '$count 台虚拟机异常 — 去 WebUI 查看';
+    return '$count 台虚拟机异常 — 立即排查';
   }
 
   @override
@@ -975,9 +949,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get onboardingPillReadOnlySafe => '支持只读模式';
 
   @override
-  String get navSystemOps => '系统运维';
-
-  @override
   String get opsTabNotifications => '通知与警报';
 
   @override
@@ -999,16 +970,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get spacesTabSmb => 'SMB 共享';
 
   @override
-  String get spacesTabTree => '全部数据集';
-
-  @override
   String get spacesTabNfs => 'NFS 与块存储';
 
   @override
   String get spacesTabAccounts => '用户与用户组';
-
-  @override
-  String get appsTabVms => '虚拟机';
 
   @override
   String get opsTabNetwork => '网络管理';

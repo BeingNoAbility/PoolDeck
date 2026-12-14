@@ -4,41 +4,85 @@ import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:provider/provider.dart';
 
-/// Shows [DryRunPreviewDialog] for [plan], executes [action] on confirmation,
-/// and surfaces a clean SnackBar result on success or error.
-Future<bool> confirmAndRunOpsAction(
+/// Risk-graded execution policy for TrueNAS JSON-RPC operations:
+/// - [low]: Reversible/safe actions execute directly without a blocking dialog
+///   (unless `alwaysPreviewLowRiskRpc` is enabled) and display a SnackBar with
+///   a "View RPC" audit trigger.
+/// - [medium]: Configuration writes show a single Dry-Run dialog with raw JSON
+///   collapsed by default (1-click expandable).
+/// - [high]: Destructive/irreversible actions show a single red Dry-Run dialog
+///   with danger acknowledgment or exact target-name confirmation.
+enum OperationRiskTier {
+  low,
+  medium,
+  high,
+}
+
+/// Risk-graded unified operation runner.
+Future<bool> runPoolDeckOperation(
   BuildContext context, {
   required ExecutionPlan plan,
   required Future<void> Function() action,
   required String successMessage,
+  OperationRiskTier? riskTier,
   String? confirmationTextTarget,
   bool requireDestructiveAck = true,
+  Widget? extraOptions,
 }) async {
-  final prefs = context.read<AppPreferencesViewModel>();
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (_) => DryRunPreviewDialog(
-      plan: plan,
-      initiallyExpanded: prefs.isProMode,
-      confirmationTextTarget: confirmationTextTarget,
-      requireDestructiveAck: requireDestructiveAck,
-    ),
-  );
-  if (confirmed != true || !context.mounted) return false;
+  final prefs = Provider.of<AppPreferencesViewModel?>(context, listen: false);
+  final isZh = Localizations.localeOf(context).languageCode == 'zh';
+  final resolvedTier = riskTier ??
+      ((plan.hasDestructiveSteps ||
+              (confirmationTextTarget?.trim().isNotEmpty ?? false))
+          ? OperationRiskTier.high
+          : OperationRiskTier.medium);
+
+  final bypassDryRun = resolvedTier == OperationRiskTier.low &&
+      !(prefs?.alwaysPreviewLowRiskRpc ?? false);
+
+  if (!bypassDryRun) {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (_) => DryRunPreviewDialog(
+        plan: plan,
+        initiallyExpanded: false,
+        confirmationTextTarget: confirmationTextTarget,
+        requireDestructiveAck: requireDestructiveAck,
+        extraOptions: extraOptions,
+      ),
+    );
+    if (confirmed != true || !context.mounted) return false;
+  }
 
   try {
     await action();
     if (!context.mounted) return true;
-    ScaffoldMessenger.of(context).showSnackBar(
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(
       SnackBar(
         content: Text(successMessage),
         behavior: SnackBarBehavior.floating,
+        action: bypassDryRun
+            ? SnackBarAction(
+                label: isZh ? '查看 RPC' : 'View RPC',
+                onPressed: () {
+                  if (!context.mounted) return;
+                  showDialog<void>(
+                    context: context,
+                    builder: (_) => DryRunPreviewDialog(
+                      plan: plan,
+                      initiallyExpanded: true,
+                      readOnlyPreview: true,
+                    ),
+                  );
+                },
+              )
+            : null,
       ),
     );
     return true;
   } catch (e) {
     if (!context.mounted) return false;
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -51,6 +95,30 @@ Future<bool> confirmAndRunOpsAction(
     return false;
   }
 }
+
+/// Shows [DryRunPreviewDialog] (or runs directly when [riskTier] is
+/// [OperationRiskTier.low]) for [plan], executes [action], and surfaces a clean
+/// SnackBar result on success or error.
+Future<bool> confirmAndRunOpsAction(
+  BuildContext context, {
+  required ExecutionPlan plan,
+  required Future<void> Function() action,
+  required String successMessage,
+  OperationRiskTier? riskTier,
+  String? confirmationTextTarget,
+  bool requireDestructiveAck = true,
+  Widget? extraOptions,
+}) =>
+    runPoolDeckOperation(
+      context,
+      plan: plan,
+      action: action,
+      successMessage: successMessage,
+      riskTier: riskTier,
+      confirmationTextTarget: confirmationTextTarget,
+      requireDestructiveAck: requireDestructiveAck,
+      extraOptions: extraOptions,
+    );
 
 /// Compact read-only notice banner shown inside ops panels when connected via
 /// Read-Only Inspection Mode or a TrueNAS server read-only role.

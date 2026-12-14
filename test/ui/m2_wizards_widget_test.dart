@@ -54,15 +54,22 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 1. Connect to stateful Demo NAS
-    await tester.tap(find.byKey(const Key('desktop_demo_connect_btn')));
+    // 1. Connect to stateful Demo NAS via First-Launch Welcome Card
+    await tester.tap(find.byKey(const Key('welcome_branch_try_demo')));
     await pumpAcrossLoopback(
       tester,
-      () => find.byKey(const Key('desktop_create_pool_btn')).evaluate().isNotEmpty,
+      () => find.byKey(const Key('desktop_nav_item_1')).evaluate().isNotEmpty &&
+          find.text('tank').evaluate().isNotEmpty,
+    );
+    // Navigate to Storage page where Create Pool lives
+    await tester.tap(find.byKey(const Key('desktop_nav_item_1')));
+    await pumpAcrossLoopback(
+      tester,
+      () => find.byKey(const Key('desktop_storage_create_pool_btn')).evaluate().isNotEmpty,
     );
 
     // 2. Open Pool Creation Wizard -> should pre-select 3 mixed drives (8TB+8TB+4TB) and show bottleneck warning!
-    await tester.tap(find.byKey(const Key('desktop_create_pool_btn')));
+    await tester.tap(find.byKey(const Key('desktop_storage_create_pool_btn')));
     await tester.pumpAndSettle();
     expect(find.text('Guided Storage Pool Wizard'), findsOneWidget);
 
@@ -76,14 +83,7 @@ void main() {
       findsOneWidget,
     );
 
-    // v0.5 safety gate: upfront red data-wipe confirmation required before preview.
-    final wipeCheckbox = find.byKey(const Key('pool_wizard_wipe_ack_checkbox'));
-    await tester.ensureVisible(wipeCheckbox);
-    await tester.pumpAndSettle();
-    await tester.tap(wipeCheckbox);
-    await tester.pumpAndSettle();
-
-    // Preview Dry-Run Plan and execute pool.create job (with destructive ack checkbox).
+    // Single unified destructive wipe ack inside final Dry-Run preview dialog.
     await tester.tap(find.byKey(const Key('pool_wizard_submit_btn')));
     await tester.pumpAndSettle();
     expect(find.textContaining('Create Storage Pool "family-pool"'), findsOneWidget);

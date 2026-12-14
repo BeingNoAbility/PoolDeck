@@ -7,6 +7,7 @@ import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/app_deployment_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/storage_mount_picker.dart';
 import 'package:pooldeck/ui/core/zh_plan_localizer.dart';
@@ -499,70 +500,61 @@ class _OfficialCatalogInstallSheetState
                   ),
                 ),
               ],
-              TextField(
-                key: const Key('official_app_name_input'),
-                controller: _nameCtrl,
-                decoration: InputDecoration(
-                  labelText: l10n.appWizardNameLabel,
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-              if (_plan!.primaryWebPort != null) ...[
-                const SizedBox(height: 12),
-                TextField(
-                  key: const Key('official_app_port_input'),
-                  controller: _portCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    labelText: isZh ? 'Web 访问端口' : 'WebUI Port',
-                    helperText: _plan!.primaryWebPort!.hasPortConflict
-                        ? (isZh
-                            ? '默认端口 ${_plan!.primaryWebPort!.defaultPort} 已被占用，已自动避让为 ${_plan!.primaryWebPort!.suggestedPort}'
-                            : 'Default port ${_plan!.primaryWebPort!.defaultPort} is in use; auto-selected ${_plan!.primaryWebPort!.suggestedPort}')
-                        : null,
-                    border: const OutlineInputBorder(),
-                  ),
-                ),
-              ],
-              for (final f in _plan!.scalarFields) ...[
-                const SizedBox(height: 12),
-                if (f.type == 'boolean')
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(f.label),
-                    subtitle: _friendlyScalarHelper(f, isZh: isZh) != null
-                        ? Text(
-                            _friendlyScalarHelper(f, isZh: isZh)!,
-                            style: Theme.of(context).textTheme.bodySmall,
+              ...() {
+                final isPro = Provider.of<AppPreferencesViewModel?>(context)
+                        ?.isProMode ??
+                    false;
+                final requiredScalars = _plan!.scalarFields
+                    .where((f) => f.required || isPro)
+                    .toList(growable: false);
+                final advancedScalars = isPro
+                    ? const <CatalogScalarField>[]
+                    : _plan!.scalarFields
+                        .where((f) => !f.required)
+                        .toList(growable: false);
+
+                Widget buildScalarField(CatalogScalarField f) {
+                  if (f.type == 'boolean') {
+                    return SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(f.label),
+                      subtitle: _friendlyScalarHelper(f, isZh: isZh) != null
+                          ? Text(
+                              _friendlyScalarHelper(f, isZh: isZh)!,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            )
+                          : null,
+                      value: _boolInputs[f.key] ?? false,
+                      onChanged: (v) => setState(() => _boolInputs[f.key] = v),
+                    );
+                  }
+                  if (f.isEnum) {
+                    return DropdownButtonFormField<String>(
+                      initialValue: _enumInputs[f.key],
+                      isExpanded: true,
+                      decoration: InputDecoration(
+                        labelText: f.label,
+                        helperText: _friendlyScalarHelper(f, isZh: isZh),
+                        helperMaxLines: 2,
+                        border: const OutlineInputBorder(),
+                      ),
+                      items: f.enumValues
+                          .map(
+                            (e) => DropdownMenuItem(
+                              value: e.value,
+                              child: Text(
+                                e.description,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
                           )
-                        : null,
-                    value: _boolInputs[f.key] ?? false,
-                    onChanged: (v) => setState(() => _boolInputs[f.key] = v),
-                  )
-                else if (f.isEnum)
-                  DropdownButtonFormField<String>(
-                    initialValue: _enumInputs[f.key],
-                    isExpanded: true,
-                    decoration: InputDecoration(
-                      labelText: f.label,
-                      helperText: _friendlyScalarHelper(f, isZh: isZh),
-                      helperMaxLines: 2,
-                      border: const OutlineInputBorder(),
-                    ),
-                    items: f.enumValues
-                        .map(
-                          (e) => DropdownMenuItem(
-                            value: e.value,
-                            child: Text(e.description, overflow: TextOverflow.ellipsis),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) setState(() => _enumInputs[f.key] = v);
-                    },
-                  )
-                else
-                  TextField(
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setState(() => _enumInputs[f.key] = v);
+                      },
+                    );
+                  }
+                  return TextField(
                     key: Key('official_field_${f.key}'),
                     controller: _scalarCtrls[f.key],
                     obscureText: f.isPrivate,
@@ -573,161 +565,280 @@ class _OfficialCatalogInstallSheetState
                       border: const OutlineInputBorder(),
                       suffixIcon: f.isPrivate
                           ? IconButton(
-                              tooltip: isZh ? '重新生成强密码' : 'Generate strong secret',
+                              tooltip:
+                                  isZh ? '重新生成强密码' : 'Generate strong secret',
                               icon: const Icon(Icons.key_rounded, size: 18),
                               onPressed: () {
                                 _scalarCtrls[f.key]?.text =
-                                    CatalogSchemaExtractor.generateStrongSecret();
+                                    CatalogSchemaExtractor
+                                        .generateStrongSecret();
                               },
                             )
                           : null,
                     ),
-                  ),
-              ],
-              // Primary bindable storage slots (guarded by DatasetWritePolicy)
-              for (final slot in _plan!.storageSlots.take(2)) ...[
-                const SizedBox(height: 12),
-                PoolDeckStorageMountPicker(
-                  dropdownKey: Key('official_storage_${slot.variable}'),
-                  label: isZh
-                      ? '存储挂载：${slot.label}'
-                      : 'Storage: ${slot.label}',
-                  helperText: isZh
-                      ? '选择可写空间将自动无损授予 apps (UID 568) 读写权限；受保护复杂 ACL 目录已自动锁定'
-                      : 'Writable spaces receive merge-preserving apps (UID 568) access; protected ACL datasets stay locked',
-                  emptyOptionLabel: isZh
-                      ? 'TrueNAS 自动管理卷 (ixVolume)'
-                      : 'TrueNAS Managed Volume (ixVolume)',
-                  datasets: datasets,
-                  value: _storageHostPaths[slot.variable] ?? '',
-                  onChanged: (v) {
-                    setState(() => _storageHostPaths[slot.variable] = v);
-                  },
-                ),
-              ],
-              // Dynamic Additional Storage mounts (available for ALL supporting
-              // official apps such as Jellyfin media libraries, not just curated links)
-              if (_plan!.supportsAdditionalHostMount) ...[
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        isZh
-                            ? '附加存储挂载（媒体库 / 资料目录）'
-                            : 'Additional Storage Mounts (Media / Data)',
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleSmall
-                            ?.copyWith(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    OutlinedButton.icon(
-                      key: const Key('official_add_additional_storage_btn'),
-                      onPressed: () => _addAdditionalMountRow(datasets),
-                      icon: const Icon(Icons.add_rounded, size: 16),
-                      label: Text(isZh ? '添加挂载' : 'Add Mount'),
-                    ),
-                  ],
-                ),
-                if (_additionalMounts.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      isZh
-                          ? '如需将电影、照片或下载共享空间挂载进容器（如 /media），点击「添加挂载」即可配置。'
-                          : 'Click "Add Mount" to attach Shared Spaces or /mnt/ folders into the container (e.g. /media).',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ),
-                for (final row in _additionalMounts) ...[
-                  const SizedBox(height: 8),
-                  Card(
-                    key: Key('official_additional_mount_row_${row.id}'),
-                    margin: EdgeInsets.zero,
-                    child: Padding(
-                      padding: const EdgeInsets.all(10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                  );
+                }
+
+                Widget buildAdditionalMountsSection() {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
                         children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: TextField(
-                                  key: Key('official_additional_container_path_${row.id}'),
-                                  controller: row.mountPathCtrl,
-                                  decoration: InputDecoration(
-                                    labelText: isZh
-                                        ? '容器内挂载路径'
-                                        : 'Container Mount Path',
-                                    hintText: '/media',
-                                    isDense: true,
-                                    border: const OutlineInputBorder(),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              IconButton(
-                                tooltip: isZh ? '移除此挂载' : 'Remove mount',
-                                icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                                onPressed: () => _removeAdditionalMountRow(row.id),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          PoolDeckStorageMountPicker(
-                            dropdownKey: row.id == 1
-                                ? const Key('official_additional_mount_dropdown')
-                                : Key('official_additional_mount_dropdown_${row.id}'),
-                            label: isZh ? '宿主机共享空间 / 数据集路径' : 'Host Space / Dataset Path',
-                            emptyOptionLabel: isZh ? '暂不挂载' : 'Do not mount',
-                            datasets: datasets,
-                            value: row.hostPath,
-                            readOnlyMount: row.readOnly,
-                            onChanged: (v) => setState(() => row.hostPath = v),
-                          ),
-                          CheckboxListTile(
-                            contentPadding: EdgeInsets.zero,
-                            dense: true,
-                            controlAffinity: ListTileControlAffinity.leading,
-                            title: Text(
+                          Expanded(
+                            child: Text(
                               isZh
-                                  ? '只读挂载（不修改目录权限，适合影音/归档资料库）'
-                                  : 'Read-only mount (keeps existing ACLs unchanged; ideal for media libraries)',
-                              style: Theme.of(context).textTheme.bodySmall,
+                                  ? '附加存储挂载（媒体库 / 资料目录）'
+                                  : 'Additional Storage Mounts (Media / Data)',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleSmall
+                                  ?.copyWith(fontWeight: FontWeight.w700),
                             ),
-                            value: row.readOnly,
-                            onChanged: (v) =>
-                                setState(() => row.readOnly = v ?? false),
+                          ),
+                          OutlinedButton.icon(
+                            key: const Key('official_add_additional_storage_btn'),
+                            onPressed: () => _addAdditionalMountRow(datasets),
+                            icon: const Icon(Icons.add_rounded, size: 16),
+                            label: Text(isZh ? '添加挂载' : 'Add Mount'),
                           ),
                         ],
                       ),
+                      if (_additionalMounts.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            isZh
+                                ? '如需将电影、照片或下载共享空间挂载进容器（如 /media），点击「添加挂载」即可配置。'
+                                : 'Click "Add Mount" to attach Shared Spaces or /mnt/ folders into the container (e.g. /media).',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      for (final row in _additionalMounts) ...[
+                        const SizedBox(height: 8),
+                        Card(
+                          key: Key('official_additional_mount_row_${row.id}'),
+                          margin: EdgeInsets.zero,
+                          child: Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        key: Key(
+                                          'official_additional_container_path_${row.id}',
+                                        ),
+                                        controller: row.mountPathCtrl,
+                                        decoration: InputDecoration(
+                                          labelText: isZh
+                                              ? '容器内挂载路径'
+                                              : 'Container Mount Path',
+                                          hintText: '/media',
+                                          isDense: true,
+                                          border: const OutlineInputBorder(),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    IconButton(
+                                      tooltip: isZh ? '移除此挂载' : 'Remove mount',
+                                      icon: const Icon(
+                                        Icons.delete_outline_rounded,
+                                        size: 18,
+                                      ),
+                                      onPressed: () =>
+                                          _removeAdditionalMountRow(row.id),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 8),
+                                PoolDeckStorageMountPicker(
+                                  dropdownKey: row.id == 1
+                                      ? const Key(
+                                          'official_additional_mount_dropdown',
+                                        )
+                                      : Key(
+                                          'official_additional_mount_dropdown_${row.id}',
+                                        ),
+                                  label: isZh
+                                      ? '宿主机共享空间 / 数据集路径'
+                                      : 'Host Space / Dataset Path',
+                                  emptyOptionLabel:
+                                      isZh ? '暂不挂载' : 'Do not mount',
+                                  datasets: datasets,
+                                  value: row.hostPath,
+                                  readOnlyMount: row.readOnly,
+                                  onChanged: (v) =>
+                                      setState(() => row.hostPath = v),
+                                ),
+                                CheckboxListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  dense: true,
+                                  controlAffinity:
+                                      ListTileControlAffinity.leading,
+                                  title: Text(
+                                    isZh
+                                        ? '只读挂载（不修改目录权限，适合影音/归档资料库）'
+                                        : 'Read-only mount (keeps existing ACLs unchanged; ideal for media libraries)',
+                                    style: Theme.of(context).textTheme.bodySmall,
+                                  ),
+                                  value: row.readOnly,
+                                  onChanged: (v) => setState(
+                                    () => row.readOnly = v ?? false,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  );
+                }
+
+                final hasAdvancedBucket = !isPro &&
+                    (advancedScalars.isNotEmpty ||
+                        _plan!.hasTimezoneQuestion ||
+                        (_plan!.supportsAdditionalHostMount &&
+                            _additionalMounts.isEmpty));
+
+                return <Widget>[
+                  TextField(
+                    key: const Key('official_app_name_input'),
+                    controller: _nameCtrl,
+                    decoration: InputDecoration(
+                      labelText: l10n.appWizardNameLabel,
+                      border: const OutlineInputBorder(),
                     ),
                   ),
-                ],
-              ],
-              if (_plan!.supportsGpuPassthrough) ...[
-                const SizedBox(height: 8),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    isZh ? '直通核显 / GPU 硬件转码' : 'Passthrough iGPU / GPU Hardware Transcoding',
-                  ),
-                  value: _enableGpu,
-                  onChanged: (v) => setState(() => _enableGpu = v),
-                ),
-              ],
-              if (_plan!.hasTimezoneQuestion) ...[
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _tzCtrl,
-                  decoration: InputDecoration(
-                    labelText: isZh ? '时区 (TZ)' : 'Timezone (TZ)',
-                    border: const OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-              ],
+                  // Primary bindable storage slots (3-field Simple Mode priority)
+                  for (final slot in _plan!.storageSlots.take(2)) ...[
+                    const SizedBox(height: 12),
+                    PoolDeckStorageMountPicker(
+                      dropdownKey: Key('official_storage_${slot.variable}'),
+                      label: isPro
+                          ? (isZh
+                              ? '存储挂载：${slot.label}'
+                              : 'Storage: ${slot.label}')
+                          : (isZh
+                              ? '存放数据的共享空间（${slot.label}）'
+                              : 'Shared Space (${slot.label})'),
+                      helperText: isPro
+                          ? (isZh
+                              ? '选择可写空间将自动无损授予 apps (UID 568) 读写权限；受保护复杂 ACL 目录已自动锁定'
+                              : 'Writable spaces receive merge-preserving apps (UID 568) access; protected ACL datasets stay locked')
+                          : (isZh
+                              ? '选择已有共享空间即可安全存放数据；受保护目录已自动锁定防误改'
+                              : 'Pick a shared space for app data; protected folders stay locked'),
+                      emptyOptionLabel: isPro
+                          ? (isZh
+                              ? 'TrueNAS 自动管理卷 (ixVolume)'
+                              : 'TrueNAS Managed Volume (ixVolume)')
+                          : (isZh
+                              ? '由系统自动管理数据目录（推荐）'
+                              : 'Automatic System Storage (Recommended)'),
+                      datasets: datasets,
+                      value: _storageHostPaths[slot.variable] ?? '',
+                      onChanged: (v) {
+                        setState(() => _storageHostPaths[slot.variable] = v);
+                      },
+                    ),
+                  ],
+                  if (_plan!.supportsGpuPassthrough) ...[
+                    const SizedBox(height: 8),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(
+                        isPro
+                            ? (isZh
+                                ? '直通核显 / GPU 硬件转码'
+                                : 'Passthrough iGPU / GPU Hardware Transcoding')
+                            : (isZh
+                                ? '开启硬件加速（推荐，影音/相册更流畅）'
+                                : 'Enable Hardware Acceleration (Recommended)'),
+                      ),
+                      value: _enableGpu,
+                      onChanged: (v) => setState(() => _enableGpu = v),
+                    ),
+                  ],
+                  if (_plan!.primaryWebPort != null) ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      key: const Key('official_app_port_input'),
+                      controller: _portCtrl,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                        labelText: isZh ? 'Web 访问端口' : 'WebUI Port',
+                        helperText: _plan!.primaryWebPort!.hasPortConflict
+                            ? (isZh
+                                ? '默认端口 ${_plan!.primaryWebPort!.defaultPort} 已被占用，已自动避让为 ${_plan!.primaryWebPort!.suggestedPort}'
+                                : 'Default port ${_plan!.primaryWebPort!.defaultPort} is in use; auto-selected ${_plan!.primaryWebPort!.suggestedPort}')
+                            : null,
+                        border: const OutlineInputBorder(),
+                      ),
+                    ),
+                  ],
+                  for (final f in requiredScalars) ...[
+                    const SizedBox(height: 12),
+                    buildScalarField(f),
+                  ],
+                  if (_plan!.supportsAdditionalHostMount &&
+                      (isPro || _additionalMounts.isNotEmpty)) ...[
+                    const SizedBox(height: 14),
+                    buildAdditionalMountsSection(),
+                  ],
+                  if (isPro && _plan!.hasTimezoneQuestion) ...[
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: _tzCtrl,
+                      decoration: InputDecoration(
+                        labelText: isZh ? '时区 (TZ)' : 'Timezone (TZ)',
+                        border: const OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ],
+                  if (hasAdvancedBucket) ...[
+                    const SizedBox(height: 14),
+                    PoolDeckCollapsibleCard(
+                      headerKey: const Key('official_advanced_params_card'),
+                      embedded: true,
+                      initiallyExpanded: false,
+                      title: isZh ? '高级参数' : 'Advanced Parameters',
+                      summaryText: isZh
+                          ? '附加目录挂载、时区及可选配置（默认已自动预设）'
+                          : 'Extra mounts, timezone & optional settings (pre-filled)',
+                      leadingIcon: Icons.tune_rounded,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (final f in advancedScalars) ...[
+                            buildScalarField(f),
+                            const SizedBox(height: 12),
+                          ],
+                          if (_plan!.supportsAdditionalHostMount &&
+                              _additionalMounts.isEmpty) ...[
+                            buildAdditionalMountsSection(),
+                            const SizedBox(height: 12),
+                          ],
+                          if (_plan!.hasTimezoneQuestion)
+                            TextField(
+                              controller: _tzCtrl,
+                              decoration: InputDecoration(
+                                labelText: isZh ? '时区 (TZ)' : 'Timezone (TZ)',
+                                border: const OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ];
+              }(),
             ],
           ],
         ],

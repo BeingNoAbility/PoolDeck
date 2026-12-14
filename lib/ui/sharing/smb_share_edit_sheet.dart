@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/sharing_and_accounts_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
@@ -177,17 +178,15 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
         ? _purpose
         : presets.first.key;
 
-    return AlertDialog(
-      title: Text(
-        isZh ? '编辑 SMB 共享「${widget.share.name}」' : 'Edit SMB Share "${widget.share.name}"',
-      ),
-      content: SizedBox(
-        width: 520,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+    return PoolDeckSheetScaffold(
+      icon: Icons.folder_shared_rounded,
+      title: isZh
+          ? '编辑 SMB 共享「${widget.share.name}」'
+          : 'Edit SMB Share "${widget.share.name}"',
+      body: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
               Text(
                 widget.share.path,
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -444,8 +443,6 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
                       ),
               ),
             ],
-          ),
-        ),
       ),
       actions: [
         TextButton(

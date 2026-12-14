@@ -48,14 +48,14 @@ Widget _wrapApp({
       ...GlobalMaterialLocalizations.delegates,
     ],
     supportedLocales: AppLocalizations.supportedLocales,
+    builder: disableAnimations
+        ? (ctx, w) => MediaQuery(
+              data: MediaQuery.of(ctx).copyWith(disableAnimations: true),
+              child: w!,
+            )
+        : null,
     home: Scaffold(body: child),
   );
-  if (disableAnimations) {
-    app = MediaQuery(
-      data: const MediaQueryData(disableAnimations: true),
-      child: app,
-    );
-  }
   if (providers.isEmpty) return app;
   return MultiProvider(providers: providers, child: app);
 }
@@ -417,12 +417,7 @@ services:
       );
       await tester.pumpAndSettle();
 
-      // Expand the collapsed drive bay tray, then tap sdb
-      final trayHeader = find.byKey(Key('pool_bays_collapsible_${pool.dto.name}'));
-      await tester.ensureVisible(trayHeader);
-      await tester.tap(trayHeader);
-      await tester.pumpAndSettle();
-
+      // First active pool (<= 8 bays) starts expanded automatically; tap sdb directly!
       final sdbSlot = find.byKey(const Key('drive_bay_slot_sdb'));
       await tester.ensureVisible(sdbSlot);
       await tester.tap(sdbSlot);
@@ -474,7 +469,7 @@ services:
         find.byKey(const Key('health_status_banner_alerts_tap')),
         findsOneWidget,
       );
-      expect(find.text('点击查看提醒'), findsOneWidget);
+      expect(find.text('查看 2 条告警'), findsOneWidget);
       await tester.tap(find.byKey(const Key('health_status_banner_alerts_tap')));
       await tester.pumpAndSettle();
       expect(tapped, 1);
@@ -520,6 +515,11 @@ services:
         exportedZpool: 'legacy-pool',
       );
 
+      tester.view.physicalSize = const Size(1280, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
       await tester.pumpWidget(
         _wrapApp(
           child: SingleChildScrollView(
@@ -545,11 +545,13 @@ services:
 
       final advHeader = find.byKey(const Key('drive_detail_advanced_header_sdf'));
       await tester.ensureVisible(advHeader);
+      await tester.pumpAndSettle();
       await tester.tap(advHeader);
       await tester.pumpAndSettle();
 
       final detailWipeBtn = find.byKey(const Key('wipe_unused_disk_detail_sdf'));
       await tester.ensureVisible(detailWipeBtn);
+      await tester.pumpAndSettle();
       await tester.tap(detailWipeBtn);
       await tester.pumpAndSettle();
       expect(wipedDisk?.name, 'sdf');
@@ -601,6 +603,9 @@ services:
         ),
         findsNothing,
       );
+      // Raw JSON payload is collapsed by default; expand to inspect redacted password
+      await tester.tap(find.byIcon(Icons.code_rounded));
+      await tester.pumpAndSettle();
       expect(
         find.descendant(
           of: find.byType(DryRunPreviewDialog),

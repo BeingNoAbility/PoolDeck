@@ -225,10 +225,10 @@ class _ApiCompatibilityMatrixCardState
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: colors.protected.withValues(alpha: 0.08),
+                color: colors.guardrailContainer.withValues(alpha: 0.65),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
-                  color: colors.protected.withValues(alpha: 0.35),
+                  color: colors.guardrail.withValues(alpha: 0.30),
                 ),
               ),
               child: Row(
@@ -237,7 +237,7 @@ class _ApiCompatibilityMatrixCardState
                   Icon(
                     Icons.admin_panel_settings_outlined,
                     size: 18,
-                    color: colors.protected,
+                    color: colors.guardrail,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -347,7 +347,7 @@ class _ApiCompatibilityMatrixCardState
               final c = switch (r.severity) {
                 ApiCompatSeverity.compatible => colors.healthy,
                 ApiCompatSeverity.notice => colors.attention,
-                ApiCompatSeverity.rbacRestricted => colors.protected,
+                ApiCompatSeverity.rbacRestricted => colors.guardrail,
                 ApiCompatSeverity.incompatible => colors.critical,
               };
               final icon = switch (r.severity) {
