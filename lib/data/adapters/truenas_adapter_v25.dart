@@ -429,7 +429,7 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
             .toList()
         : <DiskDto>[];
 
-    // Parallelize `disk.details` (or 25.04 fallback `disk.get_unused`) and
+    // Parallelize `disk.details` (present in all TrueNAS 25.04+) and
     // `disk.temperatures` so disk inventory resolves in 1 round-trip after
     // `disk.query` instead of 2 sequential ones.
     Future<
@@ -473,22 +473,7 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
           );
         }
       } catch (_) {
-        try {
-          final rawUnused = await rpcClient.call('disk.get_unused');
-          if (rawUnused is List) {
-            for (final entry in rawUnused.whereType<Map<String, dynamic>>()) {
-              final name = entry['name']?.toString();
-              if (name != null) names.add(name);
-            }
-            return (
-              hasAuthoritative: true,
-              names: names,
-              exportedPools: exportedPools,
-            );
-          }
-        } catch (_) {
-          // Graceful fallback only if both endpoints fail.
-        }
+        // Graceful fallback if `disk.details` is temporarily unavailable.
       }
       return (
         hasAuthoritative: false,

@@ -1,0 +1,212 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pooldeck/data/adapters/truenas_api_dialect.dart';
+import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
+
+/// Exhaustive static audit of PoolDeck's entire TrueNAS JSON-RPC surface.
+///
+/// Scans 100% of `lib/**/*.dart` and enforces 5 permanent CI invariants so new
+/// RPC calls can NEVER silently drift out of manifest tracking, RBAC bounds,
+/// version capability gates, job calling conventions, or runtime API contract
+/// diffing.
+void main() {
+  late Map<String, dynamic> schema25;
+  late Map<String, dynamic> schema27;
+  late Map<String, Map<String, dynamic>> manifestByName;
+  late Set<String> allLibRpcMethods;
+  late Map<String, List<String>> plainCallSites;
+
+  setUpAll(() {
+    schema25 = (jsonDecode(
+      File('test/fixtures/truenas_25_10_7_contracts_schema.json')
+          .readAsStringSync(),
+    ) as Map<String, dynamic>)['methods'] as Map<String, dynamic>;
+    schema27 = (jsonDecode(
+      File('test/fixtures/truenas_27_0_0_contracts_schema.json')
+          .readAsStringSync(),
+    ) as Map<String, dynamic>)['methods'] as Map<String, dynamic>;
+
+    final manifestJson = jsonDecode(
+      File('tool/api_contract_test/required_methods.json').readAsStringSync(),
+    ) as Map<String, dynamic>;
+    manifestByName = {
+      for (final raw
+          in (manifestJson['required_methods'] as List<dynamic>)
+              .cast<Map<String, dynamic>>())
+        raw['name'].toString(): raw,
+    };
+
+    final anyRpcPattern = RegExp(
+      r'''(?:\.(?:call|callJob|run|runJob|submitJob|startJob)|rpcMethod\s*:)\s*(?:<[^>]+>)?\(?\s*['"]([a-z][a-z0-9_]*\.[a-z0-9_.]+)['"]''',
+    );
+    final plainCallPattern = RegExp(
+      r'''\.call\s*(?:<[^>]+>)?\(\s*['"]([a-z][a-z0-9_]*\.[a-z0-9_.]+)['"]''',
+    );
+
+    allLibRpcMethods = <String>{};
+    plainCallSites = <String, List<String>>{};
+
+    final libDir = Directory('lib');
+    for (final entity in libDir.listSync(recursive: true)) {
+      if (entity is! File || !entity.path.endsWith('.dart')) continue;
+      final normalizedPath = entity.path.replaceAll('\\', '/');
+      if (normalizedPath.contains('embedded_demo_truenas_server.dart') ||
+          normalizedPath.contains('truenas_api_dialect.dart') ||
+          normalizedPath.contains('api_compatibility_models.dart') ||
+          normalizedPath.contains('truenas_schema_validator.dart')) {
+        continue;
+      }
+      final content = entity.readAsStringSync();
+      for (final m in anyRpcPattern.allMatches(content)) {
+        allLibRpcMethods.add(m.group(1)!);
+      }
+      if (normalizedPath.contains('truenas_rpc_client.dart') ||
+          normalizedPath.contains('truenas_job_runner.dart')) {
+        continue;
+      }
+      final lines = content.split('\n');
+      for (var i = 0; i < lines.length; i++) {
+        for (final m in plainCallPattern.allMatches(lines[i])) {
+          plainCallSites
+              .putIfAbsent(m.group(1)!, () => <String>[])
+              .add('$normalizedPath:${i + 1}');
+        }
+      }
+    }
+  });
+
+  group('Phase 1 Exhaustive 266+ RPC Surface Audit', () {
+    test('Invariant 1: 100% of RPCs called in lib/ are registered in required_methods.json', () {
+      expect(allLibRpcMethods.length, greaterThanOrEqualTo(250));
+      final missingFromManifest = allLibRpcMethods
+          .where((m) => !manifestByName.containsKey(m))
+          .toList()
+        ..sort();
+      expect(
+        missingFromManifest,
+        isEmpty,
+        reason:
+            'Every TrueNAS RPC called in lib/ must be registered in tool/api_contract_test/required_methods.json.',
+      );
+    });
+
+    test('Invariant 2: All 25.10-absent RPCs in lib/ are marked optional and valid on 27.0 (or verified 25.04 fallback)', () {
+      // Verified TrueNAS 25.04-only fallback guarded by -32601 on 25.10+.
+      const verifiedV2504Fallbacks = {'update.check_available'};
+
+      final unguarded27Only = <String>[];
+      final unknownEverywhere = <String>[];
+      for (final m in allLibRpcMethods) {
+        final in25 = schema25.containsKey(m);
+        final in27 = schema27.containsKey(m);
+        if (!in25 && !in27 && !verifiedV2504Fallbacks.contains(m)) {
+          unknownEverywhere.add(m);
+        }
+        if (!in25 && in27) {
+          final isOptional = manifestByName[m]?['optional'] == true;
+          if (!isOptional) {
+            unguarded27Only.add(m);
+          }
+        }
+      }
+      expect(
+        unknownEverywhere,
+        isEmpty,
+        reason: 'Found RPCs in lib/ that do not exist on TrueNAS 25.10.7 OR 27.0.0.',
+      );
+      expect(
+        unguarded27Only,
+        isEmpty,
+        reason: 'TrueNAS 27.0-only RPCs must be marked optional: true in required_methods.json.',
+      );
+    });
+
+    test('Invariant 3: 100% of kReadOnlyAllowedMethods permit READONLY_ADMIN / *_READ in official 25.10 & 27.0 schemas', () {
+      // Unauthenticated/self-session methods whose official roles list is empty.
+      final violations = <String>[];
+      for (final m in TrueNasRpcClient.kReadOnlyAllowedMethods) {
+        for (final entry in [('25.10.7', schema25), ('27.0.0', schema27)]) {
+          final ver = entry.$1;
+          final meta = entry.$2[m];
+          if (meta is! Map) continue;
+          final roles = (meta['roles'] as List<dynamic>? ?? const [])
+              .map((r) => r.toString())
+              .toList();
+          if (roles.isEmpty) continue;
+          final permitsReadOnly = roles.contains('READONLY_ADMIN') ||
+              roles.any((r) => r.endsWith('_READ'));
+          if (!permitsReadOnly) {
+            violations.add('$m on $ver requires $roles');
+          }
+        }
+      }
+      expect(
+        violations,
+        isEmpty,
+        reason:
+            'kReadOnlyAllowedMethods must never contain write-only TrueNAS RPCs.',
+      );
+    });
+
+    test('Invariant 4: Official is_job=true methods in lib/ use TrueNasJobRunner/callJob (only fire-and-forget reboot/shutdown excepted)', () {
+      // `system.reboot` and `system.shutdown` sever the WebSocket immediately;
+      // awaiting job completion over the dying socket would always fail.
+      const intentionalFireAndForgetJobs = {
+        'system.reboot',
+        'system.shutdown',
+      };
+
+      final allOfficialJobs = <String>{
+        for (final e in schema25.entries)
+          if (e.value is Map && (e.value as Map)['is_job'] == true) e.key,
+        for (final e in schema27.entries)
+          if (e.value is Map && (e.value as Map)['is_job'] == true) e.key,
+      };
+      expect(allOfficialJobs.length, greaterThanOrEqualTo(40));
+
+      final violations = <String>[];
+      for (final entry in plainCallSites.entries) {
+        if (allOfficialJobs.contains(entry.key) &&
+            !intentionalFireAndForgetJobs.contains(entry.key)) {
+          violations.add('${entry.key} called via plain .call() at ${entry.value.join(", ")}');
+        }
+      }
+      expect(
+        violations,
+        isEmpty,
+        reason:
+            'TrueNAS job methods return a job ID integer and must be executed via TrueNasJobRunner / callJob.',
+      );
+    });
+
+    test('Invariant 5: 100% of mutating RPCs called in lib/ are covered by TrueNasDialectV270.expectedContracts', () {
+      const dialect27 = TrueNasDialectV270();
+      final contractedMethods =
+          dialect27.expectedContracts.map((c) => c.method).toSet();
+      final readOnlySet = TrueNasRpcClient.kReadOnlyAllowedMethods;
+      // Transport/auth/upload-only endpoints not part of business CRUD contracts.
+      const nonCrudWriteHelpers = {
+        'config.upload',
+      };
+
+      final uncontractedWrites = allLibRpcMethods
+          .where(
+            (m) =>
+                !readOnlySet.contains(m) &&
+                !nonCrudWriteHelpers.contains(m) &&
+                !contractedMethods.contains(m),
+          )
+          .toList()
+        ..sort();
+
+      expect(
+        uncontractedWrites,
+        isEmpty,
+        reason:
+            'Every mutating TrueNAS RPC called in lib/ must have an ExpectedRpcContract so runtime & CI schema diffing covers 100% of write operations.',
+      );
+    });
+  });
+}

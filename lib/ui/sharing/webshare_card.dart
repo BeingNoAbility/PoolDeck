@@ -555,6 +555,7 @@ class _WebShareGlobalConfigSheetState extends State<WebShareGlobalConfigSheet> {
           ),
           const SizedBox(height: 8),
           DropdownButtonFormField<String>(
+            isExpanded: true,
             key: const Key('webshare_passkey_dropdown'),
             initialValue: _passkey,
             decoration: InputDecoration(

@@ -10,6 +10,9 @@ import 'package:pooldeck/data/repositories/nas_repository.dart';
 import 'package:pooldeck/data/repositories/network_and_automation_repository.dart';
 import 'package:pooldeck/data/repositories/virtualization_repository.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
+import 'package:pooldeck/data/services/demo/truenas_schema_validator.dart';
+
+import '../fakes/strict_demo_server.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
@@ -88,6 +91,7 @@ void main() {
 
   group('v1.0.0 Full 58-RPC Loopback Wire CRUD & Anti-Lockout State Machine', () {
     late EmbeddedDemoTrueNasServer server;
+    late StrictTrueNasSchemaValidator validator;
     late TrueNasRpcClient rpc;
     late InMemorySecureVaultService vault;
     late NasRepository nasRepo;
@@ -95,7 +99,9 @@ void main() {
     late NetworkAndAutomationRepository netAutoRepo;
 
     setUp(() async {
-      server = EmbeddedDemoTrueNasServer();
+      final strict = createStrictDemoServer(versionString: 'TrueNAS-25.10.7');
+      server = strict.server;
+      validator = strict.validator;
       await server.start();
       rpc = TrueNasRpcClient();
       vault = InMemorySecureVaultService();
@@ -130,6 +136,12 @@ void main() {
       await nasRepo.disconnect();
       await rpc.dispose();
       await server.stop();
+      expect(
+        validator.violations,
+        isEmpty,
+        reason:
+            'v1.0.0 wire suite violated official TrueNAS 25.10.7 schema: ${validator.violations}',
+      );
     });
 
     test('KVM VMs, devices, power lifecycle, noVNC URL & read-only Incus preview', () async {

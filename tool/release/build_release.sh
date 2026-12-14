@@ -20,9 +20,11 @@ flutter analyze
 echo "==> [2/6] Full Automated Test Suite (flutter test)"
 flutter test
 
-echo "==> [3/6] TrueNAS 25.10.7 API Contract & Parameter Schema Gate"
+echo "==> [3/6] TrueNAS 25.10.7 & 27.0.0 API Contract & Parameter Schema Gates"
 dart run tool/api_contract_test/check_contracts.dart \
   --fixture test/fixtures/truenas_25_10_7_contracts_schema.json
+dart run tool/api_contract_test/check_contracts.dart \
+  --fixture test/fixtures/truenas_27_0_0_contracts_schema.json
 
 echo "==> [4/6] Building Linux x64 Release Bundle"
 flutter build linux --release

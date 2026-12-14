@@ -10,7 +10,7 @@ import 'package:pooldeck/data/repositories/data_protection_repository.dart';
 import 'package:pooldeck/data/repositories/nas_repository.dart';
 import 'package:pooldeck/data/repositories/sharing_and_pool_repository.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
-import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
+import '../fakes/strict_demo_server.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
@@ -77,8 +77,18 @@ void main() {
 
   group('1. TrueNAS 27.0.0 Full-Stack Protocol, Auth & P0 Features (Live Loopback)', () {
     test('end-to-end 27.0.0 dialect: become_readonly + unlock re-auth, reconnect_token, user_properties.comments, minimum_protocol, 2-arg replication.run, bulk upgrade & smb.status', () async {
-      final server = EmbeddedDemoTrueNasServer(versionString: 'TrueNAS-27.0.0');
+      final strict = createStrictDemoServer(versionString: 'TrueNAS-27.0.0');
+      final server = strict.server;
+      final validator = strict.validator;
       await server.start();
+      addTearDown(() {
+        expect(
+          validator.violations,
+          isEmpty,
+          reason:
+              'v1.3.0 27.0.0 full-stack suite violated official TrueNAS 27.0.0 schema: ${validator.violations}',
+        );
+      });
       final vault = InMemorySecureVaultService();
       final rpc = TrueNasRpcClient();
       final nasRepo = NasRepository(
@@ -387,8 +397,18 @@ void main() {
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
 
-      final server27 = EmbeddedDemoTrueNasServer(versionString: 'TrueNAS-27.0.0');
+      final strict27 = createStrictDemoServer(versionString: 'TrueNAS-27.0.0');
+      final server27 = strict27.server;
+      final validator27 = strict27.validator;
       await tester.runAsync(server27.start);
+      addTearDown(() {
+        expect(
+          validator27.violations,
+          isEmpty,
+          reason:
+              'v1.3.0 27.0.0 Desktop UI violated official TrueNAS 27.0.0 schema: ${validator27.violations}',
+        );
+      });
 
       final vault = InMemorySecureVaultService();
       final profile27 = NasServerProfile(

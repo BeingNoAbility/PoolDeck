@@ -225,7 +225,10 @@ class LxcContainerDeviceDto {
         : const <String, dynamic>{};
     return LxcContainerDeviceDto(
       id: (json['id'] as num?)?.toInt() ?? 0,
-      dtype: (attrs['dtype']?.toString() ?? 'UNKNOWN').toUpperCase(),
+      dtype: (attrs['dtype']?.toString() ??
+              json['dtype']?.toString() ??
+              'UNKNOWN')
+          .toUpperCase(),
       attributes: attrs,
     );
   }

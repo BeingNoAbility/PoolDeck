@@ -12,6 +12,7 @@ import 'package:pooldeck/data/repositories/nas_repository.dart';
 import 'package:pooldeck/data/repositories/network_and_automation_repository.dart';
 import 'package:pooldeck/data/repositories/sharing_and_pool_repository.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
+import 'package:pooldeck/data/repositories/virtualization_repository.dart';
 import 'package:pooldeck/data/services/apps/syncthing_rest_client.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
@@ -2874,6 +2875,220 @@ services:
         }
       },
       skip: !liveEnabled || (scenario != 'all' && scenario != 'v1_2_1'),
+      timeout: const Timeout(Duration(seconds: 240)),
+    );
+  });
+
+  group('Live TrueNAS 27.0.0 VM - v27_0 Write-Verify-Rollback', () {
+    test(
+      'Verifies live 27.0 API compatibility (0 incompatible), WebShare, Native S3 + SigV4 Key, TrueSearch, LXC, smb.status & privilege.become_readonly with independent query verification and rollback',
+      () async {
+        final rpc = TrueNasRpcClient();
+        final vault = InMemorySecureVaultService();
+        final repo = NasRepository(
+          rpcClient: rpc,
+          vaultService: vault,
+          endpointResolver: EndpointResolver(),
+        );
+        final profile = makeProfile();
+
+        int? createdS3KeyId;
+        int? createdS3BucketId;
+        String? createdDatasetName;
+        bool? originalWebShareMcp;
+
+        final sharingRepo = SharingAndPoolRepository(
+          rpcClient: rpc,
+          nasRepository: repo,
+        );
+        final virtRepo = VirtualizationRepository(
+          rpcClient: rpc,
+          nasRepository: repo,
+        );
+
+        try {
+          await trustAndConnectWithPassword(repo, profile);
+          final snapshot = await repo.fetchDashboardSnapshot();
+          if (!snapshot.systemInfo.version.contains('27.')) {
+            // Running scenario=all against a 25.10.x VM: confirm 27.0 features stay cleanly gated off.
+            expect(repo.capabilities.supportsNativeS3, isFalse);
+            expect(repo.capabilities.supportsWebShare, isFalse);
+            expect(repo.capabilities.supportsLxcContainers, isFalse);
+            return;
+          }
+
+          // 1. Live TrueNAS 27.0 API compatibility check must show 0 incompatibilities
+          final compatVm = ApiCompatibilityViewModel(
+            rpcClient: rpc,
+            nasRepository: repo,
+          );
+          addTearDown(compatVm.dispose);
+          await compatVm.inspectConnectedServer();
+          expect(compatVm.summary.isInspected, isTrue);
+          expect(
+            compatVm.summary.incompatibleWriteLocks,
+            isEmpty,
+            reason:
+                'Expected 0 incompatible RPC contracts on live TrueNAS 27.0.0: '
+                '${compatVm.summary.incompatibleWriteLocks}',
+          );
+
+          // 2. Read-path parity: smb.status, truesearch.status, webshare.config, lxc.config, container.query
+          final smbStatus = await sharingRepo.fetchSmbStatus();
+          expect(smbStatus, isNotNull);
+          final trueSearch = await sharingRepo.fetchTrueSearchStatus();
+          expect(trueSearch, isNotNull);
+          final webShareCfg = await sharingRepo.fetchWebShareConfig();
+          expect(webShareCfg, isNotNull);
+          final prevMcp = webShareCfg!.mcpEnabled;
+          originalWebShareMcp = prevMcp;
+          final lxcCfg = await virtRepo.fetchLxcConfig();
+          expect(lxcCfg, isNotNull);
+          await virtRepo.fetchLxcContainers();
+
+          // 3. WebShare Write -> Independent Raw RPC Verify -> Restore in finally
+          final toggledMcp = !prevMcp;
+          await sharingRepo.executeUpdateWebShareConfig({
+            'mcp_enabled': toggledMcp,
+          });
+          final rawWebShareAfter =
+              Map<String, dynamic>.from(await rpc.call('webshare.config') as Map);
+          expect(rawWebShareAfter['mcp_enabled'], toggledMcp);
+
+          // 4. Native S3 Bucket + SigV4 Key + 27.0 user_properties.comments (when a pool exists)
+          if (snapshot.pools.isNotEmpty) {
+            final poolName = snapshot.pools.first.dto.name;
+            final dsName = '$poolName/pooldeck_v27_verify';
+            await rpc.call('pool.dataset.create', [
+              {
+                'name': dsName,
+                'comments': 'PoolDeck v27 live verify',
+              },
+            ]);
+            createdDatasetName = dsName;
+
+            // Independently verify 27.0 user_properties.comments round-trip
+            final dsRows = await rpc.call('pool.dataset.query', [
+              [
+                ['id', '=', dsName],
+              ],
+            ]) as List<dynamic>;
+            expect(dsRows, isNotEmpty);
+            final dsDto = DatasetDto.fromJson(
+              Map<String, dynamic>.from(dsRows.first as Map),
+            );
+            expect(dsDto.comments, 'PoolDeck v27 live verify');
+
+            // Create S3 bucket, independently verify, update (verifying dataset/layout strip), then delete in finally
+            const bucketName = 'pooldeck-v27-verify';
+            await sharingRepo.executeSaveS3Bucket(
+              payload: {
+                'name': bucketName,
+                'dataset': dsName,
+                'owner': adminUser,
+                'layout': 'BUCKET',
+                'enabled': true,
+                'comment': 'initial',
+              },
+            );
+            final buckets = await sharingRepo.fetchS3Buckets();
+            final createdBucket = buckets.firstWhere((b) => b.name == bucketName);
+            createdS3BucketId = createdBucket.id;
+
+            await sharingRepo.executeSaveS3Bucket(
+              existingId: createdBucket.id,
+              payload: {
+                'name': bucketName,
+                'dataset': dsName, // must be stripped automatically on update!
+                'layout': 'BUCKET', // must be stripped automatically on update!
+                'owner': adminUser,
+                'enabled': true,
+                'comment': 'updated-v27',
+              },
+            );
+            final rawBucketsAfter = await rpc.call('sharing.s3.query', [
+              [
+                ['id', '=', createdBucket.id],
+              ],
+            ]) as List<dynamic>;
+            expect(
+              (rawBucketsAfter.first as Map)['comment'],
+              'updated-v27',
+            );
+
+            // Issue & verify SigV4 S3 access key (including EJSON timestamp parsing)
+            final issuedKey = await sharingRepo.executeCreateS3AccessKey({
+              'name': 'pooldeck-v27-verify-key',
+              'username': adminUser,
+            });
+            createdS3KeyId = issuedKey.key.id;
+            expect(issuedKey.secret, isNotEmpty);
+            final listedKeys = await sharingRepo.fetchS3AccessKeys();
+            expect(listedKeys.any((k) => k.id == createdS3KeyId), isTrue);
+          }
+
+          // 5. Cleanup temporary objects BEFORE read-only downgrade
+          if (createdS3KeyId != null) {
+            await sharingRepo.executeDeleteS3AccessKey(createdS3KeyId);
+            createdS3KeyId = null;
+          }
+          if (createdS3BucketId != null) {
+            await sharingRepo.executeDeleteS3Bucket(createdS3BucketId);
+            createdS3BucketId = null;
+          }
+          if (createdDatasetName != null) {
+            await rpc.call('pool.dataset.delete', [
+              createdDatasetName,
+              {'recursive': true, 'force': true},
+            ]);
+            createdDatasetName = null;
+          }
+          await sharingRepo.executeUpdateWebShareConfig({
+            'mcp_enabled': prevMcp,
+          });
+          originalWebShareMcp = null;
+
+          // 6. Live 27.0 privilege.become_readonly session downgrade verification
+          final downgraded = await repo.downgradeCurrentSessionToServerReadOnly();
+          expect(downgraded, isTrue);
+          expect(repo.isReadOnlySession, isTrue);
+          await expectLater(
+            () => sharingRepo.executeUpdateWebShareConfig({'mcp_enabled': false}),
+            throwsA(isA<ReadOnlySessionException>()),
+          );
+          final roSmbStatus = await sharingRepo.fetchSmbStatus();
+          expect(roSmbStatus, isNotNull);
+        } finally {
+          if (createdS3KeyId != null) {
+            try {
+              await rpc.call('s3.accesskey.delete', [createdS3KeyId]);
+            } catch (_) {}
+          }
+          if (createdS3BucketId != null) {
+            try {
+              await rpc.call('sharing.s3.delete', [createdS3BucketId]);
+            } catch (_) {}
+          }
+          if (createdDatasetName != null) {
+            try {
+              await rpc.call('pool.dataset.delete', [
+                createdDatasetName,
+                {'recursive': true, 'force': true},
+              ]);
+            } catch (_) {}
+          }
+          if (originalWebShareMcp != null) {
+            try {
+              await rpc.call('webshare.update', [
+                {'mcp_enabled': originalWebShareMcp},
+              ]);
+            } catch (_) {}
+          }
+          await repo.disconnect();
+          await rpc.dispose();
+        }
+      },
+      skip: !liveEnabled || (scenario != 'all' && scenario != 'v27_0'),
       timeout: const Timeout(Duration(seconds: 240)),
     );
   });

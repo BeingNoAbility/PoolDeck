@@ -70,8 +70,23 @@ class NetworkAndAutomationRepository {
     }
 
     final results = await Future.wait<dynamic>([
-      safeCall<bool>('interface.has_pending_changes', false, (r) => r == true),
-      safeCall<double?>('interface.checkin_waiting', null, (r) => (r is num) ? r.toDouble() : null),
+      // Official TrueNAS RBAC requires `NETWORK_INTERFACE_WRITE` for both
+      // `interface.has_pending_changes` and `interface.checkin_waiting`, so
+      // skip them cleanly under Read-Only sessions instead of triggering EACCES.
+      isReadOnlySession
+          ? Future<bool>.value(false)
+          : safeCall<bool>(
+              'interface.has_pending_changes',
+              false,
+              (r) => r == true,
+            ),
+      isReadOnlySession
+          ? Future<double?>.value(null)
+          : safeCall<double?>(
+              'interface.checkin_waiting',
+              null,
+              (r) => (r is num) ? r.toDouble() : null,
+            ),
       // TrueNAS 25.10 returns the full interface object Map from
       // `interface.websocket_interface`; extract its `name` / `id` cleanly.
       safeCall<String>(

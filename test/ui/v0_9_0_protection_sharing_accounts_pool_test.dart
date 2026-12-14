@@ -10,7 +10,10 @@ import 'package:pooldeck/data/repositories/data_protection_repository.dart';
 import 'package:pooldeck/data/repositories/nas_repository.dart';
 import 'package:pooldeck/data/repositories/sharing_and_pool_repository.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
+import 'package:pooldeck/data/services/demo/truenas_schema_validator.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
+
+import '../fakes/strict_demo_server.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
@@ -107,14 +110,23 @@ void main() {
   });
   group('v0.9.0 Wire CRUD, Read-Only Transport Lock & Audit Closure', () {
     late EmbeddedDemoTrueNasServer server;
+    late StrictTrueNasSchemaValidator validator;
 
     setUp(() async {
-      server = EmbeddedDemoTrueNasServer();
+      final strict = createStrictDemoServer(versionString: 'TrueNAS-25.10.7');
+      server = strict.server;
+      validator = strict.validator;
       await server.start();
     });
 
     tearDown(() async {
       await server.stop();
+      expect(
+        validator.violations,
+        isEmpty,
+        reason:
+            'v0.9.0 wire suite violated official TrueNAS 25.10.7 schema: ${validator.violations}',
+      );
     });
 
     test(

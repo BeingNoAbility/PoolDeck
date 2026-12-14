@@ -157,7 +157,6 @@ class TrueNasRpcClient {
     'pool.scrub.query',
     'disk.query',
     'disk.details',
-    'disk.get_unused',
     'disk.temperatures',
     'disk.temperature_agg',
     'disk.temperature_alerts',
@@ -246,8 +245,9 @@ class TrueNasRpcClient {
     'virt.instance.query',
     'interface.choices',
     'interface.bridge_members_choices',
-    'interface.has_pending_changes',
-    'interface.checkin_waiting',
+    // NOTE: `interface.has_pending_changes` and `interface.checkin_waiting`
+    // require `NETWORK_INTERFACE_WRITE` in TrueNAS 25.10/27.0 RBAC and are
+    // intentionally excluded from the read-only whitelist.
     'interface.websocket_interface',
     'interface.websocket_local_ip',
     'network.configuration.config',

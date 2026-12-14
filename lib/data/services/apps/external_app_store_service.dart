@@ -283,6 +283,12 @@ class ExternalAppStoreService {
       );
     }
 
+    if (zipBytes.length < 22 || zipBytes[0] != 0x50 || zipBytes[1] != 0x4B) {
+      throw const UnsafeExternalStoreArchiveException(
+        'Downloaded file is not a valid ZIP archive (missing PK signature).',
+      );
+    }
+
     final Archive archive;
     try {
       archive = ZipDecoder().decodeBytes(zipBytes);

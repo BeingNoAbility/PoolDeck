@@ -735,7 +735,7 @@ void main() {
     });
 
     test(
-        '17. v1.0.0 Read-Only whitelist isolates all 35 mutating/power/commit/restore RPCs, allows 23 reads, and enforces VM/BootEnv/ConfigUpload red lines',
+        '17. v1.0.0 Read-Only whitelist isolates all 37 write/privileged RPCs (incl. NETWORK_INTERFACE_WRITE), allows 21 reads, and enforces VM/BootEnv/ConfigUpload red lines',
         () async {
       const v100ReadOnlyMethods = <String>[
         'vm.status',
@@ -752,8 +752,6 @@ void main() {
         'virt.instance.query',
         'interface.choices',
         'interface.bridge_members_choices',
-        'interface.has_pending_changes',
-        'interface.checkin_waiting',
         'interface.websocket_interface',
         'interface.websocket_local_ip',
         'network.configuration.config',
@@ -762,7 +760,7 @@ void main() {
         'boot.environment.query',
         'boot.get_state',
       ];
-      expect(v100ReadOnlyMethods.length, 23);
+      expect(v100ReadOnlyMethods.length, 21);
       for (final m in v100ReadOnlyMethods) {
         expect(
           TrueNasRpcClient.kReadOnlyAllowedMethods.contains(m),
@@ -790,6 +788,10 @@ void main() {
         'interface.commit',
         'interface.checkin',
         'interface.rollback',
+        // Officially require NETWORK_INTERFACE_WRITE on TrueNAS 25.10.7 & 27.0.0
+        // (removed from READONLY_ADMIN whitelist in v1.4.1 official RBAC audit).
+        'interface.has_pending_changes',
+        'interface.checkin_waiting',
         'network.configuration.update',
         'staticroute.create',
         'staticroute.update',
@@ -808,7 +810,7 @@ void main() {
         'boot.scrub',
         'config.upload',
       ];
-      expect(v100MutatingMethods.length, 35);
+      expect(v100MutatingMethods.length, 37);
       for (final m in v100MutatingMethods) {
         expect(
           TrueNasRpcClient.kReadOnlyAllowedMethods.contains(m),

@@ -493,6 +493,7 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
               if (prefs.isProMode) ...[
                 const SizedBox(height: 8),
                 DropdownButtonFormField<int>(
+                  isExpanded: true,
                   initialValue: _window,
                   decoration: InputDecoration(
                     labelText: isZh ? '时钟容错窗口 (Window, 推荐 1)' : 'Clock Tolerance Window (Recommended: 1)',

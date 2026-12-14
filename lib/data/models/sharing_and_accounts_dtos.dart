@@ -4,6 +4,30 @@
 library;
 
 import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/domain/models/pooldeck_strict_parsing.dart';
+
+/// Shared parser for TrueNAS JSON-RPC timestamps, supporting:
+/// - Official TrueNAS EJSON `ApiTimestamp`: `{"$date": <epoch_ms>}`
+/// - Numeric Unix epoch (milliseconds or seconds)
+/// - ISO-8601 string
+DateTime? parseTrueNasApiTimestamp(dynamic raw) {
+  if (raw == null) return null;
+  if (raw is Map) {
+    final epoch = raw[r'$date'];
+    if (epoch is num) {
+      final ms = epoch.abs() < 100000000000
+          ? (epoch * 1000).round()
+          : epoch.round();
+      return DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+    }
+    return null;
+  }
+  if (raw is num) {
+    final ms = raw.abs() < 100000000000 ? (raw * 1000).round() : raw.round();
+    return DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+  }
+  return DateTime.tryParse(raw.toString());
+}
 
 /// Official TrueNAS SMB share purpose preset (`sharing.smb.presets`).
 class SmbPresetDto {
@@ -418,13 +442,12 @@ class TrueSearchHitDto {
       );
 
   factory TrueSearchHitDto.fromJson(Map<String, dynamic> json) {
-    final rawMtime = json['mtime']?.toString();
     return TrueSearchHitDto(
       path: json['path']?.toString() ?? '',
       name: json['name']?.toString() ?? '',
       type: (json['type']?.toString() ?? 'FILE').toUpperCase(),
       sizeBytes: (json['size'] as num?)?.toInt(),
-      mtime: rawMtime != null ? DateTime.tryParse(rawMtime) : null,
+      mtime: parseTrueNasApiTimestamp(json['mtime']),
     );
   }
 }
@@ -684,19 +707,30 @@ class S3AccessKeyDto {
   bool get isUsable => status == 'ENABLED';
 
   factory S3AccessKeyDto.fromJson(Map<String, dynamic> json) {
-    DateTime? parseDt(dynamic v) =>
-        v != null ? DateTime.tryParse(v.toString()) : null;
+    final status = PoolDeckStrictParsing.expectKnownEnum(
+      dto: 'S3AccessKeyDto',
+      field: 'status',
+      value: (json['status']?.toString() ?? 'ENABLED').toUpperCase(),
+      allowed: const {
+        'ENABLED',
+        'DISABLED',
+        'EXPIRED',
+        'USER_MISSING',
+        'SECRET_LOST',
+      },
+      fallback: 'ENABLED',
+    );
     return S3AccessKeyDto(
       id: (json['id'] as num?)?.toInt() ?? 0,
       name: json['name']?.toString() ?? '',
       username: json['username']?.toString(),
       accessKey: json['access_key']?.toString() ?? '',
       enabled: json['enabled'] as bool? ?? true,
-      expiresAt: parseDt(json['expires_at']),
-      createdAt: parseDt(json['created_at']),
-      lastUsedAt: parseDt(json['last_used_at']),
+      expiresAt: parseTrueNasApiTimestamp(json['expires_at']),
+      createdAt: parseTrueNasApiTimestamp(json['created_at']),
+      lastUsedAt: parseTrueNasApiTimestamp(json['last_used_at']),
       manageBuckets: json['manage_buckets'] as bool? ?? false,
-      status: (json['status']?.toString() ?? 'ENABLED').toUpperCase(),
+      status: status,
     );
   }
 }

@@ -534,6 +534,7 @@ class _S3BucketEditorSheetState extends State<S3BucketEditorSheet> {
           const SizedBox(height: 10),
           if (!isEdit) ...[
             DropdownButtonFormField<String>(
+              isExpanded: true,
               key: const Key('s3_bucket_layout_dropdown'),
               initialValue: _layout,
               decoration: InputDecoration(

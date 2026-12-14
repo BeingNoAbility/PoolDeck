@@ -719,6 +719,7 @@ class _LxcGlobalConfigSheetState extends State<LxcGlobalConfigSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           DropdownButtonFormField<String?>(
+            isExpanded: true,
             key: const Key('lxc_pool_dropdown'),
             initialValue: _pool,
             decoration: InputDecoration(
@@ -736,6 +737,7 @@ class _LxcGlobalConfigSheetState extends State<LxcGlobalConfigSheet> {
           ),
           const SizedBox(height: 10),
           DropdownButtonFormField<String?>(
+            isExpanded: true,
             key: const Key('lxc_bridge_dropdown'),
             initialValue: _bridge,
             decoration: InputDecoration(

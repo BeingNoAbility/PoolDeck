@@ -1088,12 +1088,16 @@ class _PosturePill extends StatelessWidget {
         children: [
           Icon(icon, size: 15, color: tint),
           const SizedBox(width: 6),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: tint,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: tint,
+              ),
             ),
           ),
         ],

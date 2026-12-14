@@ -275,6 +275,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
+                  isExpanded: true,
                   initialValue: selectedPolicy,
                   decoration: InputDecoration(
                     labelText: isZh ? '发送频率策略' : 'Notification Frequency',
@@ -303,6 +304,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
+                  isExpanded: true,
                   initialValue: selectedLevel,
                   decoration: InputDecoration(
                     labelText: isZh ? '告警级别' : 'Severity Level',
@@ -565,6 +567,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                 ),
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
+                  isExpanded: true,
                   key: const Key('mail_security_dropdown'),
                   initialValue: _security,
                   decoration: InputDecoration(
@@ -1069,12 +1072,16 @@ class _PipelineStepPill extends StatelessWidget {
             color: tint,
           ),
           const SizedBox(width: 6),
-          Text(
-            '$step. $label',
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w700,
-              color: tint,
+          Flexible(
+            child: Text(
+              '$step. $label',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: tint,
+              ),
             ),
           ),
         ],
@@ -1269,6 +1276,7 @@ class _AlertServiceEditorDialogState extends State<_AlertServiceEditorDialog> {
               ),
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 key: const Key('alert_svc_type_dropdown'),
                 initialValue: _type,
                 decoration: InputDecoration(
@@ -1284,6 +1292,7 @@ class _AlertServiceEditorDialogState extends State<_AlertServiceEditorDialog> {
               ),
               const SizedBox(height: 10),
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 key: const Key('alert_svc_level_dropdown'),
                 initialValue: _level,
                 decoration: InputDecoration(

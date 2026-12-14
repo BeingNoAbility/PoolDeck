@@ -5,12 +5,17 @@ class ExecutionStep {
     required this.rpcMethod,
     required this.rpcParamsPreview,
     this.isDestructive = false,
+    this.isJob = false,
   });
 
   final String plainTitle;
   final String rpcMethod;
   final List<dynamic> rpcParamsPreview;
   final bool isDestructive;
+
+  /// Indicates whether [rpcMethod] is an asynchronous TrueNAS job method
+  /// tracked via `TrueNasJobRunner`.
+  final bool isJob;
 }
 
 /// Complete inspectable plan produced before any mutating action runs against

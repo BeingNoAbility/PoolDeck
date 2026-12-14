@@ -989,13 +989,28 @@ class SharingAndPoolRepository {
         .toList(growable: false);
   }
 
+  /// Normalizes a `sharing.s3.update` payload to match TrueNAS 27.0's strict
+  /// schema & `truenas/webui`'s `s3-bucket-form`: `dataset` and `layout` are
+  /// create-time immutable and must be stripped on update.
+  static Map<String, dynamic> normalizeS3UpdatePayload(
+    Map<String, dynamic> raw,
+  ) {
+    final out = Map<String, dynamic>.from(raw);
+    out.remove('dataset');
+    out.remove('layout');
+    return out;
+  }
+
   ExecutionPlan planSaveS3Bucket({
     int? existingId,
     required Map<String, dynamic> payload,
     required bool isZh,
   }) {
     final isEdit = existingId != null;
-    final name = payload['name']?.toString() ?? '';
+    final effectivePayload = isEdit
+        ? normalizeS3UpdatePayload(payload)
+        : Map<String, dynamic>.from(payload);
+    final name = effectivePayload['name']?.toString() ?? '';
     final layout = payload['layout']?.toString() ?? 'BUCKET';
     return ExecutionPlan(
       title: isEdit
@@ -1018,7 +1033,8 @@ class SharingAndPoolRepository {
               ? (isZh ? '更新 S3 存储桶' : 'Update S3 bucket')
               : (isZh ? '创建 S3 存储桶' : 'Create S3 bucket'),
           rpcMethod: isEdit ? 'sharing.s3.update' : 'sharing.s3.create',
-          rpcParamsPreview: isEdit ? [existingId, payload] : [payload],
+          rpcParamsPreview:
+              isEdit ? [existingId, effectivePayload] : [effectivePayload],
         ),
       ],
     );
@@ -1036,7 +1052,8 @@ class SharingAndPoolRepository {
     }
     if (existingId != null) {
       _requireWritable('sharing.s3.update');
-      await rpcClient.call('sharing.s3.update', [existingId, payload]);
+      final updatePayload = normalizeS3UpdatePayload(payload);
+      await rpcClient.call('sharing.s3.update', [existingId, updatePayload]);
     } else {
       _requireWritable('sharing.s3.create');
       await rpcClient.call('sharing.s3.create', [payload]);

@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pooldeck/data/adapters/server_capabilities.dart';
 import 'package:pooldeck/data/adapters/truenas_adapter_v25.dart';
+import 'package:pooldeck/data/models/sharing_and_accounts_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/data/models/virtualization_dtos.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
@@ -437,6 +439,109 @@ void main() {
         () => adapter.deleteSnapshot(createdSnap.id),
         throwsA(isA<TrueNasRpcException>()),
       );
+    });
+  });
+
+  group('Part 3 (v1.4.1): Sanitized Real-World Edge & TrueNAS 27.0 Chaos Payloads', () {
+    test('Parses subdirectory SMB shares under a parent dataset, nullable VM domain_state & ARC-heavy memory safely', () {
+      // Subdirectory SMB shares pointing inside `/mnt/BigPool/SubFolder` (no child dataset)
+      final subShare = SmbShareDto.fromJson({
+        'id': 99,
+        'name': 'SubFolderShare',
+        'path': '/mnt/BigPool/SubFolder',
+        'comment': '',
+        'enabled': true,
+        'purpose': 'DEFAULT_SHARE',
+      });
+      expect(subShare.path, '/mnt/BigPool/SubFolder');
+      expect(subShare.name, 'SubFolderShare');
+
+      // VM with null domain_state & missing optional fields (real TrueNAS 25.10/27.0 shape)
+      final vm = VirtualMachineDto.fromJson({
+        'id': 4,
+        'name': 'win-lab',
+        'vcpus': 4,
+        'memory': 4096,
+        'status': {'state': 'RUNNING', 'pid': 2410, 'domain_state': null},
+        'devices': null,
+      });
+      expect(vm.isRunning, isTrue);
+      expect(vm.devices, isEmpty);
+
+      // ARC-heavy server (>60% RAM in ZFS ARC) preserves exact 3-way partition
+      const phys = 32 * 1024 * 1024 * 1024;
+      const free = 4 * 1024 * 1024 * 1024;
+      const arc = 22 * 1024 * 1024 * 1024;
+      const pulse = SystemMetricsPulseDto(
+        memTotalBytes: phys,
+        memAvailableBytes: free,
+        memUsedBytes: phys - free,
+        memArcBytes: arc,
+      );
+      final b = pulse.resolveMemoryBreakdown(phys);
+      expect(b.servicesBytes, 6 * 1024 * 1024 * 1024);
+      expect(b.arcBytes, arc);
+      expect(b.freeBytes, free);
+      expect(b.servicesBytes + b.arcBytes + b.freeBytes, phys);
+    });
+
+    test('Parses TrueNAS 27.0 user_properties.comments, smb.status, container.query & sharing.s3.query shapes', () {
+      final ds27 = DatasetDto.fromJson({
+        'id': 'tank/media',
+        'name': 'tank/media',
+        'pool': 'tank',
+        'type': 'FILESYSTEM',
+        'mountpoint': '/mnt/tank/media',
+        'tier': null,
+        'user_properties': {
+          'comments': {'value': '[PoolDeck] Media Library'},
+        },
+      });
+      expect(ds27.comments, '[PoolDeck] Media Library');
+
+      final sess = SmbLiveSessionDto.fromJson({
+        'session_id': '12345',
+        'username': 'alice',
+        'remote_machine': '192.0.2.55',
+        'hostname': 'macbook',
+        'encryption': {'cipher': 'AES-256-GCM'},
+      });
+      expect(sess.username, 'alice');
+      expect(sess.remoteMachine, '192.0.2.55');
+
+      final lxc = LxcContainerDto.fromJson({
+        'id': 2,
+        'uuid': 'lxc-uuid-2',
+        'name': 'caddy-edge',
+        'memory': 512,
+        'autostart': true,
+        'status': {'state': 'RUNNING', 'pid': 8812, 'domain_state': null},
+        'devices': [
+          {
+            'id': 1,
+            'dtype': 'FILESYSTEM',
+            'source': '/mnt/tank/caddy',
+            'target': '/etc/caddy',
+            'readonly': false,
+          },
+        ],
+      });
+      expect(lxc.isRunning, isTrue);
+      expect(lxc.devices.single.dtype, 'FILESYSTEM');
+
+      final s3 = S3BucketDto.fromJson({
+        'id': 3,
+        'name': 'backups-2026',
+        'dataset': 'tank/s3/backups-2026',
+        'layout': 'BUCKET',
+        'owner': 'apps',
+        'enabled': true,
+        'grants': [
+          {'principal_type': 'USER', 'xid': 568, 'access': 'READ_WRITE'},
+        ],
+      });
+      expect(s3.name, 'backups-2026');
+      expect(s3.grants.single.access, 'READ_WRITE');
     });
   });
 }

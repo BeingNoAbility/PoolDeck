@@ -335,6 +335,7 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
             ),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
+              isExpanded: true,
               key: const Key('ups_port_dropdown'),
               initialValue: _port,
               decoration: InputDecoration(
@@ -372,6 +373,7 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
           ],
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(
+            isExpanded: true,
             key: const Key('ups_shutdown_mode_dropdown'),
             initialValue: _shutdown,
             decoration: InputDecoration(
@@ -854,6 +856,7 @@ class _SmbGlobalConfigSheetState extends State<SmbGlobalConfigSheet> {
           if (vm.supportsSmbMinimumProtocol) ...[
             const SizedBox(height: 8),
             DropdownButtonFormField<String>(
+              isExpanded: true,
               key: const Key('smb_minimum_protocol_dropdown'),
               initialValue: _minimumProtocol,
               decoration: InputDecoration(

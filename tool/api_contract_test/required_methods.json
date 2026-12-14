@@ -306,6 +306,8 @@
     { "name": "sharing.s3.query", "milestone": "v1.4", "optional": true },
     { "name": "sharing.s3.create", "milestone": "v1.4", "optional": true },
     { "name": "sharing.s3.update", "milestone": "v1.4", "optional": true },
-    { "name": "sharing.s3.delete", "milestone": "v1.4", "optional": true }
+    { "name": "sharing.s3.delete", "milestone": "v1.4", "optional": true },
+    { "name": "auth.login", "milestone": "M1" },
+    { "name": "update.check_available", "milestone": "M1", "optional": true }
   ]
 }

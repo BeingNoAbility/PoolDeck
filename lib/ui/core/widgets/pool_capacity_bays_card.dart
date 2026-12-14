@@ -409,19 +409,27 @@ class PoolCapacityAndBaysCard extends StatelessWidget {
                                     ),
                                   ),
                                   const SizedBox(width: 5),
-                                  Text(
-                                    isProMode
-                                        ? pool.dto.status
-                                        : switch (pool.dto.status.toUpperCase()) {
-                                            'ONLINE' => l10n.poolStatusHealthy,
-                                            'DEGRADED' => l10n.poolStatusDegraded,
-                                            'FAULTED' || 'OFFLINE' =>
-                                              l10n.poolStatusFaulted,
-                                            _ => pool.dto.status,
-                                          },
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      color: statusColor,
-                                      fontWeight: FontWeight.w700,
+                                  Flexible(
+                                    child: Text(
+                                      isProMode
+                                          ? pool.dto.status
+                                          : switch (
+                                              pool.dto.status.toUpperCase()) {
+                                              'ONLINE' =>
+                                                l10n.poolStatusHealthy,
+                                              'DEGRADED' =>
+                                                l10n.poolStatusDegraded,
+                                              'FAULTED' || 'OFFLINE' =>
+                                                l10n.poolStatusFaulted,
+                                              _ => pool.dto.status,
+                                            },
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style:
+                                          theme.textTheme.labelSmall?.copyWith(
+                                        color: statusColor,
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -2099,6 +2107,7 @@ class _DrivePowerAndLabelEditorCardState
           ),
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(
+            isExpanded: true,
             key: Key('drive_standby_dropdown_${widget.deviceName}'),
             initialValue: _standby,
             decoration: InputDecoration(
@@ -2124,6 +2133,7 @@ class _DrivePowerAndLabelEditorCardState
           ),
           const SizedBox(height: 10),
           DropdownButtonFormField<String>(
+            isExpanded: true,
             key: Key('drive_apm_dropdown_${widget.deviceName}'),
             initialValue: _apm,
             decoration: InputDecoration(

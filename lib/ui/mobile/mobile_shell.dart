@@ -43,7 +43,8 @@ class MobileShell extends StatelessWidget {
         title: LayoutBuilder(
           builder: (ctx, constraints) {
             final showEndpointBadge =
-                conn.activeEndpoint != null && constraints.maxWidth >= 156;
+                conn.activeEndpoint != null && constraints.maxWidth >= 216;
+            final showLogo = constraints.maxWidth >= 104;
             return Row(
               children: [
                 Flexible(
@@ -59,8 +60,10 @@ class MobileShell extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const PoolDeckLogo(size: 30),
-                          const SizedBox(width: 8),
+                          if (showLogo) ...[
+                            const PoolDeckLogo(size: 28),
+                            const SizedBox(width: 8),
+                          ],
                           Flexible(
                             child: Text(
                               conn.activeProfile?.name ?? l10n.appTitle,

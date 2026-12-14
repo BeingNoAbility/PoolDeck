@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:pooldeck/data/adapters/server_capabilities.dart';
 import 'package:pooldeck/data/adapters/truenas_api_dialect.dart';
+import 'package:pooldeck/data/services/demo/truenas_schema_validator.dart';
 import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
 
 /// Internal peer channel abstraction allowing [EmbeddedDemoTrueNasServer] to
@@ -97,6 +98,7 @@ class EmbeddedDemoTrueNasServer {
     this.validOtpCode = '123456',
     this.simulatedMethodSchemaOverrides = const {},
     this.simulatedRemovedMethods = const {},
+    this.strictSchemaValidator,
   }) {
     _apiKeys.addAll(validApiKeys);
     _resetFixtures();
@@ -115,6 +117,11 @@ class EmbeddedDemoTrueNasServer {
   final String validOtpCode;
   final Map<String, dynamic> simulatedMethodSchemaOverrides;
   final Set<String> simulatedRemovedMethods;
+
+  /// Optional official TrueNAS JSON Schema validator injected by tests to
+  /// eliminate "mock mirrors bug" false greens. Left `null` in production
+  /// in-app Demo mode so schema JSON fixtures add zero bytes to app bundles.
+  final StrictTrueNasSchemaValidator? strictSchemaValidator;
 
   final Set<String> _apiKeys = {};
   final Set<String> _ephemeralAuthTokens = {};
@@ -2074,6 +2081,26 @@ class EmbeddedDemoTrueNasServer {
         });
 
     // Unauthenticated methods permitted before login (matches real TrueNAS 25.10!)
+    const unauthMethods = <String>{
+      'core.ping',
+      'auth.login_with_api_key',
+      'auth.login_ex',
+      'auth.login_ex_continue',
+      'auth.login',
+    };
+    if (unauthMethods.contains(method) && strictSchemaValidator != null) {
+      final violation = strictSchemaValidator!.validateCall(
+        method: method,
+        params: params,
+        isReadOnlySession: false,
+        simulatedRemovedMethods: simulatedRemovedMethods,
+      );
+      if (violation != null) {
+        replyErr(violation.code, violation.toString());
+        return;
+      }
+    }
+
     switch (method) {
       case 'core.ping':
         replyOk('pong');
@@ -2189,6 +2216,21 @@ class EmbeddedDemoTrueNasServer {
     if (!isAuthenticated()) {
       replyErr(-32001, 'Not authenticated');
       return;
+    }
+
+    if (strictSchemaValidator != null) {
+      final effectiveReadOnly =
+          simulateReadOnlyUser || _downgradedReadOnlySockets.contains(socket);
+      final violation = strictSchemaValidator!.validateCall(
+        method: method,
+        params: params,
+        isReadOnlySession: effectiveReadOnly,
+        simulatedRemovedMethods: simulatedRemovedMethods,
+      );
+      if (violation != null) {
+        replyErr(violation.code, violation.toString());
+        return;
+      }
     }
 
     switch (method) {
@@ -6293,6 +6335,13 @@ class EmbeddedDemoTrueNasServer {
   Map<String, dynamic> _buildSimulatedMethodsSchema({
     bool socketReadOnly = false,
   }) {
+    if (strictSchemaValidator != null) {
+      return strictSchemaValidator!.buildCoreGetMethodsResponse(
+        isReadOnlySession: socketReadOnly,
+        removedMethods: simulatedRemovedMethods,
+        schemaOverrides: simulatedMethodSchemaOverrides,
+      );
+    }
     final dialect = TrueNasApiDialectFactory.forVersionString(versionString);
     final result = <String, dynamic>{};
     for (final c in dialect.expectedContracts) {

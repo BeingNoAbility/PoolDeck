@@ -162,6 +162,7 @@ class _AppsPoolSetupBannerState extends State<AppsPoolSetupBanner> {
                 SizedBox(
                   width: 220,
                   child: DropdownButtonFormField<String>(
+                    isExpanded: true,
                     initialValue: effectivePool,
                     decoration: InputDecoration(
                       isDense: true,

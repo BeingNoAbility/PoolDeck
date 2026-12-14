@@ -499,6 +499,7 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
               children: [
                 Expanded(
                   child: DropdownButtonFormField<String>(
+                    isExpanded: true,
                     key: const Key('dataset_compression_dropdown'),
                     initialValue: _compressionChoices.contains(_compression)
                         ? _compression
@@ -520,6 +521,7 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: DropdownButtonFormField<String>(
+                    isExpanded: true,
                     key: const Key('dataset_recordsize_dropdown'),
                     initialValue: _recordSizeChoices.contains(_recordSize)
                         ? _recordSize
@@ -546,6 +548,7 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
                 children: [
                   Expanded(
                     child: DropdownButtonFormField<String>(
+                      isExpanded: true,
                       initialValue: const {'ON', 'OFF', 'INHERIT'}.contains(_atime)
                           ? _atime
                           : 'OFF',
@@ -565,6 +568,7 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: DropdownButtonFormField<String>(
+                      isExpanded: true,
                       initialValue: const {'STANDARD', 'ALWAYS', 'DISABLED'}.contains(_sync)
                           ? _sync
                           : 'STANDARD',

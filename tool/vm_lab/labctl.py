@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""PoolDeck TrueNAS 25.10 KVM Test Lab Controller.
+"""PoolDeck TrueNAS Dual-Version (25.10.7 | 27.0.0) KVM Test Lab Controller.
 
 Zero external dependencies (Python 3 stdlib only). Manages:
 - Official TrueNAS ISO download & SHA-256 verification
+- Isolated multi-version VM slots (`.vm_lab/v<version>/`, backward-compatible
+  with legacy `.vm_lab/` for 25.10.7)
 - Automated serial-console unattended KVM installation
 - 11-disk heterogeneous virtual hardware topology (1 boot + 8 HDD + 2 NVMe)
-- Dual VirtIO NICs (LAN :18443 + simulated Remote/Tailscale :28443)
+- Dual VirtIO NICs (LAN + simulated Remote/Tailscale)
 - Immutable multi-disk qcow2 snapshot matrix (sub-second restore)
 - Live QMP hardware fault injection (disk hot-unplug, LAN disconnect)
+- One-command `verify` pipeline: snapshot restore -> live E2E -> clean rollback
 """
 
 from __future__ import annotations
@@ -45,16 +48,85 @@ SERIAL_SOCK = RUN_DIR / "serial.sock"
 PID_FILE = RUN_DIR / "qemu.pid"
 
 DEFAULT_VERSION = "25.10.7"
+SUPPORTED_VERSIONS = ("25.10.7", "27.0.0")
+ACTIVE_VERSION = DEFAULT_VERSION
 DEFAULT_ADMIN_USER = "truenas_admin"
 DEFAULT_ADMIN_PASS = "PoolDeckLab2026!"
+
+# Version-scoped default port maps so 25.10.7 and 27.0.0 labs never collide.
+VERSION_PORT_PROFILES: dict[str, dict[str, int]] = {
+    "25.10.7": {
+        "lan_https": 18443,
+        "lan_http": 18080,
+        "lan_ssh": 18022,
+        "lan_syncthing": 18384,
+        "remote_https": 28443,
+    },
+    "27.0.0": {
+        "lan_https": 18543,
+        "lan_http": 18180,
+        "lan_ssh": 18122,
+        "lan_syncthing": 18484,
+        "remote_https": 28543,
+    },
+}
 
 LAN_HTTPS_PORT = 18443
 LAN_HTTP_PORT = 18080
 LAN_SSH_PORT = 18022
+LAN_SYNCTHING_PORT = 18384
 REMOTE_HTTPS_PORT = 28443
 
 VM_CPUS = 4
 VM_RAM_MB = 4096
+
+
+def configure_version_slot(
+    version: str | None = None,
+    *,
+    lan_https_port: int | None = None,
+    remote_https_port: int | None = None,
+) -> Path:
+    """Selects an isolated `.vm_lab/v<version>/` slot (disks, snapshots, run, logs).
+
+    For `25.10.7`, preserves full backward compatibility with pre-existing
+    legacy `.vm_lab/{disks,snapshots,run,logs}` layouts when `.vm_lab/v25.10.7`
+    has not yet been created.
+    """
+    global ACTIVE_VERSION, BOOT_EXTRACT_DIR, DISKS_DIR, SNAPS_DIR, RUN_DIR, LOGS_DIR
+    global QMP_SOCK, SERIAL_SOCK, PID_FILE
+    global LAN_HTTPS_PORT, LAN_HTTP_PORT, LAN_SSH_PORT, LAN_SYNCTHING_PORT, REMOTE_HTTPS_PORT
+
+    ver = (version or DEFAULT_VERSION).strip()
+    ACTIVE_VERSION = ver
+
+    versioned_root = LAB_DIR / f"v{ver}"
+    legacy_disks = LAB_DIR / "disks"
+    if ver == DEFAULT_VERSION and legacy_disks.exists() and not versioned_root.exists():
+        slot_root = LAB_DIR
+    else:
+        slot_root = versioned_root
+
+    BOOT_EXTRACT_DIR = slot_root / "boot_extract"
+    DISKS_DIR = slot_root / "disks"
+    SNAPS_DIR = slot_root / "snapshots"
+    RUN_DIR = slot_root / "run"
+    LOGS_DIR = slot_root / "logs"
+
+    QMP_SOCK = RUN_DIR / "qmp.sock"
+    SERIAL_SOCK = RUN_DIR / "serial.sock"
+    PID_FILE = RUN_DIR / "qemu.pid"
+
+    profile = VERSION_PORT_PROFILES.get(
+        ver,
+        VERSION_PORT_PROFILES["27.0.0"] if ver.startswith("27.") else VERSION_PORT_PROFILES["25.10.7"],
+    )
+    LAN_HTTPS_PORT = lan_https_port if lan_https_port is not None else profile["lan_https"]
+    LAN_HTTP_PORT = profile["lan_http"]
+    LAN_SSH_PORT = profile["lan_ssh"]
+    LAN_SYNCTHING_PORT = profile["lan_syncthing"]
+    REMOTE_HTTPS_PORT = remote_https_port if remote_https_port is not None else profile["remote_https"]
+    return slot_root
 
 # 1 boot disk + 10 heterogeneous data disks (4x4G HDD, 4x8G HDD, 2x4G NVMe)
 DISK_SPECS: list[dict[str, Any]] = [
@@ -138,9 +210,9 @@ class QmpClient:
 class TrueNasWssClient:
     """Pure-stdlib WebSocket JSON-RPC 2.0 client for TrueNAS 25.04+/26.x."""
 
-    def __init__(self, host: str = "127.0.0.1", port: int = LAN_HTTPS_PORT, timeout: float = 20.0) -> None:
+    def __init__(self, host: str = "127.0.0.1", port: int | None = None, timeout: float = 20.0) -> None:
         self.host = host
-        self.port = port
+        self.port = LAN_HTTPS_PORT if port is None else port
         self.timeout = timeout
         self._sock: ssl.SSLSocket | None = None
         self._next_id = 1
@@ -298,14 +370,15 @@ def get_running_pid() -> int | None:
         return None
 
 
-def wait_for_truenas_api(port: int = LAN_HTTPS_PORT, timeout: float = 240.0) -> str:
+def wait_for_truenas_api(port: int | None = None, timeout: float = 240.0) -> str:
+    target_port = LAN_HTTPS_PORT if port is None else port
     deadline = time.time() + timeout
     last_err = ""
     while time.time() < deadline:
         if get_running_pid() is None:
             raise RuntimeError("QEMU VM exited unexpectedly while waiting for TrueNAS API.")
         try:
-            with TrueNasWssClient(port=port, timeout=5.0) as client:
+            with TrueNasWssClient(port=target_port, timeout=5.0) as client:
                 pong = client.call("core.ping")
                 if pong == "pong":
                     client.login_password(DEFAULT_ADMIN_USER, DEFAULT_ADMIN_PASS)
@@ -313,7 +386,7 @@ def wait_for_truenas_api(port: int = LAN_HTTPS_PORT, timeout: float = 240.0) -> 
         except Exception as exc:
             last_err = str(exc)
             time.sleep(3.0)
-    raise TimeoutError(f"TrueNAS WSS API on 127.0.0.1:{port} did not become ready within {timeout}s ({last_err})")
+    raise TimeoutError(f"TrueNAS WSS API on 127.0.0.1:{target_port} did not become ready within {timeout}s ({last_err})")
 
 
 def init_disks(force: bool = False) -> None:
@@ -338,7 +411,7 @@ def build_qemu_cmd(*, include_data_disks: bool = True, omitted_disks: set[str] |
 
     cmd = [
         "qemu-system-x86_64",
-        "-name", "pooldeck-truenas-25.10",
+        "-name", f"pooldeck-truenas-{ACTIVE_VERSION}",
         "-enable-kvm",
         "-machine", "q35,accel=kvm",
         "-cpu", "host",
@@ -353,8 +426,8 @@ def build_qemu_cmd(*, include_data_disks: bool = True, omitted_disks: set[str] |
         # Boot disk
         "-drive", f"file={boot_path},if=none,id=blk_boot,format=qcow2,cache=writeback,discard=unmap",
         "-device", "virtio-blk-pci,drive=blk_boot,id=drv_boot,serial=POOLDECK-BOOT-00,bootindex=1",
-        # Dual VirtIO NICs: net0 (LAN :18443) + net1 (Remote/Tailscale simulation :28443)
-        "-netdev", f"user,id=net0,net=10.0.2.0/24,hostfwd=tcp:127.0.0.1:{LAN_HTTPS_PORT}-:443,hostfwd=tcp:127.0.0.1:{LAN_HTTP_PORT}-:80,hostfwd=tcp:127.0.0.1:{LAN_SSH_PORT}-:22,hostfwd=tcp:127.0.0.1:18384-:8384",
+        # Dual VirtIO NICs: net0 (LAN) + net1 (Remote/Tailscale simulation)
+        "-netdev", f"user,id=net0,net=10.0.2.0/24,hostfwd=tcp:127.0.0.1:{LAN_HTTPS_PORT}-:443,hostfwd=tcp:127.0.0.1:{LAN_HTTP_PORT}-:80,hostfwd=tcp:127.0.0.1:{LAN_SSH_PORT}-:22,hostfwd=tcp:127.0.0.1:{LAN_SYNCTHING_PORT}-:8384",
         "-device", "virtio-net-pci,id=nic0,netdev=net0,mac=52:54:00:12:34:56",
         "-netdev", f"user,id=net1,net=10.0.3.0/24,hostfwd=tcp:127.0.0.1:{REMOTE_HTTPS_PORT}-:443",
         "-device", "virtio-net-pci,id=nic1,netdev=net1,mac=52:54:00:12:34:57",
@@ -575,6 +648,7 @@ def fault_action(action: str, target: str) -> None:
 
 
 def cmd_status() -> None:
+    print(f"Slot: TrueNAS-{ACTIVE_VERSION} (disks={DISKS_DIR})")
     pid = get_running_pid()
     if pid is None:
         print("Status: STOPPED")
@@ -592,34 +666,122 @@ def cmd_status() -> None:
         print(f"  Remote 127.0.0.1:{REMOTE_HTTPS_PORT} -> UNREACHABLE ({e})")
 
 
+def _resolve_verify_snapshot(explicit_snapshot: str | None) -> str:
+    if explicit_snapshot:
+        return explicit_snapshot
+    for candidate in ("snap-01-configured", "snap-01-mixed", "snap-00-fresh"):
+        if (SNAPS_DIR / candidate).exists():
+            return candidate
+    raise FileNotFoundError(
+        f"No provisioned snapshot found in {SNAPS_DIR}. "
+        f"Provision TrueNAS-{ACTIVE_VERSION} first or pass --snapshot <name>."
+    )
+
+
+def cmd_verify(
+    *,
+    snapshot: str | None = None,
+    scenario: str | None = None,
+    keep_running: bool = False,
+) -> int:
+    """One-command pre-release verification pipeline:
+    1. Restore immutable multi-disk CoW snapshot for the active TrueNAS version slot.
+    2. Boot headless KVM VM and wait until TrueNAS WSS API is ready.
+    3. Run `flutter test test/integration/truenas_vm_e2e_test.dart` with
+       `POOLDECK_LIVE_VM=1` (Write -> Independent Query Verify -> Rollback).
+    4. Shut down cleanly and restore the clean CoW overlay (unless --keep-running).
+    """
+    ensure_dirs()
+    snap_name = _resolve_verify_snapshot(snapshot)
+    target_scenario = scenario or ("v27_0" if ACTIVE_VERSION.startswith("27.") else "all")
+    print(
+        f"==> [Verify] Slot=TrueNAS-{ACTIVE_VERSION} Snapshot={snap_name} "
+        f"Scenario={target_scenario} LAN=127.0.0.1:{LAN_HTTPS_PORT}"
+    )
+
+    meta = restore_snapshot(snap_name)
+    omitted = set(meta.get("omitted_disks", []))
+    exit_code = 1
+    try:
+        start_vm(snapshot=None, wait_ready=True, omitted_disks=omitted)
+        env = os.environ.copy()
+        env.update({
+            "POOLDECK_LIVE_VM": "1",
+            "POOLDECK_SCENARIO": target_scenario,
+            "POOLDECK_TRUENAS_VERSION": ACTIVE_VERSION,
+            "POOLDECK_LAN_PORT": str(LAN_HTTPS_PORT),
+            "POOLDECK_REMOTE_PORT": str(REMOTE_HTTPS_PORT),
+            "POOLDECK_ADMIN_USER": DEFAULT_ADMIN_USER,
+            "POOLDECK_ADMIN_PASS": DEFAULT_ADMIN_PASS,
+        })
+        proc = subprocess.run(
+            ["flutter", "test", "test/integration/truenas_vm_e2e_test.dart"],
+            cwd=str(REPO_ROOT),
+            env=env,
+        )
+        exit_code = proc.returncode
+        return exit_code
+    finally:
+        if not keep_running:
+            stop_vm()
+            restore_snapshot(snap_name)
+            print(f"==> [Verify] Rolled back slot TrueNAS-{ACTIVE_VERSION} to clean '{snap_name}'.")
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="PoolDeck TrueNAS KVM Lab Controller")
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument(
+        "--version",
+        default=None,
+        help=f"TrueNAS version slot (e.g. {', '.join(SUPPORTED_VERSIONS)}; default: {DEFAULT_VERSION})",
+    )
+    common.add_argument("--lan-port", type=int, default=None, help="Override local forwarded LAN HTTPS port")
+    common.add_argument("--remote-port", type=int, default=None, help="Override local forwarded Remote HTTPS port")
+
+    parser = argparse.ArgumentParser(
+        description="PoolDeck TrueNAS Dual-Version KVM Lab Controller",
+        parents=[common],
+    )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_disks = sub.add_parser("init-disks")
+    p_disks = sub.add_parser("init-disks", parents=[common])
     p_disks.add_argument("--force", action="store_true")
 
-    p_start = sub.add_parser("start")
+    p_start = sub.add_parser("start", parents=[common])
     p_start.add_argument("--snapshot", default=None)
     p_start.add_argument("--no-wait", action="store_true")
     p_start.add_argument("--omit-disk", action="append", default=[])
 
-    sub.add_parser("stop")
-    sub.add_parser("status")
+    sub.add_parser("stop", parents=[common])
+    sub.add_parser("status", parents=[common])
 
-    p_snap = sub.add_parser("snapshot")
+    p_snap = sub.add_parser("snapshot", parents=[common])
     snap_sub = p_snap.add_subparsers(dest="snap_cmd", required=True)
-    s_save = snap_sub.add_parser("save")
+    s_save = snap_sub.add_parser("save", parents=[common])
     s_save.add_argument("name")
-    s_rest = snap_sub.add_parser("restore")
+    s_rest = snap_sub.add_parser("restore", parents=[common])
     s_rest.add_argument("name")
-    snap_sub.add_parser("list")
+    snap_sub.add_parser("list", parents=[common])
 
-    p_fault = sub.add_parser("fault")
+    p_fault = sub.add_parser("fault", parents=[common])
     p_fault.add_argument("action", choices=["unplug-disk", "replug-disk", "nic-down", "nic-up"])
     p_fault.add_argument("target")
 
+    p_verify = sub.add_parser(
+        "verify",
+        parents=[common],
+        help="Restore snapshot, boot VM, run live Write-Verify-Rollback E2E, and rollback cleanly",
+    )
+    p_verify.add_argument("--snapshot", default=None, help="Snapshot name (default: snap-01-configured or snap-01-mixed)")
+    p_verify.add_argument("--scenario", default=None, help="POOLDECK_SCENARIO value (default: v27_0 for 27.x, all for 25.10)")
+    p_verify.add_argument("--keep-running", action="store_true", help="Leave VM running after tests finish")
+
     args = parser.parse_args()
+    configure_version_slot(
+        args.version,
+        lan_https_port=args.lan_port,
+        remote_https_port=args.remote_port,
+    )
     if args.cmd == "init-disks":
         init_disks(force=args.force)
     elif args.cmd == "start":
@@ -643,6 +805,14 @@ def main() -> None:
             list_snapshots()
     elif args.cmd == "fault":
         fault_action(args.action, args.target)
+    elif args.cmd == "verify":
+        sys.exit(
+            cmd_verify(
+                snapshot=args.snapshot,
+                scenario=args.scenario,
+                keep_running=args.keep_running,
+            )
+        )
 
 
 if __name__ == "__main__":

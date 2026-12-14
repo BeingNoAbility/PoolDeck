@@ -7,8 +7,9 @@ import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/system_ops_dtos.dart';
 import 'package:pooldeck/data/repositories/nas_repository.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
-import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
+
+import '../fakes/strict_demo_server.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
@@ -90,7 +91,9 @@ void main() {
     test(
       'full CRUD across Mail, AlertServices, AlertClasses, Scrub, Auto-TRIM, Disk Power, Dataset Edit/Unlock, Services, UPS/SSH/SMB/NFS/FTP, 2FA, General, NTP & API Keys',
       () async {
-        final server = EmbeddedDemoTrueNasServer();
+        final strict = createStrictDemoServer(versionString: 'TrueNAS-25.10.7');
+        final server = strict.server;
+        final validator = strict.validator;
         await server.start();
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
@@ -104,6 +107,12 @@ void main() {
           nasRepository: nasRepo,
         );
         addTearDown(() async {
+          expect(
+            validator.violations,
+            isEmpty,
+            reason:
+                'v0.8.0 SystemOpsRepository violated official TrueNAS 25.10.7 schema: ${validator.violations}',
+          );
           await nasRepo.disconnect();
           await rpc.dispose();
           await server.stop();
@@ -345,7 +354,9 @@ void main() {
     test(
       'Read-Only Inspection Mode allows all 13 new read RPCs and hard-blocks all v0.8.0 writes at transport layer',
       () async {
-        final server = EmbeddedDemoTrueNasServer();
+        final strict = createStrictDemoServer(versionString: 'TrueNAS-25.10.7');
+        final server = strict.server;
+        final validator = strict.validator;
         await server.start();
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
@@ -359,6 +370,12 @@ void main() {
           nasRepository: nasRepo,
         );
         addTearDown(() async {
+          expect(
+            validator.violations,
+            isEmpty,
+            reason:
+                'v0.8.0 SystemOpsRepository violated official TrueNAS 25.10.7 schema: ${validator.violations}',
+          );
           await nasRepo.disconnect();
           await rpc.dispose();
           await server.stop();

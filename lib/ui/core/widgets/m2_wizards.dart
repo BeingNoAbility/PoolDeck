@@ -825,6 +825,7 @@ class _CreateSpaceWizardDialogState extends State<CreateSpaceWizardDialog> {
         children: [
               if (pools.isNotEmpty)
                 DropdownButtonFormField<String>(
+                  isExpanded: true,
                   initialValue: _selectedPool ?? pools.first.dto.name,
                   decoration: InputDecoration(
                     labelText: l10n.spacePoolLabel,
