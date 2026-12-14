@@ -128,7 +128,7 @@ class ReadOnlyModePill extends StatelessWidget {
   ) async {
     final l10n = AppLocalizations.of(context);
     if (!conn.isReadOnlySession) {
-      conn.setClientReadOnly(true);
+      await conn.setClientReadOnly(true);
       return;
     }
     if (!conn.canUnlockFullAdmin) return;
@@ -178,7 +178,19 @@ class ReadOnlyModePill extends StatelessWidget {
           return;
         }
       }
-      conn.setClientReadOnly(false);
+      final unlocked = await conn.setClientReadOnly(false);
+      if (!unlocked && context.mounted) {
+        final isZh = Localizations.localeOf(context).languageCode == 'zh';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isZh
+                  ? '服务端只读隔离会话需要重新输入凭据以解锁完整管理权限。'
+                  : 'Server-enforced Read-Only session requires re-authenticating to unlock Full Management.',
+            ),
+          ),
+        );
+      }
     }
   }
 
@@ -200,12 +212,19 @@ class ReadOnlyModePill extends StatelessWidget {
     }
 
     final isServerRo = mode == SessionAccessMode.serverReadOnly;
+    final isServerDowngraded = conn.isServerDowngradedReadOnly;
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final badgeText = compact
         ? (isZh
-            ? (isServerRo ? '只读账号' : '只读')
+            ? (isServerRo
+                ? '只读账号'
+                : (isServerDowngraded ? '服务端只读' : '只读'))
             : 'Read-Only')
-        : (isServerRo ? l10n.readOnlyBadgeServer : l10n.readOnlyBadgeClient);
+        : (isServerRo
+            ? l10n.readOnlyBadgeServer
+            : (isServerDowngraded
+                ? (isZh ? '服务端只读隔离 (27.0+)' : 'Server Read-Only (27.0+)')
+                : l10n.readOnlyBadgeClient));
 
     return ActionChip(
       key: const Key('readonly_status_pill'),

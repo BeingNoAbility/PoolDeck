@@ -1,12 +1,12 @@
 import 'package:pooldeck/data/adapters/server_capabilities.dart';
 import 'package:pooldeck/data/adapters/truenas_adapter.dart';
 import 'package:pooldeck/data/adapters/truenas_adapter_v25.dart';
-import 'package:pooldeck/data/adapters/truenas_adapter_v26.dart';
+import 'package:pooldeck/data/adapters/truenas_api_dialect.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 
 /// Probes a connected [TrueNasRpcClient] via `system.version` and selects the
-/// matching versioned [TrueNasAdapter] (25.04+ required).
+/// matching versioned [TrueNasApiDialect] + [TrueNasAdapter] (25.04+ required).
 class TrueNasAdapterFactory {
   const TrueNasAdapterFactory();
 
@@ -24,9 +24,11 @@ class TrueNasAdapterFactory {
     if (!version.isSupported) {
       throw TrueNasUnsupportedVersionException(rawVersion);
     }
-    if (version.major >= 26) {
-      return TrueNasAdapterV26(rpcClient: rpcClient, version: version);
-    }
-    return TrueNasAdapterV25(rpcClient: rpcClient, version: version);
+    final dialect = TrueNasApiDialectFactory.forVersion(version);
+    return TrueNasAdapterV25(
+      rpcClient: rpcClient,
+      version: version,
+      dialect: dialect,
+    );
   }
 }

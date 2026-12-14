@@ -29,6 +29,7 @@ jobs:
       - run: flutter analyze
       - run: flutter test
       - run: dart run tool/api_contract_test/check_contracts.dart --fixture test/fixtures/truenas_25_10_7_contracts_schema.json
+      - run: dart run tool/api_contract_test/check_contracts.dart --fixture test/fixtures/truenas_27_0_0_contracts_schema.json
 
   package_linux:
     name: Package Linux x64 (tar.gz)

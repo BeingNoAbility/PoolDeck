@@ -930,20 +930,46 @@ class SystemOpsRepository {
     return const SmbGlobalConfigDto();
   }
 
+  Map<String, dynamic> buildSmbUpdatePayload({
+    required String netbiosName,
+    required String workgroup,
+    required String description,
+    required bool appleExtensions,
+    required bool multichannel,
+    required String minimumProtocol,
+  }) {
+    return nasRepository.activeDialect.buildSmbUpdatePayload(
+      netbiosName: netbiosName,
+      workgroup: workgroup,
+      description: description,
+      appleExtensions: appleExtensions,
+      multichannel: multichannel,
+      minimumProtocol: minimumProtocol,
+    );
+  }
+
   ExecutionPlan planUpdateSmbGlobalConfig({
     required Map<String, dynamic> payload,
     required bool isZh,
   }) {
+    final usesSmb1 = payload['enable_smb1'] == true ||
+        payload['minimum_protocol']?.toString().toUpperCase() == 'SMB1';
+    final usesSmb3Only =
+        payload['minimum_protocol']?.toString().toUpperCase() == 'SMB3';
     return ExecutionPlan(
       title: isZh ? '保存 SMB 全局服务配置' : 'Save Global SMB Settings',
       summary: isZh
-          ? '更新局域网文件共享全局特性（工作组、macOS 扩展、多通道加速）。'
-          : 'Updates global SMB protocol options (workgroup, Apple extensions, multichannel).',
+          ? '更新局域网文件共享全局特性（工作组、macOS 扩展、多通道加速与协议版本）。'
+          : 'Updates global SMB protocol options (workgroup, Apple extensions, multichannel, and protocol floor).',
       warnings: [
-        if (payload['enable_smb1'] == true)
+        if (usesSmb1)
           isZh
               ? '安全警告：SMB1 存在已知高危漏洞（如永恒之蓝），仅建议为极老旧无法升级的硬件临时开启。'
               : 'Security warning: SMB1 has known critical vulnerabilities. Enable only for legacy hardware.',
+        if (usesSmb3Only)
+          isZh
+              ? '兼容性提示：强制最低 SMB3 可能使部分老旧电视盒子、打印机或嵌入式设备无法挂载。'
+              : 'Compatibility notice: Requiring SMB3 minimum may prevent older media players or embedded devices from connecting.',
       ],
       steps: [
         ExecutionStep(

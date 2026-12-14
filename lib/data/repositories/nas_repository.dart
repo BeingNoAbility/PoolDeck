@@ -6,6 +6,7 @@ import 'package:pooldeck/data/adapters/server_capabilities.dart';
 import 'package:pooldeck/data/adapters/truenas_adapter.dart';
 import 'package:pooldeck/data/adapters/truenas_adapter_factory.dart';
 import 'package:pooldeck/data/adapters/truenas_adapter_v25.dart';
+import 'package:pooldeck/data/adapters/truenas_api_dialect.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
@@ -84,14 +85,28 @@ class NasRepository {
   ActiveSession? get activeSession => _session;
   int? get activeSessionId => _session?.sessionId;
   TrueNasAdapter? get adapter => _adapter;
+  TrueNasApiDialect get activeDialect =>
+      _adapter?.dialect ?? TrueNasApiDialectFactory.v2510;
+  ServerCapabilities get capabilities =>
+      _adapter?.capabilities ??
+      TrueNasApiDialectFactory.v2510
+          .buildCapabilities(TrueNasVersion.minimumSupported);
   NasServerProfile? get activeProfile => _activeProfile;
   ResolvedEndpoint? get activeEndpoint => _activeEndpoint;
   AuthUserDto? get currentUser => _currentUser;
   String? get activeSessionApiKey => _activeSessionApiKey;
   SessionAccessMode get accessMode => _accessMode;
   bool get isReadOnlySession => _accessMode.isReadOnly;
+  bool get isServerDowngradedReadOnly =>
+      _session?.serverDowngradedReadOnly ?? false;
   bool get canUnlockFullAdmin => _accessMode.canUnlockToAdmin;
   bool get isConnected => _session != null && rpcClient.isConnected;
+
+  /// Refines the active adapter's [ServerCapabilities] with the live method
+  /// set returned by `core.get_methods`.
+  void refineLiveCapabilities(Set<String> liveMethods) {
+    _adapter?.refineCapabilitiesWithLiveMethods(liveMethods);
+  }
 
   void _clearActiveSessionState() {
     _session = null;
@@ -111,6 +126,7 @@ class NasRepository {
     String? password,
     String? otpToken,
     String? apiKey,
+    String? reconnectToken,
     String deviceLabel = 'PoolDeck',
     bool readOnlyMode = false,
     CredentialPersistenceMode? credentialMode,
@@ -159,6 +175,9 @@ class NasRepository {
       rpcClient: rpcClient,
       version: TrueNasVersion.minimumSupported,
     );
+    final hintVersion = TrueNasVersion.tryParse(profile.lastKnownServerVersion);
+    final requestReconnectToken =
+        hintVersion != null && hintVersion.isAtLeast(27, 0);
 
     AuthUserDto user;
     String? effectiveKey;
@@ -169,7 +188,12 @@ class NasRepository {
     bool clearOldPassword = false;
 
     try {
-      if (apiKey != null && apiKey.trim().isNotEmpty) {
+      if (reconnectToken != null && reconnectToken.trim().isNotEmpty) {
+        effectiveCredentialMode = profile.credentialMode;
+        user = await bootstrapAdapter.authenticateWithReconnectToken(
+          reconnectToken.trim(),
+        );
+      } else if (apiKey != null && apiKey.trim().isNotEmpty) {
         effectiveKey = apiKey.trim();
         final requestedMode =
             credentialMode ?? CredentialPersistenceMode.saveApiKeyInKeychain;
@@ -186,6 +210,7 @@ class NasRepository {
         user = await bootstrapAdapter.authenticateWithApiKey(
           effectiveKey,
           username: username ?? profile.username,
+          requestReconnectToken: requestReconnectToken,
         );
       } else if (username != null &&
           username.isNotEmpty &&
@@ -204,6 +229,7 @@ class NasRepository {
             password: password,
             deviceLabel: deviceLabel,
             otpToken: otpToken,
+            requestReconnectToken: requestReconnectToken,
           );
           effectiveKey =
               provisioned.apiKey.isNotEmpty ? provisioned.apiKey : null;
@@ -240,6 +266,7 @@ class NasRepository {
             username: username,
             password: password,
             otpToken: otpToken,
+            requestReconnectToken: requestReconnectToken,
           );
           if (requestedMode ==
                   CredentialPersistenceMode.savePasswordInKeychain &&
@@ -267,6 +294,7 @@ class NasRepository {
           user = await bootstrapAdapter.authenticateWithApiKey(
             effectiveKey,
             username: profile.username,
+            requestReconnectToken: requestReconnectToken,
           );
         } else {
           final savedPwd = await vaultService.getSavedPassword(profile.id);
@@ -283,6 +311,7 @@ class NasRepository {
               username: savedUser,
               password: savedPwd,
               otpToken: otpToken,
+              requestReconnectToken: requestReconnectToken,
             );
           } else {
             await rpcClient.disconnect();
@@ -310,13 +339,25 @@ class NasRepository {
     }
 
     // Automatically detect TrueNAS server-side RBAC read-only users!
+    // On TrueNAS 27.0+, when a FULL_ADMIN explicitly chooses Read-Only Mode,
+    // also call `privilege.become_readonly` so the TrueNAS server enforces
+    // READONLY_ADMINS privileges & redaction on this WebSocket connection.
     final SessionAccessMode resolvedMode;
+    var serverDowngradedReadOnly = false;
     if (user.isServerReadOnly) {
       resolvedMode = SessionAccessMode.serverReadOnly;
       rpcClient.readOnlyEnforced = true;
     } else if (readOnlyMode) {
       resolvedMode = SessionAccessMode.clientReadOnly;
       rpcClient.readOnlyEnforced = true;
+      if (adapter.capabilities.supportsPrivilegeBecomeReadOnly) {
+        try {
+          await adapter.becomeServerReadOnly();
+          serverDowngradedReadOnly = true;
+        } catch (_) {
+          // Gracefully retain client-enforced read-only whitelist if unavailable.
+        }
+      }
     } else {
       resolvedMode = SessionAccessMode.fullAdmin;
       rpcClient.readOnlyEnforced = false;
@@ -338,6 +379,7 @@ class NasRepository {
       defaultReadOnly: resolvedMode.isReadOnly,
       credentialMode: effectiveCredentialMode,
       lastConnectedAt: DateTime.now(),
+      lastKnownServerVersion: adapter.capabilities.version.raw,
     );
 
     if (!profile.isDemo) {
@@ -363,6 +405,8 @@ class NasRepository {
       currentUser: user,
       sessionApiKey: effectiveKey,
       accessMode: resolvedMode,
+      serverDowngradedReadOnly: serverDowngradedReadOnly,
+      reconnectToken: bootstrapAdapter.lastReconnectToken,
     );
   }
 
@@ -383,6 +427,31 @@ class NasRepository {
           enabled ? SessionAccessMode.clientReadOnly : SessionAccessMode.fullAdmin,
     );
     rpcClient.readOnlyEnforced = enabled;
+  }
+
+  /// TrueNAS 27.0+: Downgrades an already-connected `FULL_ADMIN` WebSocket
+  /// session into server-enforced `READONLY_ADMINS` via `privilege.become_readonly`.
+  Future<bool> downgradeCurrentSessionToServerReadOnly() async {
+    final current = _session;
+    if (current == null ||
+        current.serverDowngradedReadOnly ||
+        current.accessMode == SessionAccessMode.serverReadOnly ||
+        !current.adapter.capabilities.supportsPrivilegeBecomeReadOnly) {
+      return current?.serverDowngradedReadOnly ?? false;
+    }
+    try {
+      await current.adapter.becomeServerReadOnly();
+      if (_session?.sessionId == current.sessionId) {
+        _session = _session!.copyWith(
+          accessMode: SessionAccessMode.clientReadOnly,
+          serverDowngradedReadOnly: true,
+        );
+        rpcClient.readOnlyEnforced = true;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> trustCertificateFingerprint({
@@ -1350,6 +1419,46 @@ class NasRepository {
       throw const TrueNasConnectionException('Not connected to TrueNAS.');
     }
     return adapter.upgradeApp(appName);
+  }
+
+  ExecutionPlan planUpgradeAppsBulk(List<String> appNames) {
+    final clean = appNames
+        .map((n) => n.trim())
+        .where((n) => n.isNotEmpty)
+        .toSet()
+        .toList(growable: false);
+    return ExecutionPlan(
+      title: 'Bulk Upgrade ${clean.length} TrueNAS Apps',
+      summary:
+          'Sequentially upgrades ${clean.join(', ')} via official TrueNAS 27.0+ app.upgrade_bulk job with a single consolidated status alert.',
+      steps: [
+        ExecutionStep(
+          plainTitle:
+              'Upgrade ${clean.length} application(s): ${clean.join(', ')}',
+          rpcMethod: 'app.upgrade_bulk',
+          rpcParamsPreview: [
+            [
+              for (final name in clean)
+                {
+                  'app_name': name,
+                  'options': const {'app_version': 'latest'},
+                },
+            ],
+          ],
+        ),
+      ],
+      warnings: const [
+        'Each app briefly restarts while pulling its latest container image; persistent volumes stay intact.',
+      ],
+    );
+  }
+
+  Stream<TrueNasJobProgress> upgradeAppsBulk(List<String> appNames) {
+    final adapter = _adapter;
+    if (adapter == null) {
+      throw const TrueNasConnectionException('Not connected to TrueNAS.');
+    }
+    return adapter.upgradeAppsBulk(appNames);
   }
 
   Future<List<String>> fetchAppContainerIds(String appName) async {

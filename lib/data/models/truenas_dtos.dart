@@ -1,5 +1,7 @@
-/// Strongly-typed DTOs mapping TrueNAS 25.04+ / 26.x JSON-RPC 2.0 payloads.
+/// Strongly-typed DTOs mapping TrueNAS 25.04+ / 27.0+ JSON-RPC 2.0 payloads.
 library;
+
+import 'package:pooldeck/data/adapters/truenas_api_dialect.dart';
 
 class AuthUserDto {
   const AuthUserDto({
@@ -597,13 +599,27 @@ class DatasetDto {
     return '';
   }
 
-  factory DatasetDto.fromJson(Map<String, dynamic> json) {
+  factory DatasetDto.fromJson(
+    Map<String, dynamic> json, {
+    TrueNasApiDialect? dialect,
+  }) {
+    final resolvedComments = dialect != null
+        ? dialect.extractDatasetComments(json)
+        : () {
+            final top = _extractValueString(json['comments']);
+            if (top.isNotEmpty) return top;
+            final userProps = json['user_properties'];
+            if (userProps is Map) {
+              return _extractValueString(userProps['comments']);
+            }
+            return '';
+          }();
     return DatasetDto(
       id: json['id']?.toString() ?? json['name']?.toString() ?? '',
       name: json['name']?.toString() ?? '',
       pool: json['pool']?.toString() ?? '',
       mountpoint: json['mountpoint']?.toString() ?? '',
-      comments: _extractValueString(json['comments']),
+      comments: resolvedComments,
       usedBytes: _extractParsedInt(json['used']),
       availableBytes: _extractParsedInt(json['available']),
       aclType: _extractValueString(json['acltype']).toUpperCase(),
@@ -1456,8 +1472,12 @@ class VmSummaryDto {
     final stateStr = st is Map
         ? (st['state']?.toString() ?? 'STOPPED')
         : (st?.toString() ?? 'STOPPED');
+    final rawDomainState =
+        st is Map ? st['domain_state']?.toString().trim() : null;
     final domainStateStr =
-        st is Map ? st['domain_state']?.toString() : null;
+        (rawDomainState != null && rawDomainState.isNotEmpty)
+            ? rawDomainState.toUpperCase()
+            : null;
     final pidVal = st is Map ? (st['pid'] as num?)?.toInt() : null;
     final sockets = ((json['vcpus'] as num?)?.toInt() ?? 1).clamp(1, 256);
     final cores = ((json['cores'] as num?)?.toInt() ?? 1).clamp(1, 256);
@@ -1469,7 +1489,7 @@ class VmSummaryDto {
       vcpus: sockets * cores * threads,
       memoryMiB: (json['memory'] as num?)?.toInt() ?? 0,
       autostart: json['autostart'] as bool? ?? false,
-      domainState: domainStateStr?.toUpperCase(),
+      domainState: domainStateStr,
       pid: pidVal,
     );
   }

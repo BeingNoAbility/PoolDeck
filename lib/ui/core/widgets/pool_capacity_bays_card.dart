@@ -7,6 +7,7 @@ import 'package:pooldeck/data/models/system_ops_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/domain/models/domain_messages.dart';
+import 'package:pooldeck/domain/use_cases/disk_native_health_evaluator.dart';
 import 'package:pooldeck/domain/use_cases/disk_replacement_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
@@ -713,10 +714,23 @@ class _DriveBaySlot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final disk = bay.disk;
     final temp = disk?.temperatureCelsius;
+    final activeAlerts =
+        Provider.of<DashboardViewModel?>(context)?.snapshot?.activeAlerts ??
+            const <AlertDto>[];
+    final nativeHealth = const DiskNativeHealthEvaluator().evaluate(
+      deviceName: bay.deviceName,
+      vdevStatus: bay.status,
+      readErrors: bay.readErrors,
+      writeErrors: bay.writeErrors,
+      checksumErrors: bay.checksumErrors,
+      disk: disk,
+      activeAlerts: activeAlerts,
+    );
 
     final (roleLabel, roleBg, roleFg) = switch (bay.role) {
       _BayRole.data => (
@@ -751,28 +765,21 @@ class _DriveBaySlot extends StatelessWidget {
         ),
     };
 
-    final hasIoErrors =
-        bay.readErrors > 0 || bay.writeErrors > 0 || bay.checksumErrors > 0;
-    final isHot = temp != null && temp >= 52;
-    final isWarm = temp != null && temp >= 45 && temp < 52;
-    final ledColor = bay.needsReplacement
-        ? colors.critical
-        : hasIoErrors
-            ? colors.attention
-            : isHot
-                ? colors.critical
-                : isWarm
-                    ? colors.attention
-                    : colors.healthy;
+    final hasIoErrors = nativeHealth.hasZfsErrors;
+    final ledColor = switch (nativeHealth.tier) {
+      DiskNativeHealthTier.critical => colors.critical,
+      DiskNativeHealthTier.attention => colors.attention,
+      DiskNativeHealthTier.healthy => colors.healthy,
+    };
 
-    final slotBg = bay.needsReplacement
+    final slotBg = nativeHealth.tier == DiskNativeHealthTier.critical
         ? colors.criticalContainer.withValues(alpha: 0.78)
-        : hasIoErrors
+        : (hasIoErrors || nativeHealth.hasAlerts)
             ? colors.attentionContainer.withValues(alpha: 0.65)
             : roleBg;
-    final slotBorder = bay.needsReplacement
+    final slotBorder = nativeHealth.tier == DiskNativeHealthTier.critical
         ? colors.critical.withValues(alpha: 0.72)
-        : hasIoErrors
+        : (hasIoErrors || nativeHealth.hasAlerts)
             ? colors.attention.withValues(alpha: 0.72)
             : colors.cardBorder;
 
@@ -792,6 +799,7 @@ class _DriveBaySlot extends StatelessWidget {
       if (shortSn != null) 'S/N $shortSn',
       if (bay.readErrors > 0 || bay.writeErrors > 0 || bay.checksumErrors > 0)
         'Errors R:${bay.readErrors} W:${bay.writeErrors} C:${bay.checksumErrors}',
+      for (final msg in nativeHealth.matchedAlertMessages.take(2)) '⚠ $msg',
     ];
 
     return Tooltip(
@@ -901,10 +909,21 @@ class _DriveBaySlot extends StatelessWidget {
               Text(
                 PoolDeckZhLocalizer.localizeDiskStatus(
                   bay.status,
-                  isZh: Localizations.localeOf(context).languageCode == 'zh',
+                  isZh: isZh,
                 ),
                 style: theme.textTheme.labelSmall?.copyWith(
                   color: colors.critical,
+                  fontWeight: FontWeight.w800,
+                ),
+              )
+            else if (nativeHealth.hasAlerts)
+              Text(
+                key: Key('drive_bay_health_badge_${bay.deviceName}'),
+                nativeHealth.shortBadgeLabel(isZh: isZh),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: ledColor,
                   fontWeight: FontWeight.w800,
                 ),
               )
@@ -1058,9 +1077,10 @@ class _DriveHardwareDetailDialog extends StatefulWidget {
 
 class _DriveHardwareDetailDialogState
     extends State<_DriveHardwareDetailDialog> {
+  static const _healthEvaluator = DiskNativeHealthEvaluator();
   DiskThermalStatsDto? _thermalStats;
   bool _loadingThermal = false;
-  List<String> _correlatedSystemAlerts = const [];
+  List<AlertDto> _activeAlerts = const [];
 
   @override
   void initState() {
@@ -1077,27 +1097,7 @@ class _DriveHardwareDetailDialogState
     }
     if (vm == null) return;
 
-    // Correlate active system alerts mentioning this drive name or serial.
-    final alerts = vm.snapshot?.activeAlerts ?? const <AlertDto>[];
-    final devPattern = RegExp(
-      '(^|[^a-zA-Z0-9_])${RegExp.escape(widget.deviceName)}([^a-zA-Z0-9_]|\$)',
-      caseSensitive: false,
-    );
-    final serial = widget.disk?.serial.trim() ?? '';
-    final matched = <String>[];
-    for (final alert in alerts) {
-      final hay = '${alert.formatted} ${alert.klass}';
-      final matchesDev = devPattern.hasMatch(hay);
-      final matchesSerial =
-          serial.length >= 6 && hay.toLowerCase().contains(serial.toLowerCase());
-      if (matchesDev || matchesSerial) {
-        final msg = alert.formatted.trim().isNotEmpty
-            ? alert.formatted.trim()
-            : alert.klass;
-        if (!matched.contains(msg)) matched.add(msg);
-      }
-    }
-    _correlatedSystemAlerts = matched;
+    _activeAlerts = vm.snapshot?.activeAlerts ?? const <AlertDto>[];
 
     if (!vm.repository.isConnected) return;
     _loadingThermal = true;
@@ -1247,11 +1247,30 @@ class _DriveHardwareDetailDialogState
                 ? (isZh ? '固态闪存（无机械马达）' : 'Solid-State (No spindle)')
                 : '—');
 
-    final combinedAlerts = <String>[
-      ...?_thermalStats?.alertMessages,
-      for (final msg in _correlatedSystemAlerts)
-        if (!(_thermalStats?.alertMessages.contains(msg) ?? false)) msg,
-    ];
+    final nativeHealth = _healthEvaluator.evaluate(
+      deviceName: widget.deviceName,
+      vdevStatus: widget.status,
+      readErrors: widget.readErrors,
+      writeErrors: widget.writeErrors,
+      checksumErrors: widget.checksumErrors,
+      disk: disk,
+      activeAlerts: _activeAlerts,
+      extraThermalAlertMessages: _thermalStats?.alertMessages ?? const [],
+    );
+    final combinedAlerts = nativeHealth.matchedAlertMessages;
+    final healthColor = switch (nativeHealth.tier) {
+      DiskNativeHealthTier.critical => colors.critical,
+      DiskNativeHealthTier.attention => colors.attention,
+      DiskNativeHealthTier.healthy => colors.healthy,
+    };
+    final healthBg = switch (nativeHealth.tier) {
+      DiskNativeHealthTier.critical =>
+        colors.criticalContainer.withValues(alpha: 0.72),
+      DiskNativeHealthTier.attention =>
+        colors.attentionContainer.withValues(alpha: 0.72),
+      DiskNativeHealthTier.healthy =>
+        colors.healthyContainer.withValues(alpha: 0.45),
+    };
 
     final hasPowerMeta = disk != null &&
         (disk.transferMode.isNotEmpty ||
@@ -1419,100 +1438,88 @@ class _DriveHardwareDetailDialogState
                 ),
               ),
               const SizedBox(height: 10),
-              if (combinedAlerts.isNotEmpty)
-                Container(
-                  key: const Key('drive_detail_alerts_banner'),
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: colors.attentionContainer.withValues(alpha: 0.72),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: colors.attention.withValues(alpha: 0.55),
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.thermostat_rounded,
-                            size: 16,
-                            color: colors.attention,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            isZh
-                                ? '关联硬件与温控告警 (${combinedAlerts.length})'
-                                : 'Correlated Drive Alerts (${combinedAlerts.length})',
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: colors.attention,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      for (final msg in combinedAlerts)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 3),
-                          child: Text(
-                            '• $msg',
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        ),
-                    ],
-                  ),
-                )
-              else
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: colors.healthyContainer.withValues(alpha: 0.45),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                      color: colors.healthy.withValues(alpha: 0.35),
-                    ),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            Icons.verified_outlined,
-                            size: 16,
-                            color: colors.healthy,
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              isZh
-                                  ? '当前无该硬盘的温控或硬件异常告警'
-                                  : 'No active thermal or hardware alerts for this drive',
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                color: colors.healthy,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        isZh
-                            ? '说明：TrueNAS 25.10 已由系统告警引擎与 Netdata 自动托管硬盘健康监测（不再提供旧版手动 SMART 任务列表），一旦出现坏道或过温会立即推送至提醒中心。'
-                            : 'Note: TrueNAS 25.10 delegates continuous drive health monitoring to its built-in alert engine & Netdata (legacy manual SMART task lists were retired).',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                          fontSize: 11.5,
-                        ),
-                      ),
-                    ],
+              Container(
+                key: const Key('drive_native_health_card'),
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: healthBg,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: healthColor.withValues(alpha: 0.48),
                   ),
                 ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          nativeHealth.tier == DiskNativeHealthTier.healthy
+                              ? Icons.verified_outlined
+                              : Icons.health_and_safety_rounded,
+                          size: 16,
+                          color: healthColor,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            isZh
+                                ? '原生硬盘健康遥测 · ${nativeHealth.shortBadgeLabel(isZh: true)}'
+                                : 'Native Disk Health · ${nativeHealth.shortBadgeLabel(isZh: false)}',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: healthColor,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      nativeHealth.headline(isZh: isZh),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (combinedAlerts.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Container(
+                        key: const Key('drive_detail_alerts_banner'),
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.surface.withValues(alpha: 0.7),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final msg in combinedAlerts)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 3),
+                                child: Text(
+                                  '• $msg',
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 6),
+                    Text(
+                      isZh
+                          ? '以上汇总自 TrueNAS 官方原生遥测（ZFS 校验错误、24h 温度区间与系统级 SMART/硬件告警，零侵入且只读可用）。如需查看通电小时数、05/C5/C6 坏道明细或 NVMe 剩余寿命曲线，可配合「定时 SMART 自检」或在应用市场一键部署 Scrutiny。'
+                          : 'Aggregated purely from official TrueNAS telemetry (ZFS I/O errors, 24h thermals & system SMART alerts; zero OS changes). For power-on hours, raw 05/C5/C6 attributes, or NVMe wear charts, pair with Scheduled SMART Self-Tests or deploy Scrutiny from the App Center.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontSize: 11.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               if (disk != null &&
                   Provider.of<SystemOpsViewModel?>(context, listen: false) !=
                       null) ...[

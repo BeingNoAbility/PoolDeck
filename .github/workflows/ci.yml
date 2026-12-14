@@ -25,6 +25,8 @@ jobs:
         run: flutter test
       - name: TrueNAS 25.10.7 API contract & parameter schema verification
         run: dart run tool/api_contract_test/check_contracts.dart --fixture test/fixtures/truenas_25_10_7_contracts_schema.json
+      - name: TrueNAS 27.0.0 API contract & parameter schema verification
+        run: dart run tool/api_contract_test/check_contracts.dart --fixture test/fixtures/truenas_27_0_0_contracts_schema.json
 
   build_linux:
     name: Build Linux Desktop (Release)

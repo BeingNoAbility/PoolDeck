@@ -730,7 +730,7 @@ class _SmbGlobalConfigSheetState extends State<SmbGlobalConfigSheet> {
   late final TextEditingController _descCtrl;
   late bool _aapl;
   late bool _multichannel;
-  late bool _smb1;
+  late String _minimumProtocol;
 
   @override
   void initState() {
@@ -741,7 +741,7 @@ class _SmbGlobalConfigSheetState extends State<SmbGlobalConfigSheet> {
     _descCtrl = TextEditingController(text: cfg.description);
     _aapl = cfg.appleExtensions;
     _multichannel = cfg.multichannel;
-    _smb1 = cfg.enableSmb1;
+    _minimumProtocol = cfg.minimumProtocol;
   }
 
   @override
@@ -754,16 +754,16 @@ class _SmbGlobalConfigSheetState extends State<SmbGlobalConfigSheet> {
 
   Future<void> _save(BuildContext context, SystemOpsViewModel vm) async {
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final payload = <String, dynamic>{
-      'netbiosname': _netbiosCtrl.text.trim(),
-      'workgroup': _workgroupCtrl.text.trim().isEmpty
+    final payload = vm.buildSmbUpdatePayload(
+      netbiosName: _netbiosCtrl.text.trim(),
+      workgroup: _workgroupCtrl.text.trim().isEmpty
           ? 'WORKGROUP'
           : _workgroupCtrl.text.trim(),
-      'description': _descCtrl.text.trim(),
-      'aapl_extensions': _aapl,
-      'multichannel': _multichannel,
-      'enable_smb1': _smb1,
-    };
+      description: _descCtrl.text.trim(),
+      appleExtensions: _aapl,
+      multichannel: _multichannel,
+      minimumProtocol: _minimumProtocol,
+    );
     final plan = vm.planUpdateSmbGlobalConfig(payload: payload, isZh: isZh);
     final ok = await confirmAndRunOpsAction(
       context,
@@ -851,15 +851,52 @@ class _SmbGlobalConfigSheetState extends State<SmbGlobalConfigSheet> {
                   : (v) => setState(() => _multichannel = v),
             ),
           ),
-          Material(
-            type: MaterialType.transparency,
-            child: SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(isZh ? '兼容老旧 SMB1 协议（不推荐）' : 'Enable Legacy SMB1 Support (Unsafe)'),
-              value: _smb1,
-              onChanged: vm.isReadOnlySession ? null : (v) => setState(() => _smb1 = v),
+          if (vm.supportsSmbMinimumProtocol) ...[
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              key: const Key('smb_minimum_protocol_dropdown'),
+              initialValue: _minimumProtocol,
+              decoration: InputDecoration(
+                labelText: isZh
+                    ? '最低 SMB 协议版本 (TrueNAS 27.0+)'
+                    : 'Minimum SMB Protocol (TrueNAS 27.0+)',
+                helperText: isZh
+                    ? '默认 SMB2 兼顾安全与兼容性；SMB1 存在高危漏洞仅限极老设备。'
+                    : 'SMB2 is recommended; SMB1 is insecure and SMB3 may block legacy devices.',
+                border: const OutlineInputBorder(),
+              ),
+              items: [
+                DropdownMenuItem(
+                  value: 'SMB2',
+                  child: Text(isZh ? 'SMB2（推荐默认）' : 'SMB2 (Recommended)'),
+                ),
+                DropdownMenuItem(
+                  value: 'SMB3',
+                  child: Text(isZh ? 'SMB3（仅现代设备）' : 'SMB3 (Modern clients only)'),
+                ),
+                DropdownMenuItem(
+                  value: 'SMB1',
+                  child: Text(isZh ? 'SMB1（老旧兼容 · 不安全）' : 'SMB1 (Legacy · Unsafe)'),
+                ),
+              ],
+              onChanged: vm.isReadOnlySession
+                  ? null
+                  : (v) {
+                      if (v != null) setState(() => _minimumProtocol = v);
+                    },
             ),
-          ),
+          ] else
+            Material(
+              type: MaterialType.transparency,
+              child: SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(isZh ? '兼容老旧 SMB1 协议（不推荐）' : 'Enable Legacy SMB1 Support (Unsafe)'),
+                value: _minimumProtocol == 'SMB1',
+                onChanged: vm.isReadOnlySession
+                    ? null
+                    : (v) => setState(() => _minimumProtocol = v ? 'SMB1' : 'SMB2'),
+              ),
+            ),
           const SizedBox(height: 12),
           Align(
             alignment: Alignment.centerRight,

@@ -71,6 +71,7 @@ class NasServerProfile {
     this.apiKeyId,
     this.credentialMode = CredentialPersistenceMode.sessionOnly,
     this.lastConnectedAt,
+    this.lastKnownServerVersion,
   });
 
   final String id;
@@ -89,6 +90,11 @@ class NasServerProfile {
   final int? apiKeyId;
   final CredentialPersistenceMode credentialMode;
   final DateTime? lastConnectedAt;
+
+  /// Cached TrueNAS version string from the last successful connection (e.g.
+  /// `TrueNAS-27.0.0`), used purely as a pre-auth hint (e.g. requesting
+  /// `reconnect_token` on 27.0+); always refreshed after `system.version`.
+  final String? lastKnownServerVersion;
 
   Uri get lanWsUri => buildWebSocketUri(useRemote: false);
 
@@ -158,6 +164,7 @@ class NasServerProfile {
     bool clearApiKeyId = false,
     CredentialPersistenceMode? credentialMode,
     DateTime? lastConnectedAt,
+    String? lastKnownServerVersion,
   }) {
     return NasServerProfile(
       id: id ?? this.id,
@@ -173,6 +180,8 @@ class NasServerProfile {
       apiKeyId: clearApiKeyId ? null : (apiKeyId ?? this.apiKeyId),
       credentialMode: credentialMode ?? this.credentialMode,
       lastConnectedAt: lastConnectedAt ?? this.lastConnectedAt,
+      lastKnownServerVersion:
+          lastKnownServerVersion ?? this.lastKnownServerVersion,
     );
   }
 
@@ -194,6 +203,7 @@ class NasServerProfile {
       lastConnectedAt: json['lastConnectedAt'] != null
           ? DateTime.tryParse(json['lastConnectedAt'] as String)
           : null,
+      lastKnownServerVersion: json['lastKnownServerVersion'] as String?,
     );
   }
 
@@ -212,6 +222,8 @@ class NasServerProfile {
       'apiKeyId': apiKeyId,
       'credentialMode': credentialMode.name,
       'lastConnectedAt': lastConnectedAt?.toIso8601String(),
+      if (lastKnownServerVersion != null)
+        'lastKnownServerVersion': lastKnownServerVersion,
     };
   }
 }

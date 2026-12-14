@@ -262,6 +262,12 @@ class TrueNasRpcClient {
     'system.general.ui_certificate_choices',
     'acme.dns.authenticator.query',
     'acme.dns.authenticator.authenticator_schemas',
+    // v1.3 TrueNAS 27.0+ Read-Only Downgrade & Live SMB Status (strictly safe/read-only)
+    'privilege.become_readonly',
+    'smb.status',
+    'container.query',
+    'truesearch.status',
+    'truesearch.query',
   };
 
   /// Runtime map of mutating RPC methods automatically locked by

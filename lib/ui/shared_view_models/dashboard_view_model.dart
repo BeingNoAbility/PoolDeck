@@ -609,8 +609,19 @@ class DashboardViewModel extends ChangeNotifier {
     return repository.redeployApp(appName);
   }
 
+  bool get supportsBulkAppUpgrade =>
+      repository.capabilities.supportsBulkAppUpgrade;
+
   Stream<TrueNasJobProgress> upgradeApp(String appName) {
     return repository.upgradeApp(appName);
+  }
+
+  ExecutionPlan planUpgradeAppsBulk(List<String> appNames) {
+    return repository.planUpgradeAppsBulk(appNames);
+  }
+
+  Stream<TrueNasJobProgress> upgradeAppsBulk(List<String> appNames) {
+    return repository.upgradeAppsBulk(appNames);
   }
 
   Future<List<String>> fetchAppContainerIds(String appName) {

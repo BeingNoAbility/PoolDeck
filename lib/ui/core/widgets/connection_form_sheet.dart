@@ -10,6 +10,7 @@ import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/zh_plan_localizer.dart';
+import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
@@ -94,6 +95,8 @@ class ConnectionFormSheet extends StatelessWidget {
         isCompactMobile: true,
         showInlineLanScan: !isReconnect,
         onConnected: () {
+          Provider.of<AppPreferencesViewModel?>(context, listen: false)
+              ?.completeWelcomeGuide();
           if (Navigator.of(context).canPop()) {
             Navigator.of(context).pop(true);
           }

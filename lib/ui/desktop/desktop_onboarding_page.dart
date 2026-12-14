@@ -5,6 +5,7 @@ import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/config_vault_page.dart';
 import 'package:pooldeck/ui/core/widgets/connection_form_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/first_launch_welcome_view.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -30,9 +31,16 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      context.read<ConnectionViewModel>().initialize();
+      final vm = context.read<ConnectionViewModel>();
+      final prefs = context.read<AppPreferencesViewModel>();
+      await vm.initialize();
+      if (!mounted) return;
+      // Returning users with saved servers automatically bypass & mark complete.
+      if (vm.savedProfiles.isNotEmpty && !prefs.hasCompletedWelcomeGuide) {
+        prefs.completeWelcomeGuide();
+      }
     });
   }
 
@@ -131,6 +139,7 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
   }
 
   Future<void> _connectDemo(ConnectionViewModel vm) async {
+    context.read<AppPreferencesViewModel>().completeWelcomeGuide();
     final ok = await vm.connectDemoSandbox(
       readOnlyMode: _userToggledAccessMode ? _readOnlyMode : false,
     );
@@ -397,22 +406,66 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                       alignment: Alignment.centerRight,
                       child: Padding(
                         padding: const EdgeInsets.only(bottom: 14),
-                        child: SegmentedButton<String>(
-                          key: const Key('onboarding_lang_switcher'),
-                          showSelectedIcon: false,
-                          style: const ButtonStyle(
-                            visualDensity: VisualDensity.compact,
-                          ),
-                          segments: const [
-                            ButtonSegment(value: 'zh', label: Text('中文')),
-                            ButtonSegment(value: 'en', label: Text('EN')),
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            if (prefs.hasCompletedWelcomeGuide ||
+                                vm.savedProfiles.isNotEmpty)
+                              TextButton.icon(
+                                key: const Key('onboarding_reopen_welcome_btn'),
+                                style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                onPressed: () => TrueNasInstallGuideSheet.show(
+                                  context,
+                                  onTryDemo: () => _connectDemo(vm),
+                                ),
+                                icon: const Icon(
+                                  Icons.help_outline_rounded,
+                                  size: 16,
+                                ),
+                                label: Text(
+                                  isZh ? '安装指南' : 'Install Guide',
+                                ),
+                              ),
+                            SegmentedButton<String>(
+                              key: const Key('onboarding_lang_switcher'),
+                              showSelectedIcon: false,
+                              style: const ButtonStyle(
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              segments: const [
+                                ButtonSegment(value: 'zh', label: Text('中文')),
+                                ButtonSegment(value: 'en', label: Text('EN')),
+                              ],
+                              selected: {isZh ? 'zh' : 'en'},
+                              onSelectionChanged: (s) =>
+                                  prefs.setLocale(Locale(s.first)),
+                            ),
                           ],
-                          selected: {isZh ? 'zh' : 'en'},
-                          onSelectionChanged: (s) =>
-                              prefs.setLocale(Locale(s.first)),
                         ),
                       ),
                     ),
+                    if (prefs.isInitialized &&
+                        !prefs.hasCompletedWelcomeGuide &&
+                        vm.savedProfiles.isEmpty) ...[
+                      FirstLaunchWelcomeCard(
+                        onHaveTrueNas: () {
+                          final ctx = _manualFormKey.currentContext;
+                          if (ctx != null) {
+                            Scrollable.ensureVisible(
+                              ctx,
+                              duration: const Duration(milliseconds: 240),
+                              curve: Curves.easeOutCubic,
+                            );
+                          }
+                        },
+                        onTryDemo: () => _connectDemo(vm),
+                      ),
+                      const SizedBox(height: 18),
+                    ],
                     Card(
                       child: Padding(
                         padding: const EdgeInsets.all(20),
@@ -522,7 +575,10 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                               showAccessModeToggle: false,
                               onReadOnlyChanged: (v) =>
                                   setState(() => _readOnlyMode = v),
-                              onConnected: () => context.go('/overview'),
+                              onConnected: () {
+                                prefs.completeWelcomeGuide();
+                                context.go('/overview');
+                              },
                             ),
                           ],
                         ),

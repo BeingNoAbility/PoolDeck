@@ -4,6 +4,7 @@ import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
+import 'package:pooldeck/ui/core/widgets/first_launch_welcome_view.dart';
 import 'package:pooldeck/ui/core/widgets/m2_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pool_capacity_bays_card.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
@@ -188,6 +189,7 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
                       )
                     : null,
           ),
+          const JustInTimeBiometricPromptBanner(),
           if (snapshot.pools.isEmpty ||
               snapshot.datasets.isEmpty ||
               (snapshot.familyMembers.isEmpty &&
@@ -220,7 +222,7 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
                         if (!ok) return;
                       }
                       if (conn != null) {
-                        conn.setClientReadOnly(false);
+                        await conn.setClientReadOnly(false);
                       } else {
                         vm.repository.setClientReadOnly(false);
                         vm.notifySessionChanged();

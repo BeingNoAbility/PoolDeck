@@ -2,25 +2,57 @@ import 'package:pooldeck/data/adapters/server_capabilities.dart';
 import 'dart:convert';
 
 import 'package:pooldeck/data/adapters/truenas_adapter.dart';
+import 'package:pooldeck/data/adapters/truenas_api_dialect.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
 import 'package:pooldeck/domain/models/domain_messages.dart';
 
-/// Adapter for TrueNAS 25.04 (Fangtooth) and 25.10 (Goldeye).
+/// Unified dialect-driven JSON-RPC 2.0 adapter for TrueNAS 25.04 / 25.10 / 27.0+.
 class TrueNasAdapterV25 implements TrueNasAdapter {
   TrueNasAdapterV25({
     required this.rpcClient,
     required TrueNasVersion version,
-    String adapterName = 'TrueNAS 25.x JSON-RPC Adapter',
-  }) : _capabilities = ServerCapabilities(
-          version: version,
-          adapterName: adapterName,
-        );
+    TrueNasApiDialect? dialect,
+    String? adapterName,
+  })  : _dialect = dialect ?? TrueNasApiDialectFactory.forVersion(version),
+        _version = version {
+    final built = _dialect.buildCapabilities(version);
+    _capabilities = adapterName == null
+        ? built
+        : ServerCapabilities(
+            version: built.version,
+            adapterName: adapterName,
+            dialectId: built.dialectId,
+            supportsAuthLoginEx: built.supportsAuthLoginEx,
+            supportsUserLinkedApiKeys: built.supportsUserLinkedApiKeys,
+            supportsRaidzExpansion: built.supportsRaidzExpansion,
+            supportsCustomComposeString: built.supportsCustomComposeString,
+            supportsDiskTemperatures: built.supportsDiskTemperatures,
+            supportsOfficialUpdateCheck: built.supportsOfficialUpdateCheck,
+            supportsDiskDetails: built.supportsDiskDetails,
+            supportsUpdateAvailableVersions:
+                built.supportsUpdateAvailableVersions,
+            supportsDatasetUserProperties: built.supportsDatasetUserProperties,
+            supportsSmbMinimumProtocol: built.supportsSmbMinimumProtocol,
+            supportsReplicationRunOptions: built.supportsReplicationRunOptions,
+            supportsPrivilegeBecomeReadOnly:
+                built.supportsPrivilegeBecomeReadOnly,
+            supportsReconnectToken: built.supportsReconnectToken,
+            supportsBulkAppUpgrade: built.supportsBulkAppUpgrade,
+            supportsSmbStatus: built.supportsSmbStatus,
+            supportsLxcContainers: built.supportsLxcContainers,
+            supportsTrueSearch: built.supportsTrueSearch,
+            supportsNativeS3: built.supportsNativeS3,
+          );
+  }
 
   final TrueNasRpcClient rpcClient;
-  final ServerCapabilities _capabilities;
+  final TrueNasVersion _version;
+  final TrueNasApiDialect _dialect;
+  late ServerCapabilities _capabilities;
+  String? _lastReconnectToken;
 
   /// Session-scoped cache of `reporting.graphs` metadata (`vertical_label` and
   /// physical NIC identifiers) so 60s refreshes avoid repeating an extra RTT.
@@ -33,29 +65,78 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
   ServerCapabilities get capabilities => _capabilities;
 
   @override
+  TrueNasApiDialect get dialect => _dialect;
+
+  @override
+  String? get lastReconnectToken => _lastReconnectToken;
+
+  @override
+  void refineCapabilitiesWithLiveMethods(Set<String> liveMethods) {
+    _capabilities = _dialect.buildCapabilities(
+      _version,
+      liveMethodNames: liveMethods,
+    );
+  }
+
+  Map<String, dynamic> _loginOptionsPayload({
+    required bool requestReconnectToken,
+  }) =>
+      <String, dynamic>{
+        'user_info': true,
+        if (requestReconnectToken) 'reconnect_token': true,
+      };
+
+  void _captureReconnectToken(dynamic result) {
+    if (result is Map) {
+      final token = result['reconnect_token']?.toString().trim();
+      if (token != null && token.isNotEmpty) {
+        _lastReconnectToken = token;
+      }
+    }
+  }
+
+  @override
   Future<AuthUserDto> authenticateWithApiKey(
     String apiKey, {
     String? username,
+    bool requestReconnectToken = false,
   }) async {
+    _lastReconnectToken = null;
     bool ok = false;
-    // Unified 25.04+/26.x API key login:
+    // Unified 25.04+/27.0+ API key login:
     // - If an explicit username was supplied, try `auth.login_ex(API_KEY_PLAIN)`
-    //   first (required on TrueNAS 26.x).
-    // - If `login_ex` returns false or errors (for example, a non-truenas_admin
-    //   least-privilege account like `audit_ro` whose key does not belong to a
-    //   previously cached default username), ALWAYS fall back once to
-    //   user-agnostic `auth.login_with_api_key` before rejecting!
+    //   first (required on TrueNAS 26.x+ and needed for 27.0+ `reconnect_token`).
+    // - If `login_ex` returns false or errors, fall back cleanly without
+    //   `reconnect_token` (in case a 25.x server rejected the 27.0 option) and
+    //   finally to user-agnostic `auth.login_with_api_key`.
     if (username != null && username.isNotEmpty) {
-      try {
-        final exResult = await rpcClient.call('auth.login_ex', [
+      Future<dynamic> callEx({required bool withToken}) {
+        return rpcClient.call('auth.login_ex', [
           {
             'mechanism': 'API_KEY_PLAIN',
             'username': username,
             'api_key': apiKey,
+            if (withToken)
+              'login_options':
+                  _loginOptionsPayload(requestReconnectToken: true),
           },
         ]);
+      }
+
+      try {
+        dynamic exResult;
+        try {
+          exResult = await callEx(withToken: requestReconnectToken);
+        } on TrueNasRpcException {
+          if (requestReconnectToken) {
+            exResult = await callEx(withToken: false);
+          } else {
+            rethrow;
+          }
+        }
         ok = _isLoginExSuccess(exResult);
         if (ok) {
+          _captureReconnectToken(exResult);
           return await _fetchCurrentUser();
         }
       } on TrueNasRpcException {
@@ -84,16 +165,35 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
     required String username,
     required String password,
     String? otpToken,
+    bool requestReconnectToken = false,
   }) async {
+    _lastReconnectToken = null;
     bool ok = false;
-    try {
-      final exResult = await rpcClient.call('auth.login_ex', [
+    Future<dynamic> callEx({required bool withToken}) {
+      return rpcClient.call('auth.login_ex', [
         {
           'mechanism': 'PASSWORD_PLAIN',
           'username': username,
           'password': password,
+          if (withToken)
+            'login_options': _loginOptionsPayload(requestReconnectToken: true),
         },
       ]);
+    }
+
+    try {
+      var tokenOptActive = requestReconnectToken;
+      dynamic exResult;
+      try {
+        exResult = await callEx(withToken: tokenOptActive);
+      } on TrueNasRpcException {
+        if (tokenOptActive) {
+          tokenOptActive = false;
+          exResult = await callEx(withToken: false);
+        } else {
+          rethrow;
+        }
+      }
       if (_isOtpRequired(exResult)) {
         final code = otpToken?.trim() ?? '';
         if (code.isEmpty) {
@@ -103,6 +203,9 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
           {
             'mechanism': 'OTP_TOKEN',
             'otp_token': code,
+            if (tokenOptActive)
+              'login_options':
+                  _loginOptionsPayload(requestReconnectToken: true),
           },
         ]);
         ok = _isLoginExSuccess(contResult);
@@ -111,8 +214,10 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
             'Invalid two-factor authentication (2FA) code.',
           );
         }
+        _captureReconnectToken(contResult);
       } else {
         ok = _isLoginExSuccess(exResult);
+        if (ok) _captureReconnectToken(exResult);
       }
     } on TwoFactorRequiredException {
       rethrow;
@@ -137,11 +242,13 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
     required String password,
     required String deviceLabel,
     String? otpToken,
+    bool requestReconnectToken = false,
   }) async {
     final user = await authenticateWithPasswordSessionOnly(
       username: username,
       password: password,
       otpToken: otpToken,
+      requestReconnectToken: requestReconnectToken,
     );
 
     // Server-enforced READONLY_ADMIN accounts cannot call `api_key.create`;
@@ -183,6 +290,34 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
   @override
   Future<void> revokeApiKey(int apiKeyId) async {
     await rpcClient.call('api_key.delete', [apiKeyId]);
+  }
+
+  @override
+  Future<AuthUserDto> authenticateWithReconnectToken(String token) async {
+    _lastReconnectToken = null;
+    final clean = token.trim();
+    if (clean.isEmpty) {
+      throw const TrueNasAuthException('Reconnect token is empty.');
+    }
+    final exResult = await rpcClient.call('auth.login_ex', [
+      {
+        'mechanism': 'TOKEN_PLAIN',
+        'token': clean,
+        'login_options': _loginOptionsPayload(requestReconnectToken: true),
+      },
+    ]);
+    if (!_isLoginExSuccess(exResult)) {
+      throw const TrueNasAuthException(
+        'TrueNAS reconnect token expired or rejected.',
+      );
+    }
+    _captureReconnectToken(exResult);
+    return _fetchCurrentUser();
+  }
+
+  @override
+  Future<void> becomeServerReadOnly() async {
+    await rpcClient.call('privilege.become_readonly');
   }
 
   bool _isOtpRequired(dynamic result) {
@@ -517,7 +652,7 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
     if (raw is! List) return const [];
     return raw
         .whereType<Map<String, dynamic>>()
-        .map(DatasetDto.fromJson)
+        .map((m) => DatasetDto.fromJson(m, dialect: _dialect))
         .toList();
   }
 
@@ -668,7 +803,10 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
       payload['quota'] = quotaBytes;
     }
     final raw = await rpcClient.call('pool.dataset.create', [payload]);
-    return DatasetDto.fromJson(Map<String, dynamic>.from(raw as Map));
+    return DatasetDto.fromJson(
+      Map<String, dynamic>.from(raw as Map),
+      dialect: _dialect,
+    );
   }
 
   @override
@@ -1746,6 +1884,31 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
       }
     } catch (_) {}
     return null;
+  }
+
+  @override
+  Stream<TrueNasJobProgress> upgradeAppsBulk(List<String> appNames) {
+    final clean = appNames
+        .map((n) => n.trim())
+        .where((n) => n.isNotEmpty)
+        .toSet()
+        .toList(growable: false);
+    if (clean.isEmpty) {
+      throw ArgumentError('At least one app name is required for bulk upgrade.');
+    }
+    return rpcClient.callJob('app.upgrade_bulk', [
+      [
+        for (final name in clean)
+          {
+            'app_name': name,
+            'options': const {
+              'app_version': 'latest',
+              'values': <String, dynamic>{},
+              'snapshot_hostpaths': false,
+            },
+          },
+      ],
+    ]);
   }
 
   @override

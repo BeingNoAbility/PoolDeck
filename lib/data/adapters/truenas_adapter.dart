@@ -1,4 +1,5 @@
 import 'package:pooldeck/data/adapters/server_capabilities.dart';
+import 'package:pooldeck/data/adapters/truenas_api_dialect.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
 
@@ -20,10 +21,20 @@ class ProvisionedApiKeyResult {
 abstract interface class TrueNasAdapter {
   ServerCapabilities get capabilities;
 
+  TrueNasApiDialect get dialect;
+
+  /// Refines version-derived [capabilities] with the live `core.get_methods` set.
+  void refineCapabilitiesWithLiveMethods(Set<String> liveMethods);
+
+  /// Volatile short-lived TrueNAS 27.0+ reconnect token issued by the latest
+  /// `auth.login_ex` call, or `null` when unavailable.
+  String? get lastReconnectToken;
+
   /// Logs in with a previously issued or manually pasted API key.
   Future<AuthUserDto> authenticateWithApiKey(
     String apiKey, {
     String? username,
+    bool requestReconnectToken = false,
   });
 
   /// Authenticates once with admin credentials (optionally completing a 2FA
@@ -34,6 +45,7 @@ abstract interface class TrueNasAdapter {
     required String password,
     required String deviceLabel,
     String? otpToken,
+    bool requestReconnectToken = false,
   });
 
   /// Authenticates for the current WebSocket session ONLY (zero writes — does
@@ -43,7 +55,16 @@ abstract interface class TrueNasAdapter {
     required String username,
     required String password,
     String? otpToken,
+    bool requestReconnectToken = false,
   });
+
+  /// Re-authenticates on a fresh WebSocket using a TrueNAS 27.0+ short-lived
+  /// `TOKEN_PLAIN` reconnect token (rotating the token when renewed).
+  Future<AuthUserDto> authenticateWithReconnectToken(String token);
+
+  /// TrueNAS 27.0+: Irreversibly downgrades the current WebSocket session to
+  /// server-enforced `READONLY_ADMINS` via `privilege.become_readonly`.
+  Future<void> becomeServerReadOnly();
 
   /// Revokes a PoolDeck-provisioned API key on TrueNAS (`api_key.delete`).
   Future<void> revokeApiKey(int apiKeyId);
@@ -320,6 +341,10 @@ abstract interface class TrueNasAdapter {
     String appName, {
     String appVersion = 'latest',
   });
+
+  /// TrueNAS 27.0+: Upgrades multiple installed apps sequentially via official
+  /// `app.upgrade_bulk` async job.
+  Stream<TrueNasJobProgress> upgradeAppsBulk(List<String> appNames);
 
   Future<List<String>> fetchAppRollbackVersions(String appName);
 

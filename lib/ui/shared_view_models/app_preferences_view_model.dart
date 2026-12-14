@@ -109,6 +109,8 @@ class AppPreferencesViewModel extends ChangeNotifier {
   static const _prefAutoReconnect = 'auto_reconnect_last_server';
   static const _prefScreenCaptureProtection = 'screen_capture_protection';
   static const _prefRefreshPreset = 'dashboard_refresh_preset';
+  static const _prefWelcomeGuideCompleted = 'welcome_guide_completed';
+  static const _prefBiometricPromptDismissed = 'biometric_prompt_dismissed';
 
   final SecureVaultService vaultService;
   final bool _hasExplicitInitialLocale;
@@ -144,6 +146,12 @@ class AppPreferencesViewModel extends ChangeNotifier {
 
   DashboardRefreshPreset _refreshPreset = DashboardRefreshPreset.balanced;
   DashboardRefreshPreset get refreshPreset => _refreshPreset;
+
+  bool _hasCompletedWelcomeGuide = false;
+  bool get hasCompletedWelcomeGuide => _hasCompletedWelcomeGuide;
+
+  bool _biometricPromptDismissed = false;
+  bool get biometricPromptDismissed => _biometricPromptDismissed;
 
   bool _initialized = false;
   bool get isInitialized => _initialized;
@@ -198,6 +206,12 @@ class AppPreferencesViewModel extends ChangeNotifier {
     }
     final savedRefresh = await vaultService.getPreference(_prefRefreshPreset);
     _refreshPreset = DashboardRefreshPreset.fromStorage(savedRefresh);
+    final savedWelcome =
+        await vaultService.getPreference(_prefWelcomeGuideCompleted);
+    _hasCompletedWelcomeGuide = savedWelcome == 'true';
+    final savedBioPrompt =
+        await vaultService.getPreference(_prefBiometricPromptDismissed);
+    _biometricPromptDismissed = savedBioPrompt == 'true';
     await AndroidPlatformSecurityBridge.setFlagSecure(
       _screenCaptureProtectionEnabled,
     );
@@ -283,6 +297,29 @@ class AppPreferencesViewModel extends ChangeNotifier {
     if (_refreshPreset == preset) return;
     _refreshPreset = preset;
     unawaited(vaultService.setPreference(_prefRefreshPreset, preset.name));
+    notifyListeners();
+  }
+
+  void completeWelcomeGuide() {
+    if (_hasCompletedWelcomeGuide) return;
+    _hasCompletedWelcomeGuide = true;
+    unawaited(vaultService.setPreference(_prefWelcomeGuideCompleted, 'true'));
+    notifyListeners();
+  }
+
+  void resetWelcomeGuide() {
+    if (!_hasCompletedWelcomeGuide) return;
+    _hasCompletedWelcomeGuide = false;
+    unawaited(vaultService.setPreference(_prefWelcomeGuideCompleted, 'false'));
+    notifyListeners();
+  }
+
+  void dismissBiometricPrompt() {
+    if (_biometricPromptDismissed) return;
+    _biometricPromptDismissed = true;
+    unawaited(
+      vaultService.setPreference(_prefBiometricPromptDismissed, 'true'),
+    );
     notifyListeners();
   }
 }

@@ -4,6 +4,7 @@ import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/connection_form_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/first_launch_welcome_view.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -37,6 +38,11 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
       final vm = context.read<ConnectionViewModel>();
       final prefs = context.read<AppPreferencesViewModel>();
       await vm.initialize();
+      if (!mounted) return;
+      // Returning users with saved servers automatically bypass & mark complete.
+      if (vm.savedProfiles.isNotEmpty && !prefs.hasCompletedWelcomeGuide) {
+        prefs.completeWelcomeGuide();
+      }
       if (!mounted) return;
       if (!_autoReconnectTriggered &&
           prefs.autoReconnectLastServer &&
@@ -144,6 +150,7 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
   }
 
   Future<void> _connectDemo(ConnectionViewModel vm) async {
+    context.read<AppPreferencesViewModel>().completeWelcomeGuide();
     final ok = await vm.connectDemoSandbox(readOnlyMode: false);
     if (ok && mounted) {
       await context.read<DashboardViewModel>().refresh();
@@ -469,6 +476,30 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
                     isZh
                         ? '还没 TrueNAS？先体验内置模拟机'
                         : 'No NAS yet? Try Built-in Demo Sandbox',
+                  ),
+                ),
+                if (prefs.isInitialized && !prefs.hasCompletedWelcomeGuide) ...[
+                  const SizedBox(height: 14),
+                  FirstLaunchWelcomeCard(
+                    compact: true,
+                    onHaveTrueNas: () => ConnectionFormSheet.show(context),
+                    onTryDemo: () => _connectDemo(vm),
+                  ),
+                ],
+              ],
+              if (hasSaved || prefs.hasCompletedWelcomeGuide) ...[
+                const SizedBox(height: 8),
+                Center(
+                  child: TextButton.icon(
+                    key: const Key('mobile_reopen_install_guide_btn'),
+                    onPressed: () => TrueNasInstallGuideSheet.show(
+                      context,
+                      onTryDemo: () => _connectDemo(vm),
+                    ),
+                    icon: const Icon(Icons.menu_book_outlined, size: 15),
+                    label: Text(
+                      isZh ? '3 步安装 TrueNAS 指南' : '3-Step TrueNAS Install Guide',
+                    ),
                   ),
                 ),
               ],

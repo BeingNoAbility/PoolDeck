@@ -203,3 +203,92 @@ class ImportablePoolDto {
     );
   }
 }
+
+/// Active SMB client session reported by TrueNAS 27.0+ `smb.status(['SESSIONS'])`.
+class SmbLiveSessionDto {
+  const SmbLiveSessionDto({
+    required this.sessionId,
+    required this.username,
+    required this.clientHost,
+    this.remoteMachine = '',
+    this.dialect = '',
+    this.encryptionCipher = '',
+    this.shareNames = const [],
+  });
+
+  final String sessionId;
+  final String username;
+  final String clientHost;
+  final String remoteMachine;
+  final String dialect;
+  final String encryptionCipher;
+  final List<String> shareNames;
+
+  factory SmbLiveSessionDto.fromJson(Map<String, dynamic> json) {
+    final enc = json['encryption'];
+    final cipher = enc is Map ? (enc['cipher']?.toString() ?? '') : '';
+    final rawConns = json['share_connections'];
+    final shares = <String>[];
+    if (rawConns is List) {
+      for (final c in rawConns) {
+        if (c is Map) {
+          final svc = c['service']?.toString().trim() ?? '';
+          if (svc.isNotEmpty && !shares.contains(svc)) {
+            shares.add(svc);
+          }
+        }
+      }
+    }
+    return SmbLiveSessionDto(
+      sessionId: json['session_id']?.toString() ?? '',
+      username: json['username']?.toString() ?? 'guest',
+      clientHost: json['hostname']?.toString() ??
+          json['machine']?.toString() ??
+          '',
+      remoteMachine: json['remote_machine']?.toString() ?? '',
+      dialect: json['session_dialect']?.toString() ?? '',
+      encryptionCipher: cipher,
+      shareNames: shares,
+    );
+  }
+}
+
+/// Open SMB file lock reported by TrueNAS 27.0+ `smb.status(['LOCKS'])`.
+class SmbOpenFileLockDto {
+  const SmbOpenFileLockDto({
+    required this.servicePath,
+    required this.filename,
+    required this.username,
+    this.machine = '',
+    this.shareMode = '',
+  });
+
+  final String servicePath;
+  final String filename;
+  final String username;
+  final String machine;
+  final String shareMode;
+
+  factory SmbOpenFileLockDto.fromJson(Map<String, dynamic> json) {
+    return SmbOpenFileLockDto(
+      servicePath: json['service_path']?.toString() ?? '',
+      filename: json['filename']?.toString() ?? '',
+      username: json['username']?.toString() ?? '',
+      machine: json['machine']?.toString() ?? '',
+      shareMode: json['share_mode']?.toString() ?? '',
+    );
+  }
+}
+
+/// Aggregated read-only snapshot from TrueNAS 27.0+ `smb.status`.
+class SmbLiveStatusDto {
+  const SmbLiveStatusDto({
+    this.sessions = const [],
+    this.openLocks = const [],
+    this.fetchedAt,
+  });
+
+  final List<SmbLiveSessionDto> sessions;
+  final List<SmbOpenFileLockDto> openLocks;
+  final DateTime? fetchedAt;
+}

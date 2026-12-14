@@ -79,6 +79,9 @@ class ConnectionViewModel extends ChangeNotifier {
   String? _volatileSessionUsername;
   String? _volatileSessionPassword;
   String? _volatileSessionApiKey;
+  // Short-lived TrueNAS 27.0+ `auth.login_ex` reconnect token (RAM-only,
+  // cleared on logout/disconnect; rotated on every successful reconnect).
+  String? _volatileReconnectToken;
   bool _hasEstablishedSession = false;
   bool _isReconnecting = false;
   bool _reconnectInFlight = false;
@@ -86,6 +89,9 @@ class ConnectionViewModel extends ChangeNotifier {
 
   bool get isReconnecting => _isReconnecting;
   int get reconnectAttempt => _reconnectAttempt;
+  bool get isServerDowngradedReadOnly => repository.isServerDowngradedReadOnly;
+  bool get hasVolatileReconnectToken =>
+      _volatileReconnectToken != null && _volatileReconnectToken!.isNotEmpty;
   bool get hasVolatilePasswordSession =>
       _volatileSessionUsername != null &&
       _volatileSessionUsername!.isNotEmpty &&
@@ -99,7 +105,11 @@ class ConnectionViewModel extends ChangeNotifier {
   bool get canAutoReconnect {
     final profile = _lastAutoReconnectProfile;
     if (profile == null || profile.isDemo) return false;
-    if (hasVolatilePasswordSession || hasVolatileApiKeySession) return true;
+    if (hasVolatileReconnectToken ||
+        hasVolatilePasswordSession ||
+        hasVolatileApiKeySession) {
+      return true;
+    }
     return hasStoredCredential(profile.id);
   }
 
@@ -264,6 +274,7 @@ class ConnectionViewModel extends ChangeNotifier {
       await _reloadSavedProfiles();
       final active = repository.activeProfile;
       _hasEstablishedSession = true;
+      _volatileReconnectToken = repository.activeSession?.reconnectToken;
       if (active != null && !active.isDemo) {
         _lastAutoReconnectProfile = active;
         _lastAutoReconnectReadOnly = repository.isReadOnlySession;
@@ -439,24 +450,108 @@ class ConnectionViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Toggles client-side Read-Only Inspection Mode without reconnecting.
-  void setClientReadOnly(bool enabled) {
-    repository.setClientReadOnly(enabled);
-    // Keep auto-reconnect policy in sync so transient reconnects never silently
-    // escalate or revert the user's explicit Read-Only / Full-Admin choice.
-    _lastAutoReconnectReadOnly = repository.isReadOnlySession;
+  /// Toggles Read-Only Inspection Mode on/off.
+  ///
+  /// - Locking to Read-Only: activates client transport whitelist immediately,
+  ///   and on TrueNAS 27.0+ also executes `privilege.become_readonly` so the
+  ///   server enforces `READONLY_ADMINS` privileges on this WebSocket.
+  /// - Unlocking Full Admin: on 25.x flips locally; on 27.0+ where the server
+  ///   connection was irreversibly downgraded via `privilege.become_readonly`,
+  ///   transparently re-authenticates the WebSocket session to restore Full Admin.
+  Future<bool> setClientReadOnly(bool enabled) async {
+    if (enabled) {
+      repository.setClientReadOnly(true);
+      _lastAutoReconnectReadOnly = repository.isReadOnlySession;
+      notifyListeners();
+      if (repository.capabilities.supportsPrivilegeBecomeReadOnly &&
+          !repository.isServerDowngradedReadOnly) {
+        await repository.downgradeCurrentSessionToServerReadOnly();
+        notifyListeners();
+      }
+      return true;
+    }
+
+    if (!repository.isServerDowngradedReadOnly) {
+      repository.setClientReadOnly(false);
+      _lastAutoReconnectReadOnly = repository.isReadOnlySession;
+      notifyListeners();
+      return true;
+    }
+
+    // TrueNAS 27.0+ `privilege.become_readonly` is irreversible on the current
+    // WebSocket: re-authenticate cleanly to restore FULL_ADMIN privileges.
+    final active = repository.activeProfile;
+    if (active == null) return false;
+    if (active.isDemo && _demoServer != null) {
+      return connectDemoSandbox(
+        readOnlyMode: false,
+        versionString: _demoServer!.versionString,
+      );
+    }
+
+    final savedKey = await vaultService.getApiKey(active.id);
+    if (savedKey != null && savedKey.isNotEmpty) {
+      return connectServer(
+        profile: active,
+        apiKey: savedKey,
+        readOnlyMode: false,
+      );
+    }
+    final savedPwd = await vaultService.getSavedPassword(active.id);
+    if (savedPwd != null &&
+        savedPwd.isNotEmpty &&
+        (active.username?.isNotEmpty ?? false)) {
+      return connectServer(
+        profile: active,
+        username: active.username,
+        password: savedPwd,
+        readOnlyMode: false,
+        credentialMode: CredentialPersistenceMode.savePasswordInKeychain,
+      );
+    }
+    if (hasVolatileApiKeySession) {
+      return connectServer(
+        profile: active,
+        apiKey: _volatileSessionApiKey,
+        readOnlyMode: false,
+        credentialMode: CredentialPersistenceMode.sessionOnly,
+      );
+    }
+    if (hasVolatilePasswordSession) {
+      return connectServer(
+        profile: active,
+        username: _volatileSessionUsername,
+        password: _volatileSessionPassword,
+        readOnlyMode: false,
+        credentialMode: CredentialPersistenceMode.sessionOnly,
+      );
+    }
+    _errorMessage =
+        'Server-enforced Read-Only session requires re-signing in to unlock Full Admin.';
     notifyListeners();
+    return false;
   }
 
-  /// Boots the local in-process TrueNAS 25.10 JSON-RPC 2.0 simulator and
+  /// Boots the local in-process TrueNAS JSON-RPC 2.0 simulator and
   /// connects through the full real protocol stack.
-  Future<bool> connectDemoSandbox({bool readOnlyMode = false}) async {
+  Future<bool> connectDemoSandbox({
+    bool readOnlyMode = false,
+    String? versionString,
+  }) async {
     _isConnecting = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      _demoServer ??= EmbeddedDemoTrueNasServer();
+      if (_demoServer != null &&
+          versionString != null &&
+          _demoServer!.versionString != versionString) {
+        await _demoServer!.stop();
+        _demoServer = null;
+      }
+      _demoServer ??= versionString != null
+          ? EmbeddedDemoTrueNasServer(versionString: versionString)
+          : EmbeddedDemoTrueNasServer();
       // Pure in-memory JSON-RPC transport: zero TCP port binding, 100%
       // compliant with macOS Release App Sandbox and firewall restrictions.
       final demoTransport = InMemoryDemoRpcTransport(_demoServer!);
@@ -498,6 +593,7 @@ class ConnectionViewModel extends ChangeNotifier {
     _volatileSessionUsername = null;
     _volatileSessionPassword = null;
     _volatileSessionApiKey = null;
+    _volatileReconnectToken = null;
     await repository.disconnect(revokeApiKey: revokeApiKey);
     if (_demoServer != null) {
       await _demoServer!.stop();
@@ -632,40 +728,71 @@ class ConnectionViewModel extends ChangeNotifier {
           (profile.username?.isNotEmpty ?? false);
       final hasVolatileKey = hasVolatileApiKeySession;
       final hasVolatilePass = hasVolatilePasswordSession;
-      if (!hasKey && !hasSavedPwd && !hasVolatileKey && !hasVolatilePass) {
+      final hasReconnectTok = hasVolatileReconnectToken;
+      if (!hasReconnectTok &&
+          !hasKey &&
+          !hasSavedPwd &&
+          !hasVolatileKey &&
+          !hasVolatilePass) {
         _isReconnecting = false;
         notifyListeners();
         return;
       }
-      if (hasKey) {
-        await repository.connect(
-          profile: profile,
-          apiKey: savedKey,
-          readOnlyMode: _lastAutoReconnectReadOnly,
-        );
-      } else if (hasSavedPwd) {
-        await repository.connect(
-          profile: profile,
-          username: profile.username,
-          password: savedPwd,
-          readOnlyMode: _lastAutoReconnectReadOnly,
-          credentialMode: CredentialPersistenceMode.savePasswordInKeychain,
-        );
-      } else if (hasVolatileKey) {
-        await repository.connect(
-          profile: profile,
-          apiKey: _volatileSessionApiKey,
-          readOnlyMode: _lastAutoReconnectReadOnly,
-          credentialMode: CredentialPersistenceMode.sessionOnly,
-        );
-      } else {
-        await repository.connect(
-          profile: profile,
-          username: _volatileSessionUsername,
-          password: _volatileSessionPassword,
-          readOnlyMode: _lastAutoReconnectReadOnly,
-          credentialMode: CredentialPersistenceMode.sessionOnly,
-        );
+
+      var reconnectedByToken = false;
+      if (hasReconnectTok) {
+        try {
+          await repository.connect(
+            profile: profile,
+            reconnectToken: _volatileReconnectToken,
+            readOnlyMode: _lastAutoReconnectReadOnly,
+          );
+          _volatileReconnectToken = repository.activeSession?.reconnectToken;
+          reconnectedByToken = true;
+        } on TrueNasAuthException {
+          // Short-lived reconnect_token expired (>600s TTL): wipe and fall back
+          // transparently to persisted or volatile credentials below.
+          _volatileReconnectToken = null;
+        }
+      }
+
+      if (!reconnectedByToken) {
+        if (!hasKey && !hasSavedPwd && !hasVolatileKey && !hasVolatilePass) {
+          _isReconnecting = false;
+          notifyListeners();
+          return;
+        }
+        if (hasKey) {
+          await repository.connect(
+            profile: profile,
+            apiKey: savedKey,
+            readOnlyMode: _lastAutoReconnectReadOnly,
+          );
+        } else if (hasSavedPwd) {
+          await repository.connect(
+            profile: profile,
+            username: profile.username,
+            password: savedPwd,
+            readOnlyMode: _lastAutoReconnectReadOnly,
+            credentialMode: CredentialPersistenceMode.savePasswordInKeychain,
+          );
+        } else if (hasVolatileKey) {
+          await repository.connect(
+            profile: profile,
+            apiKey: _volatileSessionApiKey,
+            readOnlyMode: _lastAutoReconnectReadOnly,
+            credentialMode: CredentialPersistenceMode.sessionOnly,
+          );
+        } else {
+          await repository.connect(
+            profile: profile,
+            username: _volatileSessionUsername,
+            password: _volatileSessionPassword,
+            readOnlyMode: _lastAutoReconnectReadOnly,
+            credentialMode: CredentialPersistenceMode.sessionOnly,
+          );
+        }
+        _volatileReconnectToken = repository.activeSession?.reconnectToken;
       }
       _cancelAutoReconnect();
       _pendingCertChallenge = null;
@@ -883,6 +1010,7 @@ class ConnectionViewModel extends ChangeNotifier {
     _volatileSessionUsername = null;
     _volatileSessionPassword = null;
     _volatileSessionApiKey = null;
+    _volatileReconnectToken = null;
     _rpcStateSub?.cancel();
     _scanSub?.cancel();
     _demoServer?.stop();

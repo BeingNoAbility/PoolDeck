@@ -219,8 +219,9 @@ class ApiCompatibilitySummary {
 String computePoolDeckContractFingerprint([
   List<ExpectedRpcContract> contracts = kPoolDeckExpectedContracts,
   String rbacScope = 'full_admin',
+  String dialectId = 'v25_10',
 ]) {
-  final buf = StringBuffer('v1|$rbacScope|${contracts.length}|');
+  final buf = StringBuffer('v3|$dialectId|$rbacScope|${contracts.length}|');
   for (final c in contracts) {
     buf
       ..write(c.method)
@@ -236,7 +237,7 @@ String computePoolDeckContractFingerprint([
     hash ^= code;
     hash = (hash * 0x01000193) & 0xffffffff;
   }
-  return 'v1-$rbacScope-${contracts.length}-${hash.toRadixString(16).padLeft(8, '0')}';
+  return 'v3-$dialectId-$rbacScope-${contracts.length}-${hash.toRadixString(16).padLeft(8, '0')}';
 }
 
 /// Core built-in expected contract registry covering PoolDeck's key read & write
@@ -428,6 +429,12 @@ const List<ExpectedRpcContract> kPoolDeckExpectedContracts = [
       'auto': 'boolean',
       'retention_policy': 'string',
     },
+    nativeWebUiPath: '/data-protection',
+  ),
+  ExpectedRpcContract(
+    method: 'replication.run',
+    domain: 'protection',
+    isWrite: true,
     nativeWebUiPath: '/data-protection',
   ),
   ExpectedRpcContract(
@@ -853,6 +860,21 @@ const List<ExpectedRpcContract> kPoolDeckExpectedContracts = [
       'clients': 'integer',
       'tls': 'boolean',
       'ssltls_certificate': 'integer',
+    },
+    nativeWebUiPath: '/services',
+  ),
+  ExpectedRpcContract(
+    method: 'smb.update',
+    domain: 'services',
+    isWrite: true,
+    payloadArgIndex: 0,
+    sentPayloadKeys: {
+      'netbiosname': 'string',
+      'workgroup': 'string',
+      'description': 'string',
+      'aapl_extensions': 'boolean',
+      'multichannel': 'boolean',
+      'enable_smb1': 'boolean',
     },
     nativeWebUiPath: '/services',
   ),

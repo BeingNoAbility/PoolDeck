@@ -11,6 +11,7 @@ import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/app_center_hub.dart';
 import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
+import 'package:pooldeck/ui/core/widgets/first_launch_welcome_view.dart';
 import 'package:pooldeck/ui/core/widgets/m2_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/m3_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pool_capacity_bays_card.dart';
@@ -31,6 +32,7 @@ import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:pooldeck/ui/sharing/nfs_and_block_shares_view.dart';
+import 'package:pooldeck/ui/sharing/smb_live_sessions_card.dart';
 import 'package:pooldeck/ui/sharing/smb_share_edit_sheet.dart';
 import 'package:pooldeck/ui/storage/pool_lifecycle_sheets.dart';
 import 'package:pooldeck/ui/storage/smart_self_tests_card.dart';
@@ -1041,6 +1043,7 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      const SmbLiveSessionsCard(),
                       Wrap(
                         spacing: 12,
                         runSpacing: 10,
@@ -1840,6 +1843,21 @@ class DesktopSettingsPage extends StatelessWidget {
                     context,
                     desktopWidth: 580,
                   ),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  key: const Key('settings_reopen_welcome_guide_btn'),
+                  leading: const Icon(Icons.menu_book_outlined),
+                  title: Text(
+                    isZh ? '重新查看新手入门指南' : 'Reopen Quick Start Guide',
+                  ),
+                  subtitle: Text(
+                    isZh
+                        ? '查看 TrueNAS 3 步安装指引与基础概念说明'
+                        : 'Review the 3-step TrueNAS installation guide and basics',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => TrueNasInstallGuideSheet.show(context),
                 ),
                 const Divider(height: 1),
                 ListTile(

@@ -23,9 +23,11 @@ class SharingAndPoolViewModel extends ChangeNotifier {
   bool _busy = false;
   String? _lastActionError;
 
-  // SMB presets
+  // SMB presets & TrueNAS 27.0+ live SMB status
   List<SmbPresetDto> _smbPresets = const [];
   bool _smbPresetsLoaded = false;
+  SmbLiveStatusDto? _smbLiveStatus;
+  bool _loadingSmbStatus = false;
 
   // NFS & Block Storage
   bool _loadingNfsAndBlock = false;
@@ -64,6 +66,9 @@ class SharingAndPoolViewModel extends ChangeNotifier {
   String? get lastActionError => _lastActionError;
 
   List<SmbPresetDto> get smbPresets => _smbPresets;
+  bool get supportsSmbStatus => repository.supportsSmbStatus;
+  SmbLiveStatusDto? get smbLiveStatus => _smbLiveStatus;
+  bool get loadingSmbStatus => _loadingSmbStatus;
   bool get loadingNfsAndBlock => _loadingNfsAndBlock;
   bool get nfsAndBlockLoaded => _nfsAndBlockLoaded;
   String? get nfsError => _nfsError;
@@ -88,6 +93,8 @@ class SharingAndPoolViewModel extends ChangeNotifier {
     _lastActionError = null;
     _smbPresets = const [];
     _smbPresetsLoaded = false;
+    _smbLiveStatus = null;
+    _loadingSmbStatus = false;
     _loadingNfsAndBlock = false;
     _nfsAndBlockLoaded = false;
     _nfsError = null;
@@ -141,6 +148,26 @@ class SharingAndPoolViewModel extends ChangeNotifier {
       _safeNotify();
     } catch (_) {
       // Keep fallback presets without crashing callers if RPC fails transiently.
+    }
+  }
+
+  /// TrueNAS 27.0+: Lazily loads live SMB sessions & open file locks (`smb.status`).
+  Future<void> loadSmbStatus({bool force = false}) async {
+    if (!repository.isConnected || !supportsSmbStatus) return;
+    if (_loadingSmbStatus && !force) return;
+    if (_smbLiveStatus != null && !force) return;
+    final gen = _sessionGeneration;
+    _loadingSmbStatus = true;
+    _safeNotify();
+    try {
+      final status = await repository.fetchSmbStatus();
+      if (gen != _sessionGeneration) return;
+      _smbLiveStatus = status;
+    } finally {
+      if (gen == _sessionGeneration) {
+        _loadingSmbStatus = false;
+        _safeNotify();
+      }
     }
   }
 

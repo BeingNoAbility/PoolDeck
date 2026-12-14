@@ -228,7 +228,7 @@
     { "name": "vm.device.create", "milestone": "v1.0" },
     { "name": "vm.device.update", "milestone": "v1.0" },
     { "name": "vm.device.delete", "milestone": "v1.0" },
-    { "name": "virt.instance.query", "milestone": "v1.0" },
+    { "name": "virt.instance.query", "milestone": "v1.0", "optional": true },
     { "name": "interface.choices", "milestone": "v1.0" },
     { "name": "interface.bridge_members_choices", "milestone": "v1.0" },
     { "name": "interface.has_pending_changes", "milestone": "v1.0" },
@@ -276,6 +276,10 @@
     { "name": "acme.dns.authenticator.update", "milestone": "v1.1" },
     { "name": "acme.dns.authenticator.delete", "milestone": "v1.1" },
     { "name": "keychaincredential.update", "milestone": "v0.9" },
-    { "name": "auth.generate_token", "milestone": "v1.2" }
+    { "name": "auth.generate_token", "milestone": "v1.2" },
+    { "name": "privilege.become_readonly", "milestone": "v1.3", "optional": true },
+    { "name": "app.upgrade_bulk", "milestone": "v1.3", "optional": true },
+    { "name": "smb.status", "milestone": "v1.3", "optional": true },
+    { "name": "container.query", "milestone": "v1.3", "optional": true }
   ]
 }

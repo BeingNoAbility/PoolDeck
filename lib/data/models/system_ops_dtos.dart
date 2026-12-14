@@ -250,6 +250,8 @@ class SmbGlobalConfigDto {
     this.workgroup = 'WORKGROUP',
     this.description = 'TrueNAS Server',
     this.enableSmb1 = false,
+    this.minimumProtocol = 'SMB2',
+    this.usesMinimumProtocol = false,
     this.appleExtensions = true,
     this.multichannel = false,
     this.localMaster = true,
@@ -259,16 +261,32 @@ class SmbGlobalConfigDto {
   final String workgroup;
   final String description;
   final bool enableSmb1;
+
+  /// TrueNAS 27.0+ `minimum_protocol` (`SMB1` | `SMB2` | `SMB3`), derived
+  /// seamlessly from `enable_smb1` on TrueNAS 25.x.
+  final String minimumProtocol;
+  final bool usesMinimumProtocol;
   final bool appleExtensions;
   final bool multichannel;
   final bool localMaster;
 
   factory SmbGlobalConfigDto.fromJson(Map<String, dynamic> json) {
+    final rawMinProto = json['minimum_protocol']?.toString().trim().toUpperCase();
+    final hasMinProto = rawMinProto != null &&
+        const {'SMB1', 'SMB2', 'SMB3'}.contains(rawMinProto);
+    final enableSmb1 = hasMinProto
+        ? rawMinProto == 'SMB1'
+        : (json['enable_smb1'] as bool? ?? false);
+    final resolvedMinProto = hasMinProto
+        ? rawMinProto
+        : (enableSmb1 ? 'SMB1' : 'SMB2');
     return SmbGlobalConfigDto(
       netbiosName: json['netbiosname']?.toString() ?? 'truenas',
       workgroup: json['workgroup']?.toString() ?? 'WORKGROUP',
       description: json['description']?.toString() ?? '',
-      enableSmb1: json['enable_smb1'] as bool? ?? false,
+      enableSmb1: enableSmb1,
+      minimumProtocol: resolvedMinProto,
+      usesMinimumProtocol: hasMinProto,
       appleExtensions: json['aapl_extensions'] as bool? ?? true,
       multichannel: json['multichannel'] as bool? ?? false,
       localMaster: json['localmaster'] as bool? ?? true,

@@ -678,6 +678,27 @@ class SystemOpsViewModel extends ChangeNotifier {
         await dashboardViewModel.refresh();
       });
 
+  bool get supportsSmbMinimumProtocol =>
+      repository.nasRepository.capabilities.supportsSmbMinimumProtocol ||
+      _smbConfig.usesMinimumProtocol;
+
+  Map<String, dynamic> buildSmbUpdatePayload({
+    required String netbiosName,
+    required String workgroup,
+    required String description,
+    required bool appleExtensions,
+    required bool multichannel,
+    required String minimumProtocol,
+  }) =>
+      repository.buildSmbUpdatePayload(
+        netbiosName: netbiosName,
+        workgroup: workgroup,
+        description: description,
+        appleExtensions: appleExtensions,
+        multichannel: multichannel,
+        minimumProtocol: minimumProtocol,
+      );
+
   ExecutionPlan planUpdateSmbGlobalConfig({
     required Map<String, dynamic> payload,
     required bool isZh,

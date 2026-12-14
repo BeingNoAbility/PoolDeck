@@ -3,8 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:pooldeck/data/adapters/server_capabilities.dart';
+import 'package:pooldeck/data/adapters/truenas_api_dialect.dart';
 import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
-import 'package:pooldeck/domain/models/api_compatibility_models.dart';
 
 /// Internal peer channel abstraction allowing [EmbeddedDemoTrueNasServer] to
 /// serve both real TCP WebSockets (for loopback TLS/integration tests) and pure
@@ -117,7 +118,16 @@ class EmbeddedDemoTrueNasServer {
 
   final Set<String> _apiKeys = {};
   final Set<String> _ephemeralAuthTokens = {};
+  final Set<String> _reconnectTokens = {};
+  final Set<_DemoPeerChannel> _downgradedReadOnlySockets = {};
   int _nextTokenSeq = 1;
+
+  bool get isV27OrNewer =>
+      TrueNasVersion.tryParse(versionString)?.isAtLeast(27, 0) ?? false;
+
+  int get downgradedReadOnlyCount => _downgradedReadOnlySockets.length;
+  int lastBulkUpgradeCount = 0;
+  int lastReconnectTokenAuthCount = 0;
   final List<Map<String, dynamic>> _alerts = [];
   final List<Map<String, dynamic>> _pools = [];
   final List<Map<String, dynamic>> _disks = [];
@@ -817,6 +827,29 @@ class EmbeddedDemoTrueNasServer {
           ],
         },
       });
+      if (isV27OrNewer) {
+        _apps.add({
+          'id': 'immich',
+          'name': 'immich',
+          'state': 'RUNNING',
+          'custom_app': false,
+          'human_version': '1.132.0',
+          'upgrade_available': true,
+          'portals': {'Web UI': 'http://127.0.0.1:2283'},
+          'active_workloads': {
+            'container_details': [
+              {'image': 'ghcr.io/immich-app/immich-server:v1.132.0'},
+            ],
+            'used_ports': [
+              {
+                'host_ports': [
+                  {'host_port': 2283},
+                ],
+              },
+            ],
+          },
+        });
+      }
     }
 
     // Seed crisp in-memory gradient PNG & UTF-8 text files for File Browser preview/download.
@@ -1795,6 +1828,7 @@ class EmbeddedDemoTrueNasServer {
     }
     _clients.clear();
     _subscriptions.clear();
+    _downgradedReadOnlySockets.clear();
   }
 
   /// Injects an additional SMB share (e.g. a subdirectory share) for tests.
@@ -1883,6 +1917,27 @@ class EmbeddedDemoTrueNasServer {
         final payload =
             params.isNotEmpty && params.first is Map ? params.first as Map : {};
         final mech = payload['mechanism']?.toString();
+        final loginOpts = payload['login_options'] is Map
+            ? payload['login_options'] as Map
+            : const <dynamic, dynamic>{};
+        final wantsReconnectToken = loginOpts['reconnect_token'] == true;
+        if (wantsReconnectToken && !isV27OrNewer) {
+          replyErr(
+            -32602,
+            '[EINVAL] auth_login_ex.login_options: Additional properties are not allowed (reconnect_token)',
+          );
+          return;
+        }
+        Map<String, dynamic> buildSuccessResp() {
+          final resp = <String, dynamic>{'response_type': 'SUCCESS'};
+          if (isV27OrNewer && wantsReconnectToken) {
+            final rt = 'v27-rt-${_nextTokenSeq++}';
+            _reconnectTokens.add(rt);
+            resp['reconnect_token'] = rt;
+          }
+          return resp;
+        }
+
         if (mech == 'PASSWORD_PLAIN') {
           final ok = payload['username'] == validUsername &&
               payload['password'] == validPassword;
@@ -1896,13 +1951,31 @@ class EmbeddedDemoTrueNasServer {
             return;
           }
           markAuthenticated();
-          replyOk({'response_type': 'SUCCESS'});
+          _downgradedReadOnlySockets.remove(socket);
+          replyOk(buildSuccessResp());
           return;
         }
         if (mech == 'API_KEY_PLAIN') {
           final ok = _apiKeys.contains(payload['api_key']?.toString());
-          if (ok) markAuthenticated();
-          replyOk({'response_type': ok ? 'SUCCESS' : 'AUTH_ERR'});
+          if (ok) {
+            markAuthenticated();
+            _downgradedReadOnlySockets.remove(socket);
+            replyOk(buildSuccessResp());
+          } else {
+            replyOk({'response_type': 'AUTH_ERR'});
+          }
+          return;
+        }
+        if (mech == 'TOKEN_PLAIN' && isV27OrNewer) {
+          final token = payload['token']?.toString() ?? '';
+          if (_reconnectTokens.contains(token)) {
+            lastReconnectTokenAuthCount++;
+            markAuthenticated();
+            _downgradedReadOnlySockets.remove(socket);
+            replyOk(buildSuccessResp());
+          } else {
+            replyOk({'response_type': 'EXPIRED'});
+          }
           return;
         }
         replyErr(-32602, 'Unsupported auth mechanism: $mech');
@@ -1912,9 +1985,20 @@ class EmbeddedDemoTrueNasServer {
             params.isNotEmpty && params.first is Map ? params.first as Map : {};
         final mech = payload['mechanism']?.toString();
         final otp = payload['otp_token']?.toString().trim() ?? '';
+        final loginOpts = payload['login_options'] is Map
+            ? payload['login_options'] as Map
+            : const <dynamic, dynamic>{};
+        final wantsReconnectToken = loginOpts['reconnect_token'] == true;
         if (isAwaitingOtp() && mech == 'OTP_TOKEN' && otp == validOtpCode) {
           markAuthenticated();
-          replyOk({'response_type': 'SUCCESS'});
+          _downgradedReadOnlySockets.remove(socket);
+          final resp = <String, dynamic>{'response_type': 'SUCCESS'};
+          if (isV27OrNewer && wantsReconnectToken) {
+            final rt = 'v27-rt-${_nextTokenSeq++}';
+            _reconnectTokens.add(rt);
+            resp['reconnect_token'] = rt;
+          }
+          replyOk(resp);
         } else {
           replyOk({'response_type': 'AUTH_ERR'});
         }
@@ -1936,15 +2020,24 @@ class EmbeddedDemoTrueNasServer {
     switch (method) {
       case 'system.version':
         replyOk(versionString);
+      case 'privilege.become_readonly':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "privilege.become_readonly" does not exist');
+        } else {
+          _downgradedReadOnlySockets.add(socket);
+          replyOk(null);
+        }
       case 'auth.me':
+        final socketReadOnly =
+            simulateReadOnlyUser || _downgradedReadOnlySockets.contains(socket);
         replyOk({
           'pw_name': validUsername,
-          'pw_gecos': simulateReadOnlyUser
+          'pw_gecos': socketReadOnly
               ? 'TrueNAS Read-Only Auditor'
               : 'TrueNAS Administrator',
           'privilege': {
             'roles': {
-              r'$set': simulateReadOnlyUser
+              r'$set': socketReadOnly
                   ? ['READONLY_ADMIN']
                   : ['FULL_ADMIN'],
             },
@@ -2311,7 +2404,7 @@ class EmbeddedDemoTrueNasServer {
         _users.removeWhere((u) => u['id'] == targetId);
         replyOk(true);
       case 'pool.dataset.query':
-        replyOk(List<Map<String, dynamic>>.from(_datasets));
+        replyOk(_datasets.map(_formatDatasetForVersion).toList());
       case 'pool.dataset.create':
         final payload = Map<String, dynamic>.from(params.first as Map);
         final fullName = payload['name'].toString();
@@ -2350,7 +2443,7 @@ class EmbeddedDemoTrueNasServer {
             },
           ],
         };
-        replyOk(ds);
+        replyOk(_formatDatasetForVersion(ds));
       case 'pool.dataset.delete':
         final dsId = params.isNotEmpty ? params.first.toString() : '';
         final opts = params.length > 1 && params[1] is Map
@@ -2969,6 +3062,13 @@ class EmbeddedDemoTrueNasServer {
         _replicationTasks.removeWhere((r) => r['id'] == rid);
         replyOk(true);
       case 'replication.run':
+        if (isV27OrNewer && (params.length < 2 || params[1] is! Map)) {
+          replyErr(
+            -32602,
+            '[EINVAL] replication.run requires 2 arguments (id, options) on TrueNAS 27.0+',
+          );
+          return;
+        }
         final rid = (params.first as num).toInt();
         for (final r in _replicationTasks) {
           if (r['id'] == rid) r['state'] = {'state': 'FINISHED'};
@@ -3428,11 +3528,73 @@ class EmbeddedDemoTrueNasServer {
         _sshConfig.addAll(patch);
         replyOk(Map<String, dynamic>.from(_sshConfig));
       case 'smb.config':
-        replyOk(Map<String, dynamic>.from(_smbConfig));
+        final cfg = Map<String, dynamic>.from(_smbConfig);
+        if (isV27OrNewer) {
+          final minProto = cfg['minimum_protocol']?.toString() ??
+              (cfg['enable_smb1'] == true ? 'SMB1' : 'SMB2');
+          cfg.remove('enable_smb1');
+          cfg['minimum_protocol'] = minProto;
+          cfg['search_protocols'] = const <String>[];
+          cfg['stateful_failover'] = false;
+        }
+        replyOk(cfg);
       case 'smb.update':
         final patch = Map<String, dynamic>.from(params.first as Map);
+        if (isV27OrNewer && patch.containsKey('enable_smb1')) {
+          replyErr(
+            -32602,
+            '[EINVAL] smb_update: Additional properties are not allowed (enable_smb1 removed in TrueNAS 27.0)',
+          );
+          return;
+        }
+        if (!isV27OrNewer && patch.containsKey('minimum_protocol')) {
+          replyErr(
+            -32602,
+            '[EINVAL] smb_update: Additional properties are not allowed (minimum_protocol)',
+          );
+          return;
+        }
         _smbConfig.addAll(patch);
-        replyOk(Map<String, dynamic>.from(_smbConfig));
+        final outCfg = Map<String, dynamic>.from(_smbConfig);
+        if (isV27OrNewer) {
+          outCfg.remove('enable_smb1');
+          outCfg['minimum_protocol'] ??= 'SMB2';
+        }
+        replyOk(outCfg);
+      case 'smb.status':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "smb.status" does not exist');
+          return;
+        }
+        final infoLevel =
+            params.isNotEmpty ? params.first.toString().toUpperCase() : 'ALL';
+        if (infoLevel == 'LOCKS') {
+          replyOk([
+            {
+              'service_path': '/mnt/tank/photos',
+              'filename': '2026-Family-Trip.mp4',
+              'uid': 1001,
+              'username': 'family_member',
+              'machine': '192.168.1.88',
+              'share_mode': 'DENY_NONE',
+            },
+          ]);
+        } else {
+          replyOk([
+            {
+              'session_id': '4091201',
+              'uid': 1001,
+              'username': 'family_member',
+              'hostname': '192.168.1.88',
+              'remote_machine': 'MacBook-Pro',
+              'session_dialect': 'SMB3_11',
+              'encryption': {'cipher': 'AES-128-GCM', 'degree': 'full'},
+              'share_connections': [
+                {'service': 'photos', 'machine': '192.168.1.88'},
+              ],
+            },
+          ]);
+        }
       case 'nfs.config':
         replyOk(Map<String, dynamic>.from(_nfsConfig));
       case 'nfs.update':
@@ -3519,7 +3681,12 @@ class EmbeddedDemoTrueNasServer {
         _ntpServers.removeWhere((n) => n['id'] == nid);
         replyOk(true);
       case 'core.get_methods':
-        replyOk(_buildSimulatedMethodsSchema());
+        replyOk(
+          _buildSimulatedMethodsSchema(
+            socketReadOnly: simulateReadOnlyUser ||
+                _downgradedReadOnlySockets.contains(socket),
+          ),
+        );
       case 'certificate.query':
         final opts = params.length >= 2 && params[1] is Map
             ? Map<String, dynamic>.from(params[1] as Map)
@@ -4740,6 +4907,49 @@ class EmbeddedDemoTrueNasServer {
           'error': null,
         };
         replyOk(jobId);
+      case 'app.upgrade_bulk':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "app.upgrade_bulk" does not exist');
+          return;
+        }
+        final reqApps = params.isNotEmpty && params.first is List
+            ? params.first as List
+            : const [];
+        final upgradedNames = <String>[];
+        final results = <Map<String, dynamic>>[];
+        for (final entry in reqApps) {
+          if (entry is! Map) continue;
+          final name = entry['app_name']?.toString() ?? '';
+          if (name.isEmpty) continue;
+          upgradedNames.add(name);
+          Map<String, dynamic>? matched;
+          for (final app in _apps) {
+            if (app['name'] == name) {
+              app['upgrade_available'] = false;
+              app['state'] = 'RUNNING';
+              matched = Map<String, dynamic>.from(app);
+            }
+          }
+          results.add({
+            'app_name': name,
+            'error': null,
+            'result': matched,
+          });
+        }
+        lastBulkUpgradeCount = upgradedNames.length;
+        final bulkJobId = _nextJobId++;
+        _jobs[bulkJobId] = {
+          'id': bulkJobId,
+          'method': 'app.upgrade_bulk',
+          'state': 'SUCCESS',
+          'progress': {
+            'percent': 100,
+            'description': 'Upgraded ${upgradedNames.length} app(s).',
+          },
+          'result': results,
+          'error': null,
+        };
+        replyOk(bulkJobId);
       case 'app.container_ids':
         // Match real TrueNAS 25.10 wire shape: JSON Map keyed by container ID.
         final appName = params.isNotEmpty ? params.first.toString() : 'app';
@@ -5501,13 +5711,33 @@ class EmbeddedDemoTrueNasServer {
     return png.toBytes();
   }
 
+  Map<String, dynamic> _formatDatasetForVersion(Map<String, dynamic> ds) {
+    final copy = Map<String, dynamic>.from(ds);
+    if (isV27OrNewer) {
+      final rawComments = copy.remove('comments');
+      final existingUserProps = copy['user_properties'] is Map
+          ? Map<String, dynamic>.from(copy['user_properties'] as Map)
+          : <String, dynamic>{};
+      if (rawComments != null) {
+        existingUserProps['comments'] = rawComments;
+      }
+      copy['user_properties'] = existingUserProps;
+    }
+    return copy;
+  }
+
   /// Emulates TrueNAS `core.get_methods` returning JSON Schema metadata for
-  /// every PoolDeck-tracked RPC contract, with optional test overrides
-  /// ([simulatedRemovedMethods] and [simulatedMethodSchemaOverrides]).
-  Map<String, dynamic> _buildSimulatedMethodsSchema() {
+  /// every PoolDeck-tracked RPC contract matching [versionString], with
+  /// optional test overrides ([simulatedRemovedMethods] and
+  /// [simulatedMethodSchemaOverrides]).
+  Map<String, dynamic> _buildSimulatedMethodsSchema({
+    bool socketReadOnly = false,
+  }) {
+    final dialect = TrueNasApiDialectFactory.forVersionString(versionString);
     final result = <String, dynamic>{};
-    for (final c in kPoolDeckExpectedContracts) {
+    for (final c in dialect.expectedContracts) {
       if (simulatedRemovedMethods.contains(c.method)) continue;
+      if (socketReadOnly && c.isWrite) continue;
       final accepts = <dynamic>[];
       if (c.payloadArgIndex != null) {
         for (var i = 0; i < c.payloadArgIndex!; i++) {
@@ -5535,6 +5765,31 @@ class EmbeddedDemoTrueNasServer {
         'roles': c.isWrite ? const ['FULL_ADMIN'] : const ['READONLY_ADMIN'],
         'filterable': c.method.endsWith('.query'),
       };
+    }
+    // Include read-only capability probe methods used by refineWithLiveMethods.
+    for (final probe in <String>[
+      'disk.temperatures',
+      'disk.details',
+      'update.available_versions',
+      if (isV27OrNewer) ...[
+        'privilege.become_readonly',
+        'smb.status',
+        'container.query',
+        'truesearch.query',
+        'sharing.s3.query',
+        if (!socketReadOnly) 'app.upgrade_bulk',
+      ],
+    ]) {
+      if (simulatedRemovedMethods.contains(probe)) continue;
+      result.putIfAbsent(
+        probe,
+        () => <String, dynamic>{
+          'accepts': const <dynamic>[],
+          'returns': const {'type': 'object'},
+          'roles': const ['READONLY_ADMIN'],
+          'filterable': probe.endsWith('.query'),
+        },
+      );
     }
     for (final override in simulatedMethodSchemaOverrides.entries) {
       if (simulatedRemovedMethods.contains(override.key)) continue;

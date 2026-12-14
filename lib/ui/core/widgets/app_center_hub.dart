@@ -14,6 +14,7 @@ import 'package:pooldeck/ui/core/widgets/official_catalog_install_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
+import 'package:pooldeck/ui/core/zh_plan_localizer.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/virtualization_view_model.dart';
@@ -466,9 +467,107 @@ class _AppCenterHubState extends State<AppCenterHub> {
       );
     }
 
+    final upgradableApps =
+        installedApps.where((a) => a.upgradeAvailable).toList(growable: false);
+    final showBulkUpgrade =
+        vm.supportsBulkAppUpgrade && upgradableApps.isNotEmpty;
+
+    Future<void> runBulkUpgrade() async {
+      final names = upgradableApps.map((a) => a.name).toList(growable: false);
+      final plan = vm.planUpgradeAppsBulk(names);
+      final showTech = context.read<AppPreferencesViewModel>().isProMode;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (_) => DryRunPreviewDialog(
+          plan: plan,
+          initiallyExpanded: showTech,
+        ),
+      );
+      if (confirmed != true || !context.mounted) return;
+      final ok = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => JobProgressDialog(
+          title: PoolDeckZhLocalizer.localizePlan(plan, isZh: isZh).title,
+          progressStream: vm.upgradeAppsBulk(names),
+        ),
+      );
+      if (ok == true && context.mounted) {
+        await vm.refresh(forceRefresh: true);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                isZh
+                    ? '已通过 TrueNAS 27.0 批量升级任务完成 ${names.length} 个应用升级。'
+                    : 'Bulk upgraded ${names.length} app(s) via TrueNAS 27.0+.',
+              ),
+            ),
+          );
+        }
+      }
+    }
+
+    final bulkUpgradeBanner = showBulkUpgrade
+        ? Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Card(
+              key: const Key('apps_upgrade_all_banner'),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.system_update_alt_rounded,
+                          size: 18,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            isZh
+                                ? '有 ${upgradableApps.length} 个应用可更新（支持 TrueNAS 27.0 官方顺序批量升级）'
+                                : '${upgradableApps.length} app update(s) ready (TrueNAS 27.0+ bulk upgrade)',
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ],
+                    ),
+                    FilledButton.tonalIcon(
+                      key: const Key('apps_upgrade_all_btn'),
+                      onPressed: vm.isReadOnlySession ? null : runBulkUpgrade,
+                      icon: const Icon(Icons.upgrade_rounded, size: 16),
+                      label: Text(
+                        isZh
+                            ? '全部一键升级 (${upgradableApps.length})'
+                            : 'Upgrade All (${upgradableApps.length})',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          )
+        : null;
+
     if (widget.isCompactMobile) {
       return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          ?bulkUpgradeBanner,
           for (final app in installedApps) ...[
             InstalledAppCard(app: app),
             const SizedBox(height: 10),
@@ -477,17 +576,23 @@ class _AppCenterHubState extends State<AppCenterHub> {
       );
     }
 
-    return Wrap(
-      spacing: 14,
-      runSpacing: 14,
-      children: installedApps
-          .map(
-            (app) => SizedBox(
-              width: 360,
-              child: InstalledAppCard(app: app),
-            ),
-          )
-          .toList(),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ?bulkUpgradeBanner,
+        Wrap(
+          spacing: 14,
+          runSpacing: 14,
+          children: installedApps
+              .map(
+                (app) => SizedBox(
+                  width: 360,
+                  child: InstalledAppCard(app: app),
+                ),
+              )
+              .toList(),
+        ),
+      ],
     );
   }
 

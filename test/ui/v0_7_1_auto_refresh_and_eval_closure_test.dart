@@ -440,7 +440,8 @@ services:
       expect(find.textContaining('常开（不自动休眠）'), findsOneWidget);
       expect(find.textContaining('33.0°C'), findsOneWidget);
       expect(find.textContaining('39.0°C'), findsOneWidget);
-      expect(find.textContaining('Netdata'), findsOneWidget);
+      expect(find.byKey(const Key('drive_native_health_card')), findsOneWidget);
+      expect(find.textContaining('Scrutiny'), findsOneWidget);
     });
   });
 

@@ -1206,8 +1206,8 @@ services:
         'rbac_restricted',
       );
       expect(fpFull, isNot(equals(fpRo)));
-      expect(fpFull, startsWith('v1-full_admin-'));
-      expect(fpRo, startsWith('v1-rbac_restricted-'));
+      expect(fpFull, startsWith('v3-v25_10-full_admin-'));
+      expect(fpRo, startsWith('v3-v25_10-rbac_restricted-'));
     });
 
     test('VirtualizationRepository.fetchDisplayWebUriResult surfaces flat TrueNAS 25.10 error & uri cleanly', () async {

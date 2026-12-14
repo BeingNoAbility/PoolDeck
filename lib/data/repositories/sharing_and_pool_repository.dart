@@ -25,6 +25,44 @@ class SharingAndPoolRepository {
 
   bool get isReadOnlySession => nasRepository.isReadOnlySession;
   bool get isConnected => nasRepository.isConnected;
+  bool get supportsSmbStatus => nasRepository.capabilities.supportsSmbStatus;
+
+  /// TrueNAS 27.0+: Fetches active SMB client sessions and open file locks via
+  /// read-only `smb.status`. Returns `null` cleanly on TrueNAS 25.x.
+  Future<SmbLiveStatusDto?> fetchSmbStatus() async {
+    if (!supportsSmbStatus) return null;
+    try {
+      final results = await Future.wait<dynamic>([
+        rpcClient.call('smb.status', const ['SESSIONS']).catchError((_) => null),
+        rpcClient.call('smb.status', const ['LOCKS']).catchError((_) => null),
+      ]);
+      final rawSessions = results[0];
+      final rawLocks = results[1];
+      final sessions = rawSessions is List
+          ? rawSessions
+              .whereType<Map>()
+              .map(
+                (m) => SmbLiveSessionDto.fromJson(Map<String, dynamic>.from(m)),
+              )
+              .toList(growable: false)
+          : const <SmbLiveSessionDto>[];
+      final locks = rawLocks is List
+          ? rawLocks
+              .whereType<Map>()
+              .map(
+                (m) => SmbOpenFileLockDto.fromJson(Map<String, dynamic>.from(m)),
+              )
+              .toList(growable: false)
+          : const <SmbOpenFileLockDto>[];
+      return SmbLiveStatusDto(
+        sessions: sessions,
+        openLocks: locks,
+        fetchedAt: DateTime.now(),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
 
   void _requireWritable(String action) {
     if (isReadOnlySession) {

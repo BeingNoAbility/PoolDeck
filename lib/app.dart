@@ -226,6 +226,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
       _sharingAndPoolVm.clear();
       _virtualizationVm.clear();
       _networkAndAutomationVm.clear();
+      _apiCompatVm.inspectConnectedServer(force: true);
     }
     _wasConnected = nowConnected;
     _wasActiveSession = nowActiveSession;

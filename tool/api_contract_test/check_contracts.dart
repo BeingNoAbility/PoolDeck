@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:pooldeck/data/adapters/truenas_api_dialect.dart';
 import 'package:pooldeck/domain/models/api_compatibility_models.dart';
 import 'package:pooldeck/domain/use_cases/api_compatibility_diff_use_case.dart';
 
@@ -76,10 +77,14 @@ void main(List<String> args) {
     }
   }
 
+  final dialect = TrueNasApiDialectFactory.forVersionString(serverVersion);
+  final expectedContracts = dialect.expectedContracts;
+
   stdout.writeln(
     'PoolDeck API Contract & Schema Check vs TrueNAS $serverVersion '
+    '[dialect=${dialect.id}] '
     '(${requiredList.length} manifest methods, '
-    '${kPoolDeckExpectedContracts.length} parameter contracts)',
+    '${expectedContracts.length} parameter contracts)',
   );
 
   if (missingOptional.isNotEmpty) {
@@ -98,12 +103,14 @@ void main(List<String> args) {
   }
 
   // Deep parameter / enum / type schema check when the fixture carries
-  // `core.get_methods` metadata objects (e.g. truenas_25_10_7_contracts_schema.json).
+  // `core.get_methods` metadata objects (e.g. truenas_25_10_7_contracts_schema.json
+  // or truenas_27_0_0_contracts_schema.json).
   if (liveMethodSchemas != null && liveMethodSchemas.isNotEmpty) {
     const diff = ApiCompatibilityDiffUseCase();
     final summary = diff.evaluate(
       serverVersion: serverVersion,
       liveMethods: liveMethodSchemas,
+      contracts: expectedContracts,
     );
     final incompatible = summary.reports
         .where((r) => r.severity == ApiCompatSeverity.incompatible)

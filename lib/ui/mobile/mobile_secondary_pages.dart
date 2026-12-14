@@ -12,6 +12,7 @@ import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/app_center_hub.dart';
 import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
+import 'package:pooldeck/ui/core/widgets/first_launch_welcome_view.dart';
 import 'package:pooldeck/ui/core/widgets/m2_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/m3_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
@@ -28,6 +29,7 @@ import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:pooldeck/ui/sharing/nfs_and_block_shares_view.dart';
+import 'package:pooldeck/ui/sharing/smb_live_sessions_card.dart';
 import 'package:pooldeck/ui/sharing/smb_share_edit_sheet.dart';
 import 'package:pooldeck/ui/storage/pool_lifecycle_sheets.dart';
 import 'package:provider/provider.dart';
@@ -542,6 +544,8 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
               ),
           ],
         ),
+        const SizedBox(height: 10),
+        const SmbLiveSessionsCard(),
         if (showViewToggle && !hasSharingPoolVm) ...[
           const SizedBox(height: 10),
           SegmentedButton<bool>(
@@ -1588,7 +1592,7 @@ class MobileDevicePage extends StatelessWidget {
                   value: conn.isReadOnlySession,
                   onChanged: (lock) async {
                     if (lock) {
-                      conn.setClientReadOnly(true);
+                      await conn.setClientReadOnly(true);
                       return;
                     }
                     if (await conn.vaultService.isBiometricLockEnabled()) {
@@ -1600,7 +1604,7 @@ class MobileDevicePage extends StatelessWidget {
                       );
                       if (!ok) return;
                     }
-                    conn.setClientReadOnly(false);
+                    await conn.setClientReadOnly(false);
                   },
                 ),
                 const Divider(height: 1),
@@ -1730,6 +1734,18 @@ class MobileDevicePage extends StatelessWidget {
                 ),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => openSavedServersAndTofuSheet(context),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                key: const Key('settings_reopen_welcome_guide_btn'),
+                leading: const Icon(Icons.menu_book_outlined),
+                title: Text(
+                  Localizations.localeOf(context).languageCode == 'zh'
+                      ? '重新查看新手入门指南'
+                      : 'Reopen Quick Start Guide',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => TrueNasInstallGuideSheet.show(context),
               ),
             ],
           ),

@@ -90,12 +90,15 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
       if (gen != _sessionGeneration || _disposed) return;
 
       final profile = nasRepository.activeProfile;
-      final callerIsFullAdmin = nasRepository.currentUser?.isFullAdmin ??
-          (nasRepository.accessMode != SessionAccessMode.serverReadOnly);
+      final dialect = nasRepository.activeDialect;
+      final callerIsFullAdmin = !nasRepository.isServerDowngradedReadOnly &&
+          (nasRepository.currentUser?.isFullAdmin ??
+              (nasRepository.accessMode != SessionAccessMode.serverReadOnly));
       final rbacScope = callerIsFullAdmin ? 'full_admin' : 'rbac_restricted';
       final contractFp = computePoolDeckContractFingerprint(
-        kPoolDeckExpectedContracts,
+        dialect.expectedContracts,
         rbacScope,
+        dialect.id,
       );
       final canUseCache = !force && profile != null && !profile.isDemo;
       if (canUseCache) {
@@ -131,6 +134,11 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
       if (gen != _sessionGeneration || _disposed) return;
       if (raw is Map) {
         final liveMap = raw.map((k, v) => MapEntry(k.toString(), v));
+        // Refine version-derived capabilities against the connected server's
+        // actual exposed methods when running with Full Admin visibility.
+        if (callerIsFullAdmin) {
+          nasRepository.refineLiveCapabilities(liveMap.keys.toSet());
+        }
         _applyEvaluation(
           serverVersion: version,
           liveMethods: liveMap,
@@ -179,11 +187,13 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
     required String serverVersion,
     required Map<String, dynamic> liveMethods,
     bool callerIsFullAdmin = true,
+    List<ExpectedRpcContract>? contracts,
   }) {
     _applyEvaluation(
       serverVersion: serverVersion,
       liveMethods: liveMethods,
       callerIsFullAdmin: callerIsFullAdmin,
+      contracts: contracts,
     );
     _safeNotify();
   }
@@ -192,10 +202,14 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
     required String serverVersion,
     required Map<String, dynamic> liveMethods,
     bool callerIsFullAdmin = true,
+    List<ExpectedRpcContract>? contracts,
   }) {
+    final effectiveContracts =
+        contracts ?? nasRepository.activeDialect.expectedContracts;
     _summary = diffUseCase.evaluate(
       serverVersion: serverVersion,
       liveMethods: liveMethods,
+      contracts: effectiveContracts,
       callerIsFullAdmin: callerIsFullAdmin,
     );
     rpcClient.setIncompatibleLocks(_summary.incompatibleWriteLocks);

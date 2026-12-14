@@ -751,6 +751,7 @@ class DataProtectionRepository {
     required ReplicationTaskDto task,
     required bool isZh,
   }) {
+    final args = nasRepository.activeDialect.buildReplicationRunArgs(task.id);
     return ExecutionPlan(
       title: isZh ? '立即运行 ZFS 复制' : 'Run ZFS Replication Now',
       summary: isZh
@@ -760,7 +761,7 @@ class DataProtectionRepository {
         ExecutionStep(
           plainTitle: isZh ? '运行 ZFS 复制 #${task.id}' : 'Run replication #${task.id}',
           rpcMethod: 'replication.run',
-          rpcParamsPreview: [task.id],
+          rpcParamsPreview: args,
         ),
       ],
     );
@@ -768,7 +769,8 @@ class DataProtectionRepository {
 
   Future<void> runReplicationTask(int taskId) async {
     _requireWritable('replication.run');
-    await _jobRunner.dispatchBackgroundJob('replication.run', [taskId]);
+    final args = nasRepository.activeDialect.buildReplicationRunArgs(taskId);
+    await _jobRunner.dispatchBackgroundJob('replication.run', args);
   }
 
   ExecutionPlan planDeleteReplicationTask({
