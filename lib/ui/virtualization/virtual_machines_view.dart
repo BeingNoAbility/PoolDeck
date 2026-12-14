@@ -7,6 +7,7 @@ import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/virtualization_view_model.dart';
+import 'package:pooldeck/ui/virtualization/lxc_containers_section.dart';
 import 'package:pooldeck/ui/virtualization/vm_editors.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -454,9 +455,12 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
         else
           ...vm.vms.map((item) => _buildVmCard(context, item, vm, isZh)),
 
-        // 3. Experimental Incus Instances Read-Only Card (Default Collapsed)
-        const SizedBox(height: 4),
-        PoolDeckCollapsibleCard(
+        // 3. TrueNAS 27.0+ Production LXC Containers OR 25.10 Experimental Incus Read-Only Card
+        if (vm.supportsLxcContainers)
+          const LxcContainersSection()
+        else ...[
+          const SizedBox(height: 4),
+          PoolDeckCollapsibleCard(
           headerKey: const Key('incus_ro_card_header'),
           title: isZh
               ? 'Incus 实例只读观测（TrueNAS 25.10 实验性）'
@@ -550,6 +554,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
             ],
           ),
         ),
+        ],
       ],
     );
   }

@@ -3,6 +3,8 @@
 /// Storage Pool Lifecycle (Import / Expand / Attach / Export / Upgrade).
 library;
 
+import 'package:pooldeck/data/models/truenas_dtos.dart';
+
 /// Official TrueNAS SMB share purpose preset (`sharing.smb.presets`).
 class SmbPresetDto {
   const SmbPresetDto({
@@ -291,4 +293,422 @@ class SmbLiveStatusDto {
   final List<SmbLiveSessionDto> sessions;
   final List<SmbOpenFileLockDto> openLocks;
   final DateTime? fetchedAt;
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// v1.4.0 TrueNAS 27.0+ TrueSearch & WebShare DTOs
+// ═════════════════════════════════════════════════════════════════════════════
+
+class TrueSearchDatasetStatusDto {
+  const TrueSearchDatasetStatusDto({
+    required this.dataset,
+    required this.path,
+    required this.state,
+    this.reason,
+    this.served = false,
+    this.entries,
+    this.watching = false,
+    this.indexSizeBytes,
+  });
+
+  final String dataset;
+  final String path;
+  final String state; // READY, INDEXING, UNAVAILABLE, STOPPED
+  final String? reason;
+  final bool served;
+  final int? entries;
+  final bool watching;
+  final int? indexSizeBytes;
+
+  bool get isReady => state == 'READY';
+
+  factory TrueSearchDatasetStatusDto.fromJson(Map<String, dynamic> json) {
+    return TrueSearchDatasetStatusDto(
+      dataset: json['dataset']?.toString() ?? '',
+      path: json['path']?.toString() ?? '',
+      state: (json['state']?.toString() ?? 'STOPPED').toUpperCase(),
+      reason: json['reason']?.toString(),
+      served: json['served'] as bool? ?? false,
+      entries: (json['entries'] as num?)?.toInt(),
+      watching: json['watching'] as bool? ?? false,
+      indexSizeBytes: (json['index_size'] as num?)?.toInt(),
+    );
+  }
+}
+
+class TrueSearchStatusDto {
+  const TrueSearchStatusDto({
+    this.running = false,
+    this.indexBytes,
+    this.freeBytes,
+    this.spaceLow = false,
+    this.datasets = const [],
+  });
+
+  final bool running;
+  final int? indexBytes;
+  final int? freeBytes;
+  final bool spaceLow;
+  final List<TrueSearchDatasetStatusDto> datasets;
+
+  int get totalEntries => datasets.fold<int>(
+        0,
+        (acc, d) => acc + (d.entries ?? 0),
+      );
+
+  TrueSearchDatasetStatusDto? statusForPath(String targetPath) {
+    final norm = targetPath.endsWith('/') && targetPath.length > 1
+        ? targetPath.substring(0, targetPath.length - 1)
+        : targetPath;
+    for (final ds in datasets) {
+      if (norm == ds.path || norm.startsWith('${ds.path}/')) {
+        return ds;
+      }
+    }
+    return null;
+  }
+
+  factory TrueSearchStatusDto.fromJson(Map<String, dynamic> json) {
+    final rawDs = json['datasets'];
+    final dsList = rawDs is List
+        ? rawDs
+            .whereType<Map>()
+            .map(
+              (m) => TrueSearchDatasetStatusDto.fromJson(
+                Map<String, dynamic>.from(m),
+              ),
+            )
+            .toList(growable: false)
+        : const <TrueSearchDatasetStatusDto>[];
+    return TrueSearchStatusDto(
+      running: json['running'] as bool? ?? false,
+      indexBytes: (json['index_bytes'] as num?)?.toInt(),
+      freeBytes: (json['free_bytes'] as num?)?.toInt(),
+      spaceLow: json['space_low'] as bool? ?? false,
+      datasets: dsList,
+    );
+  }
+}
+
+class TrueSearchHitDto {
+  const TrueSearchHitDto({
+    required this.path,
+    required this.name,
+    required this.type,
+    this.sizeBytes,
+    this.mtime,
+  });
+
+  final String path;
+  final String name;
+  final String type; // DIRECTORY, FILE, SYMLINK, OTHER
+  final int? sizeBytes;
+  final DateTime? mtime;
+
+  bool get isDirectory => type == 'DIRECTORY';
+
+  /// Converts a TrueSearch hit into a [FileEntryDto] so it integrates directly
+  /// with `SpaceFileBrowserSheet` preview & download actions.
+  FileEntryDto toFileEntry() => FileEntryDto(
+        name: name,
+        path: path,
+        type: type,
+        sizeBytes: sizeBytes ?? 0,
+        mtime: mtime,
+      );
+
+  factory TrueSearchHitDto.fromJson(Map<String, dynamic> json) {
+    final rawMtime = json['mtime']?.toString();
+    return TrueSearchHitDto(
+      path: json['path']?.toString() ?? '',
+      name: json['name']?.toString() ?? '',
+      type: (json['type']?.toString() ?? 'FILE').toUpperCase(),
+      sizeBytes: (json['size'] as num?)?.toInt(),
+      mtime: rawMtime != null ? DateTime.tryParse(rawMtime) : null,
+    );
+  }
+}
+
+class WebShareConfigDto {
+  const WebShareConfigDto({
+    this.id = 1,
+    this.bindIps = const [],
+    this.searchEnabled = false,
+    this.passkeyPolicy = 'ENABLED',
+    this.groups = const [],
+    this.mcpEnabled = false,
+    this.mcpAllowedGroups = const [],
+    this.mcpAllowWrite = false,
+  });
+
+  final int id;
+  final List<String> bindIps;
+  final bool searchEnabled;
+  final String passkeyPolicy; // ENABLED, DISABLED, REQUIRED
+  final List<String> groups;
+  final bool mcpEnabled;
+  final List<String> mcpAllowedGroups;
+  final bool mcpAllowWrite;
+
+  factory WebShareConfigDto.fromJson(Map<String, dynamic> json) {
+    List<String> strList(dynamic v) =>
+        v is List ? v.map((e) => e.toString()).toList(growable: false) : const [];
+    return WebShareConfigDto(
+      id: (json['id'] as num?)?.toInt() ?? 1,
+      bindIps: strList(json['bindip']),
+      searchEnabled: json['search'] as bool? ?? false,
+      passkeyPolicy:
+          (json['passkey']?.toString() ?? 'ENABLED').toUpperCase(),
+      groups: strList(json['groups']),
+      mcpEnabled: json['mcp_enabled'] as bool? ?? false,
+      mcpAllowedGroups: strList(json['mcp_allowed_groups']),
+      mcpAllowWrite: json['mcp_allow_write'] as bool? ?? false,
+    );
+  }
+}
+
+class WebShareEntryDto {
+  const WebShareEntryDto({
+    required this.id,
+    required this.name,
+    required this.path,
+    this.dataset,
+    this.enabled = true,
+    this.isHomeBase = false,
+  });
+
+  final int id;
+  final String name;
+  final String path;
+  final String? dataset;
+  final bool enabled;
+  final bool isHomeBase;
+
+  factory WebShareEntryDto.fromJson(Map<String, dynamic> json) {
+    return WebShareEntryDto(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      name: json['name']?.toString() ?? '',
+      path: json['path']?.toString() ?? '',
+      dataset: json['dataset']?.toString(),
+      enabled: json['enabled'] as bool? ?? true,
+      isHomeBase: json['is_home_base'] as bool? ?? false,
+    );
+  }
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// v1.4.0 TrueNAS 27.0+ Native S3 Object Storage DTOs
+// ═════════════════════════════════════════════════════════════════════════════
+
+class S3ListenerDto {
+  const S3ListenerDto({
+    required this.address,
+    this.port = 9000,
+    this.tls = false,
+  });
+
+  final String address;
+  final int port;
+  final bool tls;
+
+  factory S3ListenerDto.fromJson(Map<String, dynamic> json) {
+    return S3ListenerDto(
+      address: json['address']?.toString() ?? '0.0.0.0',
+      port: (json['port'] as num?)?.toInt() ?? 9000,
+      tls: json['tls'] as bool? ?? false,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'address': address,
+        'port': port,
+        'tls': tls,
+      };
+}
+
+class S3GlobalConfigDto {
+  const S3GlobalConfigDto({
+    this.id = 1,
+    this.listeners = const [],
+    this.servers = 1,
+    this.certificateId,
+    this.region = '',
+    this.logLevel = 'NOTICE',
+    this.managedRootDataset = '',
+  });
+
+  final int id;
+  final List<S3ListenerDto> listeners;
+  final int servers;
+  final int? certificateId;
+  final String region;
+  final String logLevel;
+  final String managedRootDataset;
+
+  factory S3GlobalConfigDto.fromJson(Map<String, dynamic> json) {
+    final rawListeners = json['listeners'];
+    final listeners = rawListeners is List
+        ? rawListeners
+            .whereType<Map>()
+            .map(
+              (m) => S3ListenerDto.fromJson(Map<String, dynamic>.from(m)),
+            )
+            .toList(growable: false)
+        : const <S3ListenerDto>[];
+    return S3GlobalConfigDto(
+      id: (json['id'] as num?)?.toInt() ?? 1,
+      listeners: listeners,
+      servers: (json['servers'] as num?)?.toInt() ?? 1,
+      certificateId: (json['certificate'] as num?)?.toInt(),
+      region: json['region']?.toString() ?? '',
+      logLevel: (json['log_level']?.toString() ?? 'NOTICE').toUpperCase(),
+      managedRootDataset: json['managed_root_dataset']?.toString() ?? '',
+    );
+  }
+}
+
+class S3GrantDto {
+  const S3GrantDto({
+    required this.principalType,
+    this.xid,
+    required this.access,
+  });
+
+  final String principalType; // USER, GROUP, EVERYONE
+  final int? xid;
+  final String access; // READONLY, WRITEONLY, READWRITE, DENY
+
+  factory S3GrantDto.fromJson(Map<String, dynamic> json) {
+    return S3GrantDto(
+      principalType:
+          (json['principal_type']?.toString() ?? 'USER').toUpperCase(),
+      xid: (json['xid'] as num?)?.toInt(),
+      access: (json['access']?.toString() ?? 'READONLY').toUpperCase(),
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'principal_type': principalType,
+        if (principalType != 'EVERYONE' && xid != null) 'xid': xid,
+        'access': access,
+      };
+}
+
+class S3BucketDto {
+  const S3BucketDto({
+    required this.id,
+    required this.name,
+    required this.dataset,
+    this.layout = 'BUCKET',
+    this.enabled = true,
+    required this.owner,
+    this.ownerUid,
+    this.grants = const [],
+    this.permissionsModel = 'S3',
+  });
+
+  /// Official TrueNAS 27.0 DNS-compatible S3 bucket name validator.
+  static final RegExp bucketNamePattern =
+      RegExp(r'^[a-z0-9][a-z0-9.-]*[a-z0-9]$');
+  static final RegExp ipv4LiteralPattern =
+      RegExp(r'^\d{1,3}(\.\d{1,3}){3}$');
+
+  static bool isValidBucketName(String raw) {
+    final v = raw.trim();
+    if (v.length < 3 || v.length > 63) return false;
+    if (v.contains('..')) return false;
+    if (ipv4LiteralPattern.hasMatch(v)) return false;
+    return bucketNamePattern.hasMatch(v);
+  }
+
+  final int id;
+  final String name;
+  final String dataset;
+  final String layout; // BUCKET (R/W) or DATASET (read-only overlay)
+  final bool enabled;
+  final String owner;
+  final int? ownerUid;
+  final List<S3GrantDto> grants;
+  final String permissionsModel;
+
+  bool get isReadOnlyDatasetOverlay => layout == 'DATASET';
+
+  factory S3BucketDto.fromJson(Map<String, dynamic> json) {
+    final rawGrants = json['grants'];
+    final grants = rawGrants is List
+        ? rawGrants
+            .whereType<Map>()
+            .map((m) => S3GrantDto.fromJson(Map<String, dynamic>.from(m)))
+            .toList(growable: false)
+        : const <S3GrantDto>[];
+    return S3BucketDto(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      name: json['name']?.toString() ?? '',
+      dataset: json['dataset']?.toString() ?? '',
+      layout: (json['layout']?.toString() ?? 'BUCKET').toUpperCase(),
+      enabled: json['enabled'] as bool? ?? true,
+      owner: json['owner']?.toString() ?? '',
+      ownerUid: (json['owner_uid'] as num?)?.toInt(),
+      grants: grants,
+      permissionsModel:
+          (json['permissions_model']?.toString() ?? 'S3').toUpperCase(),
+    );
+  }
+}
+
+class S3AccessKeyDto {
+  const S3AccessKeyDto({
+    required this.id,
+    required this.name,
+    this.username,
+    required this.accessKey,
+    this.enabled = true,
+    this.expiresAt,
+    this.createdAt,
+    this.lastUsedAt,
+    this.manageBuckets = false,
+    this.status = 'ENABLED',
+  });
+
+  final int id;
+  final String name;
+  final String? username;
+  final String accessKey;
+  final bool enabled;
+  final DateTime? expiresAt;
+  final DateTime? createdAt;
+  final DateTime? lastUsedAt;
+  final bool manageBuckets;
+  final String status; // ENABLED, DISABLED, EXPIRED, USER_MISSING, SECRET_LOST
+
+  bool get isUsable => status == 'ENABLED';
+
+  factory S3AccessKeyDto.fromJson(Map<String, dynamic> json) {
+    DateTime? parseDt(dynamic v) =>
+        v != null ? DateTime.tryParse(v.toString()) : null;
+    return S3AccessKeyDto(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      name: json['name']?.toString() ?? '',
+      username: json['username']?.toString(),
+      accessKey: json['access_key']?.toString() ?? '',
+      enabled: json['enabled'] as bool? ?? true,
+      expiresAt: parseDt(json['expires_at']),
+      createdAt: parseDt(json['created_at']),
+      lastUsedAt: parseDt(json['last_used_at']),
+      manageBuckets: json['manage_buckets'] as bool? ?? false,
+      status: (json['status']?.toString() ?? 'ENABLED').toUpperCase(),
+    );
+  }
+}
+
+/// One-time volatile result returned by `s3.accesskey.create`, carrying the
+/// newly generated SigV4 [secret] (never persisted to disk or logs).
+class S3CreatedAccessKeyDto {
+  const S3CreatedAccessKeyDto({
+    required this.key,
+    required this.secret,
+  });
+
+  final S3AccessKeyDto key;
+  final String secret;
 }

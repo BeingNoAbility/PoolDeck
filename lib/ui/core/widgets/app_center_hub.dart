@@ -183,10 +183,14 @@ class _AppCenterHubState extends State<AppCenterHub> {
     final vmCount = (virtVm != null && virtVm.loaded)
         ? virtVm.vms.length
         : (snap?.vms.length ?? 0);
-    // Smart Presence Auto-Reveal: even in Simple Mode, show the VMs tab
-    // automatically if the server already has VMs configured!
-    final showVmsTab =
-        hasVirtVm && (isPro || vmCount > 0 || _activeTab == AppCenterTab.vms);
+    final lxcCount = (virtVm != null && virtVm.loaded)
+        ? virtVm.lxcContainers.length
+        : 0;
+    final workloadCount = vmCount + lxcCount;
+    // Smart Presence Auto-Reveal: even in Simple Mode, show the VMs & LXC tab
+    // automatically if the server already has VMs or LXC containers configured!
+    final showVmsTab = hasVirtVm &&
+        (isPro || workloadCount > 0 || _activeTab == AppCenterTab.vms);
 
     // If user hasn't manually switched tabs yet and snapshot arrived lazily,
     // honor the smart default rule (0 installed -> scenarios; >=1 -> installed).

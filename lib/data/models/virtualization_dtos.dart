@@ -190,3 +190,143 @@ class VirtInstanceReadOnlyDto {
     );
   }
 }
+
+// ═════════════════════════════════════════════════════════════════════════════
+// v1.4.0 TrueNAS 27.0+ Production LXC Containers (`container.*` / `lxc.*`)
+// ═════════════════════════════════════════════════════════════════════════════
+
+class LxcContainerDeviceDto {
+  const LxcContainerDeviceDto({
+    required this.id,
+    required this.dtype,
+    required this.attributes,
+  });
+
+  final int id;
+  final String dtype; // FILESYSTEM, GPU, NIC, USB
+  final Map<String, dynamic> attributes;
+
+  String summaryLabel({required bool isZh}) {
+    return switch (dtype) {
+      'FILESYSTEM' =>
+        '${attributes['source'] ?? ''} → ${attributes['target'] ?? ''}',
+      'GPU' =>
+        'GPU ${attributes['gpu_type'] ?? ''} (${attributes['pci_address'] ?? ''})',
+      'NIC' =>
+        'NIC ${attributes['type'] ?? 'VIRTIO'} → ${attributes['nic_attach'] ?? 'auto'}',
+      'USB' => 'USB ${attributes['product'] ?? attributes['device'] ?? '#$id'}',
+      _ => '$dtype #$id',
+    };
+  }
+
+  factory LxcContainerDeviceDto.fromJson(Map<String, dynamic> json) {
+    final attrs = json['attributes'] is Map
+        ? Map<String, dynamic>.from(json['attributes'] as Map)
+        : const <String, dynamic>{};
+    return LxcContainerDeviceDto(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      dtype: (attrs['dtype']?.toString() ?? 'UNKNOWN').toUpperCase(),
+      attributes: attrs,
+    );
+  }
+}
+
+class LxcContainerDto {
+  const LxcContainerDto({
+    required this.id,
+    required this.uuid,
+    required this.name,
+    this.description = '',
+    this.cpuset,
+    this.memoryMiB,
+    this.autostart = true,
+    this.time = 'LOCAL',
+    this.shutdownTimeout = 90,
+    this.dataset = '',
+    this.init = '/sbin/init',
+    this.defaultNetwork,
+    this.devices = const [],
+    this.status = 'STOPPED',
+    this.pid,
+  });
+
+  final int id;
+  final String uuid;
+  final String name;
+  final String description;
+  final String? cpuset;
+  final int? memoryMiB; // null means host-unlimited
+  final bool autostart;
+  final String time;
+  final int shutdownTimeout;
+  final String dataset;
+  final String init;
+  final String? defaultNetwork;
+  final List<LxcContainerDeviceDto> devices;
+  final String status; // RUNNING, STOPPED, ERROR
+  final int? pid;
+
+  bool get isRunning => status == 'RUNNING';
+
+  factory LxcContainerDto.fromJson(Map<String, dynamic> json) {
+    final st = json['status'];
+    final stateStr = st is Map
+        ? (st['state']?.toString() ?? 'STOPPED')
+        : (st?.toString() ?? 'STOPPED');
+    final pidVal = st is Map ? (st['pid'] as num?)?.toInt() : null;
+    final rawDevices = json['devices'];
+    final devices = rawDevices is List
+        ? rawDevices
+            .whereType<Map>()
+            .map(
+              (m) => LxcContainerDeviceDto.fromJson(
+                Map<String, dynamic>.from(m),
+              ),
+            )
+            .toList(growable: false)
+        : const <LxcContainerDeviceDto>[];
+    return LxcContainerDto(
+      id: (json['id'] as num?)?.toInt() ?? 0,
+      uuid: json['uuid']?.toString() ?? '',
+      name: json['name']?.toString() ?? 'Container',
+      description: json['description']?.toString() ?? '',
+      cpuset: json['cpuset']?.toString(),
+      memoryMiB: (json['memory'] as num?)?.toInt(),
+      autostart: json['autostart'] as bool? ?? true,
+      time: (json['time']?.toString() ?? 'LOCAL').toUpperCase(),
+      shutdownTimeout: (json['shutdown_timeout'] as num?)?.toInt() ?? 90,
+      dataset: json['dataset']?.toString() ?? '',
+      init: json['init']?.toString() ?? '/sbin/init',
+      defaultNetwork: json['default_network']?.toString(),
+      devices: devices,
+      status: stateStr.toUpperCase(),
+      pid: pidVal,
+    );
+  }
+}
+
+class LxcGlobalConfigDto {
+  const LxcGlobalConfigDto({
+    this.id = 1,
+    this.preferredPool,
+    this.bridge,
+    this.v4Network = '',
+    this.v6Network = '',
+  });
+
+  final int id;
+  final String? preferredPool;
+  final String? bridge;
+  final String v4Network;
+  final String v6Network;
+
+  factory LxcGlobalConfigDto.fromJson(Map<String, dynamic> json) {
+    return LxcGlobalConfigDto(
+      id: (json['id'] as num?)?.toInt() ?? 1,
+      preferredPool: json['preferred_pool']?.toString(),
+      bridge: json['bridge']?.toString(),
+      v4Network: json['v4_network']?.toString() ?? '',
+      v6Network: json['v6_network']?.toString() ?? '',
+    );
+  }
+}

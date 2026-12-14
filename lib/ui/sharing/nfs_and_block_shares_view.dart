@@ -6,6 +6,7 @@ import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
+import 'package:pooldeck/ui/sharing/native_s3_section.dart';
 import 'package:provider/provider.dart';
 
 /// Shared cross-platform view for `/spaces?tab=nfs`:
@@ -228,6 +229,7 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
             ],
           ),
         ),
+        const NativeS3Section(),
       ],
     );
   }

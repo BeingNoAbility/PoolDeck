@@ -104,6 +104,7 @@ class ServerCapabilities {
     this.supportsSmbStatus = false,
     this.supportsLxcContainers = false,
     this.supportsTrueSearch = false,
+    this.supportsWebShare = false,
     this.supportsNativeS3 = false,
   });
 
@@ -150,6 +151,9 @@ class ServerCapabilities {
   /// TrueNAS 27.0+ TrueSearch Spotlight-compatible file index (`truesearch.query`).
   final bool supportsTrueSearch;
 
+  /// TrueNAS 27.0+ WebShare browser file sharing (`sharing.webshare.*` / `webshare.*`).
+  final bool supportsWebShare;
+
   /// TrueNAS 27.0+ native S3-compatible object storage (`s3.*` / `sharing.s3.*`).
   final bool supportsNativeS3;
 
@@ -187,6 +191,8 @@ class ServerCapabilities {
           supportsLxcContainers && liveMethods.contains('container.query'),
       supportsTrueSearch:
           supportsTrueSearch && liveMethods.contains('truesearch.query'),
+      supportsWebShare:
+          supportsWebShare && liveMethods.contains('sharing.webshare.query'),
       supportsNativeS3:
           supportsNativeS3 && liveMethods.contains('sharing.s3.query'),
     );

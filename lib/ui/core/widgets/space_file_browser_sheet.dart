@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/data/models/sharing_and_accounts_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/data/services/os_bridge/android_saf_export_bridge.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
@@ -13,6 +15,7 @@ import 'package:pooldeck/ui/core/widgets/m2_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
 import 'package:provider/provider.dart';
 
 /// Shared Space File Browser backed 100% by official TrueNAS APIs:
@@ -71,6 +74,11 @@ class _SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
   String? _busyMessage;
   String? _error;
   final _filterCtrl = TextEditingController();
+  bool _useTrueSearch = false;
+  bool _searchingIndex = false;
+  List<TrueSearchHitDto> _trueSearchHits = const [];
+  String? _trueSearchError;
+  Timer? _trueSearchDebounce;
 
   @override
   void initState() {
@@ -79,13 +87,61 @@ class _SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
       widget.initialRootPath ?? widget.space.dataset.mountpoint,
     );
     _currentPath = _rootPath;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadDir(_currentPath));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(_loadDir(_currentPath));
+      final sharingVm =
+          Provider.of<SharingAndPoolViewModel?>(context, listen: false);
+      if (sharingVm != null && sharingVm.supportsTrueSearch) {
+        unawaited(sharingVm.loadTrueSearchStatus());
+      }
+    });
   }
 
   @override
   void dispose() {
+    _trueSearchDebounce?.cancel();
     _filterCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _runTrueSearch(String rawQuery) async {
+    final sharingVm =
+        Provider.of<SharingAndPoolViewModel?>(context, listen: false);
+    if (sharingVm == null || !sharingVm.supportsTrueSearch) return;
+    final q = rawQuery.trim();
+    if (q.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _trueSearchHits = const [];
+          _trueSearchError = null;
+          _searchingIndex = false;
+        });
+      }
+      return;
+    }
+    setState(() {
+      _searchingIndex = true;
+      _trueSearchError = null;
+    });
+    try {
+      final hits = await sharingVm.queryTrueSearch(
+        path: _currentPath,
+        query: q,
+        recursive: true,
+      );
+      if (!mounted) return;
+      setState(() {
+        _trueSearchHits = hits;
+        _searchingIndex = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _trueSearchError = e.toString();
+        _searchingIndex = false;
+      });
+    }
   }
 
   Future<void> _loadDir(String targetPath) async {
@@ -651,6 +707,10 @@ class _SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final vm = context.watch<DashboardViewModel>();
+    final sharingVm = Provider.of<SharingAndPoolViewModel?>(context);
+    final supportsTrueSearch = sharingVm?.supportsTrueSearch ?? false;
+    final tsStatus = sharingVm?.trueSearchStatus;
+    final dsIndexStatus = tsStatus?.statusForPath(_currentPath);
     final canWrite = vm.canWriteToSpaceFiles(widget.space);
     final rootLabel = widget.titleOverride ??
         widget.smbShareNameOverride ??
@@ -658,11 +718,16 @@ class _SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
         widget.space.dataset.name.split('/').last;
     final crumbs = _buildBreadcrumbs(rootLabel);
     final query = _filterCtrl.text.trim().toLowerCase();
-    final filtered = query.isEmpty
-        ? _entries
-        : _entries
-            .where((e) => e.name.toLowerCase().contains(query))
-            .toList(growable: false);
+    final activeTrueSearch = supportsTrueSearch && _useTrueSearch;
+    final filtered = activeTrueSearch
+        ? _trueSearchHits
+            .map((h) => h.toFileEntry())
+            .toList(growable: false)
+        : (query.isEmpty
+            ? _entries
+            : _entries
+                .where((e) => e.name.toLowerCase().contains(query))
+                .toList(growable: false));
     final canGoUp = _currentPath != _rootPath;
     final installedFb = (vm.snapshot?.installedApps ?? const <InstalledAppDto>[])
         .where((a) => a.name.toLowerCase().contains('filebrowser'))
@@ -858,30 +923,133 @@ class _SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
           ),
           const SizedBox(height: 10),
 
+          if (supportsTrueSearch) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: SegmentedButton<bool>(
+                    key: const Key('truesearch_mode_toggle'),
+                    showSelectedIcon: false,
+                    style: const ButtonStyle(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    segments: [
+                      ButtonSegment(
+                        value: false,
+                        label: Text(
+                          isZh ? '当前目录筛选' : 'Folder Filter',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      ButtonSegment(
+                        value: true,
+                        label: Text(
+                          isZh ? 'TrueSearch 全盘索引' : 'TrueSearch Index',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                    selected: {_useTrueSearch},
+                    onSelectionChanged: (sel) {
+                      final next = sel.first;
+                      setState(() {
+                        _useTrueSearch = next;
+                        _trueSearchError = null;
+                      });
+                      if (next && _filterCtrl.text.trim().isNotEmpty) {
+                        unawaited(_runTrueSearch(_filterCtrl.text));
+                      }
+                    },
+                  ),
+                ),
+                if (dsIndexStatus != null) ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    key: const Key('truesearch_status_pill'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: (dsIndexStatus.isReady
+                              ? colors.healthy
+                              : colors.attention)
+                          .withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      dsIndexStatus.isReady
+                          ? (isZh
+                              ? '索引就绪 (${dsIndexStatus.entries ?? 0})'
+                              : 'Indexed (${dsIndexStatus.entries ?? 0})')
+                          : dsIndexStatus.state,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: dsIndexStatus.isReady
+                            ? colors.healthy
+                            : colors.attention,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
+
           TextField(
             key: const Key('file_browser_filter_input'),
             controller: _filterCtrl,
-            onChanged: (_) => setState(() {}),
+            onChanged: (val) {
+              setState(() {});
+              if (activeTrueSearch) {
+                _trueSearchDebounce?.cancel();
+                _trueSearchDebounce = Timer(
+                  const Duration(milliseconds: 220),
+                  () => unawaited(_runTrueSearch(val)),
+                );
+              }
+            },
+            onSubmitted: activeTrueSearch ? _runTrueSearch : null,
             decoration: InputDecoration(
               isDense: true,
-              prefixIcon: const Icon(Icons.search_rounded, size: 18),
-              hintText: isZh ? '筛选当前目录下的文件或文件夹…' : 'Filter files in this folder…',
+              prefixIcon: Icon(
+                activeTrueSearch
+                    ? Icons.manage_search_rounded
+                    : Icons.search_rounded,
+                size: 18,
+              ),
+              suffixIcon: activeTrueSearch
+                  ? IconButton(
+                      key: const Key('truesearch_run_btn'),
+                      tooltip: isZh ? '立即检索' : 'Search Index',
+                      icon: const Icon(Icons.arrow_forward_rounded, size: 18),
+                      onPressed: () => _runTrueSearch(_filterCtrl.text),
+                    )
+                  : null,
+              hintText: activeTrueSearch
+                  ? (isZh
+                      ? '输入关键词递归搜索此共享下所有子目录（TrueSearch）…'
+                      : 'Search recursively across subdirectories via TrueSearch…')
+                  : (isZh
+                      ? '筛选当前目录下的文件或文件夹…'
+                      : 'Filter files in this folder…'),
             ),
           ),
           const SizedBox(height: 12),
 
-          if (_loading)
+          if (_loading || (activeTrueSearch && _searchingIndex))
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 28),
               child: Center(child: CircularProgressIndicator()),
             )
-          else if (_error != null)
+          else if ((activeTrueSearch ? _trueSearchError : _error) != null)
             Card(
               color: colors.criticalContainer.withValues(alpha: 0.45),
               child: Padding(
                 padding: const EdgeInsets.all(14),
                 child: Text(
-                  _error!,
+                  (activeTrueSearch ? _trueSearchError : _error)!,
                   style: TextStyle(color: colors.critical),
                 ),
               ),
@@ -891,9 +1059,13 @@ class _SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
               padding: const EdgeInsets.symmetric(vertical: 24),
               child: Center(
                 child: Text(
-                  query.isNotEmpty
-                      ? (isZh ? '没有匹配的文件' : 'No matching files')
-                      : (isZh ? '此文件夹当前为空' : 'This folder is empty'),
+                  activeTrueSearch && query.isEmpty
+                      ? (isZh
+                          ? '输入文件名关键词即可跨子目录秒级搜索'
+                          : 'Enter a filename keyword to search across subdirectories')
+                      : query.isNotEmpty
+                          ? (isZh ? '没有匹配的文件' : 'No matching files')
+                          : (isZh ? '此文件夹当前为空' : 'This folder is empty'),
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -903,7 +1075,10 @@ class _SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
             ],
           ),
         ),
-        if (!_loading && _error == null && filtered.isNotEmpty)
+        if (!_loading &&
+            !(activeTrueSearch && _searchingIndex) &&
+            (activeTrueSearch ? _trueSearchError : _error) == null &&
+            filtered.isNotEmpty)
           SliverList.builder(
             itemCount: filtered.length,
             itemBuilder: (context, index) {
@@ -932,6 +1107,9 @@ class _SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
                 ),
                 subtitle: Text(
                   [
+                    if (activeTrueSearch &&
+                        entry.path.startsWith('$_rootPath/'))
+                      entry.path.substring(_rootPath.length + 1),
                     if (!entry.isDirectory)
                       PoolDeckFormatters.formatBytes(entry.sizeBytes)
                     else

@@ -19,7 +19,9 @@ import 'package:pooldeck/ui/core/zh_plan_localizer.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/ops/pool_maintenance_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/scrutiny_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
+import 'package:pooldeck/ui/storage/scrutiny_fusion_widgets.dart';
 import 'package:provider/provider.dart';
 
 /// Smooth animated circular capacity gauge for a ZFS storage pool.
@@ -582,7 +584,12 @@ class PoolCapacityAndBaysCard extends StatelessWidget {
                   initiallyExpanded: hasIssue || bays.length <= 4,
                   child: compact
                       ? SizedBox(
-                          height: isProMode ? 124 : 108,
+                          height: (isProMode ? 124 : 108) +
+                              ((Provider.of<ScrutinyViewModel?>(context)
+                                          ?.isReachable ??
+                                      false)
+                                  ? 20
+                                  : 0),
                           child: ListView.separated(
                             scrollDirection: Axis.horizontal,
                             itemCount: bays.length,
@@ -722,6 +729,14 @@ class _DriveBaySlot extends StatelessWidget {
     final activeAlerts =
         Provider.of<DashboardViewModel?>(context)?.snapshot?.activeAlerts ??
             const <AlertDto>[];
+    final scrutinyVm = Provider.of<ScrutinyViewModel?>(context);
+    final scrutinySummary = scrutinyVm?.matchSummaryForDisk(
+      deviceName: bay.deviceName,
+      disk: disk,
+    );
+    final scrutinyDetails = scrutinySummary != null
+        ? scrutinyVm?.cachedDetailsFor(scrutinySummary)
+        : null;
     final nativeHealth = const DiskNativeHealthEvaluator().evaluate(
       deviceName: bay.deviceName,
       vdevStatus: bay.status,
@@ -730,6 +745,8 @@ class _DriveBaySlot extends StatelessWidget {
       checksumErrors: bay.checksumErrors,
       disk: disk,
       activeAlerts: activeAlerts,
+      scrutinySummary: scrutinySummary,
+      scrutinyDetails: scrutinyDetails,
     );
 
     final (roleLabel, roleBg, roleFg) = switch (bay.role) {
@@ -916,7 +933,7 @@ class _DriveBaySlot extends StatelessWidget {
                   fontWeight: FontWeight.w800,
                 ),
               )
-            else if (nativeHealth.hasAlerts)
+            else if (nativeHealth.hasAlerts || nativeHealth.hasSmartAlert)
               Text(
                 key: Key('drive_bay_health_badge_${bay.deviceName}'),
                 nativeHealth.shortBadgeLabel(isZh: isZh),
@@ -974,6 +991,21 @@ class _DriveBaySlot extends StatelessWidget {
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
+            if (scrutinySummary != null &&
+                scrutinySummary.powerOnHours != null) ...[
+              const SizedBox(height: 3),
+              Text(
+                key: Key('drive_bay_scrutiny_poh_${bay.deviceName}'),
+                scrutinySummary.formatPowerOnHours(isZh: isZh),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontSize: 10,
+                  color: theme.colorScheme.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
             if (isProMode && !hasIoErrors) ...[
               const SizedBox(height: 3),
               Text(
@@ -1519,6 +1551,11 @@ class _DriveHardwareDetailDialogState
                     ),
                   ],
                 ),
+              ),
+              const SizedBox(height: 10),
+              ScrutinyDriveTelemetryCard(
+                deviceName: widget.deviceName,
+                disk: disk,
               ),
               if (disk != null &&
                   Provider.of<SystemOpsViewModel?>(context, listen: false) !=

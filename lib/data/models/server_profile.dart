@@ -72,6 +72,7 @@ class NasServerProfile {
     this.credentialMode = CredentialPersistenceMode.sessionOnly,
     this.lastConnectedAt,
     this.lastKnownServerVersion,
+    this.scrutinyBaseUrl,
   });
 
   final String id;
@@ -95,6 +96,10 @@ class NasServerProfile {
   /// `TrueNAS-27.0.0`), used purely as a pre-auth hint (e.g. requesting
   /// `reconnect_token` on 27.0+); always refreshed after `system.version`.
   final String? lastKnownServerVersion;
+
+  /// Optional user-configured Scrutiny Web UI base URL (e.g. reverse proxy
+  /// HTTPS or custom LAN port) for Layer-2 read-only SMART/NVMe telemetry.
+  final String? scrutinyBaseUrl;
 
   Uri get lanWsUri => buildWebSocketUri(useRemote: false);
 
@@ -165,6 +170,8 @@ class NasServerProfile {
     CredentialPersistenceMode? credentialMode,
     DateTime? lastConnectedAt,
     String? lastKnownServerVersion,
+    String? scrutinyBaseUrl,
+    bool clearScrutinyBaseUrl = false,
   }) {
     return NasServerProfile(
       id: id ?? this.id,
@@ -182,6 +189,9 @@ class NasServerProfile {
       lastConnectedAt: lastConnectedAt ?? this.lastConnectedAt,
       lastKnownServerVersion:
           lastKnownServerVersion ?? this.lastKnownServerVersion,
+      scrutinyBaseUrl: clearScrutinyBaseUrl
+          ? null
+          : (scrutinyBaseUrl ?? this.scrutinyBaseUrl),
     );
   }
 
@@ -204,6 +214,7 @@ class NasServerProfile {
           ? DateTime.tryParse(json['lastConnectedAt'] as String)
           : null,
       lastKnownServerVersion: json['lastKnownServerVersion'] as String?,
+      scrutinyBaseUrl: json['scrutinyBaseUrl'] as String?,
     );
   }
 
@@ -224,6 +235,8 @@ class NasServerProfile {
       'lastConnectedAt': lastConnectedAt?.toIso8601String(),
       if (lastKnownServerVersion != null)
         'lastKnownServerVersion': lastKnownServerVersion,
+      if (scrutinyBaseUrl != null && scrutinyBaseUrl!.trim().isNotEmpty)
+        'scrutinyBaseUrl': scrutinyBaseUrl!.trim(),
     };
   }
 }

@@ -26,6 +26,9 @@ class SharingAndPoolRepository {
   bool get isReadOnlySession => nasRepository.isReadOnlySession;
   bool get isConnected => nasRepository.isConnected;
   bool get supportsSmbStatus => nasRepository.capabilities.supportsSmbStatus;
+  bool get supportsTrueSearch => nasRepository.capabilities.supportsTrueSearch;
+  bool get supportsWebShare => nasRepository.capabilities.supportsWebShare;
+  bool get supportsNativeS3 => nasRepository.capabilities.supportsNativeS3;
 
   /// TrueNAS 27.0+: Fetches active SMB client sessions and open file locks via
   /// read-only `smb.status`. Returns `null` cleanly on TrueNAS 25.x.
@@ -744,5 +747,399 @@ class SharingAndPoolRepository {
       ],
       const Duration(seconds: 120),
     );
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 6. TrueNAS 27.0+ TrueSearch & WebShare (`truesearch.*`, `webshare.*`, `sharing.webshare.*`)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  Future<TrueSearchStatusDto?> fetchTrueSearchStatus() async {
+    if (!supportsTrueSearch) return null;
+    try {
+      final raw = await rpcClient.call('truesearch.status');
+      if (raw is Map) {
+        return TrueSearchStatusDto.fromJson(Map<String, dynamic>.from(raw));
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<List<TrueSearchHitDto>> queryTrueSearch({
+    required String path,
+    required String query,
+    bool recursive = true,
+    int limit = 100,
+  }) async {
+    if (!supportsTrueSearch) return const [];
+    final cleanPath = path.trim();
+    final cleanQuery = query.trim();
+    if (cleanPath.isEmpty || cleanQuery.isEmpty) return const [];
+    if (!DatasetWritePolicy.isSafeMntPath(cleanPath)) {
+      throw ArgumentError('TrueSearch path must reside safely under /mnt/.');
+    }
+    // Escape regex metacharacters so plain user search keywords match safely
+    // via case-insensitive Spotlight regex filter.
+    final escaped = RegExp.escape(cleanQuery);
+    final raw = await rpcClient.call('truesearch.query', [
+      {
+        'path': cleanPath,
+        'recursive': recursive,
+        'query-filters': [
+          ['name', '~', '(?i)$escaped'],
+        ],
+        'query-options': {'limit': limit.clamp(1, 500)},
+      },
+    ]);
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((m) => TrueSearchHitDto.fromJson(Map<String, dynamic>.from(m)))
+        .toList(growable: false);
+  }
+
+  Future<WebShareConfigDto?> fetchWebShareConfig() async {
+    if (!supportsWebShare) return null;
+    final raw = await rpcClient.call('webshare.config');
+    if (raw is Map) {
+      return WebShareConfigDto.fromJson(Map<String, dynamic>.from(raw));
+    }
+    return null;
+  }
+
+  ExecutionPlan planUpdateWebShareConfig({
+    required Map<String, dynamic> payload,
+    required bool isZh,
+  }) {
+    final mcpWrite = payload['mcp_enabled'] == true &&
+        payload['mcp_allow_write'] == true;
+    return ExecutionPlan(
+      title: isZh ? '更新 WebShare 全局设置' : 'Update Global WebShare Settings',
+      summary: isZh
+          ? '配置浏览器文件共享的 TrueSearch 索引、Passkey 无密码策略与 AI MCP 助手接入开关。'
+          : 'Updates WebShare search indexing, Passkey policy, and AI MCP server access.',
+      warnings: [
+        if (mcpWrite)
+          isZh
+              ? '安全提示：已开启 AI MCP 写入权限，AI 助手将能在允许组内创建新文件/目录（无法覆盖或删除已有文件）。'
+              : 'Security notice: AI MCP write access enabled — assistants can create new files/folders (existing files cannot be overwritten/deleted).',
+      ],
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '保存 WebShare 服务配置' : 'Update WebShare service config',
+          rpcMethod: 'webshare.update',
+          rpcParamsPreview: [payload],
+        ),
+      ],
+    );
+  }
+
+  Future<WebShareConfigDto> executeUpdateWebShareConfig(
+    Map<String, dynamic> payload,
+  ) async {
+    _requireWritable('webshare.update');
+    final raw = await rpcClient.call('webshare.update', [payload]);
+    if (raw is Map) {
+      return WebShareConfigDto.fromJson(Map<String, dynamic>.from(raw));
+    }
+    return const WebShareConfigDto();
+  }
+
+  Future<List<WebShareEntryDto>> fetchWebShares() async {
+    if (!supportsWebShare) return const [];
+    final raw = await rpcClient.call('sharing.webshare.query');
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((m) => WebShareEntryDto.fromJson(Map<String, dynamic>.from(m)))
+        .toList(growable: false);
+  }
+
+  ExecutionPlan planSaveWebShare({
+    int? existingId,
+    required Map<String, dynamic> payload,
+    required bool isZh,
+  }) {
+    final isEdit = existingId != null;
+    final name = payload['name']?.toString() ?? '';
+    return ExecutionPlan(
+      title: isEdit
+          ? (isZh ? '更新 WebShare 共享「$name」' : 'Update WebShare "$name"')
+          : (isZh ? '新建 WebShare 网页共享「$name」' : 'Create WebShare "$name"'),
+      summary: isZh
+          ? '通过 TrueNAS 27.0 原生 WebShare 协议发布目录 ${payload['path'] ?? ''}，可直接在浏览器访问并参与 TrueSearch 索引。'
+          : 'Publishes ${payload['path'] ?? ''} over TrueNAS 27.0 WebShare for browser access and TrueSearch indexing.',
+      steps: [
+        ExecutionStep(
+          plainTitle: isEdit
+              ? (isZh ? '更新 WebShare 共享' : 'Update WebShare share')
+              : (isZh ? '创建 WebShare 共享' : 'Create WebShare share'),
+          rpcMethod:
+              isEdit ? 'sharing.webshare.update' : 'sharing.webshare.create',
+          rpcParamsPreview: isEdit ? [existingId, payload] : [payload],
+        ),
+      ],
+    );
+  }
+
+  Future<void> executeSaveWebShare({
+    int? existingId,
+    required Map<String, dynamic> payload,
+  }) async {
+    final path = payload['path']?.toString() ?? '';
+    if (path.isNotEmpty && !DatasetWritePolicy.isSafeMntPath(path)) {
+      throw ArgumentError('WebShare path must reside safely under /mnt/.');
+    }
+    if (existingId != null) {
+      _requireWritable('sharing.webshare.update');
+      await rpcClient.call('sharing.webshare.update', [existingId, payload]);
+    } else {
+      _requireWritable('sharing.webshare.create');
+      await rpcClient.call('sharing.webshare.create', [payload]);
+    }
+  }
+
+  ExecutionPlan planDeleteWebShare({
+    required WebShareEntryDto share,
+    required bool isZh,
+  }) {
+    return ExecutionPlan(
+      title: isZh
+          ? '删除 WebShare 共享「${share.name}」'
+          : 'Delete WebShare "${share.name}"',
+      summary: isZh
+          ? '停止通过网页共享发布目录 ${share.path}，并断开当前访问该共享的浏览器会话（底层 ZFS 文件完好保留）。'
+          : 'Removes WebShare publication for ${share.path} and disconnects active browser clients (underlying ZFS files stay intact).',
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '移除 WebShare 共享条目' : 'Delete WebShare entry',
+          rpcMethod: 'sharing.webshare.delete',
+          rpcParamsPreview: [share.id],
+          isDestructive: true,
+        ),
+      ],
+    );
+  }
+
+  Future<void> executeDeleteWebShare(int id) async {
+    _requireWritable('sharing.webshare.delete');
+    await rpcClient.call('sharing.webshare.delete', [id]);
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 7. TrueNAS 27.0+ Native S3 Object Storage (`s3.*`, `s3.accesskey.*`, `sharing.s3.*`)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  Future<S3GlobalConfigDto?> fetchS3Config() async {
+    if (!supportsNativeS3) return null;
+    final raw = await rpcClient.call('s3.config');
+    if (raw is Map) {
+      return S3GlobalConfigDto.fromJson(Map<String, dynamic>.from(raw));
+    }
+    return null;
+  }
+
+  ExecutionPlan planUpdateS3Config({
+    required Map<String, dynamic> payload,
+    required bool isZh,
+  }) {
+    final restarts = payload.containsKey('listeners') ||
+        payload.containsKey('servers') ||
+        payload.containsKey('region');
+    return ExecutionPlan(
+      title: isZh ? '更新原生 S3 服务配置' : 'Update Native S3 Service Config',
+      summary: isZh
+          ? '调整 TrueNAS 27.0 原生 S3 监听端口、TLS、区域与托管根数据集设置。'
+          : 'Updates TrueNAS 27.0 native S3 listeners, TLS, region, and managed root dataset.',
+      warnings: [
+        if (restarts)
+          isZh
+              ? '提示：修改监听地址/端口、线程数或区域将短暂重启 S3 服务。'
+              : 'Notice: Changing listeners, reactor threads, or region will restart the S3 service.',
+      ],
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '保存 S3 全局配置' : 'Update S3 global config',
+          rpcMethod: 's3.update',
+          rpcParamsPreview: [payload],
+        ),
+      ],
+    );
+  }
+
+  Future<S3GlobalConfigDto> executeUpdateS3Config(
+    Map<String, dynamic> payload,
+  ) async {
+    _requireWritable('s3.update');
+    final raw = await rpcClient.call('s3.update', [payload]);
+    if (raw is Map) {
+      return S3GlobalConfigDto.fromJson(Map<String, dynamic>.from(raw));
+    }
+    return const S3GlobalConfigDto();
+  }
+
+  Future<List<S3BucketDto>> fetchS3Buckets() async {
+    if (!supportsNativeS3) return const [];
+    final raw = await rpcClient.call('sharing.s3.query');
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((m) => S3BucketDto.fromJson(Map<String, dynamic>.from(m)))
+        .toList(growable: false);
+  }
+
+  ExecutionPlan planSaveS3Bucket({
+    int? existingId,
+    required Map<String, dynamic> payload,
+    required bool isZh,
+  }) {
+    final isEdit = existingId != null;
+    final name = payload['name']?.toString() ?? '';
+    final layout = payload['layout']?.toString() ?? 'BUCKET';
+    return ExecutionPlan(
+      title: isEdit
+          ? (isZh ? '更新 S3 存储桶「$name」' : 'Update S3 Bucket "$name"')
+          : (isZh ? '创建 S3 存储桶「$name」' : 'Create S3 Bucket "$name"'),
+      summary: isEdit
+          ? (isZh
+              ? '更新 S3 存储桶启用状态与归属账号配置。'
+              : 'Updates S3 bucket enabled state and ownership.')
+          : (layout == 'DATASET'
+              ? (isZh
+                  ? '以只读叠加模式（DATASET 布局）将现有数据集 ${payload['dataset'] ?? ''} 暴露为 S3 存储桶，不破坏现有 SMB/NFS 文件。'
+                  : 'Exposes existing dataset ${payload['dataset'] ?? ''} as a read-only S3 bucket (DATASET layout) without modifying SMB/NFS files.')
+              : (isZh
+                  ? '新建标准读写 ZFS 原生 S3 存储桶「$name」（支持 ZFS 快照与配额）。'
+                  : 'Creates a native read-write ZFS-backed S3 bucket "$name" inheriting ZFS snapshots & quotas.')),
+      steps: [
+        ExecutionStep(
+          plainTitle: isEdit
+              ? (isZh ? '更新 S3 存储桶' : 'Update S3 bucket')
+              : (isZh ? '创建 S3 存储桶' : 'Create S3 bucket'),
+          rpcMethod: isEdit ? 'sharing.s3.update' : 'sharing.s3.create',
+          rpcParamsPreview: isEdit ? [existingId, payload] : [payload],
+        ),
+      ],
+    );
+  }
+
+  Future<void> executeSaveS3Bucket({
+    int? existingId,
+    required Map<String, dynamic> payload,
+  }) async {
+    final name = payload['name']?.toString() ?? '';
+    if (name.isNotEmpty && !S3BucketDto.isValidBucketName(name)) {
+      throw ArgumentError(
+        'Bucket name must be 3–63 lowercase letters/digits/dots/hyphens (DNS-compatible).',
+      );
+    }
+    if (existingId != null) {
+      _requireWritable('sharing.s3.update');
+      await rpcClient.call('sharing.s3.update', [existingId, payload]);
+    } else {
+      _requireWritable('sharing.s3.create');
+      await rpcClient.call('sharing.s3.create', [payload]);
+    }
+  }
+
+  ExecutionPlan planDeleteS3Bucket({
+    required S3BucketDto bucket,
+    required bool isZh,
+  }) {
+    return ExecutionPlan(
+      title: isZh
+          ? '注销 S3 存储桶「${bucket.name}」'
+          : 'Deregister S3 Bucket "${bucket.name}"',
+      summary: isZh
+          ? '停止通过 S3 协议提供存储桶「${bucket.name}」。底层 ZFS 数据集（${bucket.dataset}）与已存入对象将完好保留在硬盘上。'
+          : 'Stops serving S3 bucket "${bucket.name}". Its underlying ZFS dataset (${bucket.dataset}) and objects remain safely intact on disk.',
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '注销 S3 存储桶注册' : 'Deregister S3 bucket',
+          rpcMethod: 'sharing.s3.delete',
+          rpcParamsPreview: [bucket.id],
+          isDestructive: true,
+        ),
+      ],
+    );
+  }
+
+  Future<void> executeDeleteS3Bucket(int id) async {
+    _requireWritable('sharing.s3.delete');
+    await rpcClient.call('sharing.s3.delete', [id]);
+  }
+
+  Future<List<S3AccessKeyDto>> fetchS3AccessKeys() async {
+    if (!supportsNativeS3) return const [];
+    final raw = await rpcClient.call('s3.accesskey.query');
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((m) => S3AccessKeyDto.fromJson(Map<String, dynamic>.from(m)))
+        .toList(growable: false);
+  }
+
+  ExecutionPlan planCreateS3AccessKey({
+    required Map<String, dynamic> payload,
+    required bool isZh,
+  }) {
+    return ExecutionPlan(
+      title: isZh
+          ? '签发 S3 访问密钥「${payload['name'] ?? ''}」'
+          : 'Create S3 Access Key "${payload['name'] ?? ''}"',
+      summary: isZh
+          ? '为账号 ${payload['username'] ?? ''} 生成一组仅用于 S3 SigV4 签名的 Access Key / Secret（无法登录 TrueNAS 管理后台）。Secret 仅在创建成功时展示一次。'
+          : 'Issues a SigV4 S3 credential pair bound to ${payload['username'] ?? ''} (cannot log into TrueNAS admin API). Secret is revealed once only.',
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '签发 S3 SigV4 密钥' : 'Issue S3 SigV4 access key',
+          rpcMethod: 's3.accesskey.create',
+          rpcParamsPreview: [payload],
+        ),
+      ],
+    );
+  }
+
+  Future<S3CreatedAccessKeyDto> executeCreateS3AccessKey(
+    Map<String, dynamic> payload,
+  ) async {
+    _requireWritable('s3.accesskey.create');
+    final raw = await rpcClient.call('s3.accesskey.create', [payload]);
+    if (raw is Map) {
+      final map = Map<String, dynamic>.from(raw);
+      return S3CreatedAccessKeyDto(
+        key: S3AccessKeyDto.fromJson(map),
+        secret: map['secret']?.toString() ?? '',
+      );
+    }
+    throw StateError('Unexpected response from s3.accesskey.create');
+  }
+
+  ExecutionPlan planDeleteS3AccessKey({
+    required S3AccessKeyDto accessKey,
+    required bool isZh,
+  }) {
+    return ExecutionPlan(
+      title: isZh
+          ? '吊销 S3 访问密钥「${accessKey.name}」'
+          : 'Delete S3 Access Key "${accessKey.name}"',
+      summary: isZh
+          ? '吊销密钥 ${accessKey.accessKey} 后，使用该密钥签名的备份工具或应用将立即失去 S3 访问权限。'
+          : 'Revokes key ${accessKey.accessKey}; backup clients signing requests with it will immediately lose S3 access.',
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '删除 S3 访问密钥' : 'Delete S3 access key',
+          rpcMethod: 's3.accesskey.delete',
+          rpcParamsPreview: [accessKey.id],
+          isDestructive: true,
+        ),
+      ],
+    );
+  }
+
+  Future<void> executeDeleteS3AccessKey(int id) async {
+    _requireWritable('s3.accesskey.delete');
+    await rpcClient.call('s3.accesskey.delete', [id]);
   }
 }

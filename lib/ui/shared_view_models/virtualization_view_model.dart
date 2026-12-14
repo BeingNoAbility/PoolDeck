@@ -25,6 +25,11 @@ class VirtualizationViewModel extends ChangeNotifier {
   List<VirtualMachineDto> _vms = const [];
   VmHostCapabilitiesDto _capabilities = const VmHostCapabilitiesDto();
   List<VirtInstanceReadOnlyDto> _experimentalInstances = const [];
+  // v1.4.0 TrueNAS 27.0+ Production LXC Containers
+  List<LxcContainerDto> _lxcContainers = const [];
+  LxcGlobalConfigDto? _lxcConfig;
+  List<String> _lxcPoolChoices = const [];
+  Map<String, String> _lxcBridgeChoices = const {};
 
   void _safeNotify() {
     if (!_disposed) {
@@ -49,7 +54,14 @@ class VirtualizationViewModel extends ChangeNotifier {
   VmHostCapabilitiesDto get capabilities => _capabilities;
   List<VirtInstanceReadOnlyDto> get experimentalInstances =>
       _experimentalInstances;
+  bool get supportsLxcContainers => repository.supportsLxcContainers;
+  List<LxcContainerDto> get lxcContainers => _lxcContainers;
+  LxcGlobalConfigDto? get lxcConfig => _lxcConfig;
+  List<String> get lxcPoolChoices => _lxcPoolChoices;
+  Map<String, String> get lxcBridgeChoices => _lxcBridgeChoices;
   int get runningVmCount => _vms.where((v) => v.isRunning).length;
+  int get runningContainerCount =>
+      _lxcContainers.where((c) => c.isRunning).length;
 
   int _sessionGeneration = 0;
 
@@ -63,6 +75,10 @@ class VirtualizationViewModel extends ChangeNotifier {
     _vms = const [];
     _capabilities = const VmHostCapabilitiesDto();
     _experimentalInstances = const [];
+    _lxcContainers = const [];
+    _lxcConfig = null;
+    _lxcPoolChoices = const [];
+    _lxcBridgeChoices = const {};
     _safeNotify();
   }
 
@@ -76,15 +92,32 @@ class VirtualizationViewModel extends ChangeNotifier {
     _loadError = null;
     _safeNotify();
     try {
+      final useLxc = repository.supportsLxcContainers;
       final results = await Future.wait<dynamic>([
         repository.fetchVms(),
         repository.fetchHostCapabilities(),
-        repository.fetchExperimentalIncusInstances(),
+        if (useLxc)
+          repository.fetchLxcContainers()
+        else
+          repository.fetchExperimentalIncusInstances(),
+        if (useLxc) repository.fetchLxcConfig(),
+        if (useLxc) repository.fetchLxcPoolChoices(),
+        if (useLxc) repository.fetchLxcBridgeChoices(),
       ]);
       if (gen != _sessionGeneration) return;
       _vms = results[0] as List<VirtualMachineDto>;
       _capabilities = results[1] as VmHostCapabilitiesDto;
-      _experimentalInstances = results[2] as List<VirtInstanceReadOnlyDto>;
+      if (useLxc) {
+        _lxcContainers = results[2] as List<LxcContainerDto>;
+        _lxcConfig = results[3] as LxcGlobalConfigDto?;
+        _lxcPoolChoices = results[4] as List<String>;
+        _lxcBridgeChoices = results[5] as Map<String, String>;
+        _experimentalInstances = const [];
+      } else {
+        _experimentalInstances = results[2] as List<VirtInstanceReadOnlyDto>;
+        _lxcContainers = const [];
+        _lxcConfig = null;
+      }
       _loaded = true;
     } catch (e) {
       if (gen != _sessionGeneration) return;
@@ -233,6 +266,104 @@ class VirtualizationViewModel extends ChangeNotifier {
 
   Future<bool> deleteVmDevice(int deviceId) => _runMutation(
         () => repository.deleteVmDevice(deviceId),
+        refreshDashboard: false,
+      );
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // TrueNAS 27.0+ Production LXC Containers
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  ExecutionPlan planStartContainer({
+    required LxcContainerDto container,
+    required bool isZh,
+  }) =>
+      repository.planStartContainer(container: container, isZh: isZh);
+
+  Future<bool> startContainer(int containerId) => _runMutation(
+        () => repository.startContainer(containerId),
+        refreshDashboard: false,
+      );
+
+  ExecutionPlan planStopContainer({
+    required LxcContainerDto container,
+    bool force = false,
+    required bool isZh,
+  }) =>
+      repository.planStopContainer(
+        container: container,
+        force: force,
+        isZh: isZh,
+      );
+
+  Future<bool> stopContainer({
+    required int containerId,
+    bool force = false,
+  }) =>
+      _runMutation(
+        () => repository.stopContainer(containerId: containerId, force: force),
+        refreshDashboard: false,
+      );
+
+  ExecutionPlan planUpdateContainer({
+    required LxcContainerDto container,
+    required Map<String, dynamic> payload,
+    required bool isZh,
+  }) =>
+      repository.planUpdateContainer(
+        container: container,
+        payload: payload,
+        isZh: isZh,
+      );
+
+  Future<bool> updateContainer({
+    required int containerId,
+    required Map<String, dynamic> payload,
+  }) =>
+      _runMutation(
+        () => repository.updateContainer(
+          containerId: containerId,
+          payload: payload,
+        ),
+        refreshDashboard: false,
+      );
+
+  ExecutionPlan planDeleteContainer({
+    required LxcContainerDto container,
+    required bool force,
+    required bool recursive,
+    required bool isZh,
+  }) =>
+      repository.planDeleteContainer(
+        container: container,
+        force: force,
+        recursive: recursive,
+        isZh: isZh,
+      );
+
+  Future<bool> deleteContainer({
+    required int containerId,
+    required bool force,
+    required bool recursive,
+  }) =>
+      _runMutation(
+        () => repository.deleteContainer(
+          containerId: containerId,
+          force: force,
+          recursive: recursive,
+        ),
+        refreshDashboard: false,
+      );
+
+  ExecutionPlan planUpdateLxcConfig({
+    required Map<String, dynamic> payload,
+    required bool isZh,
+  }) =>
+      repository.planUpdateLxcConfig(payload: payload, isZh: isZh);
+
+  Future<bool> updateLxcConfig(Map<String, dynamic> payload) => _runMutation(
+        () async {
+          _lxcConfig = await repository.updateLxcConfig(payload);
+        },
         refreshDashboard: false,
       );
 }

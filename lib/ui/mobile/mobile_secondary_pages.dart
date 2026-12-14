@@ -31,6 +31,7 @@ import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:pooldeck/ui/sharing/nfs_and_block_shares_view.dart';
 import 'package:pooldeck/ui/sharing/smb_live_sessions_card.dart';
 import 'package:pooldeck/ui/sharing/smb_share_edit_sheet.dart';
+import 'package:pooldeck/ui/sharing/webshare_card.dart';
 import 'package:pooldeck/ui/storage/pool_lifecycle_sheets.dart';
 import 'package:provider/provider.dart';
 
@@ -546,6 +547,7 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
         ),
         const SizedBox(height: 10),
         const SmbLiveSessionsCard(),
+        const WebShareCard(),
         if (showViewToggle && !hasSharingPoolVm) ...[
           const SizedBox(height: 10),
           SegmentedButton<bool>(
@@ -1204,8 +1206,10 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
     final sharingVm = Provider.of<SharingAndPoolViewModel?>(context);
     final isPro = prefs.isProMode;
     final hasNfs = sharingVm?.nfsShares.isNotEmpty ?? false;
+    final hasS3 = sharingVm?.s3Buckets.isNotEmpty ?? false;
+    final supportsS3 = sharingVm?.supportsNativeS3 ?? false;
     final showTreeChip = isPro || _activeTab == 'tree';
-    final showNfsChip = isPro || hasNfs || _activeTab == 'nfs';
+    final showNfsChip = isPro || hasNfs || hasS3 || _activeTab == 'nfs';
 
     return Column(
       children: [
@@ -1244,8 +1248,12 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
                       visualDensity: VisualDensity.compact,
                       label: Text(
                         isPro
-                            ? l10n.spacesTabNfs
-                            : 'NFS (${sharingVm?.nfsShares.length ?? 0})',
+                            ? (supportsS3
+                                ? (isZh ? 'NFS / S3' : 'NFS / S3')
+                                : l10n.spacesTabNfs)
+                            : (hasS3
+                                ? 'NFS / S3'
+                                : 'NFS (${sharingVm?.nfsShares.length ?? 0})'),
                       ),
                       selected: _activeTab == 'nfs',
                       onSelected: (_) => setState(() => _activeTab = 'nfs'),

@@ -44,6 +44,7 @@ class TrueNasAdapterV25 implements TrueNasAdapter {
             supportsSmbStatus: built.supportsSmbStatus,
             supportsLxcContainers: built.supportsLxcContainers,
             supportsTrueSearch: built.supportsTrueSearch,
+            supportsWebShare: built.supportsWebShare,
             supportsNativeS3: built.supportsNativeS3,
           );
   }

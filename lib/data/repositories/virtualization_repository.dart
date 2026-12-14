@@ -22,6 +22,8 @@ class VirtualizationRepository {
 
   bool get isReadOnlySession => nasRepository.isReadOnlySession;
   bool get isConnected => nasRepository.isConnected;
+  bool get supportsLxcContainers =>
+      nasRepository.capabilities.supportsLxcContainers;
 
   void _requireWritable(String action) {
     if (isReadOnlySession) {
@@ -501,5 +503,257 @@ class VirtualizationRepository {
   Future<void> deleteVmDevice(int deviceId) async {
     _requireWritable('vm.device.delete');
     await rpcClient.call('vm.device.delete', [deviceId]);
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 4. TrueNAS 27.0+ Production LXC Containers (`container.*` / `lxc.*`)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  Future<List<LxcContainerDto>> fetchLxcContainers() async {
+    if (!supportsLxcContainers) return const [];
+    final raw = await rpcClient.call('container.query');
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((m) => LxcContainerDto.fromJson(Map<String, dynamic>.from(m)))
+        .toList(growable: false);
+  }
+
+  Future<LxcGlobalConfigDto?> fetchLxcConfig() async {
+    if (!supportsLxcContainers) return null;
+    try {
+      final raw = await rpcClient.call('lxc.config');
+      if (raw is Map) {
+        return LxcGlobalConfigDto.fromJson(Map<String, dynamic>.from(raw));
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<List<String>> fetchLxcPoolChoices() async {
+    if (!supportsLxcContainers) return const [];
+    try {
+      final raw = await rpcClient.call('container.pool_choices');
+      if (raw is List) {
+        return raw.map((e) => e.toString()).toList(growable: false);
+      }
+      if (raw is Map) {
+        return raw.keys.map((e) => e.toString()).toList(growable: false);
+      }
+    } catch (_) {}
+    return const [];
+  }
+
+  Future<Map<String, String>> fetchLxcBridgeChoices() async {
+    if (!supportsLxcContainers) return const {};
+    try {
+      final raw = await rpcClient.call('lxc.bridge_choices');
+      if (raw is Map) {
+        return raw.map((k, v) => MapEntry(k.toString(), v.toString()));
+      }
+    } catch (_) {}
+    return const {};
+  }
+
+  ExecutionPlan planStartContainer({
+    required LxcContainerDto container,
+    required bool isZh,
+  }) {
+    return ExecutionPlan(
+      title: isZh
+          ? '启动 LXC 容器「${container.name}」'
+          : 'Start LXC Container "${container.name}"',
+      summary: isZh
+          ? '启动生产级系统容器「${container.name}」（根数据集：${container.dataset}）。'
+          : 'Starts LXC system container "${container.name}" (root dataset: ${container.dataset}).',
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '启动容器 #${container.id}' : 'Start container #${container.id}',
+          rpcMethod: 'container.start',
+          rpcParamsPreview: [container.id],
+        ),
+      ],
+    );
+  }
+
+  Future<void> startContainer(int containerId) async {
+    _requireWritable('container.start');
+    await rpcClient.call('container.start', [containerId]);
+  }
+
+  ExecutionPlan planStopContainer({
+    required LxcContainerDto container,
+    bool force = false,
+    required bool isZh,
+  }) {
+    final opts = <String, dynamic>{
+      'force': force,
+      'force_after_timeout': !force,
+    };
+    return ExecutionPlan(
+      title: force
+          ? (isZh
+              ? '强制终止容器「${container.name}」'
+              : 'Force Kill Container "${container.name}"')
+          : (isZh
+              ? '优雅停止容器「${container.name}」'
+              : 'Gracefully Stop Container "${container.name}"'),
+      summary: force
+          ? (isZh
+              ? '立即强杀容器进程，可能导致容器内未落盘写入损坏。'
+              : 'Immediately kills container processes; unsaved guest writes may be lost.')
+          : (isZh
+              ? '向容器发送关机信号，等待最多 ${container.shutdownTimeout}s 后如未退出再强停。'
+              : 'Sends clean shutdown signal (falls back to force after ${container.shutdownTimeout}s).'),
+      warnings: [
+        if (force)
+          isZh
+              ? '高危操作：强杀相当于直接断电，请仅在容器无响应时使用。'
+              : 'Caution: Force kill terminates immediately; use only when unresponsive.',
+      ],
+      steps: [
+        ExecutionStep(
+          plainTitle: force
+              ? (isZh ? '强制终止容器' : 'Force kill container')
+              : (isZh ? '优雅停止容器' : 'Gracefully stop container'),
+          rpcMethod: 'container.stop',
+          rpcParamsPreview: [container.id, opts],
+          isDestructive: force,
+        ),
+      ],
+    );
+  }
+
+  Future<void> stopContainer({
+    required int containerId,
+    bool force = false,
+  }) async {
+    _requireWritable('container.stop');
+    await _jobRunner.awaitShortJob(
+      'container.stop',
+      [
+        containerId,
+        {'force': force, 'force_after_timeout': !force},
+      ],
+      const Duration(seconds: 120),
+    );
+  }
+
+  ExecutionPlan planUpdateContainer({
+    required LxcContainerDto container,
+    required Map<String, dynamic> payload,
+    required bool isZh,
+  }) {
+    return ExecutionPlan(
+      title: isZh
+          ? '修改 LXC 容器配置「${container.name}」'
+          : 'Update LXC Container "${container.name}"',
+      summary: isZh
+          ? '更新容器的描述、内存上限、CPU 绑定、开机自启与关机超时（资源上限将在下次启动时生效）。'
+          : 'Updates description, memory cap, CPU pinning, autostart, and shutdown timeout (resource caps apply on next start).',
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '更新容器参数' : 'Update container parameters',
+          rpcMethod: 'container.update',
+          rpcParamsPreview: [container.id, payload],
+        ),
+      ],
+    );
+  }
+
+  Future<void> updateContainer({
+    required int containerId,
+    required Map<String, dynamic> payload,
+  }) async {
+    _requireWritable('container.update');
+    await rpcClient.call('container.update', [containerId, payload]);
+  }
+
+  ExecutionPlan planDeleteContainer({
+    required LxcContainerDto container,
+    required bool force,
+    required bool recursive,
+    required bool isZh,
+  }) {
+    final opts = <String, dynamic>{
+      'force': force,
+      'recursive': recursive,
+    };
+    return ExecutionPlan(
+      title: isZh
+          ? '删除 LXC 容器「${container.name}」'
+          : 'Delete LXC Container "${container.name}"',
+      summary: recursive
+          ? (isZh
+              ? '警告：将永久销毁容器及其根数据集下的所有子数据集、快照与克隆！'
+              : 'WARNING: Permanently destroys the container AND all child datasets, snapshots, and clones!')
+          : (isZh
+              ? '删除容器「${container.name}」（安全默认 recursive=false：若存在子数据集或快照将拒绝销毁）。'
+              : 'Deletes container "${container.name}" (safe default recursive=false refuses deletion if child datasets or snapshots exist).'),
+      warnings: [
+        if (recursive)
+          isZh
+              ? '极高危：recursive=true 将不可逆地清除容器关联的子数据集与全部快照，且可能中断依赖这些快照的复制任务！'
+              : 'CRITICAL: recursive=true permanently destroys child datasets, snapshots, and clones — cannot be recovered!',
+        if (force)
+          isZh
+              ? '已开启 force=true：如容器仍在运行将被先强行停止。'
+              : 'force=true enabled: running container will be torn down first.',
+      ],
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '销毁容器 #${container.id}' : 'Delete container #${container.id}',
+          rpcMethod: 'container.delete',
+          rpcParamsPreview: [container.id, opts],
+          isDestructive: true,
+        ),
+      ],
+    );
+  }
+
+  Future<void> deleteContainer({
+    required int containerId,
+    required bool force,
+    required bool recursive,
+  }) async {
+    _requireWritable('container.delete');
+    await _jobRunner.awaitShortJob(
+      'container.delete',
+      [
+        containerId,
+        {'force': force, 'recursive': recursive},
+      ],
+      const Duration(seconds: 120),
+    );
+  }
+
+  ExecutionPlan planUpdateLxcConfig({
+    required Map<String, dynamic> payload,
+    required bool isZh,
+  }) {
+    return ExecutionPlan(
+      title: isZh ? '更新全局 LXC 容器环境设置' : 'Update Global LXC Settings',
+      summary: isZh
+          ? '配置 LXC 容器默认存储池、网络网桥及默认 IPv4/IPv6 子网。'
+          : 'Updates default LXC container pool, bridge interface, and IPv4/IPv6 bridge networks.',
+      steps: [
+        ExecutionStep(
+          plainTitle: isZh ? '保存全局 LXC 配置' : 'Update global LXC config',
+          rpcMethod: 'lxc.update',
+          rpcParamsPreview: [payload],
+        ),
+      ],
+    );
+  }
+
+  Future<LxcGlobalConfigDto> updateLxcConfig(
+    Map<String, dynamic> payload,
+  ) async {
+    _requireWritable('lxc.update');
+    final raw = await rpcClient.call('lxc.update', [payload]);
+    if (raw is Map) {
+      return LxcGlobalConfigDto.fromJson(Map<String, dynamic>.from(raw));
+    }
+    return const LxcGlobalConfigDto();
   }
 }

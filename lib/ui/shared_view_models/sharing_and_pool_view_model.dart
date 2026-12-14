@@ -48,6 +48,22 @@ class SharingAndPoolViewModel extends ChangeNotifier {
   List<ImportablePoolDto> _importablePools = const [];
   final Map<int, bool> _poolUpgradedCache = {};
 
+  // v1.4.0 TrueNAS 27.0+ TrueSearch & WebShare
+  TrueSearchStatusDto? _trueSearchStatus;
+  bool _loadingWebShare = false;
+  bool _webShareLoaded = false;
+  String? _webShareError;
+  WebShareConfigDto? _webShareConfig;
+  List<WebShareEntryDto> _webShares = const [];
+
+  // v1.4.0 TrueNAS 27.0+ Native S3 Object Storage
+  bool _loadingS3 = false;
+  bool _s3Loaded = false;
+  String? _s3Error;
+  S3GlobalConfigDto? _s3Config;
+  List<S3BucketDto> _s3Buckets = const [];
+  List<S3AccessKeyDto> _s3AccessKeys = const [];
+
   void _safeNotify() {
     if (!_disposed) {
       notifyListeners();
@@ -67,8 +83,25 @@ class SharingAndPoolViewModel extends ChangeNotifier {
 
   List<SmbPresetDto> get smbPresets => _smbPresets;
   bool get supportsSmbStatus => repository.supportsSmbStatus;
+  bool get supportsTrueSearch => repository.supportsTrueSearch;
+  bool get supportsWebShare => repository.supportsWebShare;
+  bool get supportsNativeS3 => repository.supportsNativeS3;
   SmbLiveStatusDto? get smbLiveStatus => _smbLiveStatus;
   bool get loadingSmbStatus => _loadingSmbStatus;
+
+  TrueSearchStatusDto? get trueSearchStatus => _trueSearchStatus;
+  bool get loadingWebShare => _loadingWebShare;
+  bool get webShareLoaded => _webShareLoaded;
+  String? get webShareError => _webShareError;
+  WebShareConfigDto? get webShareConfig => _webShareConfig;
+  List<WebShareEntryDto> get webShares => _webShares;
+
+  bool get loadingS3 => _loadingS3;
+  bool get s3Loaded => _s3Loaded;
+  String? get s3Error => _s3Error;
+  S3GlobalConfigDto? get s3Config => _s3Config;
+  List<S3BucketDto> get s3Buckets => _s3Buckets;
+  List<S3AccessKeyDto> get s3AccessKeys => _s3AccessKeys;
   bool get loadingNfsAndBlock => _loadingNfsAndBlock;
   bool get nfsAndBlockLoaded => _nfsAndBlockLoaded;
   String? get nfsError => _nfsError;
@@ -108,6 +141,18 @@ class SharingAndPoolViewModel extends ChangeNotifier {
     _loadingImportablePools = false;
     _importablePools = const [];
     _poolUpgradedCache.clear();
+    _trueSearchStatus = null;
+    _loadingWebShare = false;
+    _webShareLoaded = false;
+    _webShareError = null;
+    _webShareConfig = null;
+    _webShares = const [];
+    _loadingS3 = false;
+    _s3Loaded = false;
+    _s3Error = null;
+    _s3Config = null;
+    _s3Buckets = const [];
+    _s3AccessKeys = const [];
     _safeNotify();
   }
 
@@ -463,4 +508,237 @@ class SharingAndPoolViewModel extends ChangeNotifier {
         );
         _poolUpgradedCache.remove(poolId);
       });
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // TrueNAS 27.0+ TrueSearch & WebShare
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  Future<TrueSearchStatusDto?> loadTrueSearchStatus() async {
+    if (!supportsTrueSearch) return null;
+    final gen = _sessionGeneration;
+    final status = await repository.fetchTrueSearchStatus();
+    if (gen != _sessionGeneration || _disposed) return null;
+    _trueSearchStatus = status;
+    _safeNotify();
+    return status;
+  }
+
+  Future<List<TrueSearchHitDto>> queryTrueSearch({
+    required String path,
+    required String query,
+    bool recursive = true,
+  }) =>
+      repository.queryTrueSearch(
+        path: path,
+        query: query,
+        recursive: recursive,
+      );
+
+  Future<void> loadWebShare({bool force = false}) async {
+    if (!supportsWebShare) return;
+    if (_loadingWebShare || (_webShareLoaded && !force)) return;
+    final gen = _sessionGeneration;
+    _loadingWebShare = true;
+    _webShareError = null;
+    _safeNotify();
+    try {
+      final results = await Future.wait<dynamic>([
+        repository.fetchWebShareConfig(),
+        repository.fetchWebShares(),
+        if (supportsTrueSearch) repository.fetchTrueSearchStatus(),
+      ]);
+      if (gen != _sessionGeneration || _disposed) return;
+      _webShareConfig = results[0] as WebShareConfigDto?;
+      _webShares = results[1] as List<WebShareEntryDto>;
+      if (supportsTrueSearch && results.length > 2) {
+        _trueSearchStatus = results[2] as TrueSearchStatusDto?;
+      }
+      _webShareLoaded = true;
+    } catch (e) {
+      if (gen != _sessionGeneration || _disposed) return;
+      _webShareError = e.toString();
+    } finally {
+      if (gen == _sessionGeneration && !_disposed) {
+        _loadingWebShare = false;
+        _safeNotify();
+      }
+    }
+  }
+
+  ExecutionPlan planUpdateWebShareConfig({
+    required Map<String, dynamic> payload,
+    required bool isZh,
+  }) =>
+      repository.planUpdateWebShareConfig(payload: payload, isZh: isZh);
+
+  Future<bool> updateWebShareConfig(Map<String, dynamic> payload) =>
+      _runMutation(
+        () async {
+          _webShareConfig =
+              await repository.executeUpdateWebShareConfig(payload);
+        },
+        refreshDashboard: false,
+      );
+
+  ExecutionPlan planSaveWebShare({
+    int? existingId,
+    required Map<String, dynamic> payload,
+    required bool isZh,
+  }) =>
+      repository.planSaveWebShare(
+        existingId: existingId,
+        payload: payload,
+        isZh: isZh,
+      );
+
+  Future<bool> saveWebShare({
+    int? existingId,
+    required Map<String, dynamic> payload,
+  }) =>
+      _runMutation(
+        () async {
+          await repository.executeSaveWebShare(
+            existingId: existingId,
+            payload: payload,
+          );
+          await loadWebShare(force: true);
+        },
+        refreshDashboard: false,
+      );
+
+  ExecutionPlan planDeleteWebShare({
+    required WebShareEntryDto share,
+    required bool isZh,
+  }) =>
+      repository.planDeleteWebShare(share: share, isZh: isZh);
+
+  Future<bool> deleteWebShare(int id) => _runMutation(
+        () async {
+          await repository.executeDeleteWebShare(id);
+          await loadWebShare(force: true);
+        },
+        refreshDashboard: false,
+      );
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // TrueNAS 27.0+ Native S3 Object Storage
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  Future<void> loadS3({bool force = false}) async {
+    if (!supportsNativeS3) return;
+    if (_loadingS3 || (_s3Loaded && !force)) return;
+    final gen = _sessionGeneration;
+    _loadingS3 = true;
+    _s3Error = null;
+    _safeNotify();
+    try {
+      final results = await Future.wait<dynamic>([
+        repository.fetchS3Config(),
+        repository.fetchS3Buckets(),
+        repository.fetchS3AccessKeys(),
+      ]);
+      if (gen != _sessionGeneration || _disposed) return;
+      _s3Config = results[0] as S3GlobalConfigDto?;
+      _s3Buckets = results[1] as List<S3BucketDto>;
+      _s3AccessKeys = results[2] as List<S3AccessKeyDto>;
+      _s3Loaded = true;
+    } catch (e) {
+      if (gen != _sessionGeneration || _disposed) return;
+      _s3Error = e.toString();
+    } finally {
+      if (gen == _sessionGeneration && !_disposed) {
+        _loadingS3 = false;
+        _safeNotify();
+      }
+    }
+  }
+
+  ExecutionPlan planUpdateS3Config({
+    required Map<String, dynamic> payload,
+    required bool isZh,
+  }) =>
+      repository.planUpdateS3Config(payload: payload, isZh: isZh);
+
+  Future<bool> updateS3Config(Map<String, dynamic> payload) => _runMutation(
+        () async {
+          _s3Config = await repository.executeUpdateS3Config(payload);
+        },
+        refreshDashboard: false,
+      );
+
+  ExecutionPlan planSaveS3Bucket({
+    int? existingId,
+    required Map<String, dynamic> payload,
+    required bool isZh,
+  }) =>
+      repository.planSaveS3Bucket(
+        existingId: existingId,
+        payload: payload,
+        isZh: isZh,
+      );
+
+  Future<bool> saveS3Bucket({
+    int? existingId,
+    required Map<String, dynamic> payload,
+  }) =>
+      _runMutation(
+        () async {
+          await repository.executeSaveS3Bucket(
+            existingId: existingId,
+            payload: payload,
+          );
+          await loadS3(force: true);
+        },
+        refreshDashboard: false,
+      );
+
+  ExecutionPlan planDeleteS3Bucket({
+    required S3BucketDto bucket,
+    required bool isZh,
+  }) =>
+      repository.planDeleteS3Bucket(bucket: bucket, isZh: isZh);
+
+  Future<bool> deleteS3Bucket(int id) => _runMutation(
+        () async {
+          await repository.executeDeleteS3Bucket(id);
+          await loadS3(force: true);
+        },
+        refreshDashboard: false,
+      );
+
+  ExecutionPlan planCreateS3AccessKey({
+    required Map<String, dynamic> payload,
+    required bool isZh,
+  }) =>
+      repository.planCreateS3AccessKey(payload: payload, isZh: isZh);
+
+  /// Creates an S3 SigV4 access key and returns the one-time volatile
+  /// [S3CreatedAccessKeyDto] (including `secret`), or `null` on failure.
+  Future<S3CreatedAccessKeyDto?> createS3AccessKey(
+    Map<String, dynamic> payload,
+  ) async {
+    S3CreatedAccessKeyDto? created;
+    final ok = await _runMutation(
+      () async {
+        created = await repository.executeCreateS3AccessKey(payload);
+        await loadS3(force: true);
+      },
+      refreshDashboard: false,
+    );
+    return ok ? created : null;
+  }
+
+  ExecutionPlan planDeleteS3AccessKey({
+    required S3AccessKeyDto accessKey,
+    required bool isZh,
+  }) =>
+      repository.planDeleteS3AccessKey(accessKey: accessKey, isZh: isZh);
+
+  Future<bool> deleteS3AccessKey(int id) => _runMutation(
+        () async {
+          await repository.executeDeleteS3AccessKey(id);
+          await loadS3(force: true);
+        },
+        refreshDashboard: false,
+      );
 }

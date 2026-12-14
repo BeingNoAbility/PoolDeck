@@ -187,6 +187,17 @@ class EmbeddedDemoTrueNasServer {
   final List<Map<String, dynamic>> _acmeAuthenticators = [];
   int _nextCertId = 10;
   int _nextAcmeId = 10;
+  // v1.4.0 TrueNAS 27.0+ stateful collections (LXC Containers, WebShare, Native S3)
+  final List<Map<String, dynamic>> _lxcContainers = [];
+  Map<String, dynamic> _lxcConfig = {};
+  Map<String, dynamic> _webShareConfig = {};
+  final List<Map<String, dynamic>> _webShares = [];
+  Map<String, dynamic> _s3Config = {};
+  final List<Map<String, dynamic>> _s3Buckets = [];
+  final List<Map<String, dynamic>> _s3AccessKeys = [];
+  int _nextWebShareId = 10;
+  int _nextS3BucketId = 10;
+  int _nextS3KeyId = 10;
   Map<String, dynamic> _mailConfig = {};
   Map<String, dynamic> _alertClasses = {};
   Map<String, dynamic> _upsConfig = {};
@@ -1468,6 +1479,169 @@ class EmbeddedDemoTrueNasServer {
           'name': 'Cloudflare-HomeDNS',
           'authenticator': 'cloudflare',
           'attributes': {'cloudflare_email': 'admin@home.arpa', 'api_key': '••••••'},
+        },
+      ]);
+
+    // v1.4.0 TrueNAS 27.0+ fixtures (LXC Containers, WebShare, Native S3)
+    _lxcConfig = {
+      'id': 1,
+      'preferred_pool': 'tank',
+      'bridge': 'br0',
+      'v4_network': '10.66.0.1/24',
+      'v6_network': 'fd42:66::1/64',
+    };
+    _lxcContainers
+      ..clear()
+      ..addAll([
+        {
+          'id': 1,
+          'uuid': '6a1c8e20-1111-4000-8000-000000000001',
+          'name': 'ubuntu-dev',
+          'description': 'Ubuntu 24.04 LXC Development Box',
+          'cpuset': '0-3',
+          'memory': 2048,
+          'autostart': true,
+          'time': 'LOCAL',
+          'shutdown_timeout': 90,
+          'dataset': 'tank/ix-containers/ubuntu-dev',
+          'init': '/sbin/init',
+          'default_network': 'br0',
+          'devices': [
+            {
+              'id': 11,
+              'attributes': {
+                'dtype': 'FILESYSTEM',
+                'source': '/mnt/tank/photos',
+                'target': '/srv/photos',
+              },
+            },
+            {
+              'id': 12,
+              'attributes': {
+                'dtype': 'NIC',
+                'type': 'VIRTIO',
+                'nic_attach': 'br0',
+              },
+            },
+          ],
+          'status': {
+            'state': 'RUNNING',
+            'pid': 14210,
+            'domain_state': 'RUNNING',
+          },
+        },
+        {
+          'id': 2,
+          'uuid': '6a1c8e20-1111-4000-8000-000000000002',
+          'name': 'debian-build',
+          'description': 'Debian CI Runner',
+          'cpuset': null,
+          'memory': 4096,
+          'autostart': false,
+          'time': 'UTC',
+          'shutdown_timeout': 60,
+          'dataset': 'tank/ix-containers/debian-build',
+          'init': '/sbin/init',
+          'default_network': 'br0',
+          'devices': [
+            {
+              'id': 21,
+              'attributes': {
+                'dtype': 'GPU',
+                'gpu_type': 'INTEL',
+                'pci_address': '0000:00:02.0',
+              },
+            },
+          ],
+          'status': {
+            'state': 'STOPPED',
+            'pid': null,
+            'domain_state': null,
+          },
+        },
+      ]);
+    _webShareConfig = {
+      'id': 1,
+      'bindip': ['0.0.0.0'],
+      'search': true,
+      'passkey': 'ENABLED',
+      'groups': ['truenas_webshare'],
+      'mcp_enabled': false,
+      'mcp_allowed_groups': ['truenas_webshare'],
+      'mcp_allow_write': false,
+    };
+    _webShares
+      ..clear()
+      ..addAll([
+        {
+          'id': 1,
+          'name': 'FamilyPhotosWeb',
+          'path': '/mnt/tank/photos',
+          'dataset': 'tank/photos',
+          'enabled': true,
+          'is_home_base': false,
+        },
+      ]);
+    _s3Config = {
+      'id': 1,
+      'listeners': [
+        {'address': '0.0.0.0', 'port': 9000, 'tls': false},
+      ],
+      'servers': 2,
+      'certificate': null,
+      'region': 'us-east-1',
+      'log_level': 'NOTICE',
+      'default_audit': const <String>[],
+      'managed_root_dataset': 'tank/s3',
+    };
+    _s3Buckets
+      ..clear()
+      ..addAll([
+        {
+          'id': 1,
+          'name': 'backup-archive',
+          'dataset': 'tank/s3/backup-archive',
+          'layout': 'BUCKET',
+          'enabled': true,
+          'owner': 'truenas_admin',
+          'owner_uid': 950,
+          'grants': const <Map<String, dynamic>>[],
+          'permissions_model': 'S3',
+        },
+        {
+          'id': 2,
+          'name': 'photos-ro-overlay',
+          'dataset': 'tank/photos',
+          'layout': 'DATASET',
+          'enabled': true,
+          'owner': 'truenas_admin',
+          'owner_uid': 950,
+          'grants': const <Map<String, dynamic>>[],
+          'permissions_model': 'MULTIPROTOCOL',
+        },
+      ]);
+    _s3AccessKeys
+      ..clear()
+      ..addAll([
+        {
+          'id': 1,
+          'name': 'Restic Offsite Key',
+          'username': 'truenas_admin',
+          'user_identifier': 950,
+          'local': true,
+          'access_key': 'PDMOCKKEY00000001',
+          'enabled': true,
+          'expires_at': null,
+          'created_at': DateTime.now()
+              .subtract(const Duration(days: 12))
+              .toUtc()
+              .toIso8601String(),
+          'last_used_at': DateTime.now()
+              .subtract(const Duration(hours: 2))
+              .toUtc()
+              .toIso8601String(),
+          'manage_buckets': false,
+          'status': 'ENABLED',
         },
       ]);
   }
@@ -3515,6 +3689,392 @@ class EmbeddedDemoTrueNasServer {
         });
       case 'virt.instance.query':
         replyOk(List<Map<String, dynamic>>.from(_experimentalInstances));
+      case 'container.query':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "container.query" does not exist');
+          return;
+        }
+        replyOk(_cloneListOfMaps(_lxcContainers));
+      case 'container.device.query':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "container.device.query" does not exist');
+          return;
+        }
+        final allDevs = <Map<String, dynamic>>[];
+        for (final c in _lxcContainers) {
+          final devs = c['devices'];
+          if (devs is List) {
+            for (final d in devs.whereType<Map>()) {
+              allDevs.add(Map<String, dynamic>.from(d));
+            }
+          }
+        }
+        replyOk(allDevs);
+      case 'container.pool_choices':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "container.pool_choices" does not exist');
+          return;
+        }
+        replyOk([for (final p in _pools) p['name'].toString()]);
+      case 'container.start':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "container.start" does not exist');
+          return;
+        }
+        final cid = (params.first as num).toInt();
+        for (final c in _lxcContainers) {
+          if (c['id'] == cid) {
+            c['status'] = {
+              'state': 'RUNNING',
+              'pid': 20000 + cid,
+              'domain_state': 'RUNNING',
+            };
+            break;
+          }
+        }
+        replyOk(null);
+      case 'container.stop':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "container.stop" does not exist');
+          return;
+        }
+        final cid = (params.first as num).toInt();
+        for (final c in _lxcContainers) {
+          if (c['id'] == cid) {
+            c['status'] = {
+              'state': 'STOPPED',
+              'pid': null,
+              'domain_state': null,
+            };
+            break;
+          }
+        }
+        final stopJobId = _nextJobId++;
+        _jobs[stopJobId] = {
+          'id': stopJobId,
+          'method': 'container.stop',
+          'state': 'SUCCESS',
+          'progress': {'percent': 100, 'description': 'Container stopped.'},
+          'result': null,
+          'error': null,
+        };
+        replyOk(stopJobId);
+      case 'container.update':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "container.update" does not exist');
+          return;
+        }
+        final cid = (params.first as num).toInt();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        Map<String, dynamic>? updatedContainer;
+        for (final c in _lxcContainers) {
+          if (c['id'] == cid) {
+            c.addAll(patch);
+            updatedContainer = Map<String, dynamic>.from(c);
+            break;
+          }
+        }
+        replyOk(updatedContainer);
+      case 'container.delete':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "container.delete" does not exist');
+          return;
+        }
+        final cid = (params.first as num).toInt();
+        _lxcContainers.removeWhere((c) => c['id'] == cid);
+        final delJobId = _nextJobId++;
+        _jobs[delJobId] = {
+          'id': delJobId,
+          'method': 'container.delete',
+          'state': 'SUCCESS',
+          'progress': {'percent': 100, 'description': 'Container deleted.'},
+          'result': null,
+          'error': null,
+        };
+        replyOk(delJobId);
+      case 'lxc.config':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "lxc.config" does not exist');
+          return;
+        }
+        replyOk(Map<String, dynamic>.from(_lxcConfig));
+      case 'lxc.bridge_choices':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "lxc.bridge_choices" does not exist');
+          return;
+        }
+        replyOk({'br0': 'br0'});
+      case 'lxc.update':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "lxc.update" does not exist');
+          return;
+        }
+        final patch = Map<String, dynamic>.from(params.first as Map);
+        _lxcConfig.addAll(patch);
+        replyOk(Map<String, dynamic>.from(_lxcConfig));
+      case 'truesearch.status':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "truesearch.status" does not exist');
+          return;
+        }
+        replyOk({
+          'running': _webShareConfig['search'] != false,
+          'index_bytes': 18432000,
+          'free_bytes': 42949672960,
+          'space_low': false,
+          'datasets': [
+            {
+              'dataset': 'tank/photos',
+              'path': '/mnt/tank/photos',
+              'state': 'READY',
+              'reason': null,
+              'served': true,
+              'entries': _demoFiles.length,
+              'watching': true,
+              'last_full_pass': DateTime.now()
+                  .subtract(const Duration(minutes: 15))
+                  .toUtc()
+                  .toIso8601String(),
+              'last_directory_pass': DateTime.now()
+                  .subtract(const Duration(minutes: 2))
+                  .toUtc()
+                  .toIso8601String(),
+              'index_size': 18432000,
+            },
+          ],
+        });
+      case 'truesearch.query':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "truesearch.query" does not exist');
+          return;
+        }
+        final req = params.isNotEmpty && params.first is Map
+            ? Map<String, dynamic>.from(params.first as Map)
+            : const <String, dynamic>{};
+        final rootPath = req['path']?.toString() ?? '/mnt';
+        final rawFilters = req['query-filters'] is List
+            ? req['query-filters'] as List
+            : const [];
+        var needle = '';
+        for (final f in rawFilters) {
+          if (f is List && f.length >= 3 && f[0] == 'name') {
+            needle = f[2].toString().replaceAll('(?i)', '').toLowerCase();
+          }
+        }
+        final hits = <Map<String, dynamic>>[];
+        final nowIso = DateTime.now().toUtc().toIso8601String();
+        for (final entry in _demoFiles.entries) {
+          if (!entry.key.startsWith(rootPath)) continue;
+          final name = entry.key.split('/').last;
+          if (needle.isNotEmpty && !name.toLowerCase().contains(needle)) {
+            continue;
+          }
+          hits.add({
+            'path': entry.key,
+            'name': name,
+            'type': 'FILE',
+            'size': entry.value.length,
+            'mode': 33188,
+            'uid': 0,
+            'gid': 0,
+            'mtime': nowIso,
+            'btime': nowIso,
+            'atime': nowIso,
+            'inode': entry.key.hashCode.abs(),
+            'handle': null,
+          });
+        }
+        replyOk(hits);
+      case 'webshare.config':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "webshare.config" does not exist');
+          return;
+        }
+        replyOk(Map<String, dynamic>.from(_webShareConfig));
+      case 'webshare.bindip_choices':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "webshare.bindip_choices" does not exist');
+          return;
+        }
+        replyOk({'0.0.0.0': '0.0.0.0'});
+      case 'webshare.update':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "webshare.update" does not exist');
+          return;
+        }
+        final patch = Map<String, dynamic>.from(params.first as Map);
+        _webShareConfig.addAll(patch);
+        replyOk(Map<String, dynamic>.from(_webShareConfig));
+      case 'sharing.webshare.query':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "sharing.webshare.query" does not exist');
+          return;
+        }
+        replyOk(_cloneListOfMaps(_webShares));
+      case 'sharing.webshare.create':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "sharing.webshare.create" does not exist');
+          return;
+        }
+        final payload = Map<String, dynamic>.from(params.first as Map);
+        final pathStr = payload['path']?.toString() ?? '/mnt/tank';
+        final createdWs = <String, dynamic>{
+          'id': _nextWebShareId++,
+          'name': payload['name']?.toString() ?? 'WebShare',
+          'path': pathStr,
+          'dataset': pathStr.startsWith('/mnt/')
+              ? pathStr.substring(5)
+              : null,
+          'enabled': payload['enabled'] as bool? ?? true,
+          'is_home_base': payload['is_home_base'] as bool? ?? false,
+        };
+        _webShares.add(createdWs);
+        replyOk(Map<String, dynamic>.from(createdWs));
+      case 'sharing.webshare.update':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "sharing.webshare.update" does not exist');
+          return;
+        }
+        final wid = (params.first as num).toInt();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        Map<String, dynamic>? updatedWs;
+        for (final w in _webShares) {
+          if (w['id'] == wid) {
+            w.addAll(patch);
+            updatedWs = Map<String, dynamic>.from(w);
+            break;
+          }
+        }
+        replyOk(updatedWs);
+      case 'sharing.webshare.delete':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "sharing.webshare.delete" does not exist');
+          return;
+        }
+        final wid = (params.first as num).toInt();
+        _webShares.removeWhere((w) => w['id'] == wid);
+        replyOk(null);
+      case 's3.config':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "s3.config" does not exist');
+          return;
+        }
+        replyOk(Map<String, dynamic>.from(_s3Config));
+      case 's3.bindip_choices':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "s3.bindip_choices" does not exist');
+          return;
+        }
+        replyOk({'0.0.0.0': '0.0.0.0', '127.0.0.1': '127.0.0.1'});
+      case 's3.update':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "s3.update" does not exist');
+          return;
+        }
+        final patch = Map<String, dynamic>.from(params.first as Map);
+        _s3Config.addAll(patch);
+        replyOk(Map<String, dynamic>.from(_s3Config));
+      case 's3.accesskey.query':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "s3.accesskey.query" does not exist');
+          return;
+        }
+        replyOk(_cloneListOfMaps(_s3AccessKeys));
+      case 's3.accesskey.create':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "s3.accesskey.create" does not exist');
+          return;
+        }
+        final payload = Map<String, dynamic>.from(params.first as Map);
+        final kid = _nextS3KeyId++;
+        final keyIdStr = payload['access_key']?.toString() ??
+            'PDMOCKKEY${kid.toString().padLeft(8, '0')}';
+        final stored = <String, dynamic>{
+          'id': kid,
+          'name': payload['name']?.toString() ?? 'S3 Key',
+          'username': payload['username']?.toString() ?? 'truenas_admin',
+          'user_identifier': 950,
+          'local': true,
+          'access_key': keyIdStr,
+          'enabled': payload['enabled'] as bool? ?? true,
+          'expires_at': payload['expires_at'],
+          'created_at': DateTime.now().toUtc().toIso8601String(),
+          'last_used_at': null,
+          'manage_buckets': payload['manage_buckets'] as bool? ?? false,
+          'status': payload['enabled'] == false ? 'DISABLED' : 'ENABLED',
+        };
+        _s3AccessKeys.add(stored);
+        replyOk({
+          ...stored,
+          'secret': 'pd_s3_demo_secret_${kid}_one_time_only',
+        });
+      case 's3.accesskey.delete':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "s3.accesskey.delete" does not exist');
+          return;
+        }
+        final kid = (params.first as num).toInt();
+        _s3AccessKeys.removeWhere((k) => k['id'] == kid);
+        replyOk(true);
+      case 'sharing.s3.query':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "sharing.s3.query" does not exist');
+          return;
+        }
+        replyOk(_cloneListOfMaps(_s3Buckets));
+      case 'sharing.s3.recoverable_buckets':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "sharing.s3.recoverable_buckets" does not exist');
+          return;
+        }
+        replyOk(const <Map<String, dynamic>>[]);
+      case 'sharing.s3.create':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "sharing.s3.create" does not exist');
+          return;
+        }
+        final payload = Map<String, dynamic>.from(params.first as Map);
+        final name = payload['name']?.toString() ?? 'bucket';
+        final layout = payload['layout']?.toString() ?? 'BUCKET';
+        final ds = payload['dataset']?.toString() ??
+            '${_s3Config['managed_root_dataset'] ?? 'tank/s3'}/$name';
+        final createdBucket = <String, dynamic>{
+          'id': _nextS3BucketId++,
+          'name': name,
+          'dataset': ds,
+          'layout': layout,
+          'enabled': payload['enabled'] as bool? ?? true,
+          'owner': payload['owner']?.toString() ?? 'truenas_admin',
+          'owner_uid': 950,
+          'grants': payload['grants'] ?? const <Map<String, dynamic>>[],
+          'permissions_model': layout == 'DATASET' ? 'MULTIPROTOCOL' : 'S3',
+        };
+        _s3Buckets.add(createdBucket);
+        replyOk(Map<String, dynamic>.from(createdBucket));
+      case 'sharing.s3.update':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "sharing.s3.update" does not exist');
+          return;
+        }
+        final bid = (params.first as num).toInt();
+        final patch = Map<String, dynamic>.from(params[1] as Map);
+        Map<String, dynamic>? updatedBucket;
+        for (final b in _s3Buckets) {
+          if (b['id'] == bid) {
+            b.addAll(patch);
+            updatedBucket = Map<String, dynamic>.from(b);
+            break;
+          }
+        }
+        replyOk(updatedBucket);
+      case 'sharing.s3.delete':
+        if (!isV27OrNewer) {
+          replyErr(-32601, 'Method "sharing.s3.delete" does not exist');
+          return;
+        }
+        final bid = (params.first as num).toInt();
+        _s3Buckets.removeWhere((b) => b['id'] == bid);
+        replyOk(true);
       case 'auth.twofactor.config':
         replyOk(Map<String, dynamic>.from(_twoFactorConfig));
       case 'auth.twofactor.update':
@@ -5776,6 +6336,7 @@ class EmbeddedDemoTrueNasServer {
         'smb.status',
         'container.query',
         'truesearch.query',
+        'sharing.webshare.query',
         'sharing.s3.query',
         if (!socketReadOnly) 'app.upgrade_bulk',
       ],

@@ -12,6 +12,8 @@ import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/scrutiny_view_model.dart';
+import 'package:pooldeck/ui/storage/scrutiny_fusion_widgets.dart';
 import 'package:provider/provider.dart';
 
 /// Collapsible Scheduled S.M.A.R.T. Disk Self-Tests card (Short / Long / Conveyance)
@@ -180,6 +182,20 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
                             : 'Install Scrutiny for History',
                       ),
                     ),
+                    if (Provider.of<ScrutinyViewModel?>(context) != null)
+                      OutlinedButton.icon(
+                        key: const Key('smart_configure_scrutiny_btn'),
+                        onPressed: () =>
+                            ScrutinyEndpointConfigDialog.show(context),
+                        icon: const Icon(Icons.link_rounded, size: 16),
+                        label: Text(
+                          Provider.of<ScrutinyViewModel>(context).isReachable
+                              ? (isZh
+                                  ? 'Scrutiny 已融合 (${Provider.of<ScrutinyViewModel>(context).trackedDriveCount} 盘)'
+                                  : 'Scrutiny Linked (${Provider.of<ScrutinyViewModel>(context).trackedDriveCount})')
+                              : (isZh ? '关联 Scrutiny 地址' : 'Link Scrutiny URL'),
+                        ),
+                      ),
                   ],
                 ),
               ],

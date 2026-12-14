@@ -262,12 +262,24 @@ class TrueNasRpcClient {
     'system.general.ui_certificate_choices',
     'acme.dns.authenticator.query',
     'acme.dns.authenticator.authenticator_schemas',
-    // v1.3 TrueNAS 27.0+ Read-Only Downgrade & Live SMB Status (strictly safe/read-only)
+    // v1.3–v1.4 TrueNAS 27.0+ Read-Only Downgrade, Live SMB, LXC, TrueSearch, WebShare & S3 (strictly safe/read-only)
     'privilege.become_readonly',
     'smb.status',
     'container.query',
+    'container.pool_choices',
+    'container.device.query',
+    'lxc.config',
+    'lxc.bridge_choices',
     'truesearch.status',
     'truesearch.query',
+    'webshare.config',
+    'webshare.bindip_choices',
+    'sharing.webshare.query',
+    's3.config',
+    's3.bindip_choices',
+    's3.accesskey.query',
+    'sharing.s3.query',
+    'sharing.s3.recoverable_buckets',
   };
 
   /// Runtime map of mutating RPC methods automatically locked by

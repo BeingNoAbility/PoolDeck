@@ -1,3 +1,4 @@
+import 'package:pooldeck/data/models/scrutiny_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 
 /// Aggregated Layer-1 native drive health tier derived strictly from official
@@ -24,6 +25,8 @@ class DiskNativeHealthSummary {
     required this.matchedAlerts,
     required this.matchedAlertMessages,
     this.temperatureCelsius,
+    this.scrutinySummary,
+    this.scrutinyDetails,
   });
 
   final String deviceName;
@@ -38,10 +41,13 @@ class DiskNativeHealthSummary {
   final List<AlertDto> matchedAlerts;
   final List<String> matchedAlertMessages;
   final int? temperatureCelsius;
+  final ScrutinyDeviceSummaryDto? scrutinySummary;
+  final ScrutinySmartDetailsDto? scrutinyDetails;
 
   int get totalZfsErrors => zfsReadErrors + zfsWriteErrors + zfsChecksumErrors;
   bool get hasZfsErrors => totalZfsErrors > 0;
   bool get hasAlerts => matchedAlertMessages.isNotEmpty;
+  bool get hasScrutinyTelemetry => scrutinySummary != null;
 
   String shortBadgeLabel({required bool isZh}) {
     if (isFaultedOrUnavailable) {
@@ -111,6 +117,8 @@ class DiskNativeHealthEvaluator {
     DiskDto? disk,
     List<AlertDto> activeAlerts = const [],
     List<String> extraThermalAlertMessages = const [],
+    ScrutinyDeviceSummaryDto? scrutinySummary,
+    ScrutinySmartDetailsDto? scrutinyDetails,
   }) {
     final upperStatus = vdevStatus.trim().toUpperCase();
     final isFaulted = const {
@@ -159,13 +167,24 @@ class DiskNativeHealthEvaluator {
         temp != null && temp >= warmTempThresholdC && !isThermalCritical;
     final totalErrs = readErrors + writeErrors + checksumErrors;
 
+    // Layer-2 Scrutiny escalation when linked.
+    final scrutinyCritical = (scrutinyDetails?.hasCriticalSignal ?? false) ||
+        (scrutinySummary?.isSmartFailed ?? false);
+    final scrutinyAttention = !scrutinyCritical &&
+        ((scrutinyDetails?.hasAttentionSignal ?? false) ||
+            (scrutinySummary?.isScrutinyFailed ?? false));
+    if (scrutinyCritical || scrutinyAttention) {
+      hasSmartAlert = true;
+    }
+
     final DiskNativeHealthTier tier;
-    if (isFaulted || isThermalCritical || hasCriticalAlert) {
+    if (isFaulted || isThermalCritical || hasCriticalAlert || scrutinyCritical) {
       tier = DiskNativeHealthTier.critical;
     } else if (totalErrs > 0 ||
         hasSmartAlert ||
         messages.isNotEmpty ||
-        isThermalWarm) {
+        isThermalWarm ||
+        scrutinyAttention) {
       tier = DiskNativeHealthTier.attention;
     } else {
       tier = DiskNativeHealthTier.healthy;
@@ -184,6 +203,8 @@ class DiskNativeHealthEvaluator {
       matchedAlerts: matchedAlerts,
       matchedAlertMessages: messages,
       temperatureCelsius: temp,
+      scrutinySummary: scrutinySummary,
+      scrutinyDetails: scrutinyDetails,
     );
   }
 

@@ -8,6 +8,7 @@ import 'package:pooldeck/data/repositories/network_and_automation_repository.dar
 import 'package:pooldeck/data/repositories/sharing_and_pool_repository.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
 import 'package:pooldeck/data/repositories/virtualization_repository.dart';
+import 'package:pooldeck/data/services/apps/scrutiny_rest_client.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
@@ -24,6 +25,7 @@ import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/data_protection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/pulse_metrics_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/scrutiny_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/virtualization_view_model.dart';
@@ -36,6 +38,7 @@ class PoolDeckApp extends StatefulWidget {
     this.vaultServiceOverride,
     this.configVaultServiceOverride,
     this.discoveryServiceOverride,
+    this.scrutinyClientOverride,
     this.initialLocale,
     this.initialThemeMode = ThemeMode.system,
     this.biometricGracePeriod = const Duration(seconds: 15),
@@ -45,6 +48,7 @@ class PoolDeckApp extends StatefulWidget {
   final SecureVaultService? vaultServiceOverride;
   final ConfigVaultService? configVaultServiceOverride;
   final LanDiscoveryService? discoveryServiceOverride;
+  final ScrutinyRestClient? scrutinyClientOverride;
   final Locale? initialLocale;
   final ThemeMode initialThemeMode;
   final Duration biometricGracePeriod;
@@ -73,6 +77,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   late final VirtualizationViewModel _virtualizationVm;
   late final NetworkAndAutomationViewModel _networkAndAutomationVm;
   late final ApiCompatibilityViewModel _apiCompatVm;
+  late final ScrutinyViewModel _scrutinyVm;
   late UiFormFactor _activeFormFactor;
   late GoRouter _router;
 
@@ -186,6 +191,14 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     _virtualizationVm.clear();
     _networkAndAutomationVm.clear();
     _apiCompatVm.clear();
+    _scrutinyVm.clear();
+  }
+
+  void _onDashboardUpdated() {
+    final snap = _dashboardVm.snapshot;
+    if (snap != null) {
+      unawaited(_scrutinyVm.syncForSnapshot(snap.installedApps));
+    }
   }
 
   void _onConnectionChanged() {
@@ -279,7 +292,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
       repository: _repository,
       pulseMetricsViewModel: _pulseVm,
       initialRefreshPreset: _prefsVm.refreshPreset,
-    );
+    )..addListener(_onDashboardUpdated);
     _opsVm = SystemOpsViewModel(
       repository: _opsRepository,
       dashboardViewModel: _dashboardVm,
@@ -303,6 +316,10 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     _apiCompatVm = ApiCompatibilityViewModel(
       rpcClient: _rpcClient,
       nasRepository: _repository,
+    );
+    _scrutinyVm = ScrutinyViewModel(
+      nasRepository: _repository,
+      clientOverride: widget.scrutinyClientOverride,
     );
     _initBiometricGate();
     _connectionVm = ConnectionViewModel(
@@ -372,6 +389,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _prefsVm.removeListener(_onPrefsChanged);
+    _dashboardVm.removeListener(_onDashboardUpdated);
     _connectionVm.removeListener(_onConnectionChanged);
     _router.dispose();
     _protectionVm.dispose();
@@ -379,6 +397,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     _virtualizationVm.dispose();
     _networkAndAutomationVm.dispose();
     _apiCompatVm.dispose();
+    _scrutinyVm.dispose();
     _opsVm.dispose();
     _dashboardVm.dispose();
     _pulseVm.dispose();
@@ -402,6 +421,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
         ChangeNotifierProvider.value(value: _virtualizationVm),
         ChangeNotifierProvider.value(value: _networkAndAutomationVm),
         ChangeNotifierProvider.value(value: _apiCompatVm),
+        ChangeNotifierProvider.value(value: _scrutinyVm),
       ],
       child: Consumer<AppPreferencesViewModel>(
         builder: (context, prefs, _) {
