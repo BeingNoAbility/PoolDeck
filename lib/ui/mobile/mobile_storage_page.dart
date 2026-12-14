@@ -116,7 +116,7 @@ class _MobileStoragePageState extends State<MobileStoragePage> {
                     value: 'datasets',
                     icon: const Icon(Icons.account_tree_outlined, size: 15),
                     label: Text(
-                      isZh ? '数据集与 ZVOL' : 'Datasets',
+                      isZh ? '数据集' : 'Datasets',
                       key: const Key('mobile_storage_tab_datasets'),
                     ),
                   ),

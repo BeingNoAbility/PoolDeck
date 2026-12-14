@@ -494,13 +494,21 @@ void main() {
             await _safePumpSettle(tester, steps: 5);
           }
 
-          // 4. App Center
+          // 4. App Center (show Curated Home Scenarios grid for rich showcase)
           await tester.tap(find.byKey(const Key('desktop_nav_item_3')));
           await _pumpUntilFound(
             tester,
             find.byKey(const Key('app_center_segmented_tabs')),
           );
-          await _safePumpSettle(tester, steps: 8);
+          await _safePumpSettle(tester, steps: 6);
+          final curatedTabEn = find.text('Curated');
+          final curatedTabZh = find.text('精选场景');
+          final curatedTarget =
+              curatedTabEn.evaluate().isNotEmpty ? curatedTabEn : curatedTabZh;
+          if (curatedTarget.evaluate().isNotEmpty) {
+            await tester.tap(curatedTarget.first);
+            await _safePumpSettle(tester, steps: 8);
+          }
           await _captureBoundaryPng(
             tester,
             binding,

@@ -5,6 +5,26 @@ Every GitHub Release automatically extracts its corresponding version section fr
 
 ---
 
+## [v1.5.0] - 2026-12-15
+
+### English
+- Added full support for TrueNAS 27.0+ with automatic version adaptation, native disk health telemetry, live SMB sessions, fast background resume, and a guided first-launch setup experience ([`491b530`](https://github.com/BeingNoAbility/PoolDeck/commit/491b5306d7711c85639a10da650586241f92364e)).
+- Added native management for TrueNAS 27.0 WebShare (with AI MCP controls), Native S3 buckets & access keys, TrueSearch file search, LXC system containers, and optional Scrutiny S.M.A.R.T. health fusion ([`b216b5d`](https://github.com/BeingNoAbility/PoolDeck/commit/b216b5d9fe23aae2445adba1cec558a4442bf0a0)).
+- Redesigned desktop and mobile navigation with a dedicated Virtualization workspace, 5-tab mobile layout, persistent global Jobs & Alerts drawers, keyboard-driven live asset search (`Ctrl/⌘ + K`), and 3-tier risk-graded execution previews ([`45365e2`](https://github.com/BeingNoAbility/PoolDeck/commit/45365e2cecdb2ace93a945063712be7826970775)).
+- Updated system service controls for TrueNAS 25.10+ and refined in-app copy with clear upgrade notices for older TrueNAS releases ([`e4eaab7`](https://github.com/BeingNoAbility/PoolDeck/commit/e4eaab7d1a164b3a7fc62bcda729411411c8f04e), [`40e475d`](https://github.com/BeingNoAbility/PoolDeck/commit/40e475dc356ffd93bef8eeeb88a9b42e197cfa30)).
+- Hardened API parity against the official TrueNAS WebUI across 25.10 and 27.0 so everyday storage, sharing, apps, virtualization, and network operations behave consistently ([`f48147c`](https://github.com/BeingNoAbility/PoolDeck/commit/f48147cc287e1bd12e73638bd6cf05869da29372)).
+- Fixed a rendering error in the global Alerts drawer when active alerts are present and ensured TrueNAS 27.0 WebShare AI MCP and Native S3 bucket settings save reliably ([`2c4aa7d`](https://github.com/BeingNoAbility/PoolDeck/commit/2c4aa7dc839cb87833d73a6fc9fe282be4d30e09)).
+
+### 简体中文
+- 正式支持 TrueNAS 27.0+ 并按版本自动适配接口，新增无需外装插件的原生硬盘健康评估、SMB 实时连接查看、移动端切后台无感快连及首次启动欢迎向导（[`491b530`](https://github.com/BeingNoAbility/PoolDeck/commit/491b5306d7711c85639a10da650586241f92364e)）。
+- 新增 TrueNAS 27.0 原生生态支持（WebShare 浏览器共享与 AI MCP 设置、原生 S3 存储桶与密钥、TrueSearch 秒搜文件、LXC 系统容器）及可选 Scrutiny S.M.A.R.T. 深度硬盘体检融合（[`b216b5d`](https://github.com/BeingNoAbility/PoolDeck/commit/b216b5d9fe23aae2445adba1cec558a4442bf0a0)）。
+- 全面重构桌面与移动端交互架构：新增独立「虚拟化」导航、移动端 5 栏底部导航与独立存储页、全局后台任务/告警抽屉、键盘直达实时资产的 `Ctrl/⌘ + K` 速查及三级风险分级执行预览（[`45365e2`](https://github.com/BeingNoAbility/PoolDeck/commit/45365e2cecdb2ace93a945063712be7826970775)）。
+- 升级系统服务启停与重启控制以全面适配 TrueNAS 25.10+，并优化全端文案与低版本 TrueNAS 友好升级提示（[`e4eaab7`](https://github.com/BeingNoAbility/PoolDeck/commit/e4eaab7d1a164b3a7fc62bcda729411411c8f04e)、[`40e475d`](https://github.com/BeingNoAbility/PoolDeck/commit/40e475dc356ffd93bef8eeeb88a9b42e197cfa30)）。
+- 全面对照 TrueNAS 官方 WebUI 校验 25.10 与 27.0 协议行为，确保日常存储、共享、应用、虚拟化与网络操作结果稳定一致（[`f48147c`](https://github.com/BeingNoAbility/PoolDeck/commit/f48147cc287e1bd12e73638bd6cf05869da29372)）。
+- 修复存在活跃告警时打开全局告警抽屉的渲染异常，并确保 TrueNAS 27.0 开启 WebShare AI MCP 与新建原生 S3 存储桶时稳定保存（[`2c4aa7d`](https://github.com/BeingNoAbility/PoolDeck/commit/2c4aa7dc839cb87833d73a6fc9fe282be4d30e09)）。
+
+---
+
 ## [v1.2.5] - 2026-12-10
 
 ### English
