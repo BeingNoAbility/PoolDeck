@@ -1,5 +1,4 @@
-import 'dart:convert';
-
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
@@ -9,7 +8,9 @@ import 'package:pooldeck/domain/guardrails/guardrail_evaluator.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/jq_json_preview.dart';
 import 'package:pooldeck/ui/core/zh_plan_localizer.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:provider/provider.dart';
@@ -887,6 +888,7 @@ class DryRunPreviewDialog extends StatefulWidget {
 class _DryRunPreviewDialogState extends State<DryRunPreviewDialog> {
   late bool _showRawRpc = widget.initiallyExpanded;
   bool _destructiveAcked = false;
+  bool _copiedAllRpc = false;
   final _confirmTextCtrl = TextEditingController();
 
   @override
@@ -939,7 +941,7 @@ class _DryRunPreviewDialogState extends State<DryRunPreviewDialog> {
         ],
       ),
       content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
+        constraints: const BoxConstraints(maxWidth: 620),
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -1026,37 +1028,83 @@ class _DryRunPreviewDialogState extends State<DryRunPreviewDialog> {
                 widget.extraOptions!,
                 const SizedBox(height: 12),
               ],
-              InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: () => setState(() => _showRawRpc = !_showRawRpc),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: Row(
-                    children: [
-                      Icon(
-                        _showRawRpc
-                            ? Icons.expand_less_rounded
-                            : Icons.code_rounded,
-                        size: 18,
-                        color: Theme.of(context).colorScheme.primary,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          '${l10n.dryRunTitle} (${l10n.dryRunStepCount(localizedPlan.steps.length)})',
-                          style:
-                              Theme.of(context).textTheme.labelLarge?.copyWith(
-                                    color:
-                                        Theme.of(context).colorScheme.primary,
-                                  ),
+              Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => setState(() => _showRawRpc = !_showRawRpc),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Row(
+                          children: [
+                            Icon(
+                              _showRawRpc
+                                  ? Icons.expand_less_rounded
+                                  : Icons.code_rounded,
+                              size: 18,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                '${l10n.dryRunTitle} (${l10n.dryRunStepCount(localizedPlan.steps.length)})',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .labelLarge
+                                    ?.copyWith(
+                                      color:
+                                          Theme.of(context).colorScheme.primary,
+                                    ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ],
+                    ),
                   ),
-                ),
+                  if (_showRawRpc && localizedPlan.steps.length > 1)
+                    TextButton.icon(
+                      key: const Key('dry_run_copy_all_btn'),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      onPressed: () async {
+                        final allPayload = JqJsonFormatter.format([
+                          for (final step in localizedPlan.steps)
+                            {
+                              'method': step.rpcMethod,
+                              'params': step.rpcParamsPreview,
+                            },
+                        ]);
+                        await Clipboard.setData(ClipboardData(text: allPayload));
+                        if (!mounted) return;
+                        setState(() => _copiedAllRpc = true);
+                        await Future<void>.delayed(
+                          const Duration(milliseconds: 1400),
+                        );
+                        if (mounted) {
+                          setState(() => _copiedAllRpc = false);
+                        }
+                      },
+                      icon: Icon(
+                        _copiedAllRpc
+                            ? Icons.check_rounded
+                            : Icons.copy_all_rounded,
+                        size: 15,
+                      ),
+                      label: Text(
+                        _copiedAllRpc
+                            ? (isZh ? '已复制' : 'Copied')
+                            : (isZh ? '复制全部' : 'Copy all'),
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
+                    ),
+                ],
               ),
               if (_showRawRpc) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: 6),
                 Text(
                   l10n.dryRunSubtitle,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -1064,42 +1112,87 @@ class _DryRunPreviewDialogState extends State<DryRunPreviewDialog> {
                       ),
                 ),
                 const SizedBox(height: 8),
-                for (var i = 0; i < localizedPlan.steps.length; i++)
-                  Container(
-                    width: double.infinity,
-                    margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color:
-                          Theme.of(context).colorScheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${i + 1}. ${localizedPlan.steps[i].plainTitle}',
-                          style: Theme.of(context)
-                              .textTheme
-                              .labelMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 4),
-                        SelectableText(
-                          '${localizedPlan.steps[i].rpcMethod}(${jsonEncode(localizedPlan.steps[i].rpcParamsPreview)})',
-                          style: const TextStyle(
-                            fontFamily: 'monospace',
-                            fontFamilyFallback: [
-                              'Roboto',
-                              'DejaVu Sans Mono',
-                              'sans-serif',
-                            ],
-                            fontSize: 11.5,
+                for (var i = 0; i < localizedPlan.steps.length; i++) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(
+                      '${i + 1}. ${localizedPlan.steps[i].plainTitle}',
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
                           ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: JqJsonPreview(
+                      key: Key('dry_run_step_jq_$i'),
+                      data: localizedPlan.steps[i].rpcParamsPreview,
+                      maxHeight: 240,
+                      copyButtonKey: Key('dry_run_step_copy_$i'),
+                      copyPayloadOverride: JqJsonFormatter.format({
+                        'method': localizedPlan.steps[i].rpcMethod,
+                        'params': localizedPlan.steps[i].rpcParamsPreview,
+                      }),
+                      headerLeading: Text(
+                        localizedPlan.steps[i].rpcMethod,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'monospace',
+                          fontFamilyFallback: kPoolDeckMonoFontFallback,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: localizedPlan.steps[i].isDestructive
+                              ? colors.critical
+                              : Theme.of(context).colorScheme.primary,
                         ),
+                      ),
+                      headerBadges: [
+                        if (localizedPlan.steps[i].isJob)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .primaryContainer
+                                  .withValues(alpha: 0.7),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              'JOB',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
+                                color: Theme.of(context).colorScheme.primary,
+                              ),
+                            ),
+                          ),
+                        if (localizedPlan.steps[i].isDestructive)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.criticalContainer,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              isZh ? '高危' : 'DESTRUCTIVE',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
+                                color: colors.critical,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),
+                ],
               ],
               if (!widget.readOnlyPreview && needsCheckboxConfirm) ...[
                 const SizedBox(height: 10),

@@ -24,6 +24,7 @@ class PoolDeckZhLocalizer {
               rpcMethod: s.rpcMethod,
               rpcParamsPreview: s.rpcParamsPreview,
               isDestructive: s.isDestructive,
+              isJob: s.isJob,
             ),
           )
           .toList(growable: false),

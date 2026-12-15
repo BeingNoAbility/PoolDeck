@@ -7,6 +7,7 @@ import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/domain/use_cases/compose_adapter_and_linter.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/jq_json_preview.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
@@ -553,19 +554,10 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
                     initiallyExpanded: entry.key == 'network' ||
                         entry.key == 'storage' ||
                         entry.key == 'TZ',
-                    child: SelectableText(
-                      const JsonEncoder.withIndent('  ')
-                          .convert(_redactSensitive(entry.value, entry.key)),
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontFamilyFallback: [
-                          'Roboto',
-                          'DejaVu Sans Mono',
-                          'sans-serif',
-                        ],
-                        fontSize: 12,
-                        height: 1.35,
-                      ),
+                    child: JqJsonPreview(
+                      data: _redactSensitive(entry.value, entry.key),
+                      maxHeight: 280,
+                      fontSize: 12,
                     ),
                   ),
                 ),
