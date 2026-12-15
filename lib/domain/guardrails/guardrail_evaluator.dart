@@ -1,5 +1,6 @@
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/models/domain_messages.dart';
+import 'package:pooldeck/domain/models/localized_message.dart';
 
 /// Safety level assigned to any TrueNAS Pool, Dataset, or Share.
 enum GuardrailStatus {
@@ -28,15 +29,12 @@ class GuardrailAssessment {
 
   bool get isReadOnly => status == GuardrailStatus.readOnlyProtected;
 
-  /// Returns localized reasons from typed [reasonCodes] (exhaustive compile-time
-  /// translations), falling back to raw [reasons] only for synthetic fixtures.
-  List<String> localizedReasons({required bool isZh}) {
+  /// Pure-Dart localizable reason tokens resolved via `AppLocalizations` in UI.
+  List<LocalizedMessage> get reasonMessages {
     if (reasonCodes.isNotEmpty) {
-      return reasonCodes
-          .map((code) => code.toLocalized(isZh: isZh))
-          .toList(growable: false);
+      return reasonCodes.map((code) => code.toMessage()).toList(growable: false);
     }
-    return reasons;
+    return reasons.map(LocalizedMessage.literal).toList(growable: false);
   }
 }
 

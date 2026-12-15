@@ -217,9 +217,17 @@ class HttpScrutinyRestClient implements ScrutinyRestClient {
       return null;
     } on HandshakeException {
       if (rejectedCert != null) {
-        throw HttpException(
-          'Scrutiny HTTPS certificate was not trusted (${rejectedCert!.sha256Fingerprint})',
-          uri: uri,
+        if (pinnedCertFingerprint != null &&
+            pinnedCertFingerprint!.isNotEmpty) {
+          throw CertificateMismatchException(
+            certificate: rejectedCert!,
+            expectedFingerprint: pinnedCertFingerprint!,
+            wsUri: uri,
+          );
+        }
+        throw UntrustedCertificateException(
+          rejectedCert!,
+          wsUri: uri,
         );
       }
       rethrow;

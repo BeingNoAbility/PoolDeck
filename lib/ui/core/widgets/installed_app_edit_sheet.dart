@@ -10,8 +10,9 @@ import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/jq_json_preview.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
-import 'package:pooldeck/ui/core/zh_plan_localizer.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
@@ -123,24 +124,19 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
     final vm = context.read<DashboardViewModel>();
     final showTech =
         context.read<AppPreferencesViewModel>().isProMode;
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
 
     _runLinter();
     final analysis = _analysis;
     if (analysis == null || !analysis.isValidYaml) {
       setState(() {
         _saveError = analysis?.parseError ??
-            (isZh
-                ? 'YAML 格式无效，请检查缩进以及 services / include 节点。'
-                : 'Invalid Compose YAML.');
+            (AppLocalizations.of(context).appEdInvalidComposeYaml);
       });
       return;
     }
     if (analysis.hasHighRisk && !_ackHighRisk) {
       setState(() {
-        _saveError = isZh
-            ? '检测到高危配置项，请先勾选下方安全确认框。'
-            : 'High-risk findings detected — acknowledge the safety box below first.';
+        _saveError = AppLocalizations.of(context).appEdHighRiskFindingsDetectedAcknowledge;
       });
       return;
     }
@@ -173,10 +169,8 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
             steps: basePlan.steps,
             warnings: [
               ...basePlan.warnings,
-              if (isZh)
-                '提示：检测到挂载受只读保护数据集（${protectedBinds.join('、')}），本次更新不会自动修改其原生 ACL。'
-              else
-                'Note: Mounting Read-Only Protected dataset(s) (${protectedBinds.join(', ')}) — native ACLs will NOT be modified.',
+              AppLocalizations.of(context)
+                  .appEditProtectedBindWarn(protectedBinds.join(', ')),
             ],
           );
 
@@ -197,7 +191,7 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
       context: context,
       barrierDismissible: false,
       builder: (_) => JobProgressDialog(
-        title: PoolDeckZhLocalizer.localizePlan(plan, isZh: isZh).title,
+        title: AppLocalizations.of(context).resolvePlan(plan).title,
         progressStream: vm.updateAppConfig(
           appName: widget.app.name,
           payload: {'custom_compose_config_string': _yamlCtrl.text},
@@ -232,7 +226,6 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final vm = context.watch<DashboardViewModel>();
@@ -249,24 +242,16 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
 
     return PoolDeckSheetScaffold(
       title: isCustom
-          ? (isZh
-              ? '编辑 Compose 配置：${widget.app.name}'
-              : 'Edit Compose: ${widget.app.name}')
-          : (isZh
-              ? '应用运行配置：${widget.app.name}'
-              : 'App Configuration: ${widget.app.name}'),
+          ? (AppLocalizations.of(context).appEdEditCompose((widget.app.name).toString()))
+          : (AppLocalizations.of(context).appEdAppConfiguration((widget.app.name).toString())),
       subtitle: isCustom
-          ? (isZh
-              ? '读取自当前应用配置 · 保存前将展示变更确认清单'
-              : 'Loaded via official app.config · Linted & previewed before app.update')
-          : (isZh
-              ? '官方目录应用实时配置透视（敏感密码已自动脱敏）'
-              : 'Live official catalog configuration snapshot (secrets masked)'),
+          ? (AppLocalizations.of(context).appEdLoadedViaOfficialAppConfig)
+          : (AppLocalizations.of(context).appEdLiveOfficialCatalogConfigurationSnapshot),
       icon: isCustom ? Icons.code_rounded : Icons.tune_rounded,
       actions: [
         TextButton(
           onPressed: _saving ? null : () => Navigator.of(context).pop(false),
-          child: Text(isZh ? '关闭' : 'Close'),
+          child: Text(AppLocalizations.of(context).uiClose),
         ),
         if (!isCustom)
           FilledButton.tonalIcon(
@@ -281,7 +266,7 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
             },
             icon: const Icon(Icons.open_in_new_rounded, size: 16),
             label: Text(
-              isZh ? '在 TrueNAS 编辑完整表单' : 'Edit Full Form in TrueNAS',
+              AppLocalizations.of(context).appEdEditFullFormInTruenas,
             ),
           )
         else
@@ -291,8 +276,8 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
             icon: const Icon(Icons.save_outlined, size: 17),
             label: Text(
               readOnly
-                  ? (isZh ? '只读模式（仅查看）' : 'Read-Only (View)')
-                  : (isZh ? '预览并应用更新' : 'Preview & Update'),
+                  ? (AppLocalizations.of(context).appEdReadOnlyView)
+                  : (AppLocalizations.of(context).appEdPreviewUpdate),
             ),
           ),
       ],
@@ -313,7 +298,7 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   ),
                   const SizedBox(width: 10),
-                  Text(isZh ? '正在读取当前配置…' : 'Loading live configuration…'),
+                  Text(AppLocalizations.of(context).appEdLoadingLiveConfiguration),
                 ],
               ),
             )
@@ -338,9 +323,7 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
-                  isZh
-                      ? '当前处于只读巡检模式：你可以自由查阅或复制当前 Compose YAML，解锁完整管理后即可在线保存更新。'
-                      : 'Read-Only Inspection Mode: you can inspect or copy the live Compose YAML; unlock Full Management to apply changes.',
+                  AppLocalizations.of(context).appEdReadOnlyInspectionModeYou,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.guardrail,
                     fontWeight: FontWeight.w600,
@@ -365,7 +348,7 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
                       key: const Key('app_edit_lint_btn'),
                       onPressed: _runLinter,
                       icon: const Icon(Icons.fact_check_outlined, size: 15),
-                      label: Text(isZh ? '重新体检' : 'Re-Lint'),
+                      label: Text(AppLocalizations.of(context).appEdReLint),
                     ),
                     TextButton.icon(
                       onPressed: () {
@@ -373,13 +356,13 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             content: Text(
-                              isZh ? '已复制 Compose YAML' : 'Copied Compose YAML',
+                              AppLocalizations.of(context).appEdCopiedComposeYaml,
                             ),
                           ),
                         );
                       },
                       icon: const Icon(Icons.copy_rounded, size: 15),
-                      label: Text(isZh ? '复制' : 'Copy'),
+                      label: Text(AppLocalizations.of(context).appWizCopy),
                     ),
                   ],
                 ),
@@ -408,7 +391,7 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
               const SizedBox(height: 8),
               Text(
                 _analysis!.parseError ??
-                    (isZh ? 'YAML 语法有误' : 'Invalid Compose YAML'),
+                    (AppLocalizations.of(context).appEdInvalidComposeYamle119),
                 style: TextStyle(color: colors.critical, fontSize: 12.5),
               ),
             ],
@@ -422,9 +405,7 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
-                  isZh
-                      ? '已识别 Docker Compose include 语法（引用 ${_analysis!.includedPaths.length} 个外部文件）：PoolDeck 将原样保留 include 配置；外部文件内定义的服务需在对应宿主机文件中检查。'
-                      : 'Detected Docker Compose include (${_analysis!.includedPaths.length} external file(s)): PoolDeck preserves include directives verbatim; services inside external files are not linted inline.',
+                  AppLocalizations.of(context).appEdDetectedDockerComposeIncludeExternal((_analysis!.includedPaths.length).toString()),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.primary,
                     fontWeight: FontWeight.w600,
@@ -457,12 +438,8 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
                     children: [
                       Text(
                         _analysis!.hasHighRisk
-                            ? (isZh
-                                ? '安全体检发现 ${_analysis!.risks.length} 项风险（含高危项）'
-                                : 'Security Linter: ${_analysis!.risks.length} finding(s) incl. High Risk')
-                            : (isZh
-                                ? '安全体检提示 (${_analysis!.risks.length} 项建议关注)'
-                                : 'Security Linter Advisories (${_analysis!.risks.length})'),
+                            ? (AppLocalizations.of(context).appEdSecurityLinterFindingSIncl((_analysis!.risks.length).toString()))
+                            : (AppLocalizations.of(context).appEdSecurityLinterAdvisories((_analysis!.risks.length).toString())),
                         style: theme.textTheme.labelMedium?.copyWith(
                           fontWeight: FontWeight.w700,
                           color: _analysis!.hasHighRisk
@@ -475,7 +452,7 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
                         Padding(
                           padding: const EdgeInsets.only(bottom: 4),
                           child: Text(
-                            '• ${r.localizedTitle(isZh: isZh)}',
+                            '• ${AppLocalizations.of(context).resolveMessage(r.titleMessage)}',
                             style: theme.textTheme.bodySmall,
                           ),
                         ),
@@ -490,9 +467,7 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
                           onChanged: (v) =>
                               setState(() => _ackHighRisk = v ?? false),
                           title: Text(
-                            isZh
-                                ? '我已知晓上述高危容器权限风险并确认应用更新'
-                                : 'I understand the high-risk findings above and confirm updating',
+                            AppLocalizations.of(context).appEdIUnderstandTheHighRisk,
                             style: theme.textTheme.bodySmall?.copyWith(
                               fontWeight: FontWeight.w600,
                             ),
@@ -520,16 +495,14 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Text(
-                isZh
-                    ? '官方目录应用采用 TrueNAS 复杂动态表单结构。下方已实时拉取当前运行配置（密码/密钥自动掩码）；如需调整端口或附加存储，可点击下方按钮直达 TrueNAS 官方编辑页，或在应用卡片点「转 Compose」后在此直接编辑 YAML。'
-                    : 'Official catalog apps use TrueNAS dynamic form schemas. Live settings are shown below with secrets masked. Use the button below to edit the full native form, or convert to Custom Compose for inline YAML editing.',
+                AppLocalizations.of(context).appEdOfficialCatalogAppsUseTruenas,
                 style: theme.textTheme.bodySmall,
               ),
             ),
             const SizedBox(height: 12),
             if (_rawConfig.isEmpty)
               Text(
-                isZh ? '未返回可展示的配置项。' : 'No configuration entries returned.',
+                AppLocalizations.of(context).appEdNoConfigurationEntriesReturned,
                 style: theme.textTheme.bodySmall,
               )
             else ...[
@@ -541,13 +514,9 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
                     embedded: true,
                     title: entry.key,
                     summaryText: entry.value is Map
-                        ? (isZh
-                            ? '${(entry.value as Map).length} 项子参数'
-                            : '${(entry.value as Map).length} nested keys')
+                        ? (AppLocalizations.of(context).appEdNestedKeys(((entry.value as Map).length).toString()))
                         : (entry.value is List
-                            ? (isZh
-                                ? '${(entry.value as List).length} 条记录'
-                                : '${(entry.value as List).length} items')
+                            ? (AppLocalizations.of(context).appEdItems(((entry.value as List).length).toString()))
                             : _redactSensitive(entry.value, entry.key)
                                 .toString()),
                     leadingIcon: Icons.tune_rounded,
@@ -572,13 +541,13 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(
-                          isZh ? '已复制脱敏配置 JSON' : 'Copied masked config JSON',
+                          AppLocalizations.of(context).appEdCopiedMaskedConfigJson,
                         ),
                       ),
                     );
                   },
                   icon: const Icon(Icons.copy_rounded, size: 15),
-                  label: Text(isZh ? '复制完整脱敏 JSON' : 'Copy Masked JSON'),
+                  label: Text(AppLocalizations.of(context).appEdCopyMaskedJson),
                 ),
               ),
             ],

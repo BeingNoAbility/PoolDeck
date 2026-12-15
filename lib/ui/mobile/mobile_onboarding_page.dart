@@ -121,15 +121,12 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
     final hasPwd = vm.hasSavedPassword(profile.id);
     if (!hasKey && !hasPwd) {
       if (!mounted) return;
-      final isZh = Localizations.localeOf(context).languageCode == 'zh';
       await ConnectionFormSheet.show(
         context,
         initialProfile: profile,
         initialReadOnlyMode: profile.defaultReadOnly,
         autoFocusPassword: true,
-        reconnectNotice: isZh
-            ? '该服务器未保存登录凭据（仅本次会话），已自动回填地址与账号，请输入密码后连接；也可勾选「钥匙串记住密码」免重复输入。'
-            : 'No credential was saved for this profile. Address & username are prefilled — enter your password below (or enable Keychain Save).',
+        reconnectNotice: AppLocalizations.of(context).mobNoCredentialWasSavedFor,
       );
       return;
     }
@@ -163,7 +160,6 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
     final l10n = AppLocalizations.of(context);
     final vm = context.watch<ConnectionViewModel>();
     final prefs = context.watch<AppPreferencesViewModel>();
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final hasSaved = vm.savedProfiles.isNotEmpty;
@@ -204,7 +200,7 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
                           color: colors.sandbox,
                         ),
                         label: Text(
-                          isZh ? '模拟' : 'Demo',
+                          AppLocalizations.of(context).mobDemo,
                           style: const TextStyle(fontSize: 12),
                         ),
                         onPressed:
@@ -219,11 +215,20 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
                     style: const ButtonStyle(
                       visualDensity: VisualDensity.compact,
                     ),
-                    segments: const [
-                      ButtonSegment(value: 'zh', label: Text('中文')),
-                      ButtonSegment(value: 'en', label: Text('EN')),
+                    segments: [
+                      ButtonSegment(
+                        value: 'zh',
+                        label: Text(
+                          AppLocalizations.of(context).langOptionChinese,
+                        ),
+                      ),
+                      const ButtonSegment(value: 'en', label: Text('EN')),
                     ],
-                    selected: {isZh ? 'zh' : 'en'},
+                    selected: {
+                      Localizations.localeOf(context).languageCode == 'zh'
+                          ? 'zh'
+                          : 'en',
+                    },
                     onSelectionChanged: (s) => prefs.setLocale(Locale(s.first)),
                   ),
                 ],
@@ -292,7 +297,7 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
                                 final badge = credentialBadgeLabel(
                                   vm,
                                   profile,
-                                  isZh: isZh,
+                                  l10n: AppLocalizations.of(context),
                                 );
                                 return '$addr • $badge';
                               }(),
@@ -313,46 +318,70 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
                                   onPressed: vm.isConnecting
                                       ? null
                                       : () => _connectSaved(vm, profile),
-                                  child: Text(isZh ? '连接' : 'Connect'),
+                                  child: Text(AppLocalizations.of(context).connConnect),
                                 ),
-                                IconButton(
-                                  key: Key('mobile_edit_saved_${profile.id}'),
-                                  visualDensity: VisualDensity.compact,
-                                  constraints: const BoxConstraints(
-                                    minWidth: 34,
-                                    minHeight: 34,
-                                  ),
-                                  padding: EdgeInsets.zero,
-                                  tooltip: isZh ? '编辑连接信息' : 'Edit server',
-                                  icon: const Icon(
-                                    Icons.edit_outlined,
-                                    size: 18,
-                                  ),
-                                  onPressed: vm.isConnecting
-                                      ? null
-                                      : () => EditServerProfileSheet.show(
-                                            context,
-                                            profile: profile,
+                                PopupMenuButton<String>(
+                                  key: Key('mobile_saved_more_${profile.id}'),
+                                  enabled: !vm.isConnecting,
+                                  tooltip: AppLocalizations.of(context).mobManageServer,
+                                  icon: const Icon(Icons.more_vert_rounded),
+                                  onSelected: (action) async {
+                                    if (action == 'edit') {
+                                      await EditServerProfileSheet.show(
+                                        context,
+                                        profile: profile,
+                                      );
+                                    } else if (action == 'delete') {
+                                      final ok =
+                                          await confirmDeleteServerProfileDialog(
+                                        context,
+                                        profile,
+                                      );
+                                      if (ok && mounted) {
+                                        await vm.deleteSavedProfile(profile.id);
+                                      }
+                                    }
+                                  },
+                                  itemBuilder: (_) => [
+                                    PopupMenuItem<String>(
+                                      key: Key('mobile_edit_saved_${profile.id}'),
+                                      value: 'edit',
+                                      child: Row(
+                                        children: [
+                                          const Icon(
+                                            Icons.edit_outlined,
+                                            size: 18,
                                           ),
-                                ),
-                                IconButton(
-                                  key: Key('mobile_delete_saved_${profile.id}'),
-                                  visualDensity: VisualDensity.compact,
-                                  constraints: const BoxConstraints(
-                                    minWidth: 34,
-                                    minHeight: 34,
-                                  ),
-                                  padding: EdgeInsets.zero,
-                                  tooltip:
-                                      isZh ? '删除服务器档案' : 'Delete server',
-                                  icon: Icon(
-                                    Icons.delete_outline_rounded,
-                                    size: 18,
-                                    color: colors.critical,
-                                  ),
-                                  onPressed: vm.isConnecting
-                                      ? null
-                                      : () => vm.deleteSavedProfile(profile.id),
+                                          const SizedBox(width: 10),
+                                          Text(
+                                            AppLocalizations.of(context).uiEditServer,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    PopupMenuItem<String>(
+                                      key: Key(
+                                        'mobile_delete_saved_${profile.id}',
+                                      ),
+                                      value: 'delete',
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            Icons.delete_outline_rounded,
+                                            size: 18,
+                                            color: colors.critical,
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Text(
+                                            AppLocalizations.of(context).mobDeleteServer,
+                                            style: TextStyle(
+                                              color: colors.critical,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
@@ -363,9 +392,7 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
                           dense: true,
                           contentPadding: EdgeInsets.zero,
                           title: Text(
-                            isZh
-                                ? '启动时自动重连上次服务器'
-                                : 'Auto-reconnect last server on launch',
+                            AppLocalizations.of(context).deskAutoReconnectLastServerOn,
                             style: theme.textTheme.bodySmall?.copyWith(
                               fontWeight: FontWeight.w600,
                             ),
@@ -464,7 +491,7 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
                       : () => ConnectionFormSheet.show(context),
                   icon: const Icon(Icons.add_rounded, size: 20),
                   label: Text(
-                    isZh ? '新建 TrueNAS 连接' : 'Add TrueNAS Server',
+                    AppLocalizations.of(context).connAddTruenasServer,
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
@@ -479,9 +506,7 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
                       color: colors.sandbox,
                     ),
                     label: Text(
-                      isZh
-                          ? '还没 TrueNAS？先体验内置模拟机'
-                          : 'No NAS yet? Try Built-in Demo Sandbox',
+                      AppLocalizations.of(context).mobNoNasYetTryBuilt,
                     ),
                   ),
                 ],
@@ -497,7 +522,7 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
                     ),
                     icon: const Icon(Icons.menu_book_outlined, size: 15),
                     label: Text(
-                      isZh ? '3 步安装 TrueNAS 指南' : '3-Step TrueNAS Install Guide',
+                      AppLocalizations.of(context).mob3StepTruenasInstallGuide,
                     ),
                   ),
                 ),

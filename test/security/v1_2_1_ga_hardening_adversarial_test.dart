@@ -215,10 +215,10 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('app_biometric_lock_overlay')), findsOneWidget);
 
-        // Underlying app tree MUST be isolated behind Offstage + ExcludeFocus +
-        // ExcludeSemantics + AbsorbPointer.
-        final offstage = tester.widget<Offstage>(find.byType(Offstage).first);
-        expect(offstage.offstage, isTrue);
+        // On cold boot while locked, underlying onboarding/router tree MUST NOT
+        // even be mounted (stronger than Offstage — zero initState/keychain access).
+        expect(find.byKey(const Key('desktop_demo_connect_btn')), findsNothing);
+        expect(find.byKey(const Key('mobile_demo_connect_btn')), findsNothing);
 
         // Attempt Ctrl+K global shortcut bypass while locked.
         await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -1037,14 +1037,15 @@ services:
       );
     });
 
-    test('SmartTestScheduleUseCase uses lsblk -dnPo & passes sh -n syntax check', () {
+    test('SmartTestScheduleUseCase uses lsblk -dnPpo & passes sh -n syntax check', () {
       const uc = SmartTestScheduleUseCase();
       final cmd = uc.buildSmartctlCommand(
         mode: SmartTestMode.conveyance,
         scope: SmartTestTargetScope.selectedSerials,
         serials: const ['WD-TEST123'],
       );
-      expect(cmd, contains('lsblk -dnPo'));
+      expect(cmd, contains('lsblk -dnPpo'));
+      expect(cmd, isNot(contains('|| true')));
       if (!Platform.isWindows) {
         final syntax = Process.runSync('sh', ['-n', '-c', cmd]);
         expect(syntax.exitCode, 0, reason: 'sh -n stderr: ${syntax.stderr}');
@@ -1673,7 +1674,11 @@ services:
       );
       await tester.pumpAndSettle();
 
-      // Tap Edit button on saved server card
+      // Open ⋯ overflow menu on saved server card, then tap Edit
+      final moreBtn = find.byKey(const Key('mobile_saved_more_nas-edit-ui'));
+      expect(moreBtn, findsOneWidget);
+      await tester.tap(moreBtn);
+      await tester.pumpAndSettle();
       final editBtn = find.byKey(const Key('mobile_edit_saved_nas-edit-ui'));
       expect(editBtn, findsOneWidget);
       await tester.tap(editBtn);

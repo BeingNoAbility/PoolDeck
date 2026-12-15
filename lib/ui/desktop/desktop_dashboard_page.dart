@@ -1,24 +1,23 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:pooldeck/data/models/truenas_dtos.dart';
-import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
-import 'package:pooldeck/domain/use_cases/disk_native_health_evaluator.dart';
 import 'package:pooldeck/domain/use_cases/recommended_care_pack_use_case.dart';
+import 'package:pooldeck/domain/use_cases/system_health_aggregator.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
+import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/first_launch_welcome_view.dart';
 import 'package:pooldeck/ui/core/widgets/global_jobs_and_alerts_sheets.dart';
 import 'package:pooldeck/ui/core/widgets/pool_and_space_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pool_capacity_bays_card.dart';
-import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/system_pulse_card.dart';
+import 'package:pooldeck/ui/desktop/desktop_drive_health_matrix_card.dart';
+import 'package:pooldeck/ui/desktop/desktop_workloads_and_protection_card.dart';
 import 'package:pooldeck/ui/ops/recommended_care_pack_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
-import 'package:pooldeck/ui/shared_view_models/data_protection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/pulse_metrics_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/scrutiny_view_model.dart';
@@ -56,7 +55,7 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
       context: context,
       barrierDismissible: false,
       builder: (_) => JobProgressDialog(
-        title: plan.title,
+        title: AppLocalizations.of(context).resolvePlan(plan).title,
         progressStream: vm.startOfficialUpdate(reboot: false),
       ),
     );
@@ -98,27 +97,36 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
     }
     if (snapshot == null) {
       return Center(
-        child: FilledButton(
-          onPressed: vm.refresh,
-          child: Text(l10n.dashboardRefresh),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (vm.error != null && vm.error!.isNotEmpty) ...[
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 460),
+                  child: Text(
+                    vm.error!,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colors.critical,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+              FilledButton.icon(
+                onPressed: () => vm.refresh(forceRefresh: true),
+                icon: const Icon(Icons.refresh_rounded, size: 17),
+                label: Text(l10n.dashboardRefresh),
+              ),
+            ],
+          ),
         ),
       );
     }
 
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final opsVm = Provider.of<SystemOpsViewModel?>(context);
-    final netAutoVm = Provider.of<NetworkAndAutomationViewModel?>(context);
-    final scrutinyVm = Provider.of<ScrutinyViewModel?>(context);
-    final dpVm = Provider.of<DataProtectionViewModel?>(context);
-    final careAssessment = (opsVm != null && netAutoVm != null)
-        ? const RecommendedCarePackUseCase().assess(
-            snapshot: snapshot,
-            generalConfig: opsVm.generalConfig,
-            ntpServers: opsVm.ntpServers,
-            cronJobs: netAutoVm.cronJobs,
-            isZh: isZh,
-          )
-        : null;
     final showChecklist = !prefs.onboardingChecklistDismissed &&
         (snapshot.pools.isEmpty ||
             snapshot.datasets.isEmpty ||
@@ -195,14 +203,30 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // 1. Crisp 44px Semantic Health Status Bar (Alerts open Global Alerts Drawer)
-          HealthStatusBanner(
-            level: snapshot.overallHealth,
-            alertCount: snapshot.activeAlerts.length,
-            hasNoPools: snapshot.pools.isEmpty,
-            onTapAlerts: snapshot.activeAlerts.isNotEmpty
-                ? () => GlobalAlertsDrawerSheet.show(context)
-                : null,
+          // 1. Scoped 44px Semantic Health Status Bar (isolated Scrutiny watch)
+          Consumer<ScrutinyViewModel?>(
+            builder: (ctx, scrutinyVm, _) {
+              final healthReport = const SystemHealthAggregator().evaluate(
+                snapshot: snapshot,
+                matchScrutinySummary: scrutinyVm != null
+                    ? (dev, disk) => scrutinyVm.matchSummaryForDisk(
+                          deviceName: dev,
+                          disk: disk,
+                        )
+                    : null,
+                lookupScrutinyDetails: scrutinyVm?.cachedDetailsFor,
+              );
+              return HealthStatusBanner(
+                level: healthReport.overallHealth,
+                alertCount: snapshot.activeAlerts.length,
+                driveCriticalCount: healthReport.criticalDiskCount,
+                driveAttentionCount: healthReport.attentionDiskCount,
+                hasNoPools: snapshot.pools.isEmpty,
+                onTapAlerts: snapshot.activeAlerts.isNotEmpty
+                    ? () => GlobalAlertsDrawerSheet.show(ctx)
+                    : null,
+              );
+            },
           ),
           const JustInTimeBiometricPromptBanner(),
 
@@ -227,13 +251,12 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
                       } catch (_) {
                         conn = null;
                       }
+                      final unlockReason = AppLocalizations.of(context)
+                          .deskAuthenticateToUnlockFullManagement;
                       final vault = vm.repository.vaultService;
                       if (await vault.isBiometricLockEnabled()) {
-                        final ok = await vault.authenticateBiometric(
-                          isZh
-                              ? '请验证身份以解锁完整管理模式'
-                              : 'Authenticate to unlock Full Management',
-                        );
+                        final ok =
+                            await vault.authenticateBiometric(unlockReason);
                         if (!ok) return;
                       }
                       if (conn != null) {
@@ -259,43 +282,62 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
               builder: (ctx, c) {
                 final fourCol = c.maxWidth >= 860;
                 final cards = <Widget>[
-                  kpiCard(
-                    key: const Key('overview_care_pack_kpi'),
-                    icon: Icons.health_and_safety_outlined,
-                    accent: (careAssessment?.isFullyCovered ?? false)
-                        ? colors.healthy
-                        : theme.colorScheme.primary,
-                    label: isZh ? '系统自动养护' : 'Auto-Care',
-                    value: (careAssessment?.isFullyCovered ?? false)
-                        ? (isZh ? '全部就绪' : 'All Ready')
-                        : (isZh
-                            ? '${careAssessment?.pendingCount ?? 1} 项待开启'
-                            : '${careAssessment?.pendingCount ?? 1} pending'),
-                    subtitle: isZh ? '校验 / TRIM / 定时体检' : 'Scrub, TRIM & SMART',
-                    onTap: () => RecommendedCarePackSheet.show(context),
+                  Consumer2<SystemOpsViewModel?,
+                      NetworkAndAutomationViewModel?>(
+                    builder: (kCtx, opsVm, netAutoVm, _) {
+                      final careHydrated =
+                          (opsVm?.hasLoadedGeneral ?? false) &&
+                              (netAutoVm?.hasLoadedAutomation ?? false);
+                      final careAssessment =
+                          (careHydrated && opsVm != null && netAutoVm != null)
+                              ? const RecommendedCarePackUseCase().assess(
+                                  snapshot: snapshot,
+                                  generalConfig: opsVm.generalConfig,
+                                  ntpServers: opsVm.ntpServers,
+                                  cronJobs: netAutoVm.cronJobs,
+                                  isZh: isZh,
+                                )
+                              : null;
+                      return kpiCard(
+                        key: const Key('overview_care_pack_kpi'),
+                        icon: Icons.health_and_safety_outlined,
+                        accent: !careHydrated
+                            ? theme.colorScheme.onSurfaceVariant
+                            : (careAssessment?.isFullyCovered ?? false)
+                                ? colors.healthy
+                                : theme.colorScheme.primary,
+                        label: l10n.deskAutoCare,
+                        value: !careHydrated
+                            ? l10n.deskChecking
+                            : (careAssessment?.isFullyCovered ?? false)
+                                ? l10n.deskAllReady
+                                : l10n.deskPending(
+                                    (careAssessment?.pendingCount ?? 1)
+                                        .toString(),
+                                  ),
+                        subtitle: l10n.deskScrubTrimSmart,
+                        onTap: () => RecommendedCarePackSheet.show(kCtx),
+                      );
+                    },
                   ),
                   kpiCard(
                     key: const Key('overview_security_audit_btn'),
                     icon: Icons.verified_user_outlined,
                     accent: theme.colorScheme.primary,
-                    label: isZh ? '安全体检与配置' : 'Security & Backup',
-                    value: isZh ? '21 项安全基线' : '21-Check Audit',
-                    subtitle: isZh ? '一键体检与配置备份' : 'Audit & config vault',
+                    label: AppLocalizations.of(context).deskSecurityBackup,
+                    value: AppLocalizations.of(context).desk21CheckAudit,
+                    subtitle: AppLocalizations.of(context).deskAuditConfigVault,
                     onTap: () => context.go('/system?tab=audit'),
                   ),
                   kpiCard(
                     key: const Key('overview_shares_apps_kpi'),
                     icon: Icons.folder_shared_outlined,
                     accent: theme.colorScheme.secondary,
-                    label: isZh ? '共享与服务' : 'Shares & Apps',
-                    value: isZh
-                        ? '${snapshot.allSmbShares.length} 共享 · ${snapshot.installedApps.length} 应用'
-                        : '${snapshot.allSmbShares.length} Shares · ${snapshot.installedApps.length} Apps',
+                    label: AppLocalizations.of(context).deskSharesApps,
+                    value: AppLocalizations.of(context).deskSharesAppsc5fa((snapshot.allSmbShares.length).toString(), (snapshot.installedApps.length).toString()),
                     subtitle: snapshot.vms.isNotEmpty
-                        ? (isZh
-                            ? '${snapshot.vms.where((v) => v.isRunning).length}/${snapshot.vms.length} 虚拟机运行中'
-                            : '${snapshot.vms.where((v) => v.isRunning).length}/${snapshot.vms.length} VMs active')
-                        : (isZh ? '点击管理共享空间' : 'Manage shared spaces'),
+                        ? (AppLocalizations.of(context).deskVmsActive((snapshot.vms.where((v) => v.isRunning).length).toString(), (snapshot.vms.length).toString()))
+                        : (AppLocalizations.of(context).deskManageSharedSpaces),
                     onTap: () => context.go('/spaces'),
                   ),
                   kpiCard(
@@ -308,14 +350,14 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
                         ? Icons.system_update_alt_rounded
                         : Icons.verified_outlined,
                     accent: hasUpdate ? colors.attention : colors.healthy,
-                    label: isZh ? 'TrueNAS 系统' : 'TrueNAS OS',
+                    label: AppLocalizations.of(context).deskTruenasOs,
                     value: hasUpdate
-                        ? (isZh ? '可升级 $updateVer' : 'Update $updateVer')
+                        ? (AppLocalizations.of(context).deskUpdate((updateVer).toString()))
                         : (vm.isCheckingUpdate
-                            ? (isZh ? '检查更新中…' : 'Checking…')
-                            : (isZh ? '版本最新' : 'Up to Date')),
+                            ? (AppLocalizations.of(context).deskChecking820d)
+                            : (AppLocalizations.of(context).deskUpToDate)),
                     subtitle: hasUpdate
-                        ? (isZh ? '升级自动建启动环境可回滚' : 'Safe Boot Env rollback')
+                        ? (AppLocalizations.of(context).deskSafeBootEnvRollback)
                         : snapshot.systemInfo.version,
                     onTap: hasUpdate && !vm.isReadOnlySession
                         ? () => _previewAndRunUpdate(
@@ -358,12 +400,9 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
                 );
               },
             ),
+            const SizedBox(height: 14),
           ],
-          if (snapshot.hasOpsProtectionStripData) ...[
-            const SizedBox(height: 10),
-            OpsProtectionSummaryStrip(snapshot: snapshot),
-          ],
-          const SizedBox(height: 16),
+          const SizedBox(height: 2),
 
           // 4. Main Bento Workspace: Left 7/11 Compact Storage Pool Summary Tiles | Right 4/11 System Pulse & Alerts
           Row(
@@ -399,7 +438,7 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
                                   onPressed: () => context.go('/storage'),
                                   icon: const Icon(Icons.dns_outlined, size: 16),
                                   label: Text(
-                                    isZh ? '管理盘位与 SMART' : 'Bays & SMART',
+                                    AppLocalizations.of(context).deskBaysSmart,
                                   ),
                                 ),
                               if (snapshot.pools.isNotEmpty &&
@@ -467,17 +506,41 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
                         ),
                       )
                     else
-                      for (final pool in snapshot.pools) ...[
-                        PoolSummaryTile(
-                          pool: pool,
-                          faultyCandidates: vm.faultyDisksForPool(pool.dto.id),
-                          isProMode: prefs.isProMode,
-                          onTap: () => context.go(
-                            '/storage?pool=${Uri.encodeQueryComponent(pool.dto.name)}',
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                      ],
+                      Consumer<ScrutinyViewModel?>(
+                        builder: (pCtx, scrutinyVm, _) {
+                          final poolHealth =
+                              const SystemHealthAggregator().evaluate(
+                            snapshot: snapshot,
+                            matchScrutinySummary: scrutinyVm != null
+                                ? (dev, disk) => scrutinyVm.matchSummaryForDisk(
+                                      deviceName: dev,
+                                      disk: disk,
+                                    )
+                                : null,
+                            lookupScrutinyDetails:
+                                scrutinyVm?.cachedDetailsFor,
+                          );
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              for (final pool in snapshot.pools) ...[
+                                PoolSummaryTile(
+                                  pool: pool,
+                                  verdict:
+                                      poolHealth.verdictForPool(pool.dto.name),
+                                  faultyCandidates:
+                                      vm.faultyDisksForPool(pool.dto.id),
+                                  isProMode: prefs.isProMode,
+                                  onTap: () => pCtx.go(
+                                    '/storage?pool=${Uri.encodeQueryComponent(pool.dto.name)}',
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                              ],
+                            ],
+                          );
+                        },
+                      ),
                     if (snapshot.unusedDisks.isNotEmpty) ...[
                       const SizedBox(height: 4),
                       PoolDeckHoverCard(
@@ -499,9 +562,7 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
-                                isZh
-                                    ? '检测到 ${snapshot.unusedDisks.length} 块空闲硬盘，前往「存储」建池、扩容或导入旧池'
-                                    : '${snapshot.unusedDisks.length} unused drive(s) ready — open Storage to create, expand, or import',
+                                AppLocalizations.of(context).deskUnusedDriveSReadyOpen((snapshot.unusedDisks.length).toString()),
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -519,21 +580,15 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
                     if (snapshot.physicalDisks.isNotEmpty ||
                         snapshot.pools.isNotEmpty) ...[
                       const SizedBox(height: 12),
-                      _DesktopDriveHealthMatrixCard(
-                        snapshot: snapshot,
-                        scrutinyVm: scrutinyVm,
-                        isZh: isZh,
-                      ),
+                      DesktopDriveHealthMatrixCard(snapshot: snapshot),
                     ],
                     if (snapshot.pools.isNotEmpty ||
                         snapshot.installedApps.isNotEmpty ||
                         snapshot.vms.isNotEmpty) ...[
                       const SizedBox(height: 12),
-                      _DesktopWorkloadsAndProtectionCard(
+                      DesktopWorkloadsAndProtectionCard(
                         snapshot: snapshot,
                         vm: vm,
-                        dpVm: dpVm,
-                        isZh: isZh,
                       ),
                     ],
                   ],
@@ -710,874 +765,3 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
   }
 }
 
-class _MatrixDriveEntry {
-  const _MatrixDriveEntry({
-    required this.deviceName,
-    required this.roleLabel,
-    required this.poolOrGroupTag,
-    required this.status,
-    required this.needsReplacement,
-    required this.showIoErrors,
-    this.disk,
-    this.readErrors = 0,
-    this.writeErrors = 0,
-    this.checksumErrors = 0,
-  });
-
-  final String deviceName;
-  final String roleLabel;
-  final String poolOrGroupTag;
-  final String status;
-  final bool needsReplacement;
-  final bool showIoErrors;
-  final DiskDto? disk;
-  final int readErrors;
-  final int writeErrors;
-  final int checksumErrors;
-}
-
-/// Compact Bento matrix surfacing every physical drive's fused Layer-1 native
-/// telemetry + Layer-2 Scrutiny SMART status on the Desktop Overview.
-class _DesktopDriveHealthMatrixCard extends StatelessWidget {
-  const _DesktopDriveHealthMatrixCard({
-    required this.snapshot,
-    required this.scrutinyVm,
-    required this.isZh,
-  });
-
-  final DashboardSnapshot snapshot;
-  final ScrutinyViewModel? scrutinyVm;
-  final bool isZh;
-
-  List<_MatrixDriveEntry> _collectDrives() {
-    final diskByName = <String, DiskDto>{
-      for (final d in snapshot.disks) d.name: d,
-    };
-    final diskBySerial = <String, DiskDto>{
-      for (final d in snapshot.disks)
-        if (d.serial.trim().isNotEmpty) d.serial.trim().toUpperCase(): d,
-    };
-    final seenDevices = <String>{};
-    final seenSerials = <String>{};
-    final entries = <_MatrixDriveEntry>[];
-
-    void addVdevs(
-      String poolName,
-      List<VdevTopologyDto> vdevs,
-      String roleLabel,
-    ) {
-      for (final vdev in vdevs) {
-        if (vdev.members.isNotEmpty) {
-          for (final member in vdev.members) {
-            final dev = member.displayDiskName;
-            final key = dev.toLowerCase();
-            if (!seenDevices.add(key)) continue;
-            final rawSerial = member.unavailDisk?.serial.trim().toUpperCase();
-            final disk = diskByName[dev] ??
-                (rawSerial != null && rawSerial.isNotEmpty
-                    ? diskBySerial[rawSerial]
-                    : null);
-            if (disk != null && disk.serial.trim().isNotEmpty) {
-              seenSerials.add(disk.serial.trim().toUpperCase());
-            }
-            entries.add(
-              _MatrixDriveEntry(
-                deviceName: dev,
-                roleLabel: '$poolName · $roleLabel',
-                poolOrGroupTag: poolName,
-                status: member.status,
-                needsReplacement: member.needsReplacement,
-                showIoErrors: true,
-                disk: disk,
-                readErrors: member.readErrors,
-                writeErrors: member.writeErrors,
-                checksumErrors: member.checksumErrors,
-              ),
-            );
-          }
-        } else {
-          for (final dev in vdev.diskNames) {
-            final key = dev.toLowerCase();
-            if (!seenDevices.add(key)) continue;
-            final disk = diskByName[dev];
-            if (disk != null && disk.serial.trim().isNotEmpty) {
-              seenSerials.add(disk.serial.trim().toUpperCase());
-            }
-            entries.add(
-              _MatrixDriveEntry(
-                deviceName: dev,
-                roleLabel: '$poolName · $roleLabel',
-                poolOrGroupTag: poolName,
-                status: vdev.status,
-                needsReplacement: vdev.status.toUpperCase() != 'ONLINE',
-                showIoErrors: true,
-                disk: disk,
-              ),
-            );
-          }
-        }
-      }
-    }
-
-    for (final pool in snapshot.pools) {
-      final dto = pool.dto;
-      addVdevs(dto.name, dto.dataVdevs, isZh ? '数据盘' : 'Data');
-      addVdevs(dto.name, dto.specialVdevs, isZh ? '元数据盘' : 'Special');
-      addVdevs(dto.name, dto.dedupVdevs, isZh ? '去重盘' : 'Dedup');
-      addVdevs(dto.name, dto.cacheVdevs, isZh ? 'L2ARC 读缓存' : 'L2ARC');
-      addVdevs(dto.name, dto.logVdevs, isZh ? 'SLOG 写日志' : 'SLOG');
-      addVdevs(dto.name, dto.spareVdevs, isZh ? '热备盘' : 'Spare');
-    }
-
-    for (final disk in snapshot.physicalDisks) {
-      final devKey = disk.name.toLowerCase();
-      final serialKey = disk.serial.trim().toUpperCase();
-      if (seenDevices.contains(devKey)) continue;
-      if (serialKey.isNotEmpty && seenSerials.contains(serialKey)) continue;
-      seenDevices.add(devKey);
-      if (serialKey.isNotEmpty) seenSerials.add(serialKey);
-      final isUnused = disk.isUnused;
-      entries.add(
-        _MatrixDriveEntry(
-          deviceName: disk.name,
-          roleLabel: disk.hasExportedZpool
-              ? (isZh ? '旧池待擦除盘' : 'Exported ZFS Pool')
-              : (isUnused
-                  ? (isZh ? '空闲待用盘' : 'Unused Standby')
-                  : (isZh ? '系统 / 引导盘' : 'Boot / System')),
-          poolOrGroupTag: isUnused
-              ? (isZh ? '空闲' : 'Idle')
-              : (isZh ? '系统' : 'Boot'),
-          status: isUnused ? 'UNASSIGNED' : 'ONLINE',
-          needsReplacement: false,
-          showIoErrors: false,
-          disk: disk,
-        ),
-      );
-    }
-
-    return entries;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final entries = _collectDrives();
-    if (entries.isEmpty) return const SizedBox.shrink();
-
-    final theme = Theme.of(context);
-    final colors = context.semanticColors;
-    const evaluator = DiskNativeHealthEvaluator();
-
-    var healthyCount = 0;
-    var attentionCount = 0;
-    var criticalCount = 0;
-    int? maxTemp;
-
-    final evaluated = <({
-      _MatrixDriveEntry entry,
-      DiskNativeHealthSummary health,
-      int? effectiveTemp,
-    })>[];
-
-    for (final entry in entries) {
-      final scSummary = scrutinyVm?.matchSummaryForDisk(
-        deviceName: entry.deviceName,
-        disk: entry.disk,
-      );
-      final scDetails = scSummary != null
-          ? scrutinyVm?.cachedDetailsFor(scSummary)
-          : null;
-      final health = evaluator.evaluate(
-        deviceName: entry.deviceName,
-        vdevStatus: entry.status,
-        readErrors: entry.readErrors,
-        writeErrors: entry.writeErrors,
-        checksumErrors: entry.checksumErrors,
-        disk: entry.disk,
-        activeAlerts: snapshot.activeAlerts,
-        scrutinySummary: scSummary,
-        scrutinyDetails: scDetails,
-      );
-      final effectiveTemp = health.temperatureCelsius ??
-          scDetails?.temperatureCelsius ??
-          scSummary?.temperatureCelsius;
-      if (effectiveTemp != null &&
-          effectiveTemp > 0 &&
-          (maxTemp == null || effectiveTemp > maxTemp)) {
-        maxTemp = effectiveTemp;
-      }
-      switch (health.tier) {
-        case DiskNativeHealthTier.critical:
-          criticalCount++;
-        case DiskNativeHealthTier.attention:
-          attentionCount++;
-        case DiskNativeHealthTier.healthy:
-          healthyCount++;
-      }
-      evaluated.add(
-        (entry: entry, health: health, effectiveTemp: effectiveTemp),
-      );
-    }
-
-    final accentColor = criticalCount > 0
-        ? colors.critical
-        : attentionCount > 0
-            ? colors.attention
-            : colors.healthy;
-    final accentBg = criticalCount > 0
-        ? colors.criticalContainer
-        : attentionCount > 0
-            ? colors.attentionContainer
-            : colors.healthyContainer;
-
-    final summaryParts = <String>[
-      isZh ? '共 ${entries.length} 盘' : '${entries.length} drives',
-      if (criticalCount > 0)
-        (isZh ? '$criticalCount 故障' : '$criticalCount crit'),
-      if (attentionCount > 0)
-        (isZh ? '$attentionCount 预警' : '$attentionCount warn'),
-      if (criticalCount == 0 && attentionCount == 0)
-        (isZh ? '$healthyCount 正常' : '$healthyCount healthy'),
-      if (maxTemp != null)
-        (isZh ? '最高 $maxTemp°C' : 'max $maxTemp°C'),
-      if (scrutinyVm?.isReachable == true) 'Scrutiny',
-    ];
-
-    final badgeText = criticalCount > 0
-        ? (isZh ? '$criticalCount 故障' : '$criticalCount Crit')
-        : attentionCount > 0
-            ? (isZh ? '$attentionCount 预警' : '$attentionCount Warn')
-            : (isZh
-                ? '$healthyCount/${entries.length} 正常'
-                : '$healthyCount/${entries.length} OK');
-
-    return PoolDeckCollapsibleCard(
-      key: const Key('overview_drive_matrix_card'),
-      headerKey: const Key('overview_drive_matrix_header'),
-      persistKey: 'overview_drive_matrix',
-      initiallyExpanded: true,
-      forceExpandWhenAlerting: criticalCount > 0,
-      leadingIcon: Icons.grid_view_rounded,
-      accentColor: accentColor,
-      accentBackgroundColor: accentBg,
-      title: isZh ? '全机硬盘健康点阵' : 'Drive Health Matrix',
-      summaryText: summaryParts.join(' · '),
-      headerPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      contentPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-      trailingBadge: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(
-          color: accentBg,
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: Text(
-          badgeText,
-          style: TextStyle(
-            color: accentColor,
-            fontSize: 10.5,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ),
-      inlineHeaderActions: [
-        IconButton(
-          tooltip: isZh ? '管理盘位与 SMART' : 'Open Bays & SMART',
-          visualDensity: VisualDensity.compact,
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints.tightFor(width: 30, height: 30),
-          icon: Icon(
-            Icons.open_in_new_rounded,
-            size: 16,
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-          onPressed: () => context.go('/storage'),
-        ),
-      ],
-      child: LayoutBuilder(
-        builder: (ctx, constraints) {
-          const spacing = 6.0;
-          final cols = (constraints.maxWidth / 118).floor().clamp(3, 7);
-          final tileWidth =
-              ((constraints.maxWidth - spacing * (cols - 1)) / cols)
-                  .clamp(92.0, 220.0);
-          return Wrap(
-            spacing: spacing,
-            runSpacing: spacing,
-            children: [
-              for (final item in evaluated)
-                _buildBrick(
-                  ctx,
-                  theme: theme,
-                  colors: colors,
-                  width: tileWidth,
-                  entry: item.entry,
-                  health: item.health,
-                  effectiveTemp: item.effectiveTemp,
-                ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _buildBrick(
-    BuildContext context, {
-    required ThemeData theme,
-    required PoolDeckSemanticColors colors,
-    required double width,
-    required _MatrixDriveEntry entry,
-    required DiskNativeHealthSummary health,
-    required int? effectiveTemp,
-  }) {
-    final (ledColor, bgColor, borderColor) = switch (health.tier) {
-      DiskNativeHealthTier.critical => (
-          colors.critical,
-          colors.criticalContainer.withValues(alpha: 0.72),
-          colors.critical.withValues(alpha: 0.65),
-        ),
-      DiskNativeHealthTier.attention => (
-          colors.attention,
-          colors.attentionContainer.withValues(alpha: 0.62),
-          colors.attention.withValues(alpha: 0.65),
-        ),
-      DiskNativeHealthTier.healthy => (
-          colors.healthy,
-          theme.colorScheme.surfaceContainerLow,
-          colors.cardBorder,
-        ),
-    };
-
-    final subRight = switch (health.tier) {
-      DiskNativeHealthTier.critical ||
-      DiskNativeHealthTier.attention =>
-        health.shortBadgeLabel(isZh: isZh),
-      DiskNativeHealthTier.healthy => entry.poolOrGroupTag,
-    };
-
-    final tempStr =
-        effectiveTemp != null && effectiveTemp > 0 ? '$effectiveTemp°C' : '—';
-
-    return SizedBox(
-      width: width,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          key: Key('overview_drive_brick_${entry.deviceName}'),
-          borderRadius: BorderRadius.circular(8),
-          onTap: () => showDriveHardwareDetailModal(
-            context,
-            deviceName: entry.deviceName,
-            disk: entry.disk,
-            roleLabel: entry.roleLabel,
-            status: entry.status,
-            needsReplacement: entry.needsReplacement,
-            readErrors: entry.readErrors,
-            writeErrors: entry.writeErrors,
-            checksumErrors: entry.checksumErrors,
-            showIoErrors: entry.showIoErrors,
-          ),
-          child: Ink(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-            decoration: BoxDecoration(
-              color: bgColor,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: borderColor),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 7,
-                      height: 7,
-                      decoration: BoxDecoration(
-                        color: ledColor,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 5),
-                    Expanded(
-                      child: Text(
-                        entry.deviceName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          fontSize: 11.5,
-                        ),
-                      ),
-                    ),
-                    if (health.tier != DiskNativeHealthTier.healthy)
-                      Icon(
-                        health.tier == DiskNativeHealthTier.critical
-                            ? Icons.error_outline_rounded
-                            : Icons.warning_amber_rounded,
-                        size: 12,
-                        color: ledColor,
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Text(
-                      tempStr,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: effectiveTemp != null && effectiveTemp >= 52
-                            ? colors.critical
-                            : effectiveTemp != null && effectiveTemp >= 45
-                                ? colors.attention
-                                : theme.colorScheme.onSurfaceVariant,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text(
-                        subRight,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.end,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontSize: 10,
-                          color: health.tier == DiskNativeHealthTier.healthy
-                              ? theme.colorScheme.onSurfaceVariant
-                              : ledColor,
-                          fontWeight: health.tier == DiskNativeHealthTier.healthy
-                              ? FontWeight.w500
-                              : FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Compact 2-column Bento overview card summarizing running Apps/VMs with
-/// one-click portal launch alongside 3-2-1 Data Protection task posture.
-class _DesktopWorkloadsAndProtectionCard extends StatelessWidget {
-  const _DesktopWorkloadsAndProtectionCard({
-    required this.snapshot,
-    required this.vm,
-    required this.dpVm,
-    required this.isZh,
-  });
-
-  final DashboardSnapshot snapshot;
-  final DashboardViewModel vm;
-  final DataProtectionViewModel? dpVm;
-  final bool isZh;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = context.semanticColors;
-
-    final runningApps = snapshot.installedApps
-        .where((a) => a.isRunning)
-        .toList(growable: false)
-      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-    final runningVms = snapshot.vms
-        .where((v) => v.isRunning)
-        .toList(growable: false);
-
-    final snapActive = (dpVm?.loaded ?? false)
-        ? dpVm!.activeLocalSnapshotCount
-        : snapshot.snapshotTasks.where((t) => t.enabled).length;
-    final cloudActive = (dpVm?.loaded ?? false)
-        ? dpVm!.activeOffsiteCloudCount
-        : snapshot.cloudSyncs.where((t) => t.enabled).length;
-    final replActive = (dpVm?.loaded ?? false)
-        ? dpVm!.activeReplicationAndRsyncCount
-        : snapshot.replications.where((t) => t.enabled).length;
-    final totalProtectionActive = snapActive + cloudActive + replActive;
-
-    final summaryText = isZh
-        ? '${runningApps.length}/${snapshot.installedApps.length} 应用运行中 · '
-            '${runningVms.length}/${snapshot.vms.length} 虚拟机 · '
-            '$totalProtectionActive 项保护启用'
-        : '${runningApps.length}/${snapshot.installedApps.length} apps · '
-            '${runningVms.length}/${snapshot.vms.length} VMs · '
-            '$totalProtectionActive protection tasks active';
-
-    Widget buildWorkloadsPane() {
-      final shownApps = runningApps.take(6).toList(growable: false);
-      final extraApps = runningApps.length - shownApps.length;
-      final shownVms = runningVms.take(2).toList(growable: false);
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  isZh ? '活跃应用与虚拟机' : 'Running Apps & VMs',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-              InkWell(
-                borderRadius: BorderRadius.circular(6),
-                onTap: () => context.go('/apps'),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  child: Text(
-                    isZh
-                        ? '全部 ${snapshot.installedApps.length} >'
-                        : 'All ${snapshot.installedApps.length} >',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.primary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (shownApps.isEmpty && shownVms.isEmpty)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: colors.cardBorder),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.apps_outlined,
-                    size: 16,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      isZh
-                          ? '暂无运行中的应用或虚拟机'
-                          : 'No running apps or VMs yet',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                    ),
-                    onPressed: () => context.go('/apps'),
-                    child: Text(isZh ? '前往部署' : 'Explore'),
-                  ),
-                ],
-              ),
-            )
-          else
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final app in shownApps)
-                  Builder(
-                    builder: (_) {
-                      final portalUrl = vm.effectivePortalUrlFor(app);
-                      return InkWell(
-                        key: Key('overview_app_chip_${app.name}'),
-                        borderRadius: BorderRadius.circular(8),
-                        onTap: () {
-                          final uri = portalUrl != null
-                              ? Uri.tryParse(portalUrl)
-                              : null;
-                          if (uri != null) {
-                            vm.openNativeWebUi(uri);
-                          } else {
-                            context.go('/apps');
-                          }
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.surfaceContainerLow,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: colors.cardBorder),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 6,
-                                height: 6,
-                                decoration: BoxDecoration(
-                                  color: colors.healthy,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: 5),
-                              ConstrainedBox(
-                                constraints:
-                                    const BoxConstraints(maxWidth: 112),
-                                child: Text(
-                                  app.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
-                              if (portalUrl != null) ...[
-                                const SizedBox(width: 4),
-                                Icon(
-                                  Icons.open_in_new_rounded,
-                                  size: 11,
-                                  color: theme.colorScheme.primary,
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                for (final v in shownVms)
-                  InkWell(
-                    key: Key('overview_vm_chip_${v.id}'),
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () => context.go('/virtualization'),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.secondaryContainer
-                            .withValues(alpha: 0.45),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: theme.colorScheme.secondary
-                              .withValues(alpha: 0.35),
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.computer_rounded,
-                            size: 12,
-                            color: theme.colorScheme.secondary,
-                          ),
-                          const SizedBox(width: 4),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 110),
-                            child: Text(
-                              v.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                if (extraApps > 0)
-                  InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () => context.go('/apps'),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.primaryContainer
-                            .withValues(alpha: 0.55),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        '+$extraApps',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.primary,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-        ],
-      );
-    }
-
-    Widget protectionRow({
-      required IconData icon,
-      required String label,
-      required int activeCount,
-    }) {
-      final hasActive = activeCount > 0;
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 3),
-        child: Row(
-          children: [
-            Icon(
-              icon,
-              size: 14,
-              color: hasActive
-                  ? colors.healthy
-                  : theme.colorScheme.onSurfaceVariant,
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            Text(
-              hasActive
-                  ? (isZh ? '$activeCount 启用' : '$activeCount on')
-                  : (isZh ? '未配置' : 'None'),
-              style: theme.textTheme.labelSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: hasActive
-                    ? colors.healthy
-                    : theme.colorScheme.onSurfaceVariant,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    Widget buildProtectionPane() {
-      return InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: () => context.go('/storage?tab=protection'),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: colors.cardBorder),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      isZh ? '3-2-1 保护态势' : '3-2-1 Protection',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    isZh ? '管理 >' : 'Manage >',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.primary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              protectionRow(
-                icon: Icons.history_rounded,
-                label: isZh ? '定期快照' : 'Local Snapshots',
-                activeCount: snapActive,
-              ),
-              protectionRow(
-                icon: Icons.cloud_upload_outlined,
-                label: isZh ? '异地云备份' : 'Cloud Sync / Restic',
-                activeCount: cloudActive,
-              ),
-              protectionRow(
-                icon: Icons.sync_alt_rounded,
-                label: isZh ? 'ZFS 复制 / Rsync' : 'Replication / Rsync',
-                activeCount: replActive,
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return PoolDeckCollapsibleCard(
-      key: const Key('overview_workloads_card'),
-      headerKey: const Key('overview_workloads_header'),
-      persistKey: 'overview_workloads_protection',
-      initiallyExpanded: true,
-      leadingIcon: Icons.widgets_outlined,
-      accentColor: theme.colorScheme.primary,
-      title: isZh ? '活跃工作负载与 3-2-1 保护' : 'Active Workloads & 3-2-1 Protection',
-      summaryText: summaryText,
-      headerPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      contentPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-      inlineHeaderActions: [
-        IconButton(
-          tooltip: isZh ? '前往应用中心' : 'Open Apps Center',
-          visualDensity: VisualDensity.compact,
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints.tightFor(width: 30, height: 30),
-          icon: Icon(
-            Icons.open_in_new_rounded,
-            size: 16,
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-          onPressed: () => context.go('/apps'),
-        ),
-      ],
-      child: LayoutBuilder(
-        builder: (ctx, c) {
-          if (c.maxWidth >= 460) {
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(flex: 6, child: buildWorkloadsPane()),
-                const SizedBox(width: 12),
-                Expanded(flex: 5, child: buildProtectionPane()),
-              ],
-            );
-          }
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              buildWorkloadsPane(),
-              const SizedBox(height: 10),
-              buildProtectionPane(),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}

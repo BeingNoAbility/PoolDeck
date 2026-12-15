@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 import 'dart:io';
 
 /// Low-level bidirectional JSON-RPC 2.0 frame transport.
@@ -61,10 +62,22 @@ class WebSocketRpcTransport implements RpcTransport {
   Future<void> close() async {
     try {
       await socket.close();
-    } catch (_) {}
+    } catch (e) {
+      developer.log(
+        'WebSocket close error during transport teardown.',
+        name: 'pooldeck.transport',
+        error: e,
+      );
+    }
     try {
       httpClient.close(force: true);
-    } catch (_) {}
+    } catch (e) {
+      developer.log(
+        'HttpClient close error during transport teardown.',
+        name: 'pooldeck.transport',
+        error: e,
+      );
+    }
   }
 
   @override

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pooldeck/l10n/generated/app_localizations_zh.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/use_cases/catalog_schema_extractor.dart';
 import 'package:pooldeck/domain/use_cases/catalog_search_ranker.dart';
@@ -183,18 +184,19 @@ services:
         'storage',
         'utilities',
       ];
+      final l10nZh = AppLocalizationsZh();
       for (final cat in liveTrueNasCategories) {
-        final zh = CatalogCategoryPresenter.localizedLabel(cat, isZh: true);
+        final zh = CatalogCategoryPresenter.localizedLabel(cat, l10nZh);
         expect(
           RegExp(r'[\u4E00-\u9FFF]').hasMatch(zh),
           isTrue,
           reason: 'TrueNAS category "$cat" must map to Chinese label, got "$zh"',
         );
       }
-      expect(CatalogCategoryPresenter.localizedLabel('media', isZh: true), '影音娱乐');
-      expect(CatalogCategoryPresenter.localizedLabel('authentication', isZh: true), '身份认证');
-      expect(CatalogCategoryPresenter.localizedLabel('financial', isZh: true), '记账财务');
-      expect(CatalogCategoryPresenter.localizedLabel('cameras', isZh: true), '安防监控');
+      expect(CatalogCategoryPresenter.localizedLabel('media', l10nZh), '影音娱乐');
+      expect(CatalogCategoryPresenter.localizedLabel('authentication', l10nZh), '身份认证');
+      expect(CatalogCategoryPresenter.localizedLabel('financial', l10nZh), '记账财务');
+      expect(CatalogCategoryPresenter.localizedLabel('cameras', l10nZh), '安防监控');
       expect(
         CatalogCategoryPresenter.resolve('media').color,
         isNot(equals(CatalogCategoryPresenter.resolve('security').color)),

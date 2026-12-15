@@ -26,6 +26,7 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
   bool _readOnlyMode = false;
   bool _userToggledAccessMode = false;
   bool _showingTofuDialog = false;
+  bool _autoReconnectTriggered = false;
 
   @override
   void initState() {
@@ -39,6 +40,22 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
       // Returning users with saved servers automatically bypass & mark complete.
       if (vm.savedProfiles.isNotEmpty && !prefs.hasCompletedWelcomeGuide) {
         prefs.completeWelcomeGuide();
+      }
+      if (!mounted) return;
+      if (!_autoReconnectTriggered &&
+          prefs.autoReconnectLastServer &&
+          !vm.hasActiveSession &&
+          !vm.isConnecting &&
+          vm.savedProfiles.isNotEmpty) {
+        _autoReconnectTriggered = true;
+        final sorted = [...vm.savedProfiles]..sort((a, b) {
+            final at = a.lastConnectedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+            final bt = b.lastConnectedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+            return bt.compareTo(at);
+          });
+        if (vm.hasStoredCredential(sorted.first.id)) {
+          await _connectSaved(vm, sorted.first);
+        }
       }
     });
   }
@@ -99,13 +116,10 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
     final hasStored = vm.hasStoredCredential(profile.id);
     if (!hasStored) {
       if (!mounted) return;
-      final isZh = Localizations.localeOf(context).languageCode == 'zh';
       setState(() => _readOnlyMode = profile.defaultReadOnly);
       _formCtrl.prefillProfile(
         profile,
-        notice: isZh
-            ? '该服务器未保存登录凭据（仅本次会话），已自动回填地址与账号，请输入密码后点击连接；也可选择「钥匙串记住密码」。'
-            : 'No credential was saved for this profile. Address & username are prefilled — enter your password to reconnect (or enable Keychain Save).',
+        notice: AppLocalizations.of(context).deskNoCredentialWasSavedFor,
       );
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -153,7 +167,6 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
     final l10n = AppLocalizations.of(context);
     final vm = context.watch<ConnectionViewModel>();
     final prefs = context.watch<AppPreferencesViewModel>();
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
     final colors = context.semanticColors;
 
@@ -276,7 +289,7 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Text(
-                                  l10n.onboardingTryDemoButton,
+                                  AppLocalizations.of(context).deskBuiltInDemoSandbox,
                                   style: theme.textTheme.titleMedium?.copyWith(
                                     fontWeight: FontWeight.w700,
                                   ),
@@ -329,7 +342,7 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                               final badge = credentialBadgeLabel(
                                 vm,
                                 profile,
-                                isZh: isZh,
+                                l10n: AppLocalizations.of(context),
                               );
                               return '$addr • $badge';
                             }(),
@@ -348,7 +361,7 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                               ),
                               IconButton(
                                 key: Key('desktop_edit_saved_${profile.id}'),
-                                tooltip: isZh ? '编辑连接信息' : 'Edit server',
+                                tooltip: AppLocalizations.of(context).uiEditServer,
                                 icon: const Icon(Icons.edit_outlined, size: 18),
                                 onPressed: vm.isConnecting
                                     ? null
@@ -359,7 +372,7 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                               ),
                               IconButton(
                                 key: Key('desktop_delete_saved_${profile.id}'),
-                                tooltip: isZh ? '删除服务器档案' : 'Delete server',
+                                tooltip: AppLocalizations.of(context).deskDeleteServer,
                                 icon: Icon(
                                   Icons.delete_outline_rounded,
                                   size: 18,
@@ -367,12 +380,40 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                                 ),
                                 onPressed: vm.isConnecting
                                     ? null
-                                    : () => vm.deleteSavedProfile(profile.id),
+                                    : () async {
+                                        final ok =
+                                            await confirmDeleteServerProfileDialog(
+                                          context,
+                                          profile,
+                                        );
+                                        if (ok && mounted) {
+                                          await vm
+                                              .deleteSavedProfile(profile.id);
+                                        }
+                                      },
                               ),
                             ],
                           ),
                         ),
                       ),
+                    const SizedBox(height: 6),
+                    Material(
+                      type: MaterialType.transparency,
+                      child: SwitchListTile(
+                        key: const Key('desktop_auto_reconnect_switch'),
+                        dense: true,
+                        contentPadding:
+                            const EdgeInsets.symmetric(horizontal: 4),
+                        title: Text(
+                          AppLocalizations.of(context).deskAutoReconnectLastServerOn,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        value: prefs.autoReconnectLastServer,
+                        onChanged: prefs.setAutoReconnectLastServer,
+                      ),
+                    ),
                   ],
                 ],
               ),
@@ -418,7 +459,7 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                                   size: 16,
                                 ),
                                 label: Text(
-                                  isZh ? '安装指南' : 'Install Guide',
+                                  AppLocalizations.of(context).deskInstallGuide,
                                 ),
                               ),
                             SegmentedButton<String>(
@@ -427,11 +468,25 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                               style: const ButtonStyle(
                                 visualDensity: VisualDensity.compact,
                               ),
-                              segments: const [
-                                ButtonSegment(value: 'zh', label: Text('中文')),
-                                ButtonSegment(value: 'en', label: Text('EN')),
+                              segments: [
+                                ButtonSegment(
+                                  value: 'zh',
+                                  label: Text(
+                                    AppLocalizations.of(context)
+                                        .langOptionChinese,
+                                  ),
+                                ),
+                                const ButtonSegment(
+                                  value: 'en',
+                                  label: Text('EN'),
+                                ),
                               ],
-                              selected: {isZh ? 'zh' : 'en'},
+                              selected: {
+                                Localizations.localeOf(context).languageCode ==
+                                        'zh'
+                                    ? 'zh'
+                                    : 'en',
+                              },
                               onSelectionChanged: (s) =>
                                   prefs.setLocale(Locale(s.first)),
                             ),
@@ -459,16 +514,30 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                     ],
                     Card(
                       child: Padding(
-                        padding: const EdgeInsets.all(20),
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: vm.discoveredDevices.isEmpty ? 10 : 14,
+                        ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
+                                Icon(
+                                  Icons.radar_rounded,
+                                  size: 18,
+                                  color: theme.colorScheme.primary,
+                                ),
+                                const SizedBox(width: 8),
                                 Expanded(
                                   child: Text(
-                                    l10n.onboardingDiscoveredServers,
+                                    vm.discoveredDevices.isEmpty
+                                        ? (vm.isScanning
+                                            ? l10n.onboardingScanning
+                                            : l10n.onboardingDiscoveredServers)
+                                        : l10n.onboardingDiscoveredServers,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: theme.textTheme.titleSmall?.copyWith(
                                       fontWeight: FontWeight.w700,
                                     ),
@@ -476,6 +545,12 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                                 ),
                                 const SizedBox(width: 8),
                                 OutlinedButton.icon(
+                                  style: OutlinedButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                    ),
+                                  ),
                                   onPressed:
                                       vm.isScanning ? null : vm.startLanScan,
                                   icon: vm.isScanning
@@ -486,22 +561,13 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                                             strokeWidth: 2,
                                           ),
                                         )
-                                      : const Icon(Icons.radar_rounded, size: 18),
+                                      : const Icon(Icons.radar_rounded, size: 16),
                                   label: Text(l10n.onboardingScanLan),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 10),
-                            if (vm.discoveredDevices.isEmpty)
-                              Text(
-                                vm.isScanning
-                                    ? l10n.onboardingScanning
-                                    : l10n.onboardingNoDevicesFound,
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              )
-                            else
+                            if (vm.discoveredDevices.isNotEmpty) ...[
+                              const SizedBox(height: 10),
                               Wrap(
                                 spacing: 8,
                                 runSpacing: 8,
@@ -539,15 +605,16 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                                     )
                                     .toList(),
                               ),
+                            ],
                           ],
                         ),
                       ),
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 12),
                     Card(
                       key: _manualFormKey,
                       child: Padding(
-                        padding: const EdgeInsets.all(24),
+                        padding: const EdgeInsets.all(20),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [

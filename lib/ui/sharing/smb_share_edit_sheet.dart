@@ -10,6 +10,7 @@ import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// Full lifecycle editor for an existing SMB Share (`sharing.smb.update`,
 /// `sharing.smb.presets`, `sharing.smb.getacl`, `sharing.smb.setacl`).
@@ -83,16 +84,16 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
   String _presetPlainLabel(SmbPresetDto p, bool isZh) {
     switch (p.key) {
       case 'DEFAULT_SHARE':
-        return isZh ? '默认通用共享 (DEFAULT_SHARE)' : 'Default Share (DEFAULT_SHARE)';
+        return AppLocalizations.of(context).shrDefaultShareDefaultShare;
       case 'TIMEMACHINE_SHARE':
-        return isZh ? 'macOS 时间机器备份 (TIMEMACHINE_SHARE)' : 'macOS Time Machine (TIMEMACHINE_SHARE)';
+        return AppLocalizations.of(context).shrMacosTimeMachineTimemachineShare;
       case 'MULTIPROTOCOL_SHARE':
-        return isZh ? '多协议共享 SMB+NFS (MULTIPROTOCOL_SHARE)' : 'Multi-Protocol SMB+NFS';
+        return AppLocalizations.of(context).shrMultiProtocolSmbNfs;
       case 'PRIVATE_DATASETS_SHARE':
       case 'PRIVATE_DATASETS':
-        return isZh ? '每用户独立私人目录 (PRIVATE_DATASETS_SHARE)' : 'Private User Datasets';
+        return AppLocalizations.of(context).shrPrivateUserDatasets;
       case 'LEGACY_SHARE':
-        return isZh ? '传统兼容共享 (LEGACY_SHARE · 支持访客)' : 'Legacy Share (supports Guest OK)';
+        return AppLocalizations.of(context).shrLegacyShareSupportsGuestOk;
       default:
         return '${p.verboseName} (${p.key})';
     }
@@ -131,7 +132,7 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
         );
         if (!saved) throw Exception(vm.lastActionError ?? 'Update failed');
       },
-      successMessage: isZh ? 'SMB 共享配置已更新' : 'SMB share settings updated',
+      successMessage: AppLocalizations.of(context).shrSmbShareSettingsUpdated,
     );
     if (ok && mounted) Navigator.of(context).pop(true);
   }
@@ -154,7 +155,7 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
         );
         if (!saved) throw Exception(vm.lastActionError ?? 'Share ACL update failed');
       },
-      successMessage: isZh ? 'SMB Share ACL 已保存' : 'SMB Share ACL saved',
+      successMessage: AppLocalizations.of(context).shrSmbShareAclSaved,
     );
   }
 
@@ -180,9 +181,7 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
 
     return PoolDeckSheetScaffold(
       icon: Icons.folder_shared_rounded,
-      title: isZh
-          ? '编辑 SMB 共享「${widget.share.name}」'
-          : 'Edit SMB Share "${widget.share.name}"',
+      title: AppLocalizations.of(context).shrEditSmbShare((widget.share.name).toString()),
       body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -208,9 +207,7 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          isZh
-                              ? '此共享关联受保护的复杂 ACL 数据集：此处仅编辑 SMB 共享层属性，不会改动底层文件系统 ACL。'
-                              : 'Protected dataset: edits here only update SMB share parameters and never overwrite filesystem ACLs.',
+                          AppLocalizations.of(context).shrProtectedDatasetEditsHereOnly,
                           style: const TextStyle(fontSize: 12),
                         ),
                       ),
@@ -224,7 +221,7 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
                 child: SwitchListTile(
                   key: const Key('smb_edit_enabled_switch'),
                   contentPadding: EdgeInsets.zero,
-                  title: Text(isZh ? '启用此 SMB 共享' : 'Share Enabled'),
+                  title: Text(AppLocalizations.of(context).shrShareEnabled),
                   value: _enabled,
                   onChanged: ro ? null : (v) => setState(() => _enabled = v),
                 ),
@@ -233,14 +230,14 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
                 key: const Key('smb_edit_name_field'),
                 controller: _nameCtrl,
                 enabled: !ro,
-                decoration: InputDecoration(labelText: isZh ? '共享名称' : 'Share Name'),
+                decoration: InputDecoration(labelText: AppLocalizations.of(context).shrShareName),
               ),
               const SizedBox(height: 10),
               TextField(
                 key: const Key('smb_edit_comment_field'),
                 controller: _commentCtrl,
                 enabled: !ro,
-                decoration: InputDecoration(labelText: isZh ? '共享备注说明' : 'Description / Comment'),
+                decoration: InputDecoration(labelText: AppLocalizations.of(context).shrDescriptionComment),
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
@@ -248,7 +245,7 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
                 isExpanded: true,
                 initialValue: effectivePurpose,
                 decoration: InputDecoration(
-                  labelText: isZh ? '官方用途预设 (Purpose)' : 'Official Purpose Preset',
+                  labelText: AppLocalizations.of(context).shrOfficialPurposePreset,
                 ),
                 items: presets
                     .map(
@@ -296,9 +293,7 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                isZh
-                                    ? '开启时间机器共享前，需先在全局 SMB 设置中启用 Apple SMB2/3 扩展 (aapl_extensions)。'
-                                    : 'Enable global SMB Apple SMB2/3 extensions (aapl_extensions) before saving a Time Machine share.',
+                                AppLocalizations.of(context).shrEnableGlobalSmbAppleSmb2,
                                 style: const TextStyle(fontSize: 12),
                               ),
                             ),
@@ -319,12 +314,10 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
                                           action: () => opsVm.executeUpdateSmbGlobalConfig(
                                             const {'aapl_extensions': true},
                                           ),
-                                          successMessage: isZh
-                                              ? '已启用 Apple SMB2/3 协议扩展。'
-                                              : 'Apple SMB2/3 extensions enabled.',
+                                          successMessage: AppLocalizations.of(context).shrAppleSmb23ExtensionsEnabled,
                                         );
                                       },
-                                child: Text(isZh ? '一键开启' : 'Enable'),
+                                child: Text(AppLocalizations.of(context).shrEnable),
                               ),
                             ],
                           ],
@@ -339,15 +332,11 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
                 child: SwitchListTile(
                   key: const Key('smb_edit_guestok_switch'),
                   contentPadding: EdgeInsets.zero,
-                  title: Text(isZh ? '允许匿名访客访问 (Guest OK)' : 'Allow Guest Access (guestok)'),
+                  title: Text(AppLocalizations.of(context).shrAllowGuestAccessGuestok),
                   subtitle: Text(
                     _purpose == 'LEGACY_SHARE'
-                        ? (isZh
-                            ? '关闭可消除局域网免密读写安全隐患（推荐关闭）'
-                            : 'Disable to prevent unauthenticated LAN access (recommended)')
-                        : (isZh
-                            ? '仅在用途预设为 LEGACY_SHARE 时允许开启匿名访客访问'
-                            : 'Guest OK is available under the LEGACY_SHARE preset only'),
+                        ? (AppLocalizations.of(context).shrDisableToPreventUnauthenticatedLan)
+                        : (AppLocalizations.of(context).shrGuestOkIsAvailableUnder),
                     style: const TextStyle(fontSize: 12),
                   ),
                   value: _purpose == 'LEGACY_SHARE' ? _guestOk : false,
@@ -361,7 +350,7 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
                 child: SwitchListTile(
                   key: const Key('smb_edit_abe_switch'),
                   contentPadding: EdgeInsets.zero,
-                  title: Text(isZh ? '隐藏无权访问的文件与目录 (ABE)' : 'Access-Based Share Enumeration (ABE)'),
+                  title: Text(AppLocalizations.of(context).shrAccessBasedShareEnumerationAbe),
                   value: _abe,
                   onChanged: ro ? null : (v) => setState(() => _abe = v),
                 ),
@@ -370,7 +359,7 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
                 type: MaterialType.transparency,
                 child: SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text(isZh ? '在网络邻居中可见 (Browsable)' : 'Browsable to Network Clients'),
+                  title: Text(AppLocalizations.of(context).shrBrowsableToNetworkClients),
                   value: _browsable,
                   onChanged: ro ? null : (v) => setState(() => _browsable = v),
                 ),
@@ -379,10 +368,8 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
               // Pro Track: Share-Level ACL
               PoolDeckCollapsibleCard(
                 key: const Key('smb_edit_share_acl_card'),
-                title: isZh ? '专业设置：SMB 共享级权限 (Share ACL)' : 'Pro: SMB Share ACL',
-                summaryText: isZh
-                    ? '${_aclEntries.length} 条入口规则（独立于底层 ZFS 文件系统 ACL）'
-                    : '${_aclEntries.length} entries (separate from ZFS filesystem ACL)',
+                title: AppLocalizations.of(context).shrProSmbShareAcl,
+                summaryText: AppLocalizations.of(context).shrEntriesSeparateFromZfsFilesystem((_aclEntries.length).toString()),
                 leadingIcon: Icons.admin_panel_settings_outlined,
                 child: _loadingAcl
                     ? const Padding(
@@ -437,7 +424,7 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
                             key: const Key('smb_save_share_acl_btn'),
                             onPressed: ro ? null : _saveShareAcl,
                             icon: const Icon(Icons.save_outlined, size: 16),
-                            label: Text(isZh ? '仅保存 Share ACL' : 'Save Share ACL'),
+                            label: Text(AppLocalizations.of(context).shrSaveShareAcl),
                           ),
                         ],
                       ),
@@ -447,12 +434,12 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: Text(isZh ? '取消' : 'Cancel'),
+          child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('smb_edit_save_btn'),
           onPressed: ro ? null : _saveShareConfig,
-          child: Text(isZh ? '预览并保存共享设置' : 'Review & Save'),
+          child: Text(AppLocalizations.of(context).shrReviewSave),
         ),
       ],
     );

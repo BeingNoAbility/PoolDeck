@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/data/models/endpoint_address.dart';
 import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/domain/use_cases/compose_adapter_and_linter.dart';
@@ -7,8 +8,8 @@ import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
+import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/widgets/storage_mount_picker.dart';
-import 'package:pooldeck/ui/core/zh_plan_localizer.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
@@ -196,7 +197,7 @@ class _ComposeImportAndAdaptSheetState
     if (adapted == null || !adapted.isValid) {
       setState(() {
         _validationError =
-            adapted?.errorReason ?? (isZh ? '请先输入有效的 Compose YAML。' : 'Enter valid Compose YAML first.');
+            adapted?.errorReason ?? (AppLocalizations.of(context).cmpEnterValidComposeYamlFirst);
       });
       return;
     }
@@ -217,9 +218,7 @@ class _ComposeImportAndAdaptSheetState
     }
     if (finalCheck.hasHighRisk && !_highRiskAcknowledged) {
       setState(() {
-        _validationError = isZh
-            ? '检测到高危权限项，请先勾选下方安全确认框后再部署。'
-            : 'High-risk permissions detected. Tick the risk acknowledgement checkbox first.';
+        _validationError = AppLocalizations.of(context).cmpHighRiskPermissionsDetectedTick;
       });
       return;
     }
@@ -235,9 +234,8 @@ class _ComposeImportAndAdaptSheetState
       );
     } on ProtectedDatasetAclException catch (e) {
       setState(() {
-        _validationError = isZh
-            ? '已拦截：挂载路径 ${e.path} 属于「只读安全保护」数据集（含复杂原生 ACL），禁止自动改权。请改选可写空间或转为 Docker 命名卷。'
-            : e.message;
+        _validationError = AppLocalizations.of(context)
+            .composeBlockedProtectedMount(e.path);
       });
       return;
     }
@@ -273,7 +271,7 @@ class _ComposeImportAndAdaptSheetState
       context: context,
       barrierDismissible: false,
       builder: (_) => JobProgressDialog(
-        title: PoolDeckZhLocalizer.localizePlan(plan, isZh: isZh).title,
+        title: AppLocalizations.of(context).resolvePlan(plan).title,
         progressStream: vm.deployAdaptedComposeApp(
           appName: finalBundle.sanitizedAppName,
           composeYaml: finalBundle.adaptedYaml,
@@ -282,18 +280,18 @@ class _ComposeImportAndAdaptSheetState
       ),
     );
     if (ok == true && mounted) {
-      final host = vm.snapshot?.endpoint.displayHost.split(':').first;
+      final host = EndpointAddress.extractHost(
+        vm.snapshot?.endpoint.displayHost ?? '',
+      );
       final port = finalBundle.primaryWebPort;
       vm.setRecentInstallSuccess(
         AppInstallSuccessInfo(
           appName: finalBundle.sanitizedAppName,
           displayName: widget.initialTitle ?? finalBundle.sanitizedAppName,
-          portalUrl: (host != null && host.isNotEmpty && port != null)
-              ? 'http://$host:$port'
+          portalUrl: (host.isNotEmpty && port != null)
+              ? Uri(scheme: 'http', host: host, port: port).toString()
               : null,
-          clientHint: isZh
-              ? '已完成 TrueNAS 路径与端口适配并部署，可在「实时日志」查看容器启动进度。'
-              : 'Adapted for TrueNAS and deployed. Open Live Logs to monitor startup.',
+          clientHint: AppLocalizations.of(context).cmpAdaptedForTruenasAndDeployed,
         ),
       );
       await vm.refresh(forceRefresh: true);
@@ -304,7 +302,6 @@ class _ComposeImportAndAdaptSheetState
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.watch<DashboardViewModel>();
     final datasets = vm.snapshot?.datasets ?? const <DatasetSpaceSummary>[];
     final writableSpaces = DatasetWritePolicy.writableSpaces(datasets);
@@ -314,17 +311,15 @@ class _ComposeImportAndAdaptSheetState
 
     return PoolDeckSheetScaffold(
       title: widget.initialTitle != null && widget.initialTitle!.isNotEmpty
-          ? (isZh ? '适配并安装：${widget.initialTitle}' : 'Adapt & Install: ${widget.initialTitle}')
-          : (isZh ? '导入 Docker Compose' : 'Import Docker Compose'),
+          ? (AppLocalizations.of(context).cmpAdaptInstall((widget.initialTitle).toString()))
+          : (AppLocalizations.of(context).cmpImportDockerCompose),
       icon: Icons.integration_instructions_rounded,
       body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            isZh
-                ? '粘贴任意标准 docker-compose.yml（兼容 CasaOS / LinuxServer 等 x-casaos 模板），PoolDeck 将自动执行 4 条 TrueNAS 适配与安全体检规则。'
-                : 'Paste any standard docker-compose.yml (including CasaOS / LinuxServer x-casaos manifests). PoolDeck automatically runs 4 TrueNAS adaptation & security lint rules.',
+            AppLocalizations.of(context).cmpPasteAnyStandardDockerCompose,
             style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: 12),
@@ -350,15 +345,14 @@ class _ComposeImportAndAdaptSheetState
               key: const Key('compose_analyze_btn'),
               onPressed: () => _runAnalysis(resetChoices: true),
               icon: const Icon(Icons.auto_fix_high_rounded, size: 16),
-              label: Text(isZh ? '解析并体检' : 'Analyze & Adapt'),
+              label: Text(AppLocalizations.of(context).cmpAnalyzeAdapt),
             ),
           ),
           if (_validationError != null) ...[
             const SizedBox(height: 8),
             Text(
-              PoolDeckZhLocalizer.localizeValidationError(
+              AppLocalizations.of(context).localizeValidationError(
                 _validationError!,
-                isZh: isZh,
               ),
               style: TextStyle(
                 color: context.semanticColors.critical,
@@ -399,9 +393,7 @@ class _ComposeImportAndAdaptSheetState
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
-                  isZh
-                      ? '已识别 Docker Compose include 语法（引用 ${analysis.includedPaths.length} 个外部文件）：部署时将原样保留 include 配置；被引用外部文件内部的服务需在宿主机对应路径维护。'
-                      : 'Detected Docker Compose include (${analysis.includedPaths.length} external file(s)): include directives are preserved verbatim; services inside external files are managed at those host paths.',
+                  AppLocalizations.of(context).cmpDetectedDockerComposeIncludeExternal((analysis.includedPaths.length).toString()),
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: Theme.of(context).colorScheme.primary,
                         fontWeight: FontWeight.w600,
@@ -415,7 +407,7 @@ class _ComposeImportAndAdaptSheetState
               const SizedBox(height: 14),
               Text(
                 nextSectionHeading(
-                  isZh ? '存储路径适配（TrueNAS 路径规则）' : 'Storage Path Adaptation',
+                  AppLocalizations.of(context).cmpStoragePathAdaptation,
                 ),
                 style: Theme.of(context)
                     .textTheme
@@ -454,9 +446,7 @@ class _ComposeImportAndAdaptSheetState
                             DropdownMenuItem(
                               value: ComposeVolumeStrategy.namedVolume,
                               child: Text(
-                                isZh
-                                    ? '转为 Docker 命名卷 (${v.suggestedNamedVolume} · 推荐配置卷)'
-                                    : 'Docker Named Volume (${v.suggestedNamedVolume})',
+                                AppLocalizations.of(context).cmpDockerNamedVolume((v.suggestedNamedVolume).toString()),
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
@@ -464,9 +454,7 @@ class _ComposeImportAndAdaptSheetState
                               DropdownMenuItem(
                                 value: ComposeVolumeStrategy.managedSpace,
                                 child: Text(
-                                  isZh
-                                      ? '绑定到 PoolDeck 托管空间 (/mnt/...)'
-                                      : 'Bind to PoolDeck Shared Space (/mnt/...)',
+                                  AppLocalizations.of(context).cmpBindToPooldeckSharedSpace,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ),
@@ -474,7 +462,7 @@ class _ComposeImportAndAdaptSheetState
                               DropdownMenuItem(
                                 value: ComposeVolumeStrategy.keepOriginal,
                                 child: Text(
-                                  isZh ? '保留原 /mnt/ 路径' : 'Keep original /mnt/ path',
+                                  AppLocalizations.of(context).cmpKeepOriginalMntPath,
                                 ),
                               ),
                           ],
@@ -489,7 +477,7 @@ class _ComposeImportAndAdaptSheetState
                             datasets.isNotEmpty) ...[
                           const SizedBox(height: 8),
                           PoolDeckStorageMountPicker(
-                            label: isZh ? '选择目标共享空间' : 'Target Shared Space',
+                            label: AppLocalizations.of(context).cmpTargetSharedSpace,
                             datasets: datasets,
                             value: _volSpacePaths[v.id] ?? '',
                             readOnlyMount: v.readOnly,
@@ -509,7 +497,7 @@ class _ComposeImportAndAdaptSheetState
             if (analysis.portCandidates.isNotEmpty) ...[
               const SizedBox(height: 12),
               Text(
-                nextSectionHeading(isZh ? '端口防撞检查' : 'Port Collision Check'),
+                nextSectionHeading(AppLocalizations.of(context).cmpPortCollisionCheck),
                 style: Theme.of(context)
                     .textTheme
                     .titleSmall
@@ -528,9 +516,7 @@ class _ComposeImportAndAdaptSheetState
                       isDense: true,
                       labelText: '${p.serviceName} → :${p.containerPort}',
                       helperText: p.hasConflict
-                          ? (isZh
-                              ? '原端口 ${p.hostPort} 为特权端口 (<1024) 或与已装应用 / TrueNAS 保留端口冲突，已自动建议空闲端口 ${p.suggestedPort}'
-                              : 'Original port ${p.hostPort} is privileged (<1024) or collided with an app/TrueNAS reserved port; suggested free port ${p.suggestedPort}')
+                          ? (AppLocalizations.of(context).cmpOriginalPortIsPrivileged1024((p.hostPort).toString(), (p.suggestedPort).toString()))
                           : null,
                       border: const OutlineInputBorder(),
                     ),
@@ -546,9 +532,7 @@ class _ComposeImportAndAdaptSheetState
                 contentPadding: EdgeInsets.zero,
                 title: Text(
                   nextSectionHeading(
-                    isZh
-                        ? '切换为 TrueNAS apps (568:568) 并自动补挂载目录 ACL'
-                        : 'Switch to TrueNAS apps (568:568) & grant mount ACL',
+                    AppLocalizations.of(context).cmpSwitchToTruenasApps568,
                   ),
                 ),
                 subtitle: Text(
@@ -567,7 +551,7 @@ class _ComposeImportAndAdaptSheetState
             if (analysis.risks.isNotEmpty) ...[
               const SizedBox(height: 10),
               Text(
-                nextSectionHeading(isZh ? '安全体检报告' : 'Security Linter Report'),
+                nextSectionHeading(AppLocalizations.of(context).cmpSecurityLinterReport),
                 style: Theme.of(context)
                     .textTheme
                     .titleSmall
@@ -590,7 +574,8 @@ class _ComposeImportAndAdaptSheetState
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        r.localizedTitle(isZh: isZh),
+                        AppLocalizations.of(context)
+                            .resolveMessage(r.titleMessage),
                         style: TextStyle(
                           fontWeight: FontWeight.w700,
                           color: r.isHigh
@@ -601,7 +586,8 @@ class _ComposeImportAndAdaptSheetState
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        r.localizedDescription(isZh: isZh),
+                        AppLocalizations.of(context)
+                            .resolveMessage(r.descriptionMessage),
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ],
@@ -616,9 +602,7 @@ class _ComposeImportAndAdaptSheetState
                   onChanged: (v) =>
                       setState(() => _highRiskAcknowledged = v ?? false),
                   title: Text(
-                    isZh
-                        ? '我已确认以上红标高危权限并信任该镜像来源'
-                        : 'I understand these high-risk permissions and trust this image source',
+                    AppLocalizations.of(context).cmpIUnderstandTheseHighRisk,
                     style: TextStyle(
                       color: context.semanticColors.critical,
                       fontWeight: FontWeight.w700,
@@ -644,9 +628,7 @@ class _ComposeImportAndAdaptSheetState
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      isZh
-                          ? '提示：检测到需手动填写的变量占位符 (${analysis.unresolvedEnvPlaceholders.length} 项)'
-                          : 'Notice: Unresolved placeholder variables (${analysis.unresolvedEnvPlaceholders.length})',
+                      AppLocalizations.of(context).cmpNoticeUnresolvedPlaceholderVariables((analysis.unresolvedEnvPlaceholders.length).toString()),
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
                         color: context.semanticColors.attention,
@@ -655,9 +637,7 @@ class _ComposeImportAndAdaptSheetState
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      isZh
-                          ? '该模板包含未提供默认值的环境变量：${analysis.unresolvedEnvPlaceholders.join('、')}。TrueNAS 部署时不会自动填充这些值，建议先在下方最终 YAML 中填入实际配置再部署。'
-                          : 'This template references variables without defaults: ${analysis.unresolvedEnvPlaceholders.join(', ')}. TrueNAS will expand them to empty strings unless you fill them in the Final YAML below before deploying.',
+                      AppLocalizations.of(context).cmpThisTemplateReferencesVariablesWithout((analysis.unresolvedEnvPlaceholders.join(', ')).toString(), (analysis.unresolvedEnvPlaceholders.join('、')).toString()),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                     if (!_showEditableFinalYaml) ...[
@@ -675,7 +655,7 @@ class _ComposeImportAndAdaptSheetState
                         },
                         icon: const Icon(Icons.edit_note_rounded, size: 16),
                         label: Text(
-                          isZh ? '展开最终 YAML 填写变量' : 'Open Final YAML to Fill',
+                          AppLocalizations.of(context).cmpOpenFinalYamlToFill,
                         ),
                       ),
                     ],
@@ -699,7 +679,7 @@ class _ComposeImportAndAdaptSheetState
                 size: 16,
               ),
               label: Text(
-                isZh ? '查看 / 微调最终生成的 TrueNAS YAML' : 'Inspect / Edit Final TrueNAS YAML',
+                AppLocalizations.of(context).cmpInspectEditFinalTruenasYaml,
               ),
             ),
             if (_showEditableFinalYaml)
@@ -734,7 +714,7 @@ class _ComposeImportAndAdaptSheetState
               ? null
               : _deploy,
           icon: const Icon(Icons.rocket_launch_rounded, size: 16),
-          label: Text(isZh ? '预览并部署' : 'Preview & Deploy'),
+          label: Text(AppLocalizations.of(context).cmpPreviewDeploy),
         ),
       ],
     );

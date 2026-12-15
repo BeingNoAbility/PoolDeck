@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import 'package:bonsoir/bonsoir.dart';
 
@@ -96,8 +97,12 @@ class MdnsDiscoveryService implements LanDiscoveryService {
         });
         if (sub != null) subs.add(sub);
         await discovery.start();
-      } catch (_) {
-        // Multicast may be unavailable on emulators or restricted firewalls.
+      } catch (e) {
+        developer.log(
+          'mDNS discovery start failed for $type (multicast may be restricted).',
+          name: 'pooldeck.mdns',
+          error: e,
+        );
       }
     }
 
@@ -123,7 +128,13 @@ class MdnsDiscoveryService implements LanDiscoveryService {
       for (final discovery in discoveries) {
         try {
           await discovery.stop();
-        } catch (_) {}
+        } catch (e) {
+          developer.log(
+            'mDNS discovery stop cleanup failed.',
+            name: 'pooldeck.mdns',
+            error: e,
+          );
+        }
       }
     }
   }

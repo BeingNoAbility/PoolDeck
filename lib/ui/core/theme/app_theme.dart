@@ -8,9 +8,10 @@ import 'package:material_ui/material_ui.dart';
 /// - [healthy], [attention], [critical]: system health & operational risk ONLY.
 /// - [neutralBadge]: count badges and neutral metadata tags.
 /// - [guardrail]: read-only protection lock & RBAC-restricted states (Slate).
-/// - [sandbox]: built-in demo sandbox indicator (soft amber, dashed border).
+/// - [sandbox]: built-in demo sandbox indicator (burnt sienna, dashed border).
 /// - [proBadge]: Pro Mode badges & auto-reveal banners (Indigo outline).
 /// - [protected]: ZFS Special / Dedup hardware bay roles ONLY (Violet).
+/// - [baySlogFg]: high-contrast foreground for ZFS SLOG bay badges.
 @immutable
 class PoolDeckSemanticColors extends ThemeExtension<PoolDeckSemanticColors> {
   const PoolDeckSemanticColors({
@@ -41,6 +42,7 @@ class PoolDeckSemanticColors extends ThemeExtension<PoolDeckSemanticColors> {
     required this.baySurface,
     required this.bayL2arcTint,
     required this.baySlogTint,
+    required this.baySlogFg,
     required this.baySpareTint,
     required this.skeletonBase,
     required this.skeletonHighlight,
@@ -73,6 +75,7 @@ class PoolDeckSemanticColors extends ThemeExtension<PoolDeckSemanticColors> {
   final Color baySurface;
   final Color bayL2arcTint;
   final Color baySlogTint;
+  final Color baySlogFg;
   final Color baySpareTint;
   final Color skeletonBase;
   final Color skeletonHighlight;
@@ -85,14 +88,15 @@ class PoolDeckSemanticColors extends ThemeExtension<PoolDeckSemanticColors> {
     attentionContainer: Color(0xFFFEF3C7),
     critical: Color(0xFFBE123C),
     criticalContainer: Color(0xFFFFE4E6),
-    protected: Color(0xFF7C3AED),
+    protected: Color(0xFF6D28D9),
     protectedContainer: Color(0xFFF3E8FF),
     neutralBadge: Color(0xFF475569),
     neutralBadgeContainer: Color(0xFFF1F5F9),
     guardrail: Color(0xFF334155),
     guardrailContainer: Color(0xFFE2E8F0),
-    sandbox: Color(0xFFB45309),
-    sandboxContainer: Color(0xFFFFFBEB),
+    // Distinct warm terracotta sandbox hue (visually separated from amber attention)
+    sandbox: Color(0xFF9A3412),
+    sandboxContainer: Color(0xFFFFF7ED),
     proBadge: Color(0xFF4338CA),
     proBadgeContainer: Color(0xFFEEF2FF),
     cardBorder: Color(0xFFE2E8F0),
@@ -106,6 +110,7 @@ class PoolDeckSemanticColors extends ThemeExtension<PoolDeckSemanticColors> {
     baySurface: Color(0xFFF8FAFC),
     bayL2arcTint: Color(0xFFE0F2FE),
     baySlogTint: Color(0xFFE0E7FF),
+    baySlogFg: Color(0xFF4338CA),
     baySpareTint: Color(0xFFCCFBF1),
     skeletonBase: Color(0xFFE8EEF5),
     skeletonHighlight: Color(0xFFF4F7FB),
@@ -124,8 +129,8 @@ class PoolDeckSemanticColors extends ThemeExtension<PoolDeckSemanticColors> {
     neutralBadgeContainer: Color(0xFF1E293B),
     guardrail: Color(0xFFCBD5E1),
     guardrailContainer: Color(0xFF1E293B),
-    sandbox: Color(0xFFFBBF24),
-    sandboxContainer: Color(0xFF2D230E),
+    sandbox: Color(0xFFFB923C),
+    sandboxContainer: Color(0xFF2A170B),
     proBadge: Color(0xFF818CF8),
     proBadgeContainer: Color(0xFF1E1B4B),
     cardBorder: Color(0xFF25344E),
@@ -139,6 +144,7 @@ class PoolDeckSemanticColors extends ThemeExtension<PoolDeckSemanticColors> {
     baySurface: Color(0xFF1A253B),
     bayL2arcTint: Color(0xFF132E47),
     baySlogTint: Color(0xFF1E264A),
+    baySlogFg: Color(0xFFA5B4FC),
     baySpareTint: Color(0xFF123332),
     skeletonBase: Color(0xFF1B273D),
     skeletonHighlight: Color(0xFF24334F),
@@ -173,6 +179,7 @@ class PoolDeckSemanticColors extends ThemeExtension<PoolDeckSemanticColors> {
     Color? baySurface,
     Color? bayL2arcTint,
     Color? baySlogTint,
+    Color? baySlogFg,
     Color? baySpareTint,
     Color? skeletonBase,
     Color? skeletonHighlight,
@@ -208,6 +215,7 @@ class PoolDeckSemanticColors extends ThemeExtension<PoolDeckSemanticColors> {
       baySurface: baySurface ?? this.baySurface,
       bayL2arcTint: bayL2arcTint ?? this.bayL2arcTint,
       baySlogTint: baySlogTint ?? this.baySlogTint,
+      baySlogFg: baySlogFg ?? this.baySlogFg,
       baySpareTint: baySpareTint ?? this.baySpareTint,
       skeletonBase: skeletonBase ?? this.skeletonBase,
       skeletonHighlight: skeletonHighlight ?? this.skeletonHighlight,
@@ -261,6 +269,7 @@ class PoolDeckSemanticColors extends ThemeExtension<PoolDeckSemanticColors> {
       baySurface: Color.lerp(baySurface, other.baySurface, t)!,
       bayL2arcTint: Color.lerp(bayL2arcTint, other.bayL2arcTint, t)!,
       baySlogTint: Color.lerp(baySlogTint, other.baySlogTint, t)!,
+      baySlogFg: Color.lerp(baySlogFg, other.baySlogFg, t)!,
       baySpareTint: Color.lerp(baySpareTint, other.baySpareTint, t)!,
       skeletonBase: Color.lerp(skeletonBase, other.skeletonBase, t)!,
       skeletonHighlight:
@@ -361,6 +370,71 @@ class PoolDeckTheme {
         ),
         side: BorderSide(
           color: const Color(0xFFCBD5E1).withValues(alpha: 0.65),
+        ),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          visualDensity: VisualDensity.compact,
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(controlRadius),
+            ),
+          ),
+          side: const WidgetStatePropertyAll(
+            BorderSide(color: Color(0xFFCBD5E1)),
+          ),
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return const Color(0xFFE0F2FE);
+            }
+            return Colors.white;
+          }),
+          foregroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.disabled)) {
+              return const Color(0xFF94A3B8);
+            }
+            if (states.contains(WidgetState.selected)) {
+              return const Color(0xFF0369A1);
+            }
+            return const Color(0xFF334155);
+          }),
+          textStyle: const WidgetStatePropertyAll(
+            TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+          ),
+        ),
+      ),
+      switchTheme: SwitchThemeData(
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return const Color(0xFFCBD5E1);
+          }
+          if (states.contains(WidgetState.selected)) {
+            return Colors.white;
+          }
+          return const Color(0xFF64748B);
+        }),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return const Color(0xFFE2E8F0);
+          }
+          if (states.contains(WidgetState.selected)) {
+            return const Color(0xFF0369A1);
+          }
+          return const Color(0xFFE2E8F0);
+        }),
+        trackOutlineColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return Colors.transparent;
+          }
+          return const Color(0xFFCBD5E1);
+        }),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(controlRadius),
+          ),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
@@ -478,6 +552,71 @@ class PoolDeckTheme {
         ),
         side: const BorderSide(color: Color(0xFF2B3C59)),
       ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          visualDensity: VisualDensity.compact,
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(controlRadius),
+            ),
+          ),
+          side: const WidgetStatePropertyAll(
+            BorderSide(color: Color(0xFF2B3C59)),
+          ),
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return const Color(0xFF13334F);
+            }
+            return const Color(0xFF151F33);
+          }),
+          foregroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.disabled)) {
+              return const Color(0xFF475569);
+            }
+            if (states.contains(WidgetState.selected)) {
+              return const Color(0xFF7DD3FC);
+            }
+            return const Color(0xFFCBD5E1);
+          }),
+          textStyle: const WidgetStatePropertyAll(
+            TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+          ),
+        ),
+      ),
+      switchTheme: SwitchThemeData(
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return const Color(0xFF475569);
+          }
+          if (states.contains(WidgetState.selected)) {
+            return const Color(0xFF0C1322);
+          }
+          return const Color(0xFF94A3B8);
+        }),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return const Color(0xFF1E293B);
+          }
+          if (states.contains(WidgetState.selected)) {
+            return const Color(0xFF38BDF8);
+          }
+          return const Color(0xFF1E293B);
+        }),
+        trackOutlineColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return Colors.transparent;
+          }
+          return const Color(0xFF334155);
+        }),
+      ),
+      iconButtonTheme: IconButtonThemeData(
+        style: IconButton.styleFrom(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(controlRadius),
+          ),
+        ),
+      ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: const Color(0xFF0F172A),
@@ -535,6 +674,9 @@ extension PoolDeckThemeContext on BuildContext {
     }
     return 16.0;
   }
+
+  /// Resolves the active control border radius (9px in compact Pro mode, 13px in Simple mode).
+  double get poolDeckControlRadius => isCompactProTheme ? 9.0 : 13.0;
 
   /// True when the active theme is tightened for ProOps density.
   bool get isCompactProTheme => poolDeckCardRadius <= 13.0;

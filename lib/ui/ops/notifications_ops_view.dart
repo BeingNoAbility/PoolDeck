@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/system_ops_dtos.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
@@ -11,6 +13,9 @@ import 'package:pooldeck/ui/ops/service_config_sheets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
+
+part 'notifications_ops_actions.dart';
+part 'notifications_alert_service_dialog.dart';
 
 /// Unified Notifications & Alerts Center:
 /// - 3-step live notification pipeline status (SMTP -> Admin Email -> Alert Channels)
@@ -25,6 +30,8 @@ class NotificationsOpsView extends StatefulWidget {
 }
 
 class _NotificationsOpsViewState extends State<NotificationsOpsView> {
+  void _rebuild(VoidCallback fn) => setState(fn);
+
   final _fromEmailCtrl = TextEditingController();
   final _fromNameCtrl = TextEditingController();
   final _serverCtrl = TextEditingController();
@@ -62,304 +69,6 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
     _passCtrl.dispose();
     _adminEmailCtrl.dispose();
     super.dispose();
-  }
-
-  void _hydrateIfNeeded(SystemOpsViewModel vm) {
-    if (!vm.notificationsLoaded || _hydratedFromServer) return;
-    _hydratedFromServer = true;
-    final cfg = vm.mailConfig;
-    _fromEmailCtrl.text = cfg.fromEmail;
-    _fromNameCtrl.text = cfg.fromName.isEmpty ? 'TrueNAS' : cfg.fromName;
-    _serverCtrl.text = cfg.outgoingServer;
-    _portCtrl.text = cfg.port.toString();
-    _userCtrl.text = cfg.user;
-    _security = const {'PLAIN', 'SSL', 'TLS'}.contains(cfg.security)
-        ? cfg.security
-        : 'TLS';
-    _smtpAuth = cfg.smtp;
-
-    final admin = vm.currentAdminUser;
-    if (admin != null && admin.email.isNotEmpty) {
-      _adminEmailCtrl.text = admin.email;
-    } else if (cfg.fromEmail.isNotEmpty) {
-      _adminEmailCtrl.text = cfg.fromEmail;
-    }
-
-    // Match preset if outgoing server matches a well-known provider.
-    _selectedPresetId = 'custom';
-    for (final p in MailProviderPreset.presets) {
-      if (p.server.isNotEmpty &&
-          p.server.toLowerCase() == cfg.outgoingServer.toLowerCase()) {
-        _selectedPresetId = p.id;
-        break;
-      }
-    }
-
-    final hasEmailChannel = vm.alertServices.any(
-      (a) => a.type.toLowerCase() == 'mail' && a.enabled,
-    );
-    _autoCreateEmailAlert = !hasEmailChannel;
-  }
-
-  void _applyPreset(MailProviderPreset preset) {
-    setState(() {
-      _selectedPresetId = preset.id;
-      if (preset.server.isNotEmpty) {
-        _serverCtrl.text = preset.server;
-        _portCtrl.text = preset.port.toString();
-        _security = preset.security;
-        _smtpAuth = true;
-      }
-    });
-  }
-
-  Future<void> _saveMailConfig(BuildContext context, SystemOpsViewModel vm) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final fromEmail = _fromEmailCtrl.text.trim();
-    final server = _serverCtrl.text.trim();
-    final port = int.tryParse(_portCtrl.text.trim()) ?? 587;
-    if (server.isEmpty || fromEmail.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            isZh
-                ? '请至少填写发件人邮箱地址与 SMTP 服务器地址。'
-                : 'Please fill in both From Email and Outgoing SMTP Server.',
-          ),
-        ),
-      );
-      return;
-    }
-
-    final payload = <String, dynamic>{
-      'fromemail': fromEmail,
-      'fromname': _fromNameCtrl.text.trim().isEmpty
-          ? 'TrueNAS'
-          : _fromNameCtrl.text.trim(),
-      'outgoingserver': server,
-      'port': port,
-      'security': _security,
-      'smtp': _smtpAuth,
-      if (_smtpAuth)
-        'user': _userCtrl.text.trim().isEmpty
-            ? fromEmail
-            : _userCtrl.text.trim(),
-      if (_smtpAuth && _passCtrl.text.isNotEmpty) 'pass': _passCtrl.text,
-    };
-
-    final admin = vm.currentAdminUser;
-    final effectiveAdminEmail = _adminEmailCtrl.text.trim().isNotEmpty
-        ? _adminEmailCtrl.text.trim()
-        : fromEmail;
-    final adminEmailToSave = _syncAdminEmail && effectiveAdminEmail.isNotEmpty
-        ? effectiveAdminEmail
-        : null;
-    final shouldCreateAlert = _autoCreateEmailAlert &&
-        !vm.alertServices.any((a) => a.type.toLowerCase() == 'mail' && a.enabled);
-
-    final plan = vm.planUpdateMailConfig(
-      mailPayload: payload,
-      adminUserId: adminEmailToSave != null ? admin?.id : null,
-      adminUsername: admin?.username,
-      adminEmail: adminEmailToSave,
-      createDefaultEmailAlertService: shouldCreateAlert,
-      isZh: isZh,
-    );
-
-    final ok = await confirmAndRunOpsAction(
-      context,
-      plan: plan,
-      action: () => vm.executeUpdateMailConfig(
-        mailPayload: payload,
-        adminUserId: adminEmailToSave != null ? admin?.id : null,
-        adminEmail: adminEmailToSave,
-        createDefaultEmailAlertService: shouldCreateAlert,
-      ),
-      successMessage: isZh
-          ? '发信邮箱与告警通知链路已保存！建议点击「发送测试邮件」验证连通性。'
-          : 'Email & alert notification settings saved! Click "Send Test Email" to verify.',
-    );
-    if (ok && mounted) {
-      _passCtrl.clear();
-      setState(() => _hydratedFromServer = false);
-    }
-  }
-
-  Future<void> _sendTestEmail(BuildContext context, SystemOpsViewModel vm) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final recipient = _adminEmailCtrl.text.trim().isNotEmpty
-        ? _adminEmailCtrl.text.trim()
-        : _fromEmailCtrl.text.trim();
-    final plan = vm.planSendTestMail(toEmail: recipient, isZh: isZh);
-    await confirmAndRunOpsAction(
-      context,
-      plan: plan,
-      riskTier: OperationRiskTier.low,
-      action: () => vm.executeSendTestMail(toEmail: recipient, isZh: isZh),
-      successMessage: isZh
-          ? '测试邮件发送成功！请查收收件箱（如未收到请检查垃圾箱）。'
-          : 'Test email sent successfully! Check your inbox.',
-    );
-  }
-
-  Future<void> _openAlertServiceEditor(
-    BuildContext context,
-    SystemOpsViewModel vm, {
-    AlertServiceDto? existing,
-  }) async {
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (_) => _AlertServiceEditorDialog(
-        existing: existing,
-        defaultEmail: _adminEmailCtrl.text.trim().isNotEmpty
-            ? _adminEmailCtrl.text.trim()
-            : vm.mailConfig.fromEmail,
-      ),
-    );
-    if (saved == true && mounted) {
-      await vm.loadNotifications(force: true);
-    }
-  }
-
-  Future<void> _openAlertClassRuleDialog(
-    BuildContext context,
-    SystemOpsViewModel vm,
-  ) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final classCtrl = TextEditingController();
-    String selectedPolicy = 'NEVER';
-    String selectedLevel = 'WARNING';
-    final commonClasses = const [
-      'ScrubFinished',
-      'SMART',
-      'PoolUpgraded',
-      'ReplicationSuccess',
-      'SmbLegacyProtocol',
-      'CertificateIsExpiringSoon',
-    ];
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => AlertDialog(
-          title: Text(isZh ? '添加告警类型频率/静音规则' : 'Add Alert Class Policy Rule'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  isZh
-                      ? '选择常用 TrueNAS 告警类名或手动输入，自定义推送频率（如将非关键提醒设为「从不发送」避免邮箱刷屏）。'
-                      : 'Choose a common TrueNAS alert class or enter one manually to customize frequency (e.g. NEVER to mute noisy notices).',
-                  style: Theme.of(ctx).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final cls in commonClasses)
-                      ActionChip(
-                        label: Text(cls, style: const TextStyle(fontSize: 12)),
-                        onPressed: () => setModalState(() => classCtrl.text = cls),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  key: const Key('alert_class_name_input'),
-                  controller: classCtrl,
-                  decoration: InputDecoration(
-                    labelText: isZh ? '告警类名 (Alert Class)' : 'Alert Class Name',
-                    hintText: 'ScrubFinished',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  initialValue: selectedPolicy,
-                  decoration: InputDecoration(
-                    labelText: isZh ? '发送频率策略' : 'Notification Frequency',
-                  ),
-                  items: [
-                    DropdownMenuItem(
-                      value: 'IMMEDIATELY',
-                      child: Text(isZh ? '立即推送 (IMMEDIATELY)' : 'Immediately'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'HOURLY',
-                      child: Text(isZh ? '每小时汇总 (HOURLY)' : 'Hourly'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'DAILY',
-                      child: Text(isZh ? '每日汇总 (DAILY)' : 'Daily'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'NEVER',
-                      child: Text(isZh ? '静音 / 不推送 (NEVER)' : 'Never (Mute)'),
-                    ),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setModalState(() => selectedPolicy = v);
-                  },
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  initialValue: selectedLevel,
-                  decoration: InputDecoration(
-                    labelText: isZh ? '告警级别' : 'Severity Level',
-                  ),
-                  items: const [
-                    DropdownMenuItem(value: 'INFO', child: Text('INFO')),
-                    DropdownMenuItem(value: 'NOTICE', child: Text('NOTICE')),
-                    DropdownMenuItem(value: 'WARNING', child: Text('WARNING')),
-                    DropdownMenuItem(value: 'ERROR', child: Text('ERROR')),
-                    DropdownMenuItem(value: 'CRITICAL', child: Text('CRITICAL')),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setModalState(() => selectedLevel = v);
-                  },
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: Text(isZh ? '取消' : 'Cancel'),
-            ),
-            FilledButton(
-              key: const Key('alert_class_rule_save_btn'),
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: Text(isZh ? '预览并保存' : 'Preview & Save'),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    final clsName = classCtrl.text.trim();
-    classCtrl.dispose();
-    if (confirmed != true || clsName.isEmpty || !context.mounted) return;
-
-    final nextMap = <String, Map<String, dynamic>>{
-      for (final e in vm.alertClasses.rules.entries) e.key: e.value.toJson(),
-      clsName: {'level': selectedLevel, 'policy': selectedPolicy},
-    };
-    final plan = vm.planUpdateAlertClasses(
-      classesPayload: nextMap,
-      isZh: isZh,
-    );
-    await confirmAndRunOpsAction(
-      context,
-      plan: plan,
-      action: () => vm.executeUpdateAlertClasses(nextMap),
-      successMessage: isZh
-          ? '告警类型策略「$clsName」已更新。'
-          : 'Alert class policy for "$clsName" saved.',
-    );
   }
 
   @override
@@ -400,7 +109,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: Text(
-              isZh ? '正在读取 TrueNAS 邮件与告警配置…' : 'Loading TrueNAS mail & alert settings…',
+              AppLocalizations.of(context).opsLoadingTruenasMailAlertSettings,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -425,14 +134,14 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        isZh ? '异常告警送达链路自检（三步闭环）' : 'Alert Delivery Pipeline Check (3 Steps)',
+                        AppLocalizations.of(context).opsAlertDeliveryPipelineCheck3,
                         style: theme.textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.w800,
                         ),
                       ),
                     ),
                     IconButton(
-                      tooltip: isZh ? '刷新' : 'Refresh',
+                      tooltip: AppLocalizations.of(context).actRefresh,
                       onPressed: vm.loadingNotifications
                           ? null
                           : () {
@@ -450,21 +159,19 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                   children: [
                     _PipelineStepPill(
                       step: '1',
-                      label: isZh ? '发信邮箱 (SMTP)' : 'Outbound SMTP',
+                      label: AppLocalizations.of(context).opsOutboundSmtp,
                       ok: smtpReady,
                       colors: colors,
                     ),
                     _PipelineStepPill(
                       step: '2',
-                      label: isZh ? '管理员收件邮箱' : 'Admin Recipient',
+                      label: AppLocalizations.of(context).opsAdminRecipient,
                       ok: adminEmailReady,
                       colors: colors,
                     ),
                     _PipelineStepPill(
                       step: '3',
-                      label: isZh
-                          ? '告警推送通道 ($enabledChannels 已启)'
-                          : 'Alert Channels ($enabledChannels on)',
+                      label: AppLocalizations.of(context).opsAlertChannelsOn((enabledChannels).toString()),
                       ok: channelsReady,
                       colors: colors,
                     ),
@@ -481,17 +188,17 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
           key: const Key('notifications_mail_card'),
           leadingIcon: Icons.mail_outline_rounded,
           title: isPro
-              ? (isZh ? '系统发信邮箱 (SMTP) 与管理员收件箱' : 'System Email (SMTP) & Admin Recipient')
-              : (isZh ? '机器异常时邮件通知我（三步合一）' : 'Email Alerts Setup (3-in-1)'),
+              ? (AppLocalizations.of(context).opsSystemEmailSmtpAdminRecipient)
+              : (AppLocalizations.of(context).opsEmailAlertsSetup3In),
           summaryText: smtpReady
               ? (isPro
                   ? '${vm.mailConfig.outgoingServer}:${vm.mailConfig.port} (${vm.mailConfig.security})'
-                  : (isZh ? '已配置通知邮箱：${vm.mailConfig.fromEmail}' : 'Alert email ready: ${vm.mailConfig.fromEmail}'))
-              : (isZh ? '未配置 · 选邮箱填授权码，1 分钟配好坏盘提醒' : 'Not configured • Pick provider & set up in 1 minute'),
+                  : (AppLocalizations.of(context).opsAlertEmailReady((vm.mailConfig.fromEmail).toString())))
+              : (AppLocalizations.of(context).opsNotConfiguredPickProviderSet),
           trailingBadge: SoftBadgePill(
             label: smtpReady
-                ? (isZh ? '已配置' : 'Configured')
-                : (isZh ? '待配置' : 'Setup Needed'),
+                ? (AppLocalizations.of(context).opsConfigured)
+                : (AppLocalizations.of(context).opsSetupNeeded),
             color: smtpReady ? colors.healthy : colors.attention,
           ),
           accentColor: smtpReady ? colors.healthy : colors.attention,
@@ -500,7 +207,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                isZh ? '快捷邮箱预设（自动填入服务器与加密端口）' : 'Quick SMTP Provider Presets',
+                AppLocalizations.of(context).opsQuickSmtpProviderPresets,
                 style: theme.textTheme.labelMedium?.copyWith(
                   fontWeight: FontWeight.w700,
                 ),
@@ -513,7 +220,10 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                   for (final preset in MailProviderPreset.presets)
                     ChoiceChip(
                       key: Key('mail_preset_${preset.id}'),
-                      label: Text(isZh ? preset.labelZh : preset.labelEn),
+                      label: Text(
+                        AppLocalizations.of(context)
+                            .resolveMessage(preset.labelMessage),
+                      ),
                       selected: _selectedPresetId == preset.id,
                       onSelected: vm.isReadOnlySession
                           ? null
@@ -523,7 +233,8 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
               ),
               const SizedBox(height: 8),
               Text(
-                isZh ? activePreset.hintZh : activePreset.hintEn,
+                AppLocalizations.of(context)
+                    .resolveMessage(activePreset.hintMessage),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -535,7 +246,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                 enabled: !vm.isReadOnlySession,
                 keyboardType: TextInputType.emailAddress,
                 decoration: InputDecoration(
-                  labelText: isZh ? '发件人邮箱地址' : 'From Email Address',
+                  labelText: AppLocalizations.of(context).opsFromEmailAddress,
                   hintText: 'nas-alerts@example.com',
                 ),
               ),
@@ -550,7 +261,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                         controller: _serverCtrl,
                         enabled: !vm.isReadOnlySession,
                         decoration: InputDecoration(
-                          labelText: isZh ? 'SMTP 发信服务器' : 'Outgoing SMTP Server',
+                          labelText: AppLocalizations.of(context).opsOutgoingSmtpServer,
                           hintText: 'smtp.qq.com',
                         ),
                       ),
@@ -564,7 +275,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                         enabled: !vm.isReadOnlySession,
                         keyboardType: TextInputType.number,
                         decoration: InputDecoration(
-                          labelText: isZh ? '端口' : 'Port',
+                          labelText: AppLocalizations.of(context).opsPort,
                         ),
                       ),
                     ),
@@ -576,7 +287,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                   key: const Key('mail_security_dropdown'),
                   initialValue: _security,
                   decoration: InputDecoration(
-                    labelText: isZh ? '传输加密方式' : 'Transport Security',
+                    labelText: AppLocalizations.of(context).opsTransportSecurity,
                   ),
                   items: const [
                     DropdownMenuItem(value: 'SSL', child: Text('SSL / Implicit TLS (465)')),
@@ -594,7 +305,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                   type: MaterialType.transparency,
                   child: SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: Text(isZh ? '启用 SMTP 账号密码认证' : 'Use SMTP Authentication'),
+                    title: Text(AppLocalizations.of(context).opsUseSmtpAuthentication),
                     value: _smtpAuth,
                     onChanged: vm.isReadOnlySession
                         ? null
@@ -609,7 +320,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                     controller: _userCtrl,
                     enabled: !vm.isReadOnlySession,
                     decoration: InputDecoration(
-                      labelText: isZh ? 'SMTP 账号（通常同发件邮箱）' : 'SMTP Username',
+                      labelText: AppLocalizations.of(context).opsSmtpUsername,
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -622,10 +333,10 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                   obscureText: _obscurePass,
                   decoration: InputDecoration(
                     labelText: isPro
-                        ? (isZh ? 'SMTP 密码 / 授权码' : 'SMTP Password / App Password')
-                        : (isZh ? '邮箱授权码 / 应用专用密码' : 'Email App Password / Auth Code'),
+                        ? (AppLocalizations.of(context).opsSmtpPasswordAppPassword)
+                        : (AppLocalizations.of(context).opsEmailAppPasswordAuthCode),
                     hintText: vm.mailConfig.hasPassword
-                        ? (isZh ? '已保存密码（留空则保持不变）' : 'Saved (leave blank to keep existing)')
+                        ? (AppLocalizations.of(context).opsSavedLeaveBlankToKeep)
                         : null,
                     suffixIcon: IconButton(
                       icon: Icon(
@@ -645,7 +356,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                   controller: _fromNameCtrl,
                   enabled: !vm.isReadOnlySession,
                   decoration: InputDecoration(
-                    labelText: isZh ? '发件人显示名称 (fromname)' : 'From Display Name (fromname)',
+                    labelText: AppLocalizations.of(context).opsFromDisplayNameFromname,
                   ),
                 ),
               ],
@@ -656,7 +367,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                 enabled: !vm.isReadOnlySession,
                 keyboardType: TextInputType.emailAddress,
                 decoration: InputDecoration(
-                  labelText: isZh ? '管理员报警收件邮箱' : 'Admin Alert Recipient Email',
+                  labelText: AppLocalizations.of(context).opsAdminAlertRecipientEmail,
                   hintText: 'admin@example.com',
                 ),
               ),
@@ -670,9 +381,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                       ? null
                       : (v) => setState(() => _syncAdminEmail = v ?? true),
                   title: Text(
-                    isZh
-                        ? '保存时同步写入当前管理员账号邮箱（确保 TrueNAS 系统告警知道发给谁）'
-                        : 'Also update current admin account email so system alerts know where to deliver',
+                    AppLocalizations.of(context).opsAlsoUpdateCurrentAdminAccount,
                     style: theme.textTheme.bodySmall,
                   ),
                 ),
@@ -688,9 +397,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                         ? null
                         : (v) => setState(() => _autoCreateEmailAlert = v ?? true),
                     title: Text(
-                      isZh
-                          ? '顺手自动启用 1 条 Email 故障推送通道（WARNING 及以上立即通知）'
-                          : 'Automatically create & enable an Email alert channel (WARNING+)',
+                      AppLocalizations.of(context).opsAutomaticallyCreateEnableAnEmail,
                       style: theme.textTheme.bodySmall,
                     ),
                   ),
@@ -706,7 +413,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                         ? null
                         : () => _saveMailConfig(context, vm),
                     icon: const Icon(Icons.save_rounded, size: 18),
-                    label: Text(isZh ? '预览并保存邮箱配置' : 'Preview & Save Email'),
+                    label: Text(AppLocalizations.of(context).opsPreviewSaveEmail),
                   ),
                   OutlinedButton.icon(
                     key: const Key('mail_send_test_btn'),
@@ -714,7 +421,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                         ? null
                         : () => _sendTestEmail(context, vm),
                     icon: const Icon(Icons.send_rounded, size: 18),
-                    label: Text(isZh ? '发送测试邮件' : 'Send Test Email'),
+                    label: Text(AppLocalizations.of(context).opsPlanSendTestEmail),
                   ),
                 ],
               ),
@@ -741,7 +448,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          isZh ? 'UPS 停电自动安全关机' : 'UPS Power Outage Protection',
+                          AppLocalizations.of(context).opsUpsPowerOutageProtection,
                           style: theme.textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.w800,
                           ),
@@ -749,12 +456,8 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                         const SizedBox(height: 3),
                         Text(
                           upsConfigured
-                              ? (isZh
-                                  ? '已绑定 UPS（${vm.upsConfig.driver}），停电时自动安全刷盘保护硬盘。'
-                                  : 'UPS active (${vm.upsConfig.driver}) — safe auto-shutdown armed.')
-                              : (isZh
-                                  ? '若 NAS 接有山特/APC/雷迪司等 USB 备用电源，点此 1 分钟开启停电自动关机防丢数据。'
-                                  : 'Connect a USB UPS (APC/CyberPower/Eaton) so TrueNAS shuts down safely on outages.'),
+                              ? (AppLocalizations.of(context).opsUpsActiveSafeAutoShutdown((vm.upsConfig.driver).toString()))
+                              : (AppLocalizations.of(context).opsConnectAUsbUpsApc),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
@@ -771,8 +474,8 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                     icon: const Icon(Icons.settings_input_component_rounded, size: 17),
                     label: Text(
                       upsConfigured
-                          ? (isZh ? '修改配置' : 'Configure')
-                          : (isZh ? '配置 UPS' : 'Set Up UPS'),
+                          ? (AppLocalizations.of(context).opsConfigure)
+                          : (AppLocalizations.of(context).opsSetUpUps),
                     ),
                   ),
                 ],
@@ -786,10 +489,8 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
         PoolDeckCollapsibleCard(
           key: const Key('notifications_alert_services_card'),
           leadingIcon: Icons.campaign_outlined,
-          title: isZh ? '外部告警推送通道' : 'Alert Notification Channels',
-          summaryText: isZh
-              ? '共 ${vm.alertServices.length} 个通道，其中 $enabledChannels 个已启用（支持邮件 / Telegram / Slack 等）'
-              : '${vm.alertServices.length} channel(s), $enabledChannels enabled (Email / Telegram / Slack)',
+          title: AppLocalizations.of(context).opsAlertNotificationChannels,
+          summaryText: AppLocalizations.of(context).opsChannelSEnabledEmailTelegram((vm.alertServices.length).toString(), (enabledChannels).toString()),
           trailingBadge: SoftBadgePill(
             label: '$enabledChannels / ${vm.alertServices.length}',
             color: channelsReady ? colors.healthy : colors.attention,
@@ -803,9 +504,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                 children: [
                   Expanded(
                     child: Text(
-                      isZh
-                          ? '至少保持 1 个通道启用，硬盘故障、阵列降级或高温时才能第一时间收到提醒。'
-                          : 'Keep at least 1 channel enabled so drive faults or pool degradation never go unnoticed.',
+                      AppLocalizations.of(context).opsKeepAtLeast1Channel,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -818,7 +517,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                         ? null
                         : () => _openAlertServiceEditor(context, vm),
                     icon: const Icon(Icons.add_rounded, size: 18),
-                    label: Text(isZh ? '新建通道' : 'Add Channel'),
+                    label: Text(AppLocalizations.of(context).opsAddChannel),
                   ),
                 ],
               ),
@@ -827,7 +526,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   child: Text(
-                    isZh ? '暂未配置任何外部告警通道。' : 'No external alert services configured yet.',
+                    AppLocalizations.of(context).opsNoExternalAlertServicesConfigured,
                     style: theme.textTheme.bodySmall,
                   ),
                 )
@@ -838,8 +537,8 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                     title: svc.name,
                     summaryHint: '${svc.type} • ${svc.level}',
                     statusLabel: svc.enabled
-                        ? (isZh ? '已启用' : 'Enabled')
-                        : (isZh ? '已停用' : 'Disabled'),
+                        ? (AppLocalizations.of(context).opsEnabled2df)
+                        : (AppLocalizations.of(context).opsDisabled),
                     accentColor: svc.enabled ? colors.healthy : colors.attention,
                     icon: _iconForAlertType(svc.type),
                     expandedBody: Column(
@@ -847,7 +546,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                       children: [
                         if (svc.attributes.isNotEmpty)
                           Text(
-                            '${isZh ? '通道参数' : 'Channel attributes'}: '
+                            '${AppLocalizations.of(context).opsChannelAttributes}: '
                             '${svc.attributes.keys.join(', ')}',
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: theme.colorScheme.onSurfaceVariant,
@@ -881,13 +580,11 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                                         plan: plan,
                                         action: () =>
                                             vm.executeTestAlertService(payload),
-                                        successMessage: isZh
-                                            ? '已向「${svc.name}」发送测试告警！'
-                                            : 'Test alert delivered to "${svc.name}"!',
+                                        successMessage: AppLocalizations.of(context).opsTestAlertDeliveredTo((svc.name).toString()),
                                       );
                                     },
                               icon: const Icon(Icons.send_outlined, size: 16),
-                              label: Text(isZh ? '发送测试' : 'Test'),
+                              label: Text(AppLocalizations.of(context).opsTest),
                             ),
                             OutlinedButton.icon(
                               key: Key('alert_service_edit_${svc.id}'),
@@ -899,7 +596,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                                         existing: svc,
                                       ),
                               icon: const Icon(Icons.edit_outlined, size: 16),
-                              label: Text(isZh ? '编辑' : 'Edit'),
+                              label: Text(AppLocalizations.of(context).acctEdit),
                             ),
                             OutlinedButton.icon(
                               key: Key('alert_service_delete_${svc.id}'),
@@ -918,13 +615,11 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                                         plan: plan,
                                         action: () =>
                                             vm.executeDeleteAlertService(svc.id),
-                                        successMessage: isZh
-                                            ? '已删除告警通道「${svc.name}」。'
-                                            : 'Deleted alert service "${svc.name}".',
+                                        successMessage: AppLocalizations.of(context).opsDeletedAlertService((svc.name).toString()),
                                       );
                                     },
                               icon: const Icon(Icons.delete_outline_rounded, size: 16),
-                              label: Text(isZh ? '删除' : 'Delete'),
+                              label: Text(AppLocalizations.of(context).acctDeletef6fd),
                             ),
                           ],
                         ),
@@ -944,12 +639,10 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
         PoolDeckCollapsibleCard(
           key: const Key('notifications_alert_classes_card'),
           leadingIcon: Icons.tune_rounded,
-          title: isZh ? '高级：按告警类型静音或调整频率' : 'Advanced: Alert Class Rules & Muting',
+          title: AppLocalizations.of(context).opsAdvancedAlertClassRulesMuting,
           summaryText: vm.alertClasses.rules.isEmpty
-              ? (isZh ? '当前全部使用 TrueNAS 默认推送策略' : 'Using TrueNAS defaults for all alert classes')
-              : (isZh
-                  ? '已自定义 ${vm.alertClasses.rules.length} 条告警类型策略'
-                  : '${vm.alertClasses.rules.length} custom alert class override(s)'),
+              ? (AppLocalizations.of(context).opsUsingTruenasDefaultsForAll)
+              : (AppLocalizations.of(context).opsCustomAlertClassOverrideS((vm.alertClasses.rules.length).toString())),
           trailingBadge: SoftBadgePill(
             label: '${vm.alertClasses.rules.length}',
             color: theme.colorScheme.primary,
@@ -962,9 +655,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                 children: [
                   Expanded(
                     child: Text(
-                      isZh
-                          ? '可针对特定告警类覆盖级别或推送周期（如把某些常态通知改为每日汇总或 NEVER 静音）。'
-                          : 'Override severity or delivery policy for specific TrueNAS alert classes (e.g. DAILY or NEVER).',
+                      AppLocalizations.of(context).opsOverrideSeverityOrDeliveryPolicy,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -977,7 +668,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                         ? null
                         : () => _openAlertClassRuleDialog(context, vm),
                     icon: const Icon(Icons.add_rounded, size: 16),
-                    label: Text(isZh ? '新增规则' : 'Add Rule'),
+                    label: Text(AppLocalizations.of(context).opsAddRule),
                   ),
                 ],
               ),
@@ -995,7 +686,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                       '${rule.level ?? 'DEFAULT'} • ${rule.policy ?? 'DEFAULT'}',
                     ),
                     trailing: IconButton(
-                      tooltip: isZh ? '恢复默认' : 'Reset to default',
+                      tooltip: AppLocalizations.of(context).opsResetToDefault,
                       onPressed: vm.isReadOnlySession
                           ? null
                           : () async {
@@ -1012,9 +703,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                                 context,
                                 plan: plan,
                                 action: () => vm.executeUpdateAlertClasses(next),
-                                successMessage: isZh
-                                    ? '已恢复「${rule.className}」为默认策略。'
-                                    : 'Reset "${rule.className}" to default policy.',
+                                successMessage: AppLocalizations.of(context).opsResetToDefaultPolicy((rule.className).toString()),
                               );
                             },
                       icon: const Icon(Icons.delete_outline_rounded, size: 18),
@@ -1024,10 +713,9 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
             ],
           ),
         ),
-        const ProModeSignpostBanner(
+        ProModeSignpostBanner(
           signpostId: 'notifications_pro',
-          messageZh: '需要自定义 SMTP 底层参数、接入 Telegram/Slack/Webhook 通道或按告警类别静音？',
-          messageEn: 'Need raw SMTP tuning, Telegram/Slack/Webhook channels, or per-class alert muting?',
+          message: AppLocalizations.of(context).signpostNotificationsPro,
         ),
       ],
       ),
@@ -1045,356 +733,3 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
   }
 }
 
-class _PipelineStepPill extends StatelessWidget {
-  const _PipelineStepPill({
-    required this.step,
-    required this.label,
-    required this.ok,
-    required this.colors,
-  });
-
-  final String step;
-  final String label;
-  final bool ok;
-  final PoolDeckSemanticColors colors;
-
-  @override
-  Widget build(BuildContext context) {
-    final tint = ok ? colors.healthy : colors.attention;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: tint.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: tint.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(
-            ok ? Icons.check_circle_rounded : Icons.error_outline_rounded,
-            size: 15,
-            color: tint,
-          ),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              '$step. $label',
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                color: tint,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AlertServiceEditorDialog extends StatefulWidget {
-  const _AlertServiceEditorDialog({
-    this.existing,
-    this.defaultEmail = '',
-  });
-
-  final AlertServiceDto? existing;
-  final String defaultEmail;
-
-  @override
-  State<_AlertServiceEditorDialog> createState() =>
-      _AlertServiceEditorDialogState();
-}
-
-class _AlertServiceEditorDialogState extends State<_AlertServiceEditorDialog> {
-  late final TextEditingController _nameCtrl;
-  late final TextEditingController _emailCtrl;
-  late final TextEditingController _botTokenCtrl;
-  late final TextEditingController _chatIdsCtrl;
-  late final TextEditingController _webhookUrlCtrl;
-  late final TextEditingController _channelCtrl;
-  late final TextEditingController _customJsonCtrl;
-
-  String _type = 'Mail';
-  String _level = 'WARNING';
-  bool _enabled = true;
-
-  @override
-  void initState() {
-    super.initState();
-    final ex = widget.existing;
-    _type = ex?.type ?? 'Mail';
-    _level = ex?.level ?? 'WARNING';
-    _enabled = ex?.enabled ?? true;
-    final attrs = ex?.attributes ?? const <String, dynamic>{};
-
-    _nameCtrl = TextEditingController(text: ex?.name ?? '');
-    _emailCtrl = TextEditingController(
-      text: attrs['email']?.toString() ?? widget.defaultEmail,
-    );
-    _botTokenCtrl = TextEditingController(
-      text: attrs['bot_token']?.toString() ?? '',
-    );
-    final rawChats = attrs['chat_ids'];
-    _chatIdsCtrl = TextEditingController(
-      text: rawChats is List ? rawChats.join(', ') : '',
-    );
-    _webhookUrlCtrl = TextEditingController(
-      text: attrs['url']?.toString() ?? '',
-    );
-    _channelCtrl = TextEditingController(
-      text: attrs['channel']?.toString() ?? '',
-    );
-    _customJsonCtrl = TextEditingController(
-      text: attrs.isEmpty ? '{}' : const JsonEncoder.withIndent('  ').convert(attrs),
-    );
-  }
-
-  @override
-  void dispose() {
-    _nameCtrl.dispose();
-    _emailCtrl.dispose();
-    _botTokenCtrl.dispose();
-    _chatIdsCtrl.dispose();
-    _webhookUrlCtrl.dispose();
-    _channelCtrl.dispose();
-    _customJsonCtrl.dispose();
-    super.dispose();
-  }
-
-  Map<String, dynamic>? _buildAttributes(bool isZh) {
-    switch (_type) {
-      case 'Mail':
-        return <String, dynamic>{
-          if (_emailCtrl.text.trim().isNotEmpty) 'email': _emailCtrl.text.trim(),
-        };
-      case 'Telegram':
-        final chatIds = _chatIdsCtrl.text
-            .split(RegExp(r'[,\s]+'))
-            .map((s) => int.tryParse(s.trim()))
-            .whereType<int>()
-            .toList();
-        return <String, dynamic>{
-          'bot_token': _botTokenCtrl.text.trim(),
-          'chat_ids': chatIds,
-        };
-      case 'Slack':
-        return <String, dynamic>{
-          'url': _webhookUrlCtrl.text.trim(),
-        };
-      case 'Mattermost':
-        return <String, dynamic>{
-          'url': _webhookUrlCtrl.text.trim(),
-          'channel': _channelCtrl.text.trim(),
-          'username': 'TrueNAS',
-        };
-      default:
-        try {
-          final parsed = jsonDecode(_customJsonCtrl.text.trim());
-          if (parsed is Map) return Map<String, dynamic>.from(parsed);
-        } catch (_) {}
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              isZh ? '自定义属性 JSON 格式无效。' : 'Invalid custom attributes JSON.',
-            ),
-          ),
-        );
-        return null;
-    }
-  }
-
-  Future<void> _submit() async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final name = _nameCtrl.text.trim();
-    if (name.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(isZh ? '请填写通道名称。' : 'Please enter a channel name.'),
-        ),
-      );
-      return;
-    }
-    final attrs = _buildAttributes(isZh);
-    if (attrs == null) return;
-
-    final payload = <String, dynamic>{
-      'name': name,
-      'level': _level,
-      'enabled': _enabled,
-      'attributes': <String, dynamic>{
-        ...attrs,
-        'type': _type,
-      },
-    };
-
-    final vm = context.read<SystemOpsViewModel>();
-    final plan = vm.planSaveAlertService(
-      existingId: widget.existing?.id,
-      payload: payload,
-      isZh: isZh,
-    );
-    final ok = await confirmAndRunOpsAction(
-      context,
-      plan: plan,
-      action: () => vm.executeSaveAlertService(
-        existingId: widget.existing?.id,
-        payload: payload,
-      ),
-      successMessage: isZh ? '告警通道「$name」已保存。' : 'Alert channel "$name" saved.',
-    );
-    if (ok && mounted) {
-      Navigator.of(context).pop(true);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final supportedTypes = const ['Mail', 'Telegram', 'Slack', 'Mattermost', 'OpsGenie', 'PagerDuty'];
-    if (!supportedTypes.contains(_type)) {
-      _type = 'Mail';
-    }
-    return AlertDialog(
-      title: Text(
-        widget.existing == null
-            ? (isZh ? '新建外部告警推送通道' : 'Add Alert Notification Channel')
-            : (isZh ? '编辑告警推送通道' : 'Edit Alert Notification Channel'),
-      ),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                key: const Key('alert_svc_name_input'),
-                controller: _nameCtrl,
-                decoration: InputDecoration(
-                  labelText: isZh ? '通道名称' : 'Channel Name',
-                  hintText: isZh ? '例如：家庭 Telegram 机器人' : 'e.g. Home Telegram Bot',
-                ),
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                isExpanded: true,
-                key: const Key('alert_svc_type_dropdown'),
-                initialValue: _type,
-                decoration: InputDecoration(
-                  labelText: isZh ? '推送类型' : 'Service Type',
-                ),
-                items: [
-                  for (final t in supportedTypes)
-                    DropdownMenuItem(value: t, child: Text(t)),
-                ],
-                onChanged: (v) {
-                  if (v != null) setState(() => _type = v);
-                },
-              ),
-              const SizedBox(height: 10),
-              DropdownButtonFormField<String>(
-                isExpanded: true,
-                key: const Key('alert_svc_level_dropdown'),
-                initialValue: _level,
-                decoration: InputDecoration(
-                  labelText: isZh ? '最低触发级别' : 'Minimum Alert Level',
-                ),
-                items: const [
-                  DropdownMenuItem(value: 'INFO', child: Text('INFO')),
-                  DropdownMenuItem(value: 'NOTICE', child: Text('NOTICE')),
-                  DropdownMenuItem(value: 'WARNING', child: Text('WARNING (Recommended)')),
-                  DropdownMenuItem(value: 'ERROR', child: Text('ERROR')),
-                  DropdownMenuItem(value: 'CRITICAL', child: Text('CRITICAL')),
-                ],
-                onChanged: (v) {
-                  if (v != null) setState(() => _level = v);
-                },
-              ),
-              const SizedBox(height: 8),
-              Material(
-                type: MaterialType.transparency,
-                child: SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(isZh ? '启用此通道' : 'Enable this channel'),
-                  value: _enabled,
-                  onChanged: (v) => setState(() => _enabled = v),
-                ),
-              ),
-              const Divider(height: 16),
-              if (_type == 'Mail') ...[
-                TextField(
-                  key: const Key('alert_svc_email_input'),
-                  controller: _emailCtrl,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: InputDecoration(
-                    labelText: isZh ? '覆盖收件邮箱（留空则发给管理员邮箱）' : 'Override Recipient Email (optional)',
-                  ),
-                ),
-              ] else if (_type == 'Telegram') ...[
-                TextField(
-                  key: const Key('alert_svc_bot_token_input'),
-                  controller: _botTokenCtrl,
-                  obscureText: true,
-                  decoration: InputDecoration(
-                    labelText: isZh ? 'Telegram Bot Token' : 'Telegram Bot Token',
-                    hintText: '123456:ABC-DEF...',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  key: const Key('alert_svc_chat_ids_input'),
-                  controller: _chatIdsCtrl,
-                  decoration: InputDecoration(
-                    labelText: isZh ? 'Chat IDs（多个用逗号分隔）' : 'Chat IDs (comma-separated)',
-                    hintText: '123456789',
-                  ),
-                ),
-              ] else if (_type == 'Slack' || _type == 'Mattermost') ...[
-                TextField(
-                  key: const Key('alert_svc_webhook_input'),
-                  controller: _webhookUrlCtrl,
-                  decoration: InputDecoration(
-                    labelText: 'Incoming Webhook URL',
-                    hintText: 'https://hooks.slack.com/services/...',
-                  ),
-                ),
-                if (_type == 'Mattermost') ...[
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: _channelCtrl,
-                    decoration: InputDecoration(
-                      labelText: isZh ? '频道名称' : 'Channel Name',
-                    ),
-                  ),
-                ],
-              ] else ...[
-                TextField(
-                  controller: _customJsonCtrl,
-                  maxLines: 5,
-                  decoration: InputDecoration(
-                    labelText: isZh ? '通道属性 (JSON)' : 'Service Attributes (JSON)',
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: Text(isZh ? '取消' : 'Cancel'),
-        ),
-        FilledButton(
-          key: const Key('alert_svc_save_btn'),
-          onPressed: _submit,
-          child: Text(isZh ? '预览并保存' : 'Preview & Save'),
-        ),
-      ],
-    );
-  }
-}

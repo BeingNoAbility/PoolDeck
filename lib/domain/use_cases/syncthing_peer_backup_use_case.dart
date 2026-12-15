@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:pooldeck/data/services/apps/syncthing_rest_client.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
+import 'package:pooldeck/domain/models/localized_message.dart';
 
 /// Role played by THIS TrueNAS in an encrypted friend off-site backup pair.
 enum SyncthingBackupRole {
@@ -60,7 +61,7 @@ class SyncthingEncryptedPairRequest {
     if (slug.isNotEmpty) {
       return 'vault-$slug';
     }
-    // Deterministic UTF-8 hash fallback for purely non-ASCII labels (e.g. 中文).
+    // Deterministic UTF-8 hash fallback for purely non-ASCII labels (e.g. CJK).
     if (trimmed.isNotEmpty) {
       final hash = sha256.convert(utf8.encode(trimmed)).toString().substring(0, 8);
       return 'vault-u$hash';
@@ -117,34 +118,62 @@ class SyncthingPeerBackupUseCase {
 
   ExecutionPlan buildPairPlan(SyncthingEncryptedPairRequest req) {
     final isSender = req.role == SyncthingBackupRole.senderToFriend;
+    final peer = req.peerName.trim();
+    final folder = req.folderLabel.trim();
     return ExecutionPlan(
       title: isSender
-          ? 'Pair Encrypted Off-site Backup → ${req.peerName.trim()}'
-          : 'Host Encrypted Vault for ${req.peerName.trim()}',
+          ? 'Pair Encrypted Off-site Backup → $peer'
+          : 'Host Encrypted Vault for $peer',
+      titleMessage: isSender
+          ? LocalizedMessage(
+              UseCasePlanL10nKey.ucPlanSyncthingPairTitle,
+              {'p0': peer},
+            )
+          : LocalizedMessage(
+              UseCasePlanL10nKey.ucPlanSyncthingHostTitle,
+              {'p0': peer},
+            ),
       summary: isSender
           ? 'Pairs your friend\'s NAS as an UNTRUSTED encrypted vault. Both file contents and filenames are encrypted before leaving your NAS.'
           : 'Creates a Receive-Encrypted vault folder so your friend can store encrypted backups on your NAS without exposing any filenames or files to you.',
+      summaryMessage: isSender
+          ? LocalizedMessage(
+              UseCasePlanL10nKey.ucPlanSyncthingPairSummary,
+              {'p0': peer},
+            )
+          : LocalizedMessage(
+              UseCasePlanL10nKey.ucPlanSyncthingHostSummary,
+              {'p0': peer},
+            ),
       steps: [
         ExecutionStep(
           plainTitle:
-              'Register friend device "${req.peerName.trim()}" (untrusted encrypted: $isSender)',
+              'Register friend device "$peer" (untrusted encrypted: $isSender)',
+          plainTitleMessage: LocalizedMessage(
+            UseCasePlanL10nKey.ucPlanSyncthingAddDeviceStep,
+            {'p0': peer},
+          ),
           rpcMethod: 'syncthing.PUT /rest/config/devices/${req.normalizedDeviceId}',
           rpcParamsPreview: [
             {
               'deviceID': req.normalizedDeviceId,
-              'name': req.peerName.trim(),
+              'name': peer,
               'untrusted': isSender,
             },
           ],
         ),
         ExecutionStep(
           plainTitle:
-              'Configure ${req.syncthingFolderType} folder "${req.folderLabel.trim()}" (${req.containerSubPath})',
+              'Configure ${req.syncthingFolderType} folder "$folder" (${req.containerSubPath})',
+          plainTitleMessage: LocalizedMessage(
+            UseCasePlanL10nKey.ucPlanSyncthingShareFolderStep,
+            {'p0': folder},
+          ),
           rpcMethod: 'syncthing.PUT /rest/config/folders/${req.folderId}',
           rpcParamsPreview: [
             {
               'id': req.folderId,
-              'label': req.folderLabel.trim(),
+              'label': folder,
               'path': req.containerSubPath,
               'type': req.syncthingFolderType,
               'peer': req.normalizedDeviceId,

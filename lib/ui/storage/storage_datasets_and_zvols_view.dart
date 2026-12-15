@@ -61,17 +61,15 @@ class _StorageDatasetsAndZvolsViewState
     final summaryParts = <String>[
       PoolDeckFormatters.formatBytes(space.dataset.usedBytes),
       if (space.dataset.availableBytes > 0)
-        isZh
-            ? '可用 ${PoolDeckFormatters.formatBytes(space.dataset.availableBytes)}'
-            : '${PoolDeckFormatters.formatBytes(space.dataset.availableBytes)} free',
+        AppLocalizations.of(context).bayFree8195((PoolDeckFormatters.formatBytes(space.dataset.availableBytes)).toString()),
       if (isEncrypted)
         isLocked
-            ? (isZh ? '已加密锁定' : 'Encrypted (Locked)')
-            : (isZh ? '已加密解锁' : 'Encrypted'),
+            ? (AppLocalizations.of(context).stgEncryptedLocked)
+            : (AppLocalizations.of(context).stgEncrypted),
       if (space.smbShares.isNotEmpty)
-        isZh ? '${space.smbShares.length} 项共享' : '${space.smbShares.length} share(s)',
+        AppLocalizations.of(context).stgShareS((space.smbShares.length).toString()),
       if (node.children.isNotEmpty)
-        isZh ? '${node.children.length} 个子数据集' : '${node.children.length} child(ren)',
+        AppLocalizations.of(context).stgChildRen((node.children.length).toString()),
     ];
 
     return Padding(
@@ -143,8 +141,8 @@ class _StorageDatasetsAndZvolsViewState
                     ),
                     label: Text(
                       isLocked
-                          ? (isZh ? '解锁加密数据集' : 'Unlock Dataset')
-                          : (isZh ? '锁定加密数据集' : 'Lock Dataset'),
+                          ? (AppLocalizations.of(context).stgUnlockDataset)
+                          : (AppLocalizations.of(context).stgLockDataset),
                     ),
                   ),
                 if (!isLocked && space.dataset.mountpoint.startsWith('/mnt/'))
@@ -159,7 +157,7 @@ class _StorageDatasetsAndZvolsViewState
                       ),
                     ),
                     icon: const Icon(Icons.folder_open_rounded, size: 16),
-                    label: Text(isZh ? '浏览文件' : 'Browse'),
+                    label: Text(AppLocalizations.of(context).stgBrowse),
                   ),
                 OutlinedButton.icon(
                   onPressed: () => showPoolDeckActionSheet<void>(
@@ -168,7 +166,7 @@ class _StorageDatasetsAndZvolsViewState
                     builder: (_) => TimeMachineDialog(space: space),
                   ),
                   icon: const Icon(Icons.history_rounded, size: 16),
-                  label: Text(isZh ? '版本历史' : 'Snapshots'),
+                  label: Text(AppLocalizations.of(context).stgSnapshots),
                 ),
                 if (!space.guardrail.isReadOnly)
                   OutlinedButton.icon(
@@ -179,7 +177,7 @@ class _StorageDatasetsAndZvolsViewState
                               dataset: space.dataset,
                             ),
                     icon: const Icon(Icons.tune_rounded, size: 16),
-                    label: Text(isZh ? 'ZFS 属性' : 'Properties'),
+                    label: Text(AppLocalizations.of(context).stgProperties),
                   ),
               ],
             ),
@@ -234,17 +232,13 @@ class _StorageDatasetsAndZvolsViewState
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    isZh
-                        ? 'ZFS 数据集层级 (${snapshot.datasets.length})'
-                        : 'ZFS Datasets (${snapshot.datasets.length})',
+                    AppLocalizations.of(context).stgZfsDatasets((snapshot.datasets.length).toString()),
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w800,
                     ),
                   ),
                   Text(
-                    isZh
-                        ? '管理目录配额、压缩算法、加密卷解锁及底层子数据集'
-                        : 'Manage quotas, compression, encrypted unlock/lock, and nested ZFS datasets',
+                    AppLocalizations.of(context).stgManageQuotasCompressionEncryptedUnlock,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -277,8 +271,8 @@ class _StorageDatasetsAndZvolsViewState
                       ),
                       label: Text(
                         anyExpanded
-                            ? (isZh ? '全部折叠' : 'Collapse All')
-                            : (isZh ? '展开全部' : 'Expand All'),
+                            ? (AppLocalizations.of(context).vaultCollapseAll)
+                            : (AppLocalizations.of(context).vaultExpandAll),
                       ),
                     ),
                   if (vm.canCreateSharedSpace)
@@ -286,7 +280,7 @@ class _StorageDatasetsAndZvolsViewState
                       key: const Key('storage_create_dataset_space_btn'),
                       onPressed: () => CreateSpaceWizardDialog.show(context),
                       icon: const Icon(Icons.create_new_folder_outlined, size: 17),
-                      label: Text(isZh ? '新建空间 / 数据集' : 'New Space / Dataset'),
+                      label: Text(AppLocalizations.of(context).stgNewSpaceDataset),
                     ),
                 ],
               ),
@@ -297,9 +291,7 @@ class _StorageDatasetsAndZvolsViewState
             PoolDeckHoverCard(
               padding: const EdgeInsets.all(18),
               child: Text(
-                isZh
-                    ? '当前存储池下尚无用户数据集。'
-                    : 'No user datasets found on active pools.',
+                AppLocalizations.of(context).stgNoUserDatasetsFoundOn,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -318,12 +310,8 @@ class _StorageDatasetsAndZvolsViewState
             const SizedBox(height: 6),
             PoolDeckCollapsibleCard(
               headerKey: const Key('storage_system_datasets_group'),
-              title: isZh
-                  ? '系统内部数据集 (${datasetTree.systemRoots.length})'
-                  : 'System Internal Datasets (${datasetTree.systemRoots.length})',
-              summaryText: isZh
-                  ? 'ix-apps / .system（只读保护，防误删系统元数据）'
-                  : 'ix-apps / .system (read-only protected)',
+              title: AppLocalizations.of(context).deskSystemInternalDatasets((datasetTree.systemRoots.length).toString()),
+              summaryText: AppLocalizations.of(context).stgIxAppsSystemReadOnly,
               leadingIcon: Icons.shield_outlined,
               accentColor: colors.guardrail,
               expanded: _expandSystemGroup,
@@ -356,9 +344,7 @@ class _StorageDatasetsAndZvolsViewState
             PoolDeckHoverCard(
               padding: const EdgeInsets.all(16),
               child: Text(
-                isZh
-                    ? '暂无 ZVOL 块存储卷（通常由虚拟机磁盘或 iSCSI 块设备创建）。'
-                    : 'No ZVOL block volumes present (typically created for VM disks or iSCSI extents).',
+                AppLocalizations.of(context).stgNoZvolBlockVolumesPresent,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),

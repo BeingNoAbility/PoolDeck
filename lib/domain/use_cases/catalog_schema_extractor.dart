@@ -4,147 +4,9 @@ import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
+import 'package:pooldeck/domain/models/localized_message.dart';
 
-/// A lightweight scalar/enum/boolean input field extracted from a TrueNAS
-/// official Catalog `catalog.get_app_details` schema.
-class CatalogScalarField {
-  const CatalogScalarField({
-    required this.key,
-    required this.section,
-    required this.variable,
-    required this.label,
-    required this.type,
-    this.description = '',
-    this.required = false,
-    this.isPrivate = false,
-    this.defaultValue,
-    this.enumValues = const [],
-  });
-
-  /// Dot-separated identifier (`immich.db_password` or top-level `TZ`).
-  final String key;
-  final String section;
-  final String variable;
-  final String label;
-  final String type; // string, int, boolean
-  final String description;
-  final bool required;
-  final bool isPrivate;
-  final dynamic defaultValue;
-  final List<({String value, String description})> enumValues;
-
-  bool get isEnum => enumValues.isNotEmpty;
-}
-
-/// Primary published WebUI port extracted from `network.*`.
-class CatalogPortField {
-  const CatalogPortField({
-    required this.variable,
-    required this.label,
-    required this.defaultPort,
-    required this.suggestedPort,
-    required this.hasPortConflict,
-  });
-
-  final String variable;
-  final String label;
-  final int defaultPort;
-  final int suggestedPort;
-  final bool hasPortConflict;
-}
-
-/// A bindable storage slot extracted from `storage.*` supporting `host_path`.
-class CatalogStorageSlot {
-  const CatalogStorageSlot({
-    required this.variable,
-    required this.label,
-    this.description = '',
-    this.defaultType = 'ix_volume',
-    this.mountPathHint,
-    this.isPrimaryDataSlot = false,
-  });
-
-  final String variable;
-  final String label;
-  final String description;
-  final String defaultType;
-  final String? mountPathHint;
-  final bool isPrimaryDataSlot;
-}
-
-/// Extracted lightweight installation form plan for an official TrueNAS Catalog app.
-class CatalogLightFormPlan {
-  const CatalogLightFormPlan({
-    required this.details,
-    required this.hasTimezoneQuestion,
-    required this.defaultTimezone,
-    required this.scalarFields,
-    this.primaryWebPort,
-    this.storageSlots = const [],
-    this.supportsAdditionalHostMount = false,
-    this.supportsRunAs568 = true,
-    this.supportsGpuPassthrough = false,
-    this.hasAvailableGpus = false,
-    this.requiresNativeWebUi = false,
-    this.complexSchemaReasons = const [],
-    this.nativeInstallUri,
-  });
-
-  final CatalogAppDetailsDto details;
-  final bool hasTimezoneQuestion;
-  final String defaultTimezone;
-  final List<CatalogScalarField> scalarFields;
-  final CatalogPortField? primaryWebPort;
-  final List<CatalogStorageSlot> storageSlots;
-  final bool supportsAdditionalHostMount;
-  final bool supportsRunAs568;
-  final bool supportsGpuPassthrough;
-  final bool hasAvailableGpus;
-
-  /// True when the official app declares complex conditional (`show_if`) or
-  /// nested required fields without safe defaults that exceed the lightweight
-  /// form — UI guides the user straight to [nativeInstallUri].
-  final bool requiresNativeWebUi;
-  final List<String> complexSchemaReasons;
-  final Uri? nativeInstallUri;
-
-  CatalogStorageSlot? get primaryDataStorageSlot {
-    for (final s in storageSlots) {
-      if (s.isPrimaryDataSlot) return s;
-    }
-    return null;
-  }
-}
-
-/// Additional host-path mount appended to `storage.additional_storage`.
-class CatalogAdditionalMount {
-  const CatalogAdditionalMount({
-    required this.hostPath,
-    required this.mountPath,
-    this.readOnly = false,
-  });
-
-  final String hostPath;
-  final String mountPath;
-  final bool readOnly;
-}
-
-/// Validated `values` payload ready for `app.create(custom_app: false)`.
-class CatalogValuesBuildResult {
-  const CatalogValuesBuildResult({
-    required this.appName,
-    required this.values,
-    required this.grantAclMountPaths,
-    this.validationError,
-  });
-
-  final String appName;
-  final Map<String, dynamic> values;
-  final List<String> grantAclMountPaths;
-  final String? validationError;
-
-  bool get isValid => validationError == null;
-}
+part 'catalog_schema_models.dart';
 
 /// Progressive TrueNAS Official Catalog schema extractor & lifecycle plan builder.
 ///
@@ -700,6 +562,10 @@ class CatalogSchemaExtractor {
       for (final p in built.grantAclMountPaths)
         ExecutionStep(
           plainTitle: 'Grant app service account (UID 568) access to $p',
+          plainTitleMessage: LocalizedMessage(
+            UseCasePlanL10nKey.ucPlanGrantAppAclStep,
+            {'p0': p},
+          ),
           rpcMethod: 'filesystem.setacl',
           rpcParamsPreview: [
             {'path': p, 'uid': 568, 'perms': 'MODIFY'},
@@ -708,6 +574,10 @@ class CatalogSchemaExtractor {
       ExecutionStep(
         plainTitle:
             'Install official TrueNAS app "${summary.title}" as "${built.appName}"',
+        plainTitleMessage: LocalizedMessage(
+          UseCasePlanL10nKey.ucPlanInstallOfficialStep,
+          {'p0': summary.title, 'p1': built.appName},
+        ),
         rpcMethod: 'app.create',
         rpcParamsPreview: [
           {
@@ -723,8 +593,16 @@ class CatalogSchemaExtractor {
 
     return ExecutionPlan(
       title: 'Install Official App ${summary.title} ("${built.appName}")',
+      titleMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanInstallOfficialTitle,
+        {'p0': summary.title, 'p1': built.appName},
+      ),
       summary:
           'Installs "${summary.title}" directly from the official TrueNAS Catalog with native upgrade and rollback support.',
+      summaryMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanInstallOfficialSummary,
+        {'p0': summary.title},
+      ),
       steps: steps,
       warnings: summary.risks,
     );
@@ -738,11 +616,23 @@ class CatalogSchemaExtractor {
   }) {
     return ExecutionPlan(
       title: 'Roll Back App "$appName" to $targetVersion',
+      titleMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanRollbackAppTitle,
+        {'p0': appName, 'p1': targetVersion},
+      ),
       summary:
           'Rolls back official app "$appName" to previous catalog version $targetVersion.',
+      summaryMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanRollbackAppSummary,
+        {'p0': appName, 'p1': targetVersion},
+      ),
       steps: [
         ExecutionStep(
           plainTitle: 'Roll back official app "$appName" to $targetVersion',
+          plainTitleMessage: LocalizedMessage(
+            UseCasePlanL10nKey.ucPlanRollbackAppStep,
+            {'p0': appName, 'p1': targetVersion},
+          ),
           rpcMethod: 'app.rollback',
           rpcParamsPreview: [
             appName,
@@ -758,6 +648,10 @@ class CatalogSchemaExtractor {
         if (rollbackSnapshot)
           'Rolling back app snapshots may revert internal app configuration changes made after $targetVersion.',
       ],
+      warningMessages: [
+        if (rollbackSnapshot)
+          const LocalizedMessage(UseCasePlanL10nKey.ucPlanRollbackAppWarn),
+      ],
     );
   }
 
@@ -766,11 +660,23 @@ class CatalogSchemaExtractor {
   ExecutionPlan buildConvertToCustomPlan(String appName) {
     return ExecutionPlan(
       title: 'Convert "$appName" to Custom Compose',
+      titleMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanConvertCustomTitle,
+        {'p0': appName},
+      ),
       summary:
           'Converts official app "$appName" into an editable Custom Docker Compose app so you can freely modify YAML and images.',
+      summaryMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanConvertCustomSummary,
+        {'p0': appName},
+      ),
       steps: [
         ExecutionStep(
           plainTitle: 'Convert "$appName" to Custom Compose',
+          plainTitleMessage: LocalizedMessage(
+            UseCasePlanL10nKey.ucPlanConvertCustomStep,
+            {'p0': appName},
+          ),
           rpcMethod: 'app.convert_to_custom',
           rpcParamsPreview: [appName],
           isDestructive: true,
@@ -778,6 +684,9 @@ class CatalogSchemaExtractor {
       ],
       warnings: const [
         'This conversion is one-way and cannot be reversed. Official Catalog automatic upgrades and version rollbacks will no longer apply to this app.',
+      ],
+      warningMessages: const [
+        LocalizedMessage(UseCasePlanL10nKey.ucPlanConvertCustomWarn),
       ],
     );
   }
@@ -789,11 +698,23 @@ class CatalogSchemaExtractor {
   }) {
     return ExecutionPlan(
       title: 'Update Container Images for "$appName"',
+      titleMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanPullImagesTitle,
+        {'p0': appName},
+      ),
       summary:
           'Pulls newer Docker images and redeploys "$appName" while keeping your mounted data intact.',
+      summaryMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanPullImagesSummary,
+        {'p0': appName},
+      ),
       steps: [
         ExecutionStep(
           plainTitle: 'Pull latest images and redeploy "$appName"',
+          plainTitleMessage: LocalizedMessage(
+            UseCasePlanL10nKey.ucPlanPullImagesStep,
+            {'p0': appName},
+          ),
           rpcMethod: 'app.pull_images',
           rpcParamsPreview: [
             appName,

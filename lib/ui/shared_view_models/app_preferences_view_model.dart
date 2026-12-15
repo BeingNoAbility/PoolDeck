@@ -4,9 +4,12 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/services/os_bridge/android_saf_export_bridge.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
+import 'package:pooldeck/data/services/os_bridge/ui_preferences_store.dart';
+import 'package:pooldeck/data/services/os_bridge/vault_read_result.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// Two-tier PoolDeck workspace complexity mode:
-/// - [WorkspaceMode.simple] (default): Warm, plain-language consumer NAS deck
+/// - [WorkspaceMode.simple] (default): Calm, plain-language consumer NAS deck
 ///   hiding advanced enterprise modules unless Smart Presence detects existing
 ///   server resources (e.g., active VMs or NFS shares).
 /// - [WorkspaceMode.pro]: Full TrueNAS administrator cockpit surfacing all
@@ -21,11 +24,6 @@ enum WorkspaceMode {
 }
 
 /// Configurable two-tier dashboard auto-refresh cadence.
-///
-/// Decouples lightweight System Pulse telemetry (1 cheap `reporting.get_data`
-/// RPC for CPU/RAM/ARC/NIC rates) from heavier full-state sync (pools, disks,
-/// datasets, shares, apps, VMs, alerts) so users can enjoy responsive live
-/// charts without hammering their TrueNAS middleware or draining battery.
 enum DashboardRefreshPreset {
   realtime(
     pulseInterval: Duration(seconds: 5),
@@ -58,26 +56,20 @@ enum DashboardRefreshPreset {
 
   bool get isAutomatic => pulseInterval != null || fullInterval != null;
 
-  String shortBadge({required bool isZh}) => switch (this) {
-        DashboardRefreshPreset.realtime => isZh ? '5s 自动' : '5s Auto',
-        DashboardRefreshPreset.balanced => isZh ? '15s 自动' : '15s Auto',
-        DashboardRefreshPreset.eco => isZh ? '30s 自动' : '30s Auto',
-        DashboardRefreshPreset.lowPower => isZh ? '60s 自动' : '60s Auto',
-        DashboardRefreshPreset.manual => isZh ? '仅手动' : 'Manual',
+  String shortBadge(AppLocalizations l10n) => switch (this) {
+        DashboardRefreshPreset.realtime => l10n.refreshBadge5s,
+        DashboardRefreshPreset.balanced => l10n.refreshBadge15s,
+        DashboardRefreshPreset.eco => l10n.refreshBadge30s,
+        DashboardRefreshPreset.lowPower => l10n.refreshBadge60s,
+        DashboardRefreshPreset.manual => l10n.refreshBadgeManual,
       };
 
-  String localizedTitle({required bool isZh}) => switch (this) {
-        DashboardRefreshPreset.realtime =>
-          isZh ? '实时（5 秒脉搏 / 30 秒全量）' : 'Real-Time (5s pulse / 30s full)',
-        DashboardRefreshPreset.balanced => isZh
-            ? '标准（15 秒脉搏 / 60 秒全量，推荐）'
-            : 'Balanced (15s pulse / 60s full, Recommended)',
-        DashboardRefreshPreset.eco =>
-          isZh ? '节能（30 秒脉搏 / 2 分钟全量）' : 'Eco (30s pulse / 2m full)',
-        DashboardRefreshPreset.lowPower =>
-          isZh ? '低频（60 秒脉搏 / 5 分钟全量）' : 'Low Power (60s pulse / 5m full)',
-        DashboardRefreshPreset.manual =>
-          isZh ? '仅手动刷新（仍保留实时告警推送）' : 'Manual Only (Live alert push stays on)',
+  String localizedTitle(AppLocalizations l10n) => switch (this) {
+        DashboardRefreshPreset.realtime => l10n.refreshTitle5s,
+        DashboardRefreshPreset.balanced => l10n.refreshTitle15s,
+        DashboardRefreshPreset.eco => l10n.refreshTitle30s,
+        DashboardRefreshPreset.lowPower => l10n.refreshTitle60s,
+        DashboardRefreshPreset.manual => l10n.refreshTitleManual,
       };
 
   static DashboardRefreshPreset fromStorage(String? raw) {
@@ -89,15 +81,26 @@ enum DashboardRefreshPreset {
   }
 }
 
-/// App-wide user preferences (Theme, Locale, Progressive Disclosure toggle,
-/// Refresh Cadence, and Biometric lock setting), persisted locally across cold starts.
+/// App-wide user preferences (Theme, Locale, Workspace Mode, Refresh Cadence,
+/// Card Fold Memory, and Biometric lock setting).
+///
+/// Storage boundary:
+/// - Non-sensitive UI state lives strictly in [prefsStore] (single JSON file,
+///   1 async read on cold boot, 400ms debounced atomic writes).
+/// - Biometric lock authoritative state lives strictly in [vaultService]
+///   (OS Keychain/Keystore) with tri-state Fail-Closed boot evaluation.
 class AppPreferencesViewModel extends ChangeNotifier {
   AppPreferencesViewModel({
     required this.vaultService,
+    UiPreferencesStore? prefsStore,
     Locale? initialLocale,
     ThemeMode initialThemeMode = ThemeMode.system,
     WorkspaceMode initialWorkspaceMode = WorkspaceMode.simple,
-  })  : _locale = initialLocale,
+  })  : prefsStore = prefsStore ??
+            (vaultService is InMemorySecureVaultService
+                ? InMemoryUiPreferencesStore()
+                : LocalFileUiPreferencesStore()),
+        _locale = initialLocale,
         _hasExplicitInitialLocale = initialLocale != null,
         _themeMode = initialThemeMode,
         _hasExplicitInitialTheme = initialThemeMode != ThemeMode.system,
@@ -116,9 +119,13 @@ class AppPreferencesViewModel extends ChangeNotifier {
       'onboarding_checklist_dismissed';
   static const _prefAlwaysPreviewLowRiskRpc = 'always_preview_low_risk_rpc';
   static const _prefCardExpansionStates = 'card_expansion_states';
+  static const _prefDesktopSidebarCollapsed = 'desktop_sidebar_collapsed';
+  static const _prefRemoteBannerDismissed = 'remote_banner_dismissed';
+  static const _prefBiometricLockHint = 'biometric_lock_hint';
   static const int _maxPersistedCardStates = 256;
 
   final SecureVaultService vaultService;
+  final UiPreferencesStore prefsStore;
   final bool _hasExplicitInitialLocale;
   final bool _hasExplicitInitialTheme;
 
@@ -139,14 +146,15 @@ class AppPreferencesViewModel extends ChangeNotifier {
   bool _biometricLockEnabled = false;
   bool get biometricLockEnabled => _biometricLockEnabled;
 
+  bool _biometricLockUnavailable = false;
+  bool get biometricLockUnavailable => _biometricLockUnavailable;
+
   bool _biometricSupported = false;
   bool get biometricSupported => _biometricSupported;
 
   bool _autoReconnectLastServer = false;
   bool get autoReconnectLastServer => _autoReconnectLastServer;
 
-  /// Opt-in Android `FLAG_SECURE` screen-capture protection (default `false`
-  /// so normal users are never blocked from taking screenshots).
   bool _screenCaptureProtectionEnabled = false;
   bool get screenCaptureProtectionEnabled => _screenCaptureProtectionEnabled;
 
@@ -162,20 +170,27 @@ class AppPreferencesViewModel extends ChangeNotifier {
   bool _onboardingChecklistDismissed = false;
   bool get onboardingChecklistDismissed => _onboardingChecklistDismissed;
 
-  /// When `false` (default), L1 low-risk reversible actions execute directly
-  /// with a SnackBar RPC summary; Pro users may opt in to force Dry-Run previews.
   bool _alwaysPreviewLowRiskRpc = false;
   bool get alwaysPreviewLowRiskRpc => _alwaysPreviewLowRiskRpc;
 
-  /// Per-card persisted expansion states (keyed by `<serverId>::<persistKey>`),
-  /// capped to [_maxPersistedCardStates] most-recent entries.
+  bool _desktopSidebarCollapsed = false;
+  bool get desktopSidebarCollapsed => _desktopSidebarCollapsed;
+
+  bool _remoteBannerDismissed = false;
+  bool get remoteBannerDismissed => _remoteBannerDismissed;
+
   final Map<String, bool> _cardExpansionStates = <String, bool>{};
   int get persistedCardStateCount => _cardExpansionStates.length;
 
+  /// Monotonically incremented whenever persisted card fold memory is cleared
+  /// or purged so mounted `PoolDeckCollapsibleCard` instances reset cleanly.
+  int _cardExpansionEpoch = 0;
+  int get cardExpansionEpoch => _cardExpansionEpoch;
+
   bool? getCardExpanded(String scopedKey) => _cardExpansionStates[scopedKey];
 
-  /// Persists a user's explicit expand/collapse choice without rebuilding the
-  /// entire MaterialApp tree (individual collapsible widgets hold local state).
+  /// Persists an explicit expand/collapse choice via debounced local JSON
+  /// storage without rebuilding the root `MaterialApp`.
   void setCardExpanded(String scopedKey, bool expanded) {
     final trimmed = scopedKey.trim();
     if (trimmed.isEmpty) return;
@@ -185,7 +200,7 @@ class AppPreferencesViewModel extends ChangeNotifier {
       _cardExpansionStates.remove(_cardExpansionStates.keys.first);
     }
     unawaited(
-      vaultService.setPreference(
+      prefsStore.setString(
         _prefCardExpansionStates,
         jsonEncode(_cardExpansionStates),
       ),
@@ -195,25 +210,75 @@ class AppPreferencesViewModel extends ChangeNotifier {
   void clearCardExpansionStates() {
     if (_cardExpansionStates.isEmpty) return;
     _cardExpansionStates.clear();
-    unawaited(vaultService.setPreference(_prefCardExpansionStates, ''));
+    _cardExpansionEpoch++;
+    unawaited(
+      prefsStore.setString(_prefCardExpansionStates, '', immediate: true),
+    );
     notifyListeners();
+  }
+
+  /// Removes persisted fold memory and audit ignore keys for a deleted server.
+  Future<void> purgeServerPreferences(String serverId) async {
+    final prefix = '$serverId::';
+    final before = _cardExpansionStates.length;
+    _cardExpansionStates.removeWhere((k, _) => k.startsWith(prefix));
+    if (_cardExpansionStates.length != before) {
+      _cardExpansionEpoch++;
+      await prefsStore.setString(
+        _prefCardExpansionStates,
+        _cardExpansionStates.isEmpty ? '' : jsonEncode(_cardExpansionStates),
+        immediate: true,
+      );
+      notifyListeners();
+    }
+    await prefsStore.setString('ignored_audit_$serverId', '', immediate: true);
   }
 
   bool _initialized = false;
   bool get isInitialized => _initialized;
 
   Future<void> initialize() async {
-    _biometricSupported = await vaultService.canCheckBiometrics();
-    _biometricLockEnabled = await vaultService.isBiometricLockEnabled();
+    final loaded = await Future.wait<dynamic>([
+      prefsStore.loadAll(),
+      vaultService.canCheckBiometrics(),
+      vaultService.readBiometricLockResult(),
+    ]);
+    final map = loaded[0] as Map<String, String>;
+    _biometricSupported = loaded[1] as bool;
+    final bioResult = loaded[2] as VaultReadResult<bool>;
+    final bioHint = map[_prefBiometricLockHint] == 'true';
+
+    switch (bioResult) {
+      case VaultFound<bool>(:final value):
+        _biometricLockEnabled = value;
+        _biometricLockUnavailable = false;
+        if (value != bioHint) {
+          unawaited(
+            prefsStore.setString(
+              _prefBiometricLockHint,
+              value ? 'true' : 'false',
+            ),
+          );
+        }
+      case VaultAbsent<bool>():
+        _biometricLockEnabled = false;
+        _biometricLockUnavailable = false;
+      case VaultUnavailable<bool>():
+        // Fail-Closed: if biometrics were ever enabled OR this hardware supports
+        // biometrics, stay locked when OS Keychain throws transiently.
+        final mustFailClosed = bioHint || _biometricSupported;
+        _biometricLockEnabled = mustFailClosed;
+        _biometricLockUnavailable = mustFailClosed;
+    }
 
     if (!_hasExplicitInitialLocale) {
-      final savedLocale = await vaultService.getPreference(_prefLocale);
+      final savedLocale = map[_prefLocale];
       if (savedLocale == 'en' || savedLocale == 'zh') {
         _locale = Locale(savedLocale!);
       }
     }
     if (!_hasExplicitInitialTheme) {
-      final savedTheme = await vaultService.getPreference(_prefTheme);
+      final savedTheme = map[_prefTheme];
       if (savedTheme == 'light') {
         _themeMode = ThemeMode.light;
       } else if (savedTheme == 'dark') {
@@ -222,14 +287,13 @@ class AppPreferencesViewModel extends ChangeNotifier {
         _themeMode = ThemeMode.system;
       }
     }
-    final savedMode = await vaultService.getPreference(_prefWorkspaceMode);
+    final savedMode = map[_prefWorkspaceMode];
     if (savedMode == WorkspaceMode.pro.name) {
       _workspaceMode = WorkspaceMode.pro;
     } else if (savedMode == WorkspaceMode.simple.name) {
       _workspaceMode = WorkspaceMode.simple;
     }
-    final savedDismissed =
-        await vaultService.getPreference(_prefDismissedSignposts);
+    final savedDismissed = map[_prefDismissedSignposts];
     if (savedDismissed != null && savedDismissed.isNotEmpty) {
       _dismissedSignposts
         ..clear()
@@ -240,32 +304,26 @@ class AppPreferencesViewModel extends ChangeNotifier {
               .where((s) => s.isNotEmpty),
         );
     }
-    final savedAutoReconnect =
-        await vaultService.getPreference(_prefAutoReconnect);
+    final savedAutoReconnect = map[_prefAutoReconnect];
     if (savedAutoReconnect == 'true' || savedAutoReconnect == 'false') {
       _autoReconnectLastServer = savedAutoReconnect == 'true';
     }
-    final savedScreenProt =
-        await vaultService.getPreference(_prefScreenCaptureProtection);
+    final savedScreenProt = map[_prefScreenCaptureProtection];
     if (savedScreenProt == 'true' || savedScreenProt == 'false') {
       _screenCaptureProtectionEnabled = savedScreenProt == 'true';
     }
-    final savedRefresh = await vaultService.getPreference(_prefRefreshPreset);
-    _refreshPreset = DashboardRefreshPreset.fromStorage(savedRefresh);
-    final savedWelcome =
-        await vaultService.getPreference(_prefWelcomeGuideCompleted);
-    _hasCompletedWelcomeGuide = savedWelcome == 'true';
-    final savedBioPrompt =
-        await vaultService.getPreference(_prefBiometricPromptDismissed);
-    _biometricPromptDismissed = savedBioPrompt == 'true';
-    final savedChecklistDismissed =
-        await vaultService.getPreference(_prefOnboardingChecklistDismissed);
-    _onboardingChecklistDismissed = savedChecklistDismissed == 'true';
-    final savedLowRiskPreview =
-        await vaultService.getPreference(_prefAlwaysPreviewLowRiskRpc);
-    _alwaysPreviewLowRiskRpc = savedLowRiskPreview == 'true';
-    final savedCardStates =
-        await vaultService.getPreference(_prefCardExpansionStates);
+    _refreshPreset = DashboardRefreshPreset.fromStorage(
+      map[_prefRefreshPreset],
+    );
+    _hasCompletedWelcomeGuide = map[_prefWelcomeGuideCompleted] == 'true';
+    _biometricPromptDismissed = map[_prefBiometricPromptDismissed] == 'true';
+    _onboardingChecklistDismissed =
+        map[_prefOnboardingChecklistDismissed] == 'true';
+    _alwaysPreviewLowRiskRpc = map[_prefAlwaysPreviewLowRiskRpc] == 'true';
+    _desktopSidebarCollapsed = map[_prefDesktopSidebarCollapsed] == 'true';
+    _remoteBannerDismissed = map[_prefRemoteBannerDismissed] == 'true';
+
+    final savedCardStates = map[_prefCardExpansionStates];
     if (savedCardStates != null && savedCardStates.isNotEmpty) {
       try {
         final decoded = jsonDecode(savedCardStates);
@@ -277,7 +335,9 @@ class AppPreferencesViewModel extends ChangeNotifier {
             }
           }
         }
-      } catch (_) {}
+      } on FormatException {
+        _cardExpansionStates.clear();
+      }
     }
     await AndroidPlatformSecurityBridge.setFlagSecure(
       _screenCaptureProtectionEnabled,
@@ -286,24 +346,50 @@ class AppPreferencesViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Re-evaluates biometric lock state from OS Keychain after a transient
+  /// Keychain error (Fail-Closed recovery flow).
+  Future<bool> retryBiometricVaultCheck() async {
+    final bioResult = await vaultService.readBiometricLockResult();
+    switch (bioResult) {
+      case VaultFound<bool>(:final value):
+        _biometricLockEnabled = value;
+        _biometricLockUnavailable = false;
+        notifyListeners();
+        return !value;
+      case VaultAbsent<bool>():
+        _biometricLockEnabled = false;
+        _biometricLockUnavailable = false;
+        notifyListeners();
+        return true;
+      case VaultUnavailable<bool>():
+        _biometricLockUnavailable = true;
+        notifyListeners();
+        return false;
+    }
+  }
+
   void setThemeMode(ThemeMode mode) {
     if (_themeMode == mode) return;
     _themeMode = mode;
-    unawaited(vaultService.setPreference(_prefTheme, mode.name));
+    unawaited(prefsStore.setString(_prefTheme, mode.name, immediate: true));
     notifyListeners();
   }
 
   void setLocale(Locale? locale) {
     if (_locale == locale) return;
     _locale = locale;
-    unawaited(vaultService.setPreference(_prefLocale, locale?.languageCode));
+    unawaited(
+      prefsStore.setString(_prefLocale, locale?.languageCode, immediate: true),
+    );
     notifyListeners();
   }
 
   void setWorkspaceMode(WorkspaceMode mode) {
     if (_workspaceMode == mode) return;
     _workspaceMode = mode;
-    unawaited(vaultService.setPreference(_prefWorkspaceMode, mode.name));
+    unawaited(
+      prefsStore.setString(_prefWorkspaceMode, mode.name, immediate: true),
+    );
     notifyListeners();
   }
 
@@ -318,7 +404,7 @@ class AppPreferencesViewModel extends ChangeNotifier {
   void dismissSignpost(String id) {
     if (_dismissedSignposts.add(id)) {
       unawaited(
-        vaultService.setPreference(
+        prefsStore.setString(
           _prefDismissedSignposts,
           _dismissedSignposts.join(','),
         ),
@@ -330,13 +416,19 @@ class AppPreferencesViewModel extends ChangeNotifier {
   void resetDismissedSignposts() {
     if (_dismissedSignposts.isEmpty) return;
     _dismissedSignposts.clear();
-    unawaited(vaultService.setPreference(_prefDismissedSignposts, ''));
+    unawaited(prefsStore.setString(_prefDismissedSignposts, '', immediate: true));
     notifyListeners();
   }
 
   Future<void> setBiometricLockEnabled(bool value) async {
-    _biometricLockEnabled = value;
     await vaultService.setBiometricLockEnabled(value);
+    _biometricLockEnabled = value;
+    _biometricLockUnavailable = false;
+    await prefsStore.setString(
+      _prefBiometricLockHint,
+      value ? 'true' : 'false',
+      immediate: true,
+    );
     notifyListeners();
   }
 
@@ -344,7 +436,11 @@ class AppPreferencesViewModel extends ChangeNotifier {
     if (_autoReconnectLastServer == value) return;
     _autoReconnectLastServer = value;
     unawaited(
-      vaultService.setPreference(_prefAutoReconnect, value ? 'true' : 'false'),
+      prefsStore.setString(
+        _prefAutoReconnect,
+        value ? 'true' : 'false',
+        immediate: true,
+      ),
     );
     notifyListeners();
   }
@@ -352,9 +448,10 @@ class AppPreferencesViewModel extends ChangeNotifier {
   Future<void> setScreenCaptureProtectionEnabled(bool value) async {
     if (_screenCaptureProtectionEnabled == value) return;
     _screenCaptureProtectionEnabled = value;
-    await vaultService.setPreference(
+    await prefsStore.setString(
       _prefScreenCaptureProtection,
       value ? 'true' : 'false',
+      immediate: true,
     );
     await AndroidPlatformSecurityBridge.setFlagSecure(value);
     notifyListeners();
@@ -363,21 +460,27 @@ class AppPreferencesViewModel extends ChangeNotifier {
   void setRefreshPreset(DashboardRefreshPreset preset) {
     if (_refreshPreset == preset) return;
     _refreshPreset = preset;
-    unawaited(vaultService.setPreference(_prefRefreshPreset, preset.name));
+    unawaited(
+      prefsStore.setString(_prefRefreshPreset, preset.name, immediate: true),
+    );
     notifyListeners();
   }
 
   void completeWelcomeGuide() {
     if (_hasCompletedWelcomeGuide) return;
     _hasCompletedWelcomeGuide = true;
-    unawaited(vaultService.setPreference(_prefWelcomeGuideCompleted, 'true'));
+    unawaited(
+      prefsStore.setString(_prefWelcomeGuideCompleted, 'true', immediate: true),
+    );
     notifyListeners();
   }
 
   void resetWelcomeGuide() {
     if (!_hasCompletedWelcomeGuide) return;
     _hasCompletedWelcomeGuide = false;
-    unawaited(vaultService.setPreference(_prefWelcomeGuideCompleted, 'false'));
+    unawaited(
+      prefsStore.setString(_prefWelcomeGuideCompleted, 'false', immediate: true),
+    );
     notifyListeners();
   }
 
@@ -385,7 +488,11 @@ class AppPreferencesViewModel extends ChangeNotifier {
     if (_biometricPromptDismissed) return;
     _biometricPromptDismissed = true;
     unawaited(
-      vaultService.setPreference(_prefBiometricPromptDismissed, 'true'),
+      prefsStore.setString(
+        _prefBiometricPromptDismissed,
+        'true',
+        immediate: true,
+      ),
     );
     notifyListeners();
   }
@@ -394,7 +501,11 @@ class AppPreferencesViewModel extends ChangeNotifier {
     if (_onboardingChecklistDismissed) return;
     _onboardingChecklistDismissed = true;
     unawaited(
-      vaultService.setPreference(_prefOnboardingChecklistDismissed, 'true'),
+      prefsStore.setString(
+        _prefOnboardingChecklistDismissed,
+        'true',
+        immediate: true,
+      ),
     );
     notifyListeners();
   }
@@ -403,11 +514,39 @@ class AppPreferencesViewModel extends ChangeNotifier {
     if (_alwaysPreviewLowRiskRpc == value) return;
     _alwaysPreviewLowRiskRpc = value;
     unawaited(
-      vaultService.setPreference(
+      prefsStore.setString(
         _prefAlwaysPreviewLowRiskRpc,
+        value ? 'true' : 'false',
+        immediate: true,
+      ),
+    );
+    notifyListeners();
+  }
+
+  void setDesktopSidebarCollapsed(bool value) {
+    if (_desktopSidebarCollapsed == value) return;
+    _desktopSidebarCollapsed = value;
+    unawaited(
+      prefsStore.setString(
+        _prefDesktopSidebarCollapsed,
         value ? 'true' : 'false',
       ),
     );
     notifyListeners();
+  }
+
+  void dismissRemoteBanner() {
+    if (_remoteBannerDismissed) return;
+    _remoteBannerDismissed = true;
+    unawaited(
+      prefsStore.setString(_prefRemoteBannerDismissed, 'true', immediate: true),
+    );
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    prefsStore.dispose();
+    super.dispose();
   }
 }

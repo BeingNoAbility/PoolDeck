@@ -218,7 +218,10 @@ x-casaos:
         await req.response.close();
       });
 
-      final store = ExternalAppStoreService(inMemoryOnly: true);
+      final store = ExternalAppStoreService(
+        inMemoryOnly: true,
+        allowLoopbackForTests: true,
+      );
       final synced = await store.addOrSyncSource(
         id: 'local-test',
         name: 'Local Test Store',

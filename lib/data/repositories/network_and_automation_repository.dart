@@ -1,4 +1,5 @@
 import 'package:pooldeck/data/models/network_and_automation_dtos.dart';
+import 'package:pooldeck/domain/models/localized_message.dart';
 import 'package:pooldeck/data/repositories/nas_repository.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
 import 'package:pooldeck/data/services/transport/truenas_job_runner.dart';
@@ -126,23 +127,22 @@ class NetworkAndAutomationRepository {
     final isEdit = interfaceId != null;
     final name = interfaceId ?? payload['name']?.toString() ?? 'interface';
     return ExecutionPlan(
-      title: isZh
-          ? (isEdit ? '暂存网卡「$name」修改' : '暂存新建接口「$name」')
-          : (isEdit ? 'Stage Changes for "$name"' : 'Stage New Interface "$name"'),
-      summary: isZh
-          ? '本次仅将配置写入 TrueNAS 待提交草稿队列，不会立即中断网络；保存后请点击顶部「测试应用更改 (60 秒自动回滚保护)」使之生效。'
-          : 'Stages configuration changes safely without dropping the network immediately. Click "Test Changes (60s auto-rollback)" next to apply safely.',
+      title: (isEdit ? 'Stage Changes for "$name"' : 'Stage New Interface "$name"'),
+          titleMessage: (isEdit ? LocalizedMessage(OpsPlanL10nKey.netPlanStageChangesFor, {'p0': (name).toString()}) : LocalizedMessage(OpsPlanL10nKey.netPlanStageNewInterface, {'p0': (name).toString()})),
+      summary: 'Stages configuration changes safely without dropping the network immediately. Click "Test Changes (60s auto-rollback)" next to apply safely.',
+          summaryMessage: const LocalizedMessage(OpsPlanL10nKey.netPlanStagesConfigurationChangesSafelyWithout),
       warnings: [
         if (isCurrentWebsocketNic)
-          isZh
-              ? '提示：您正在编辑当前管理连接所在的网卡「$name」。下一步测试应用时若失联，TrueNAS 将在 60 秒后自动回滚恢复原网络！'
-              : 'Notice: "$name" carries your active PoolDeck session. When tested, TrueNAS auto-rolls back after 60s if you lose connectivity.',
+          'Notice: "$name" carries your active PoolDeck session. When tested, TrueNAS auto-rolls back after 60s if you lose connectivity.',
+      ],
+          warningMessages: [
+        if (isCurrentWebsocketNic)
+          LocalizedMessage(OpsPlanL10nKey.netPlanNoticeCarriesYourActivePooldeck, {'p0': (name).toString()}),
       ],
       steps: [
         ExecutionStep(
-          plainTitle: isZh
-              ? (isEdit ? '暂存更新接口「$name」' : '暂存创建接口「$name」')
-              : (isEdit ? 'Stage update for "$name"' : 'Stage create "$name"'),
+          plainTitle: (isEdit ? 'Stage update for "$name"' : 'Stage create "$name"'),
+          plainTitleMessage: (isEdit ? LocalizedMessage(OpsPlanL10nKey.netPlanStageUpdateFor, {'p0': (name).toString()}) : LocalizedMessage(OpsPlanL10nKey.netPlanStageCreate, {'p0': (name).toString()})),
           rpcMethod: isEdit ? 'interface.update' : 'interface.create',
           rpcParamsPreview: isEdit ? [interfaceId, payload] : [payload],
         ),
@@ -185,29 +185,26 @@ class NetworkAndAutomationRepository {
       'mtu': physicalNic.mtu,
     };
     return ExecutionPlan(
-      title: isZh
-          ? '虚拟机网桥「$bridgeName」一键向导（暂存）'
-          : 'VM Bridge "$bridgeName" Wizard (Staged)',
-      summary: isZh
-          ? '将物理网卡 ${physicalNic.name} 的 IP (${bridgeAlias.cidr}) 无损迁移至新建网桥 $bridgeName，并把 ${physicalNic.name} 设为无 IP 的网桥成员。此步骤先进入暂存队列，随后点击「60 秒安全测试应用」即可生效。'
-          : 'Migrates ${bridgeAlias.cidr} from ${physicalNic.name} onto new bridge $bridgeName so VMs can reach the TrueNAS host. Staged first for safe 60s test commit.',
+      title: 'VM Bridge "$bridgeName" Wizard (Staged)',
+          titleMessage: LocalizedMessage(OpsPlanL10nKey.netPlanVmBridgeWizardStaged, {'p0': (bridgeName).toString()}),
+      summary: 'Migrates ${bridgeAlias.cidr} from ${physicalNic.name} onto new bridge $bridgeName so VMs can reach the TrueNAS host. Staged first for safe 60s test commit.',
+          summaryMessage: LocalizedMessage(OpsPlanL10nKey.netPlanMigratesFromOntoNewBridge, {'p0': (bridgeAlias.cidr).toString(), 'p1': (physicalNic.name).toString(), 'p2': (bridgeName).toString()}),
       warnings: [
-        isZh
-            ? '务必在暂存完成后点击顶部「测试应用更改（60 秒自动回滚保护）」，确认连通后再点击「保持更改」固化。'
-            : 'After staging, click "Test Changes (60s auto-rollback)" and then "Keep Changes" once verified.',
+        'After staging, click "Test Changes (60s auto-rollback)" and then "Keep Changes" once verified.',
+      ],
+          warningMessages: [
+        const LocalizedMessage(OpsPlanL10nKey.netPlanAfterStagingClickTestChanges),
       ],
       steps: [
         ExecutionStep(
-          plainTitle: isZh
-              ? '清空物理网卡 ${physicalNic.name} 的 IP 与 DHCP'
-              : 'Clear IP/DHCP on ${physicalNic.name}',
+          plainTitle: 'Clear IP/DHCP on ${physicalNic.name}',
+          plainTitleMessage: LocalizedMessage(OpsPlanL10nKey.netPlanClearIpDhcpOn, {'p0': (physicalNic.name).toString()}),
           rpcMethod: 'interface.update',
           rpcParamsPreview: [physicalNic.id, clearPhysPayload],
         ),
         ExecutionStep(
-          plainTitle: isZh
-              ? '新建网桥 $bridgeName (${bridgeAlias.cidr}) 并挂载 ${physicalNic.name}'
-              : 'Create bridge $bridgeName (${bridgeAlias.cidr}) with member ${physicalNic.name}',
+          plainTitle: 'Create bridge $bridgeName (${bridgeAlias.cidr}) with member ${physicalNic.name}',
+          plainTitleMessage: LocalizedMessage(OpsPlanL10nKey.netPlanCreateBridgeWithMember, {'p0': (bridgeName).toString(), 'p1': (bridgeAlias.cidr).toString(), 'p2': (physicalNic.name).toString()}),
           rpcMethod: 'interface.create',
           rpcParamsPreview: [createBridgePayload],
         ),
@@ -253,13 +250,14 @@ class NetworkAndAutomationRepository {
     required bool isZh,
   }) {
     return ExecutionPlan(
-      title: isZh ? '暂存删除虚拟接口「${iface.name}」' : 'Stage Delete Interface "${iface.name}"',
-      summary: isZh
-          ? '将删除接口「${iface.name}」写入待提交队列（需随后测试应用并确认）。'
-          : 'Stages removal of interface "${iface.name}" (applied after Test Commit).',
+      title: 'Stage Delete Interface "${iface.name}"',
+          titleMessage: LocalizedMessage(OpsPlanL10nKey.netPlanStageDeleteInterface, {'p0': (iface.name).toString()}),
+      summary: 'Stages removal of interface "${iface.name}" (applied after Test Commit).',
+          summaryMessage: LocalizedMessage(OpsPlanL10nKey.netPlanStagesRemovalOfInterfaceApplied, {'p0': (iface.name).toString()}),
       steps: [
         ExecutionStep(
-          plainTitle: isZh ? '删除接口 ${iface.name}' : 'Delete interface ${iface.name}',
+          plainTitle: 'Delete interface ${iface.name}',
+          plainTitleMessage: LocalizedMessage(OpsPlanL10nKey.netPlanDeleteInterface, {'p0': (iface.name).toString()}),
           rpcMethod: 'interface.delete',
           rpcParamsPreview: [iface.id],
           isDestructive: true,
@@ -282,17 +280,14 @@ class NetworkAndAutomationRepository {
       'checkin_timeout': checkinTimeoutSeconds,
     };
     return ExecutionPlan(
-      title: isZh
-          ? '测试应用网络更改（$checkinTimeoutSeconds 秒防失联保护）'
-          : 'Test Network Changes (${checkinTimeoutSeconds}s Auto-Rollback)',
-      summary: isZh
-          ? '立即应用所有已暂存的网卡与网桥修改。如果新网络导致您失联，TrueNAS 将在 $checkinTimeoutSeconds 秒后自动回滚到原先可用的网络配置！'
-          : 'Applies staged interface changes immediately. If connectivity drops, TrueNAS automatically rolls back after ${checkinTimeoutSeconds}s!',
+      title: 'Test Network Changes (${checkinTimeoutSeconds}s Auto-Rollback)',
+          titleMessage: LocalizedMessage(OpsPlanL10nKey.netPlanTestNetworkChangesSAuto, {'p0': (checkinTimeoutSeconds).toString()}),
+      summary: 'Applies staged interface changes immediately. If connectivity drops, TrueNAS automatically rolls back after ${checkinTimeoutSeconds}s!',
+          summaryMessage: LocalizedMessage(OpsPlanL10nKey.netPlanAppliesStagedInterfaceChangesImmediatel, {'p0': (checkinTimeoutSeconds).toString()}),
       steps: [
         ExecutionStep(
-          plainTitle: isZh
-              ? '提交测试并开启 $checkinTimeoutSeconds 秒回滚倒计时'
-              : 'Commit with ${checkinTimeoutSeconds}s rollback timer',
+          plainTitle: 'Commit with ${checkinTimeoutSeconds}s rollback timer',
+          plainTitleMessage: LocalizedMessage(OpsPlanL10nKey.netPlanCommitWithSRollbackTimer, {'p0': (checkinTimeoutSeconds).toString()}),
           rpcMethod: 'interface.commit',
           rpcParamsPreview: [payload],
         ),
@@ -322,13 +317,14 @@ class NetworkAndAutomationRepository {
     required bool isZh,
   }) {
     return ExecutionPlan(
-      title: isZh ? '保存全局网络配置 (主机名 / DNS / 网关)' : 'Save Global Network Settings',
-      summary: isZh
-          ? '更新 TrueNAS 主机名、DNS 解析服务器及默认网关。'
-          : 'Updates TrueNAS hostname, DNS nameservers, and default gateways.',
+      title: 'Save Global Network Settings',
+          titleMessage: const LocalizedMessage(OpsPlanL10nKey.netPlanSaveGlobalNetworkSettings),
+      summary: 'Updates TrueNAS hostname, DNS nameservers, and default gateways.',
+          summaryMessage: const LocalizedMessage(OpsPlanL10nKey.netPlanUpdatesTruenasHostnameDnsNameservers),
       steps: [
         ExecutionStep(
-          plainTitle: isZh ? '更新全局网络配置' : 'Update global network configuration',
+          plainTitle: 'Update global network configuration',
+          plainTitleMessage: const LocalizedMessage(OpsPlanL10nKey.netPlanUpdateGlobalNetworkConfiguration),
           rpcMethod: 'network.configuration.update',
           rpcParamsPreview: [payload],
         ),
@@ -349,17 +345,14 @@ class NetworkAndAutomationRepository {
     final isEdit = routeId != null;
     final dest = payload['destination']?.toString() ?? '';
     return ExecutionPlan(
-      title: isZh
-          ? (isEdit ? '更新静态路由' : '新建静态路由')
-          : (isEdit ? 'Update Static Route' : 'Create Static Route'),
-      summary: isZh
-          ? '配置目标网段 $dest 的静态路由转发规则。'
-          : 'Configures static route for destination $dest.',
+      title: (isEdit ? 'Update Static Route' : 'Create Static Route'),
+          titleMessage: (isEdit ? const LocalizedMessage(OpsPlanL10nKey.netPlanUpdateStaticRoute) : const LocalizedMessage(OpsPlanL10nKey.netPlanCreateStaticRoute)),
+      summary: 'Configures static route for destination $dest.',
+          summaryMessage: LocalizedMessage(OpsPlanL10nKey.netPlanConfiguresStaticRouteForDestination, {'p0': (dest).toString()}),
       steps: [
         ExecutionStep(
-          plainTitle: isZh
-              ? (isEdit ? '更新静态路由 #$routeId' : '新建静态路由 $dest')
-              : (isEdit ? 'Update route #$routeId' : 'Create route $dest'),
+          plainTitle: (isEdit ? 'Update route #$routeId' : 'Create route $dest'),
+          plainTitleMessage: (isEdit ? LocalizedMessage(OpsPlanL10nKey.netPlanUpdateRoute, {'p0': (routeId).toString()}) : LocalizedMessage(OpsPlanL10nKey.netPlanCreateRoute, {'p0': (dest).toString()})),
           rpcMethod: isEdit ? 'staticroute.update' : 'staticroute.create',
           rpcParamsPreview: isEdit ? [routeId, payload] : [payload],
         ),
@@ -385,13 +378,14 @@ class NetworkAndAutomationRepository {
     required bool isZh,
   }) {
     return ExecutionPlan(
-      title: isZh ? '删除静态路由' : 'Delete Static Route',
-      summary: isZh
-          ? '移除前往 ${route.destination}（网关 ${route.gateway}）的静态路由。'
-          : 'Removes static route to ${route.destination} via ${route.gateway}.',
+      title: 'Delete Static Route',
+          titleMessage: const LocalizedMessage(OpsPlanL10nKey.netPlanDeleteStaticRoute),
+      summary: 'Removes static route to ${route.destination} via ${route.gateway}.',
+          summaryMessage: LocalizedMessage(OpsPlanL10nKey.netPlanRemovesStaticRouteToVia, {'p0': (route.destination).toString(), 'p1': (route.gateway).toString()}),
       steps: [
         ExecutionStep(
-          plainTitle: isZh ? '删除静态路由 #${route.id}' : 'Delete route #${route.id}',
+          plainTitle: 'Delete route #${route.id}',
+          plainTitleMessage: LocalizedMessage(OpsPlanL10nKey.netPlanDeleteRoute, {'p0': (route.id).toString()}),
           rpcMethod: 'staticroute.delete',
           rpcParamsPreview: [route.id],
           isDestructive: true,
@@ -428,17 +422,14 @@ class NetworkAndAutomationRepository {
         ? payload['description'].toString()
         : (payload['command']?.toString() ?? 'Cron Job');
     return ExecutionPlan(
-      title: isZh
-          ? (isEdit ? '更新定时任务' : '新建定时任务')
-          : (isEdit ? 'Update Cron Job' : 'Create Cron Job'),
-      summary: isZh
-          ? '保存定时任务「$title」，按设定周期自动在 TrueNAS 上运行。'
-          : 'Saves scheduled Cron job "$title".',
+      title: (isEdit ? 'Update Cron Job' : 'Create Cron Job'),
+          titleMessage: (isEdit ? const LocalizedMessage(OpsPlanL10nKey.netPlanUpdateCronJob) : const LocalizedMessage(OpsPlanL10nKey.netPlanCreateCronJob)),
+      summary: 'Saves scheduled Cron job "$title".',
+          summaryMessage: LocalizedMessage(OpsPlanL10nKey.netPlanSavesScheduledCronJob, {'p0': (title).toString()}),
       steps: [
         ExecutionStep(
-          plainTitle: isZh
-              ? (isEdit ? '更新定时任务 #$jobId' : '新建定时任务「$title」')
-              : (isEdit ? 'Update cron job #$jobId' : 'Create cron job "$title"'),
+          plainTitle: (isEdit ? 'Update cron job #$jobId' : 'Create cron job "$title"'),
+          plainTitleMessage: (isEdit ? LocalizedMessage(OpsPlanL10nKey.netPlanUpdateCronJob1032, {'p0': (jobId).toString()}) : LocalizedMessage(OpsPlanL10nKey.netPlanCreateCronJobb8be, {'p0': (title).toString()})),
           rpcMethod: isEdit ? 'cronjob.update' : 'cronjob.create',
           rpcParamsPreview: isEdit ? [jobId, payload] : [payload],
         ),
@@ -464,13 +455,14 @@ class NetworkAndAutomationRepository {
     required bool isZh,
   }) {
     return ExecutionPlan(
-      title: isZh ? '立即运行定时任务' : 'Run Cron Job Now',
-      summary: isZh
-          ? '以用户 ${job.user} 立即执行命令：${job.command}'
-          : 'Immediately runs as ${job.user}: ${job.command}',
+      title: 'Run Cron Job Now',
+          titleMessage: const LocalizedMessage(OpsPlanL10nKey.netPlanRunCronJobNow),
+      summary: 'Immediately runs as ${job.user}: ${job.command}',
+          summaryMessage: LocalizedMessage(OpsPlanL10nKey.netPlanImmediatelyRunsAs, {'p0': (job.user).toString(), 'p1': (job.command).toString()}),
       steps: [
         ExecutionStep(
-          plainTitle: isZh ? '运行定时任务 #${job.id}' : 'Run cron job #${job.id}',
+          plainTitle: 'Run cron job #${job.id}',
+          plainTitleMessage: LocalizedMessage(OpsPlanL10nKey.netPlanRunCronJob, {'p0': (job.id).toString()}),
           rpcMethod: 'cronjob.run',
           rpcParamsPreview: [job.id],
         ),
@@ -488,13 +480,14 @@ class NetworkAndAutomationRepository {
     required bool isZh,
   }) {
     return ExecutionPlan(
-      title: isZh ? '删除定时任务' : 'Delete Cron Job',
-      summary: isZh
-          ? '移除定时任务「${job.displayTitle}」。'
-          : 'Removes Cron job "${job.displayTitle}".',
+      title: 'Delete Cron Job',
+          titleMessage: const LocalizedMessage(OpsPlanL10nKey.netPlanDeleteCronJob),
+      summary: 'Removes Cron job "${job.displayTitle}".',
+          summaryMessage: LocalizedMessage(OpsPlanL10nKey.netPlanRemovesCronJob, {'p0': (job.displayTitle).toString()}),
       steps: [
         ExecutionStep(
-          plainTitle: isZh ? '删除定时任务 #${job.id}' : 'Delete cron job #${job.id}',
+          plainTitle: 'Delete cron job #${job.id}',
+          plainTitleMessage: LocalizedMessage(OpsPlanL10nKey.netPlanDeleteCronJobe58e, {'p0': (job.id).toString()}),
           rpcMethod: 'cronjob.delete',
           rpcParamsPreview: [job.id],
           isDestructive: true,
@@ -525,17 +518,14 @@ class NetworkAndAutomationRepository {
     final isEdit = scriptId != null;
     final when = payload['when']?.toString() ?? 'POSTINIT';
     return ExecutionPlan(
-      title: isZh
-          ? (isEdit ? '更新开关机脚本' : '新建开关机脚本')
-          : (isEdit ? 'Update Init/Shutdown Script' : 'Create Init/Shutdown Script'),
-      summary: isZh
-          ? '在系统阶段 $when 自动执行指定命令或脚本。'
-          : 'Runs automatically during TrueNAS $when phase.',
+      title: (isEdit ? 'Update Init/Shutdown Script' : 'Create Init/Shutdown Script'),
+          titleMessage: (isEdit ? const LocalizedMessage(OpsPlanL10nKey.netPlanUpdateInitShutdownScript) : const LocalizedMessage(OpsPlanL10nKey.netPlanCreateInitShutdownScript)),
+      summary: 'Runs automatically during TrueNAS $when phase.',
+          summaryMessage: LocalizedMessage(OpsPlanL10nKey.netPlanRunsAutomaticallyDuringTruenasPhase, {'p0': (when).toString()}),
       steps: [
         ExecutionStep(
-          plainTitle: isZh
-              ? (isEdit ? '更新启停脚本 #$scriptId' : '新建启停脚本 ($when)')
-              : (isEdit ? 'Update init script #$scriptId' : 'Create init script ($when)'),
+          plainTitle: (isEdit ? 'Update init script #$scriptId' : 'Create init script ($when)'),
+          plainTitleMessage: (isEdit ? LocalizedMessage(OpsPlanL10nKey.netPlanUpdateInitScript, {'p0': (scriptId).toString()}) : LocalizedMessage(OpsPlanL10nKey.netPlanCreateInitScript, {'p0': (when).toString()})),
           rpcMethod: isEdit ? 'initshutdownscript.update' : 'initshutdownscript.create',
           rpcParamsPreview: isEdit ? [scriptId, payload] : [payload],
         ),
@@ -561,13 +551,14 @@ class NetworkAndAutomationRepository {
     required bool isZh,
   }) {
     return ExecutionPlan(
-      title: isZh ? '删除开关机脚本' : 'Delete Init/Shutdown Script',
-      summary: isZh
-          ? '移除「${script.displayTitle}」(${script.when})。'
-          : 'Removes "${script.displayTitle}" (${script.when}).',
+      title: 'Delete Init/Shutdown Script',
+          titleMessage: const LocalizedMessage(OpsPlanL10nKey.netPlanDeleteInitShutdownScript),
+      summary: 'Removes "${script.displayTitle}" (${script.when}).',
+          summaryMessage: LocalizedMessage(OpsPlanL10nKey.netPlanRemoves, {'p0': (script.displayTitle).toString(), 'p1': (script.when).toString()}),
       steps: [
         ExecutionStep(
-          plainTitle: isZh ? '删除启停脚本 #${script.id}' : 'Delete init script #${script.id}',
+          plainTitle: 'Delete init script #${script.id}',
+          plainTitleMessage: LocalizedMessage(OpsPlanL10nKey.netPlanDeleteInitScript, {'p0': (script.id).toString()}),
           rpcMethod: 'initshutdownscript.delete',
           rpcParamsPreview: [script.id],
           isDestructive: true,
@@ -609,13 +600,14 @@ class NetworkAndAutomationRepository {
     required bool isZh,
   }) {
     return ExecutionPlan(
-      title: isZh ? '设为下次启动环境「${env.realname}」' : 'Activate Boot Environment "${env.realname}"',
-      summary: isZh
-          ? '下次重启 TrueNAS 时将从系统快照「${env.realname}」启动（可用于系统更新异常回滚）。'
-          : 'Sets "${env.realname}" as active on next TrueNAS reboot.',
+      title: 'Activate Boot Environment "${env.realname}"',
+          titleMessage: LocalizedMessage(OpsPlanL10nKey.netPlanActivateBootEnvironment, {'p0': (env.realname).toString()}),
+      summary: 'Sets "${env.realname}" as active on next TrueNAS reboot.',
+          summaryMessage: LocalizedMessage(OpsPlanL10nKey.netPlanSetsAsActiveOnNext, {'p0': (env.realname).toString()}),
       steps: [
         ExecutionStep(
-          plainTitle: isZh ? '激活启动环境 ${env.id}' : 'Activate boot env ${env.id}',
+          plainTitle: 'Activate boot env ${env.id}',
+          plainTitleMessage: LocalizedMessage(OpsPlanL10nKey.netPlanActivateBootEnv, {'p0': (env.id).toString()}),
           rpcMethod: 'boot.environment.activate',
           rpcParamsPreview: [
             {'id': env.id},
@@ -638,15 +630,14 @@ class NetworkAndAutomationRepository {
     required bool isZh,
   }) {
     return ExecutionPlan(
-      title: isZh
-          ? (keep ? '锁定保护启动环境「${env.realname}」' : '解除锁定启动环境「${env.realname}」')
-          : (keep ? 'Keep/Protect "${env.realname}"' : 'Unlock "${env.realname}"'),
-      summary: isZh
-          ? (keep ? '锁定后该启动环境不会被自动清理或误删。' : '解除锁定保护后该启动环境可被正常清理。')
-          : (keep ? 'Prevents automatic pruning or accidental deletion.' : 'Removes keep protection.'),
+      title: (keep ? 'Keep/Protect "${env.realname}"' : 'Unlock "${env.realname}"'),
+          titleMessage: (keep ? LocalizedMessage(OpsPlanL10nKey.netPlanKeepProtect, {'p0': (env.realname).toString()}) : LocalizedMessage(OpsPlanL10nKey.netPlanUnlock, {'p0': (env.realname).toString()})),
+      summary: (keep ? 'Prevents automatic pruning or accidental deletion.' : 'Removes keep protection.'),
+          summaryMessage: (keep ? const LocalizedMessage(OpsPlanL10nKey.netPlanPreventsAutomaticPruningOrAccidental) : const LocalizedMessage(OpsPlanL10nKey.netPlanRemovesKeepProtection)),
       steps: [
         ExecutionStep(
-          plainTitle: isZh ? '设置 keep=$keep' : 'Set keep=$keep',
+          plainTitle: 'Set keep=$keep',
+          plainTitleMessage: LocalizedMessage(OpsPlanL10nKey.netPlanSetKeep, {'p0': (keep).toString()}),
           rpcMethod: 'boot.environment.keep',
           rpcParamsPreview: [
             {'id': env.id, 'value': keep},
@@ -669,13 +660,14 @@ class NetworkAndAutomationRepository {
     required bool isZh,
   }) {
     return ExecutionPlan(
-      title: isZh ? '克隆启动环境 → $targetName' : 'Clone Boot Environment -> $targetName',
-      summary: isZh
-          ? '基于「${source.realname}」创建一个新的系统启动快照「$targetName」。'
-          : 'Clones "${source.realname}" into "$targetName".',
+      title: 'Clone Boot Environment -> $targetName',
+          titleMessage: LocalizedMessage(OpsPlanL10nKey.netPlanCloneBootEnvironment, {'p0': (targetName).toString()}),
+      summary: 'Clones "${source.realname}" into "$targetName".',
+          summaryMessage: LocalizedMessage(OpsPlanL10nKey.netPlanClonesInto, {'p0': (source.realname).toString(), 'p1': (targetName).toString()}),
       steps: [
         ExecutionStep(
-          plainTitle: isZh ? '克隆启动环境' : 'Clone boot environment',
+          plainTitle: 'Clone boot environment',
+          plainTitleMessage: const LocalizedMessage(OpsPlanL10nKey.netPlanCloneBootEnvironment53c5),
           rpcMethod: 'boot.environment.clone',
           rpcParamsPreview: [
             {'id': source.id, 'target': targetName},
@@ -700,13 +692,14 @@ class NetworkAndAutomationRepository {
     required bool isZh,
   }) {
     return ExecutionPlan(
-      title: isZh ? '销毁历史启动环境「${env.realname}」' : 'Destroy Boot Environment "${env.realname}"',
-      summary: isZh
-          ? '永久删除未激活的历史启动环境「${env.realname}」以释放系统启动盘空间。'
-          : 'Permanently deletes inactive boot environment "${env.realname}" to reclaim boot-pool space.',
+      title: 'Destroy Boot Environment "${env.realname}"',
+          titleMessage: LocalizedMessage(OpsPlanL10nKey.netPlanDestroyBootEnvironment, {'p0': (env.realname).toString()}),
+      summary: 'Permanently deletes inactive boot environment "${env.realname}" to reclaim boot-pool space.',
+          summaryMessage: LocalizedMessage(OpsPlanL10nKey.netPlanPermanentlyDeletesInactiveBootEnvironme, {'p0': (env.realname).toString()}),
       steps: [
         ExecutionStep(
-          plainTitle: isZh ? '销毁启动环境 ${env.id}' : 'Destroy boot env ${env.id}',
+          plainTitle: 'Destroy boot env ${env.id}',
+          plainTitleMessage: LocalizedMessage(OpsPlanL10nKey.netPlanDestroyBootEnv, {'p0': (env.id).toString()}),
           rpcMethod: 'boot.environment.destroy',
           rpcParamsPreview: [
             {'id': env.id},
@@ -731,13 +724,14 @@ class NetworkAndAutomationRepository {
 
   ExecutionPlan planScrubBootPool({required bool isZh}) {
     return ExecutionPlan(
-      title: isZh ? '校验系统启动盘 (Boot Pool Scrub)' : 'Scrub OS Boot Pool',
-      summary: isZh
-          ? '对 TrueNAS 系统启动盘（boot-pool）执行在线完整性校验。'
-          : 'Runs an online ZFS checksum scrub on the TrueNAS boot-pool.',
+      title: 'Scrub OS Boot Pool',
+          titleMessage: const LocalizedMessage(OpsPlanL10nKey.netPlanScrubOsBootPool),
+      summary: 'Runs an online ZFS checksum scrub on the TrueNAS boot-pool.',
+          summaryMessage: const LocalizedMessage(OpsPlanL10nKey.netPlanRunsAnOnlineZfsChecksum),
       steps: [
         ExecutionStep(
-          plainTitle: isZh ? '启动 boot-pool Scrub' : 'Start boot-pool scrub',
+          plainTitle: 'Start boot-pool scrub',
+          plainTitleMessage: const LocalizedMessage(OpsPlanL10nKey.netPlanStartBootPoolScrub),
           rpcMethod: 'boot.scrub',
           rpcParamsPreview: const [],
         ),

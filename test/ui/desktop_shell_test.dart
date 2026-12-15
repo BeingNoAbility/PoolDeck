@@ -8,6 +8,7 @@ import 'package:pooldeck/data/repositories/nas_repository.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
@@ -145,6 +146,11 @@ void main() {
         value: conn,
         child: MaterialApp(
           locale: const Locale('zh'),
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          supportedLocales: AppLocalizations.supportedLocales,
           theme: PoolDeckTheme.light(),
           home: const Scaffold(body: SessionConnectionStatusBanner()),
         ),

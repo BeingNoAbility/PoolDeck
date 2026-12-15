@@ -16,11 +16,13 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
     required this.rpcClient,
     required this.nasRepository,
     this.diffUseCase = const ApiCompatibilityDiffUseCase(),
+    this.onCapabilitiesRefined,
   });
 
   final TrueNasRpcClient rpcClient;
   final NasRepository nasRepository;
   final ApiCompatibilityDiffUseCase diffUseCase;
+  final VoidCallback? onCapabilitiesRefined;
 
   bool _inspecting = false;
   bool _disposed = false;
@@ -115,9 +117,22 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
               cachedJson,
               fromCache: true,
             );
-            if (restored.isInspected && restored.reports.isNotEmpty) {
+            final rawExposed = cachedJson['exposedMethods'];
+            if (restored.isInspected &&
+                restored.reports.isNotEmpty &&
+                rawExposed is List &&
+                rawExposed.isNotEmpty) {
+              final exposedSet = rawExposed
+                  .map((e) => e.toString())
+                  .where((e) => e.isNotEmpty)
+                  .toSet();
+              nasRepository.refineLiveCapabilities(
+                exposedSet,
+                callerIsFullAdmin: callerIsFullAdmin,
+              );
               _summary = restored;
               rpcClient.setIncompatibleLocks(_summary.incompatibleWriteLocks);
+              onCapabilitiesRefined?.call();
               return;
             }
           }
@@ -146,13 +161,16 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
           liveMethods: liveMap,
           callerIsFullAdmin: callerIsFullAdmin,
         );
+        onCapabilitiesRefined?.call();
         if (profile != null && !profile.isDemo && _summary.isInspected) {
           try {
+            final cachePayload = Map<String, dynamic>.from(_summary.toJson())
+              ..['exposedMethods'] = (liveMap.keys.toList()..sort());
             await nasRepository.configVaultService.saveApiCompatCache(
               serverId: profile.id,
               serverVersion: version,
               contractFingerprint: contractFp,
-              summaryJson: _summary.toJson(),
+              summaryJson: cachePayload,
             );
           } catch (_) {
             // Best-effort cache persistence.

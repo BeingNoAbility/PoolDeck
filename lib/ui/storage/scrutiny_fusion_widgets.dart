@@ -3,8 +3,11 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/scrutiny_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
+import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/scrutiny_view_model.dart';
@@ -54,7 +57,6 @@ class _ScrutinyDriveTelemetryCardState
     final scrutinyVm = Provider.of<ScrutinyViewModel?>(context);
     if (scrutinyVm == null) return const SizedBox.shrink();
 
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
     final colors = context.semanticColors;
 
@@ -84,12 +86,8 @@ class _ScrutinyDriveTelemetryCardState
             Expanded(
               child: Text(
                 scrutinyVm.isConfigured && !scrutinyVm.isReachable
-                    ? (isZh
-                        ? '已配置 Scrutiny 但暂不可达（已回退原生遥测）'
-                        : 'Scrutiny configured but unreachable (using native telemetry)')
-                    : (isZh
-                        ? '未检测到 Scrutiny 实例；若已独立部署或经反代暴露，可手动关联只读地址查看 05/C5/C6 与 NVMe 寿命。'
-                        : 'No Scrutiny instance detected. Link a custom/LAN Scrutiny URL to view POH, 05/C5/C6 & NVMe wear.'),
+                    ? (AppLocalizations.of(context).stgScrutinyConfiguredButUnreachableUsing)
+                    : (AppLocalizations.of(context).stgNoScrutinyInstanceDetectedLink),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                   fontSize: 11.5,
@@ -104,7 +102,7 @@ class _ScrutinyDriveTelemetryCardState
                 padding: const EdgeInsets.symmetric(horizontal: 8),
               ),
               onPressed: () => ScrutinyEndpointConfigDialog.show(context),
-              child: Text(isZh ? '关联地址' : 'Link URL'),
+              child: Text(AppLocalizations.of(context).stgLinkUrl),
             ),
           ],
         ),
@@ -131,11 +129,11 @@ class _ScrutinyDriveTelemetryCardState
             : colors.healthyContainer.withValues(alpha: 0.35);
 
     final statusLabel = switch (summary.healthStatus) {
-      ScrutinyHealthStatus.passed => isZh ? 'SMART 正常' : 'Passed',
-      ScrutinyHealthStatus.failedSmart => isZh ? 'SMART 故障' : 'SMART Failed',
+      ScrutinyHealthStatus.passed => AppLocalizations.of(context).stgPassed,
+      ScrutinyHealthStatus.failedSmart => AppLocalizations.of(context).stgSmartFailed,
       ScrutinyHealthStatus.failedScrutiny =>
-        isZh ? 'Scrutiny 预警' : 'Scrutiny Warn',
-      ScrutinyHealthStatus.failedBoth => isZh ? '双重高危' : 'Critical',
+        AppLocalizations.of(context).stgScrutinyWarn,
+      ScrutinyHealthStatus.failedBoth => AppLocalizations.of(context).stgCritical,
     };
 
     Widget metricChip(String label, String value, {Color? color}) {
@@ -158,7 +156,7 @@ class _ScrutinyDriveTelemetryCardState
             Text(
               label,
               style: theme.textTheme.labelSmall?.copyWith(
-                fontSize: 10.5,
+                fontSize: 11,
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
@@ -194,9 +192,7 @@ class _ScrutinyDriveTelemetryCardState
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  isZh
-                      ? 'Scrutiny 深度 SMART 遥测 (${summary.protocol})'
-                      : 'Scrutiny Deep SMART (${summary.protocol})',
+                  AppLocalizations.of(context).stgScrutinyDeepSmart((summary.protocol).toString()),
                   style: theme.textTheme.labelMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                     color: accent,
@@ -212,20 +208,21 @@ class _ScrutinyDriveTelemetryCardState
             runSpacing: 6,
             children: [
               metricChip(
-                isZh ? '通电时长' : 'Power-On',
-                summary.formatPowerOnHours(isZh: isZh),
+                AppLocalizations.of(context).stgPowerOn,
+                AppLocalizations.of(context)
+                    .resolveMessage(summary.powerOnDurationMessage),
               ),
               if (details?.powerCycleCount != null)
                 metricChip(
-                  isZh ? '通电次数' : 'Power Cycles',
+                  AppLocalizations.of(context).stgPowerCycles,
                   '${details!.powerCycleCount}',
                 ),
               if (summary.firmware.isNotEmpty)
-                metricChip(isZh ? '固件' : 'Firmware', summary.firmware),
+                metricChip(AppLocalizations.of(context).stgFirmware, summary.firmware),
               if (details?.totalBytesWritten != null &&
                   details!.totalBytesWritten! > 0)
                 metricChip(
-                  isZh ? '累计写入 (TBW)' : 'Total Written',
+                  AppLocalizations.of(context).stgTotalWritten,
                   PoolDeckFormatters.formatBytes(details.totalBytesWritten!),
                 ),
             ],
@@ -233,7 +230,7 @@ class _ScrutinyDriveTelemetryCardState
           if (loadingDetails && details == null) ...[
             const SizedBox(height: 8),
             Text(
-              isZh ? '正在拉取完整 SMART 属性明细…' : 'Loading detailed SMART attributes…',
+              AppLocalizations.of(context).stgLoadingDetailedSmartAttributes,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -245,9 +242,7 @@ class _ScrutinyDriveTelemetryCardState
                 children: [
                   Expanded(
                     child: Text(
-                      isZh
-                          ? 'NVMe 预估剩余寿命：${details.nvmeRemainingLifePercent}%（已用 ${details.nvmePercentageUsed}%）'
-                          : 'NVMe Remaining Endurance: ${details.nvmeRemainingLifePercent}% (${details.nvmePercentageUsed}% used)',
+                      AppLocalizations.of(context).stgNvmeRemainingEnduranceUsed((details.nvmeRemainingLifePercent).toString(), (details.nvmePercentageUsed).toString()),
                       style: theme.textTheme.labelSmall?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
@@ -276,7 +271,7 @@ class _ScrutinyDriveTelemetryCardState
               children: [
                 if (details.nvmeAvailableSpare != null)
                   metricChip(
-                    isZh ? '可用冗余块' : 'Available Spare',
+                    AppLocalizations.of(context).stgAvailableSpare,
                     '${details.nvmeAvailableSpare}%',
                     color: details.nvmeAvailableSpare! <=
                             details.effectiveAvailableSpareThreshold
@@ -285,7 +280,7 @@ class _ScrutinyDriveTelemetryCardState
                   ),
                 if (details.nvmeMediaErrors != null)
                   metricChip(
-                    isZh ? '介质校验错误' : 'Media Errors',
+                    AppLocalizations.of(context).stgMediaErrors,
                     '${details.nvmeMediaErrors}',
                     color: details.nvmeMediaErrors! > 0
                         ? colors.critical
@@ -293,7 +288,7 @@ class _ScrutinyDriveTelemetryCardState
                   ),
                 if (details.nvmeCriticalWarning != null)
                   metricChip(
-                    isZh ? '严重警告位' : 'Critical Warn',
+                    AppLocalizations.of(context).stgCriticalWarn,
                     '${details.nvmeCriticalWarning}',
                     color: details.nvmeCriticalWarning! != 0
                         ? colors.critical
@@ -309,7 +304,7 @@ class _ScrutinyDriveTelemetryCardState
               children: [
                 if (details.reallocatedSectors != null)
                   metricChip(
-                    isZh ? '05 重映射扇区' : '05 Reallocated',
+                    AppLocalizations.of(context).stg05Reallocated,
                     '${details.reallocatedSectors}',
                     color: details.reallocatedSectors! > 0
                         ? colors.critical
@@ -317,7 +312,7 @@ class _ScrutinyDriveTelemetryCardState
                   ),
                 if (details.currentPendingSectors != null)
                   metricChip(
-                    isZh ? 'C5 待映射扇区' : 'C5 Pending',
+                    AppLocalizations.of(context).stgC5Pending,
                     '${details.currentPendingSectors}',
                     color: details.currentPendingSectors! > 0
                         ? colors.critical
@@ -325,7 +320,7 @@ class _ScrutinyDriveTelemetryCardState
                   ),
                 if (details.offlineUncorrectable != null)
                   metricChip(
-                    isZh ? 'C6 无法修正' : 'C6 Uncorrectable',
+                    AppLocalizations.of(context).stgC6Uncorrectable,
                     '${details.offlineUncorrectable}',
                     color: details.offlineUncorrectable! > 0
                         ? colors.critical
@@ -333,7 +328,7 @@ class _ScrutinyDriveTelemetryCardState
                   ),
                 if (details.reportedUncorrectable != null)
                   metricChip(
-                    isZh ? 'BB 报告不可纠错' : 'BB Reported Unc.',
+                    AppLocalizations.of(context).stgBbReportedUnc,
                     '${details.reportedUncorrectable}',
                     color: details.reportedUncorrectable! > 0
                         ? colors.critical
@@ -341,7 +336,7 @@ class _ScrutinyDriveTelemetryCardState
                   ),
                 if (details.commandTimeout != null)
                   metricChip(
-                    isZh ? 'BC 指令超时' : 'BC Cmd Timeout',
+                    AppLocalizations.of(context).stgBcCmdTimeout,
                     '${details.commandTimeout}',
                     color: details.commandTimeout! > 0
                         ? colors.attention
@@ -365,9 +360,7 @@ class _ScrutinyDriveTelemetryCardState
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    isZh
-                        ? 'Scrutiny 标记的异常属性 (${details.anomalousAttributes.length})'
-                        : 'Flagged Scrutiny Attributes (${details.anomalousAttributes.length})',
+                    AppLocalizations.of(context).stgFlaggedScrutinyAttributes((details.anomalousAttributes.length).toString()),
                     style: theme.textTheme.labelSmall?.copyWith(
                       fontWeight: FontWeight.w800,
                       color: accent,
@@ -379,7 +372,7 @@ class _ScrutinyDriveTelemetryCardState
                       padding: const EdgeInsets.only(top: 2),
                       child: Text(
                         [
-                          '• ${attr.friendlyLabel(isZh: isZh)}: ${attr.displayValue}',
+                          '• ${AppLocalizations.of(context).resolveMessage(attr.friendlyLabelMessage)}: ${attr.displayValue}',
                           if (attr.statusReason != null &&
                               attr.statusReason!.isNotEmpty)
                             attr.statusReason!,
@@ -403,17 +396,13 @@ class _ScrutinyDriveTelemetryCardState
               Expanded(
                 child: Text(
                   scrutinyVm.isAutoDetected
-                      ? (isZh
-                          ? '数据源：自动发现本机 Scrutiny 只读 API'
-                          : 'Source: Auto-detected Scrutiny read-only API')
-                      : (isZh
-                          ? '数据源：自定义 Scrutiny (${scrutinyVm.activeEndpoint})'
-                          : 'Source: Custom Scrutiny (${scrutinyVm.activeEndpoint})'),
+                      ? (AppLocalizations.of(context).stgSourceAutoDetectedScrutinyRead)
+                      : (AppLocalizations.of(context).stgSourceCustomScrutiny((scrutinyVm.activeEndpoint).toString())),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
-                    fontSize: 10.5,
+                    fontSize: 11,
                   ),
                 ),
               ),
@@ -424,7 +413,7 @@ class _ScrutinyDriveTelemetryCardState
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                 ),
                 onPressed: () => ScrutinyEndpointConfigDialog.show(context),
-                child: Text(isZh ? '更改地址' : 'Configure'),
+                child: Text(AppLocalizations.of(context).stgConfigure),
               ),
             ],
           ),
@@ -487,6 +476,28 @@ class _ScrutinyEndpointConfigDialogState
       installedApps: apps,
     );
     if (!mounted) return;
+    if (!res.ok && scrutinyVm.pendingCertChallenge != null) {
+      final trusted = await showDialog<bool>(
+        context: context,
+        builder: (_) => TofuTrustDialog(
+          certificate: scrutinyVm.pendingCertChallenge!,
+          previousFingerprint: scrutinyVm.pendingCertExpectedFingerprint,
+        ),
+      );
+      if (!mounted) return;
+      if (trusted == true) {
+        final retried = await scrutinyVm.acceptPendingCertificateAndRetry();
+        if (!mounted) return;
+        setState(() => _saving = false);
+        if (retried) {
+          Navigator.of(context).pop();
+        } else {
+          setState(() => _error = scrutinyVm.lastError);
+        }
+        return;
+      }
+      scrutinyVm.clearPendingCertChallenge();
+    }
     setState(() => _saving = false);
     if (res.ok) {
       Navigator.of(context).pop();
@@ -497,12 +508,11 @@ class _ScrutinyEndpointConfigDialogState
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
     return AlertDialog(
       key: const Key('scrutiny_endpoint_config_dialog'),
       title: Text(
-        isZh ? '配置 Scrutiny 只读数据源' : 'Configure Scrutiny Read-Only Endpoint',
+        AppLocalizations.of(context).stgConfigureScrutinyReadOnlyEndpoint,
       ),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 440),
@@ -511,9 +521,7 @@ class _ScrutinyEndpointConfigDialogState
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              isZh
-                  ? 'PoolDeck 默认会自动发现本机已安装的 Scrutiny 应用。若 Scrutiny 部署在自定义端口或反代 HTTPS，请填写基础地址（留空则恢复自动发现）：'
-                  : 'PoolDeck auto-discovers Scrutiny installed on this TrueNAS. Enter a custom LAN or HTTPS URL below (leave blank to auto-discover):',
+              AppLocalizations.of(context).stgPooldeckAutoDiscoversScrutinyInstalled,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -523,15 +531,13 @@ class _ScrutinyEndpointConfigDialogState
               key: const Key('scrutiny_url_field'),
               controller: _urlCtrl,
               decoration: InputDecoration(
-                labelText: isZh ? 'Scrutiny 基础地址' : 'Scrutiny Base URL',
-                hintText: 'http://192.168.1.50:30080 或 https://scrutiny.home.arpa',
+                labelText: AppLocalizations.of(context).stgScrutinyBaseUrl,
+                hintText: AppLocalizations.of(context).scrutinyUrlHint,
               ),
             ),
             const SizedBox(height: 8),
             Text(
-              isZh
-                  ? '安全策略：纯只读 GET 请求；HTTPS 遵循 TOFU 证书校验；明文 HTTP 仅限局域网 / Tailscale 地址。'
-                  : 'Security: Read-only GET only; HTTPS enforces TOFU pinning; plaintext HTTP restricted to LAN/Tailscale hosts.',
+              AppLocalizations.of(context).stgSecurityReadOnlyGetOnly,
               style: theme.textTheme.labelSmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -553,7 +559,7 @@ class _ScrutinyEndpointConfigDialogState
       actions: [
         TextButton(
           onPressed: _saving ? null : () => Navigator.of(context).pop(),
-          child: Text(isZh ? '取消' : 'Cancel'),
+          child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('scrutiny_url_save_btn'),
@@ -564,7 +570,7 @@ class _ScrutinyEndpointConfigDialogState
                   height: 14,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : Text(isZh ? '测试并保存' : 'Test & Save'),
+              : Text(AppLocalizations.of(context).stgTestSave),
         ),
       ],
     );

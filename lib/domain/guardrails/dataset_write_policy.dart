@@ -1,6 +1,8 @@
 import 'package:pooldeck/domain/guardrails/guardrail_evaluator.dart';
+import 'package:pooldeck/domain/guardrails/host_path_security_policy.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/domain/models/domain_messages.dart';
+import 'package:pooldeck/domain/models/localized_message.dart';
 
 /// Raised whenever a UI wizard, use case, or repository attempts to schedule or
 /// execute `filesystem.setacl` on a Read-Only Protected dataset (or any path
@@ -41,14 +43,12 @@ class DatasetMountPolicyResult {
   /// belong to any Read-Only Protected dataset.
   bool get canAutoGrantAcl => isValidMntPath && !isProtected;
 
-  List<String> localizedReasons({required bool isZh}) {
+  List<LocalizedMessage> get reasonMessages {
     final g = matchedDataset?.guardrail;
-    if (g != null) return g.localizedReasons(isZh: isZh);
+    if (g != null) return g.reasonMessages;
     if (!isValidMntPath) {
-      return [
-        isZh
-            ? '宿主机挂载路径必须位于 /mnt/<存储池>/... 下且不得包含 .. 路径穿越。'
-            : 'Host mount path must reside under /mnt/<pool>/... and cannot contain "..".',
+      return const [
+        LocalizedMessage(DomainModelL10nKey.guardrailReasonInvalidMntPath),
       ];
     }
     return const [];
@@ -69,22 +69,20 @@ class DatasetMountPolicyResult {
 class DatasetWritePolicy {
   const DatasetWritePolicy();
 
-  /// Normalizes slashes and removes trailing `/` (except root `/`).
-  static String normalizeMountPath(String raw) {
-    final trimmed = raw.trim().replaceAll(RegExp(r'/+'), '/');
-    if (trimmed.length > 1 && trimmed.endsWith('/')) {
-      return trimmed.substring(0, trimmed.length - 1);
-    }
-    return trimmed;
-  }
+  /// Normalizes slashes, `.`/`..` segments, and trailing `/` (except root `/`).
+  static String normalizeMountPath(String raw) =>
+      HostPathSecurityPolicy.normalizePosixPath(raw);
 
   /// True when [rawPath] is a clean, non-traversal path under `/mnt/<pool>...`.
   static bool isSafeMntPath(String rawPath) {
-    final norm = normalizeMountPath(rawPath);
-    if (!norm.startsWith('/mnt/') || norm.length <= 5) return false;
-    if (norm.contains('\u0000') || norm.contains('\n') || norm.contains('\r')) {
+    final trimmed = rawPath.trim();
+    if (trimmed.contains('\u0000') ||
+        trimmed.contains('\n') ||
+        trimmed.contains('\r')) {
       return false;
     }
+    if (!HostPathSecurityPolicy.isSafeMntPath(trimmed)) return false;
+    final norm = normalizeMountPath(trimmed);
     final segments = norm.split('/').where((s) => s.isNotEmpty).toList();
     if (segments.length < 2) return false; // requires at least /mnt/<pool>
     if (segments.any((s) => s == '..' || s == '.')) return false;
@@ -107,8 +105,8 @@ class DatasetWritePolicy {
     required String path,
     required List<DatasetSpaceSummary> datasets,
   }) {
+    final valid = isSafeMntPath(path);
     final norm = normalizeMountPath(path);
-    final valid = isSafeMntPath(norm);
     if (!valid) {
       return DatasetMountPolicyResult(
         normalizedPath: norm,

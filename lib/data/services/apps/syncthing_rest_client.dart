@@ -2,133 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:pooldeck/data/services/transport/tofu_cert_verifier.dart';
+import 'package:pooldeck/domain/models/syncthing_models.dart';
 
-/// Runtime identity returned by Syncthing `GET /rest/system/status`.
-class SyncthingSystemStatus {
-  const SyncthingSystemStatus({
-    required this.myId,
-    required this.uptimeSeconds,
-  });
-
-  final String myId;
-  final int uptimeSeconds;
-
-  factory SyncthingSystemStatus.fromJson(Map<String, dynamic> json) {
-    return SyncthingSystemStatus(
-      myId: json['myID']?.toString() ?? '',
-      uptimeSeconds: (json['uptime'] as num?)?.toInt() ?? 0,
-    );
-  }
-}
-
-/// Configured remote peer device in Syncthing (`devices[]`).
-class SyncthingPeerDevice {
-  const SyncthingPeerDevice({
-    required this.deviceId,
-    required this.name,
-    required this.untrusted,
-    this.paused = false,
-  });
-
-  final String deviceId;
-  final String name;
-
-  /// When true, Syncthing treats this remote NAS as an untrusted encrypted
-  /// vault (encrypts both file contents and obfuscates filenames before sending).
-  final bool untrusted;
-  final bool paused;
-
-  factory SyncthingPeerDevice.fromJson(Map<String, dynamic> json) {
-    return SyncthingPeerDevice(
-      deviceId: json['deviceID']?.toString() ?? '',
-      name: json['name']?.toString() ?? '',
-      untrusted: json['untrusted'] as bool? ?? false,
-      paused: json['paused'] as bool? ?? false,
-    );
-  }
-}
-
-/// Configured folder entry in Syncthing (`folders[]`).
-class SyncthingFolderConfig {
-  const SyncthingFolderConfig({
-    required this.id,
-    required this.label,
-    required this.path,
-    required this.type,
-    this.peerDeviceIds = const [],
-    this.hasEncryptedPeer = false,
-  });
-
-  final String id;
-  final String label;
-  final String path;
-  final String type; // sendreceive, sendonly, receiveonly, receiveencrypted
-  final List<String> peerDeviceIds;
-  final bool hasEncryptedPeer;
-
-  bool get isReceiveEncrypted => type == 'receiveencrypted';
-
-  factory SyncthingFolderConfig.fromJson(Map<String, dynamic> json) {
-    final rawDevices = json['devices'];
-    final peerIds = <String>[];
-    var encryptedPeer = false;
-    if (rawDevices is List) {
-      for (final d in rawDevices.whereType<Map>()) {
-        final id = d['deviceID']?.toString() ?? '';
-        if (id.isNotEmpty) peerIds.add(id);
-        final pw = d['encryptionPassword']?.toString() ?? '';
-        if (pw.isNotEmpty) encryptedPeer = true;
-      }
-    }
-    return SyncthingFolderConfig(
-      id: json['id']?.toString() ?? '',
-      label: json['label']?.toString() ?? '',
-      path: json['path']?.toString() ?? '',
-      type: json['type']?.toString() ?? 'sendreceive',
-      peerDeviceIds: peerIds,
-      hasEncryptedPeer: encryptedPeer,
-    );
-  }
-}
-
-/// Snapshot of Syncthing's current identity, peers, and folders.
-class SyncthingOverviewState {
-  const SyncthingOverviewState({
-    required this.status,
-    required this.devices,
-    required this.folders,
-  });
-
-  final SyncthingSystemStatus status;
-  final List<SyncthingPeerDevice> devices;
-  final List<SyncthingFolderConfig> folders;
-}
-
-/// Focused client over Syncthing's ultra-stable REST API (only the 4 endpoints
-/// needed for Encrypted Friend Off-site Backup pairing).
-abstract interface class SyncthingRestClient {
-  Future<SyncthingOverviewState> fetchOverview();
-
-  Future<void> upsertPeerDevice({
-    required String deviceId,
-    required String name,
-    required bool untrusted,
-  });
-
-  Future<void> upsertEncryptedFolder({
-    required String folderId,
-    required String label,
-    required String containerPath,
-    required String peerDeviceId,
-    required String folderType,
-    String encryptionPassword = '',
-  });
-
-  Future<double> fetchFolderCompletion({
-    required String folderId,
-    required String deviceId,
-  });
-}
+export 'package:pooldeck/domain/models/syncthing_models.dart';
 
 /// Pure `dart:io` HTTP/HTTPS client communicating directly with Syncthing's
 /// REST API via `X-API-Key`, using strict TOFU certificate verification when
@@ -174,7 +50,7 @@ class HttpSyncthingRestClient implements SyncthingRestClient {
         req.write(jsonEncode(body));
       }
       final resp = await req.close().timeout(timeout);
-      final text = await utf8.decoder.bind(resp).join();
+      final text = await utf8.decoder.bind(resp).join().timeout(timeout);
       if (allowNotFound && resp.statusCode == HttpStatus.notFound) {
         return null;
       }
@@ -248,9 +124,10 @@ class HttpSyncthingRestClient implements SyncthingRestClient {
   }) async {
     // GET-then-merge PUT to preserve existing Syncthing device settings
     // (custom addresses, bandwidth limits, introducer flags, etc.).
+    final encodedDeviceId = Uri.encodeComponent(deviceId);
     final existingRaw = await _request(
       'GET',
-      '/rest/config/devices/$deviceId',
+      '/rest/config/devices/$encodedDeviceId',
       allowNotFound: true,
     );
     final payload = existingRaw is Map
@@ -266,7 +143,7 @@ class HttpSyncthingRestClient implements SyncthingRestClient {
 
     await _request(
       'PUT',
-      '/rest/config/devices/$deviceId',
+      '/rest/config/devices/$encodedDeviceId',
       body: payload,
     );
   }
@@ -287,9 +164,10 @@ class HttpSyncthingRestClient implements SyncthingRestClient {
     );
     // GET-then-merge PUT: preserves existing peers, versioning policies,
     // ignorePerms, and custom scan settings instead of blind overwrite.
+    final encodedFolderId = Uri.encodeComponent(folderId);
     final existingRaw = await _request(
       'GET',
-      '/rest/config/folders/$folderId',
+      '/rest/config/folders/$encodedFolderId',
       allowNotFound: true,
     );
     final payload = existingRaw is Map
@@ -325,7 +203,7 @@ class HttpSyncthingRestClient implements SyncthingRestClient {
 
     await _request(
       'PUT',
-      '/rest/config/folders/$folderId',
+      '/rest/config/folders/$encodedFolderId',
       body: payload,
     );
   }

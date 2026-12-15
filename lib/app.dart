@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,6 +14,7 @@ import 'package:pooldeck/data/services/apps/scrutiny_rest_client.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
+import 'package:pooldeck/data/services/os_bridge/ui_preferences_store.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
@@ -37,6 +39,7 @@ class PoolDeckApp extends StatefulWidget {
     super.key,
     this.formFactorOverride,
     this.vaultServiceOverride,
+    this.prefsStoreOverride,
     this.configVaultServiceOverride,
     this.discoveryServiceOverride,
     this.scrutinyClientOverride,
@@ -47,6 +50,7 @@ class PoolDeckApp extends StatefulWidget {
 
   final UiFormFactor? formFactorOverride;
   final SecureVaultService? vaultServiceOverride;
+  final UiPreferencesStore? prefsStoreOverride;
   final ConfigVaultService? configVaultServiceOverride;
   final LanDiscoveryService? discoveryServiceOverride;
   final ScrutinyRestClient? scrutinyClientOverride;
@@ -62,6 +66,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     with WidgetsBindingObserver {
   late final TrueNasRpcClient _rpcClient;
   late final SecureVaultService _vaultService;
+  late final UiPreferencesStore _prefsStore;
   late final NasRepository _repository;
   late final SystemOpsRepository _opsRepository;
   late final DataProtectionRepository _protectionRepository;
@@ -89,6 +94,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   String? _lastConnectedServerId;
   bool _prefsReady = false;
   bool _biometricLocked = false;
+  bool _hasUnlockedSessionOnce = false;
   DateTime? _backgroundPausedAt;
   String? _biometricError;
 
@@ -99,22 +105,21 @@ class _PoolDeckAppState extends State<PoolDeckApp>
       _dashboardVm.setRefreshPreset(_prefsVm.refreshPreset);
       setState(() {
         _prefsReady = true;
-        if (_prefsVm.biometricLockEnabled) {
+        if (_prefsVm.biometricLockEnabled || _prefsVm.biometricLockUnavailable) {
           _biometricLocked = true;
           FocusManager.instance.primaryFocus?.unfocus();
+        } else {
+          _hasUnlockedSessionOnce = true;
         }
       });
     } catch (_) {
-      // Fail-safe against corrupt local preferences so the app never freezes
-      // on an infinite blank splash screen; if biometric lock was enabled,
-      // stay fail-closed locked.
+      // Fail-Closed against OS Keychain / preference boot failure so the
+      // router and credential readers are never mounted silently.
       if (!mounted) return;
       setState(() {
         _prefsReady = true;
-        if (_prefsVm.biometricLockEnabled) {
-          _biometricLocked = true;
-          FocusManager.instance.primaryFocus?.unfocus();
-        }
+        _biometricLocked = true;
+        FocusManager.instance.primaryFocus?.unfocus();
       });
     }
   }
@@ -164,27 +169,48 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   }
 
   Future<void> _unlockBiometricGate(BuildContext context) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final l10n = AppLocalizations.of(context);
+    if (_prefsVm.biometricLockUnavailable) {
+      final nowUnlocked = await _prefsVm.retryBiometricVaultCheck();
+      if (!mounted) return;
+      if (nowUnlocked) {
+        setState(() {
+          _biometricLocked = false;
+          _hasUnlockedSessionOnce = true;
+          _biometricError = null;
+        });
+        unawaited(_handleForegroundResume(locked: false));
+        return;
+      }
+      if (_prefsVm.biometricLockUnavailable) {
+        setState(() {
+          _biometricError = l10n.appOsKeychainIsUnavailableUnlock;
+        });
+        return;
+      }
+    }
     final ok = await _vaultService.authenticateBiometric(
-      isZh ? '请验证身份以解锁 PoolDeck' : 'Authenticate to unlock PoolDeck',
+      l10n.appAuthenticateToUnlockPooldeck,
     );
     if (!mounted) return;
     if (ok) {
       setState(() {
         _biometricLocked = false;
+        _hasUnlockedSessionOnce = true;
         _biometricError = null;
       });
       unawaited(_handleForegroundResume(locked: false));
     } else {
       setState(() {
-        _biometricError = isZh
-            ? '身份验证未通过，请重试。'
-            : 'Authentication failed. Please try again.';
+        _biometricError = l10n.appAuthenticationFailedPleaseTryAgain;
       });
     }
   }
 
+  bool _careHydrationTriggeredForSession = false;
+
   void _clearAllDomainViewModels() {
+    _careHydrationTriggeredForSession = false;
     _pulseVm.clear();
     _dashboardVm.clear();
     _opsVm.clear();
@@ -200,6 +226,11 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     final snap = _dashboardVm.snapshot;
     if (snap != null) {
       unawaited(_scrutinyVm.syncForSnapshot(snap.installedApps));
+      if (!_careHydrationTriggeredForSession) {
+        _careHydrationTriggeredForSession = true;
+        unawaited(_opsVm.loadGeneralAndKeys());
+        unawaited(_networkAndAutomationVm.loadAutomation());
+      }
     }
   }
 
@@ -275,6 +306,10 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     _rpcClient = TrueNasRpcClient();
     _vaultService =
         widget.vaultServiceOverride ?? KeychainSecureVaultService();
+    _prefsStore = widget.prefsStoreOverride ??
+        (_vaultService is InMemorySecureVaultService
+            ? InMemoryUiPreferencesStore()
+            : LocalFileUiPreferencesStore());
     _repository = NasRepository(
       rpcClient: _rpcClient,
       vaultService: _vaultService,
@@ -303,12 +338,14 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     );
     _prefsVm = AppPreferencesViewModel(
       vaultService: _vaultService,
+      prefsStore: _prefsStore,
       initialLocale: widget.initialLocale,
       initialThemeMode: widget.initialThemeMode,
     )..addListener(_onPrefsChanged);
     _pulseVm = PulseMetricsViewModel();
     _dashboardVm = DashboardViewModel(
       repository: _repository,
+      prefsStore: _prefsStore,
       pulseMetricsViewModel: _pulseVm,
       initialRefreshPreset: _prefsVm.refreshPreset,
     )..addListener(_onDashboardUpdated);
@@ -335,6 +372,14 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     _apiCompatVm = ApiCompatibilityViewModel(
       rpcClient: _rpcClient,
       nasRepository: _repository,
+      onCapabilitiesRefined: () {
+        _dashboardVm.notifySessionChanged();
+        _opsVm.notifySessionChanged();
+        _protectionVm.notifySessionChanged();
+        _sharingAndPoolVm.notifySessionChanged();
+        _virtualizationVm.notifySessionChanged();
+        _networkAndAutomationVm.notifySessionChanged();
+      },
     );
     _scrutinyVm = ScrutinyViewModel(
       nasRepository: _repository,
@@ -348,6 +393,10 @@ class _PoolDeckAppState extends State<PoolDeckApp>
       vaultService: _vaultService,
       discoveryService:
           widget.discoveryServiceOverride ?? MdnsDiscoveryService(),
+      onProfileDeleted: (profileId) async {
+        await _prefsVm.purgeServerPreferences(profileId);
+        await _repository.configVaultService.deleteServerData(profileId);
+      },
     )..addListener(_onConnectionChanged);
     _repository.onProfileMetadataUpdated =
         _connectionVm.syncPersistedProfileMeta;
@@ -365,7 +414,9 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     final tab = uri?.queryParameters['tab'];
     if (target == UiFormFactor.mobile) {
       if (path == '/storage') {
-        return tab == 'protection' ? '/device/protection' : '/overview';
+        return tab == 'protection'
+            ? '/device/protection'
+            : (tab != null ? '/storage?tab=$tab' : '/storage');
       }
       if (path == '/settings') return '/device';
       if (path == '/system') {
@@ -446,15 +497,174 @@ class _PoolDeckAppState extends State<PoolDeckApp>
         ChangeNotifierProvider.value(value: _apiCompatVm),
         ChangeNotifierProvider.value(value: _scrutinyVm),
       ],
-      child: Consumer<AppPreferencesViewModel>(
-        builder: (context, prefs, _) {
+      child: Selector<
+          AppPreferencesViewModel,
+          ({
+            ThemeMode themeMode,
+            Locale? locale,
+            bool isProMode,
+            bool prefsReady,
+            bool biometricLocked,
+            bool vaultUnavailable,
+            String? biometricError,
+          })>(
+        selector: (_, prefs) => (
+          themeMode: prefs.themeMode,
+          locale: prefs.locale,
+          isProMode: prefs.isProMode,
+          prefsReady: _prefsReady,
+          biometricLocked: _biometricLocked,
+          vaultUnavailable: prefs.biometricLockUnavailable,
+          biometricError: _biometricError,
+        ),
+        builder: (context, visual, _) {
+          final lightTheme = PoolDeckTheme.light(compactPro: visual.isProMode);
+          final darkTheme = PoolDeckTheme.dark(compactPro: visual.isProMode);
+
+          // Hard root security gate: NEVER construct or mount GoRouter while
+          // preferences are booting or during a locked cold start, so no
+          // screen's initState() can touch OS Keychain or auto-connect.
+          Widget buildLockSurface(BuildContext ctx) {
+            final theme = Theme.of(ctx);
+            final l10n = AppLocalizations.of(ctx);
+            final vaultUnavailable = _prefsVm.biometricLockUnavailable;
+            return FocusScope(
+              autofocus: true,
+              child: Material(
+                key: const Key('app_biometric_lock_overlay'),
+                color: theme.colorScheme.surface,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 380),
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const PoolDeckLogo(size: 68, showShadow: true),
+                          const SizedBox(height: 16),
+                          Icon(
+                            vaultUnavailable
+                                ? Icons.key_off_rounded
+                                : Icons.fingerprint_rounded,
+                            size: 36,
+                            color: theme.colorScheme.primary,
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            l10n.appPooldeckIsLocked,
+                            style: theme.textTheme.headlineSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            vaultUnavailable
+                                ? l10n.appOsKeychainIsUnavailablePooldeck
+                                : l10n.appBiometricLockIsEnabledAuthenticate,
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                          if (_biometricError != null) ...[
+                            const SizedBox(height: 12),
+                            Text(
+                              _biometricError!,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: theme.colorScheme.error,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 20),
+                          FilledButton.icon(
+                            key: const Key('app_biometric_unlock_btn'),
+                            onPressed: () => _unlockBiometricGate(ctx),
+                            icon: Icon(
+                              vaultUnavailable
+                                  ? Icons.refresh_rounded
+                                  : Icons.lock_open_rounded,
+                            ),
+                            label: Text(
+                              vaultUnavailable
+                                  ? l10n.appRetryKeychain
+                                  : l10n.appUnlockWithBiometrics,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }
+
+          if (!_prefsReady) {
+            final isTestEnv = Platform.environment.containsKey('FLUTTER_TEST');
+            return MaterialApp(
+              title: 'PoolDeck',
+              debugShowCheckedModeBanner: false,
+              theme: lightTheme,
+              darkTheme: darkTheme,
+              themeMode: visual.themeMode,
+              locale: visual.locale,
+              localizationsDelegates: const [
+                AppLocalizations.delegate,
+                ...GlobalMaterialLocalizations.delegates,
+              ],
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Builder(
+                builder: (ctx) => Scaffold(
+                  key: const Key('app_init_splash'),
+                  backgroundColor: Theme.of(ctx).colorScheme.surface,
+                  body: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const PoolDeckLogo(size: 64, showShadow: true),
+                        if (!isTestEnv) ...[
+                          const SizedBox(height: 18),
+                          const SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(strokeWidth: 2.5),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }
+
+          if (_biometricLocked && !_hasUnlockedSessionOnce) {
+            return MaterialApp(
+              title: 'PoolDeck',
+              debugShowCheckedModeBanner: false,
+              theme: lightTheme,
+              darkTheme: darkTheme,
+              themeMode: visual.themeMode,
+              locale: visual.locale,
+              localizationsDelegates: const [
+                AppLocalizations.delegate,
+                ...GlobalMaterialLocalizations.delegates,
+              ],
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Builder(builder: buildLockSurface),
+            );
+          }
+
           return MaterialApp.router(
             title: 'PoolDeck',
             debugShowCheckedModeBanner: false,
-            theme: PoolDeckTheme.light(compactPro: prefs.isProMode),
-            darkTheme: PoolDeckTheme.dark(compactPro: prefs.isProMode),
-            themeMode: prefs.themeMode,
-            locale: prefs.locale,
+            theme: lightTheme,
+            darkTheme: darkTheme,
+            themeMode: visual.themeMode,
+            locale: visual.locale,
             localizationsDelegates: const [
               AppLocalizations.delegate,
               ...GlobalMaterialLocalizations.delegates,
@@ -462,20 +672,9 @@ class _PoolDeckAppState extends State<PoolDeckApp>
             supportedLocales: AppLocalizations.supportedLocales,
             routerConfig: _router,
             builder: (ctx, child) {
-              if (!_prefsReady) {
-                // Prevent a brief unauthenticated flash before biometric lock
-                // preference finishes loading from the OS keychain.
-                return Material(
-                  key: const Key('app_init_splash'),
-                  color: Theme.of(ctx).colorScheme.surface,
-                  child: const SizedBox.expand(),
-                );
-              }
               if (!_biometricLocked) {
                 return child ?? const SizedBox.shrink();
               }
-              final isZh = Localizations.localeOf(ctx).languageCode == 'zh';
-              final theme = Theme.of(ctx);
               return Stack(
                 children: [
                   if (child != null)
@@ -492,71 +691,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
                         ),
                       ),
                     ),
-                  Positioned.fill(
-                    child: FocusScope(
-                      autofocus: true,
-                      child: Material(
-                        key: const Key('app_biometric_lock_overlay'),
-                        color: theme.colorScheme.surface,
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 380),
-                            child: Padding(
-                              padding: const EdgeInsets.all(24),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const PoolDeckLogo(size: 68, showShadow: true),
-                                  const SizedBox(height: 16),
-                                  Icon(
-                                    Icons.fingerprint_rounded,
-                                    size: 36,
-                                    color: theme.colorScheme.primary,
-                                  ),
-                                  const SizedBox(height: 10),
-                                  Text(
-                                    isZh ? 'PoolDeck 已锁定' : 'PoolDeck is Locked',
-                                    style: theme.textTheme.headlineSmall?.copyWith(
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    isZh
-                                        ? '您已开启生物识别安全锁，验证身份后即可访问已保存的 TrueNAS 凭证与管理界面。'
-                                        : 'Biometric lock is enabled. Authenticate to access saved TrueNAS credentials and controls.',
-                                    textAlign: TextAlign.center,
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      color: theme.colorScheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                  if (_biometricError != null) ...[
-                                    const SizedBox(height: 12),
-                                    Text(
-                                      _biometricError!,
-                                      style: TextStyle(
-                                        color: theme.colorScheme.error,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ],
-                                  const SizedBox(height: 20),
-                                  FilledButton.icon(
-                                    key: const Key('app_biometric_unlock_btn'),
-                                    onPressed: () => _unlockBiometricGate(ctx),
-                                    icon: const Icon(Icons.lock_open_rounded),
-                                    label: Text(
-                                      isZh ? '生物识别解锁' : 'Unlock with Biometrics',
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+                  Positioned.fill(child: buildLockSurface(ctx)),
                 ],
               );
             },

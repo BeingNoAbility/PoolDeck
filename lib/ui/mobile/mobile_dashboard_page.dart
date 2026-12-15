@@ -1,8 +1,10 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/domain/use_cases/recommended_care_pack_use_case.dart';
+import 'package:pooldeck/domain/use_cases/system_health_aggregator.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
+import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/first_launch_welcome_view.dart';
 import 'package:pooldeck/ui/core/widgets/global_jobs_and_alerts_sheets.dart';
@@ -16,6 +18,7 @@ import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/pulse_metrics_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/scrutiny_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
 
@@ -49,7 +52,7 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
       context: context,
       barrierDismissible: false,
       builder: (_) => JobProgressDialog(
-        title: plan.title,
+        title: AppLocalizations.of(context).resolvePlan(plan).title,
         progressStream: vm.startOfficialUpdate(reboot: false),
       ),
     );
@@ -114,7 +117,19 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
 
     final opsVm = Provider.of<SystemOpsViewModel?>(context);
     final netAutoVm = Provider.of<NetworkAndAutomationViewModel?>(context);
-    final care = (opsVm != null && netAutoVm != null)
+    final scrutinyVm = Provider.of<ScrutinyViewModel?>(context);
+    final healthReport = const SystemHealthAggregator().evaluate(
+      snapshot: snapshot,
+      matchScrutinySummary: scrutinyVm != null
+          ? (dev, disk) =>
+              scrutinyVm.matchSummaryForDisk(deviceName: dev, disk: disk)
+          : null,
+      lookupScrutinyDetails: scrutinyVm?.cachedDetailsFor,
+    );
+    final careHydrated =
+        (opsVm?.hasLoadedGeneral ?? false) &&
+        (netAutoVm?.hasLoadedAutomation ?? false);
+    final care = (careHydrated && opsVm != null && netAutoVm != null)
         ? const RecommendedCarePackUseCase().assess(
             snapshot: snapshot,
             generalConfig: opsVm.generalConfig,
@@ -156,7 +171,7 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelSmall?.copyWith(
-                      fontSize: 10.5,
+                      fontSize: 11,
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
@@ -186,8 +201,10 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
           HealthStatusBanner(
-            level: snapshot.overallHealth,
+            level: healthReport.overallHealth,
             alertCount: snapshot.activeAlerts.length,
+            driveCriticalCount: healthReport.criticalDiskCount,
+            driveAttentionCount: healthReport.attentionDiskCount,
             hasNoPools: snapshot.pools.isEmpty,
             onTapAlerts: snapshot.activeAlerts.isNotEmpty
                 ? () => GlobalAlertsDrawerSheet.show(context)
@@ -214,13 +231,12 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
                       } catch (_) {
                         conn = null;
                       }
+                      final unlockReason = AppLocalizations.of(context)
+                          .deskAuthenticateToUnlockFullManagement;
                       final vault = vm.repository.vaultService;
                       if (await vault.isBiometricLockEnabled()) {
-                        final ok = await vault.authenticateBiometric(
-                          isZh
-                              ? '请验证身份以解锁完整管理模式'
-                              : 'Authenticate to unlock Full Management',
-                        );
+                        final ok =
+                            await vault.authenticateBiometric(unlockReason);
                         if (!ok) return;
                       }
                       if (conn != null) {
@@ -248,15 +264,17 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
                   child: compactKpi(
                     key: const Key('mobile_care_pack_kpi'),
                     icon: Icons.health_and_safety_outlined,
-                    accent: (care?.isFullyCovered ?? false)
-                        ? colors.healthy
-                        : theme.colorScheme.primary,
-                    label: isZh ? '自动养护' : 'Auto-Care',
-                    value: (care?.isFullyCovered ?? false)
-                        ? (isZh ? '已就绪' : 'Ready')
-                        : (isZh
-                            ? '${care?.pendingCount ?? 1} 项待开'
-                            : '${care?.pendingCount ?? 1} pending'),
+                    accent: !careHydrated
+                        ? theme.colorScheme.onSurfaceVariant
+                        : (care?.isFullyCovered ?? false)
+                            ? colors.healthy
+                            : theme.colorScheme.primary,
+                    label: AppLocalizations.of(context).mobAutoCare,
+                    value: !careHydrated
+                        ? (AppLocalizations.of(context).deskChecking)
+                        : (care?.isFullyCovered ?? false)
+                            ? (AppLocalizations.of(context).mobReady)
+                            : (AppLocalizations.of(context).mobPending((care?.pendingCount ?? 1).toString())),
                     onTap: () => RecommendedCarePackSheet.show(context),
                   ),
                 ),
@@ -266,8 +284,8 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
                     key: const Key('mobile_overview_audit_btn'),
                     icon: Icons.verified_user_outlined,
                     accent: theme.colorScheme.primary,
-                    label: isZh ? '安全体检' : 'Audit',
-                    value: isZh ? '21 项基线' : '21 Checks',
+                    label: AppLocalizations.of(context).mobAudit,
+                    value: AppLocalizations.of(context).mob21Checks,
                     onTap: () => context.push('/device/config-vault'),
                   ),
                 ),
@@ -279,17 +297,13 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
                 key: const Key('mobile_preview_update_btn'),
                 icon: Icons.system_update_alt_rounded,
                 accent: colors.attention,
-                label: isZh ? '官方系统更新（可随时启动环境回滚）' : 'Official Update (Safe Rollback)',
-                value: isZh ? '预览并升级至 $updateVer' : 'Preview & Update $updateVer',
+                label: AppLocalizations.of(context).mobOfficialUpdateSafeRollback,
+                value: AppLocalizations.of(context).mobPreviewUpdate((updateVer).toString()),
                 onTap: vm.isReadOnlySession
                     ? null
                     : () => _previewAndRunUpdate(context, vm, prefs.isProMode),
               ),
             ],
-          ],
-          if (snapshot.hasOpsProtectionStripData) ...[
-            const SizedBox(height: 10),
-            OpsProtectionSummaryStrip(snapshot: snapshot),
           ],
           const SizedBox(height: 12),
 
@@ -308,7 +322,7 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
                 TextButton(
                   key: const Key('mobile_overview_open_storage_btn'),
                   onPressed: () => context.go('/storage'),
-                  child: Text(isZh ? '盘位与 SMART ›' : 'Bays & SMART ›'),
+                  child: Text(AppLocalizations.of(context).mobBaysSmart),
                 )
               else if (!showChecklist && snapshot.unusedDisks.isNotEmpty)
                 TextButton.icon(
@@ -356,14 +370,86 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
             for (final pool in snapshot.pools) ...[
               PoolSummaryTile(
                 pool: pool,
+                verdict: healthReport.verdictForPool(pool.dto.name),
                 faultyCandidates: vm.faultyDisksForPool(pool.dto.id),
                 isProMode: prefs.isProMode,
+                compact: true,
                 onTap: () => context.go(
                   '/storage?pool=${Uri.encodeQueryComponent(pool.dto.name)}',
                 ),
               ),
               const SizedBox(height: 10),
             ],
+          if (healthReport.totalPhysicalDisks > 0) ...[
+            Builder(
+              builder: (ctx) {
+                final hasCrit = healthReport.criticalDiskCount > 0;
+                final hasWarn = healthReport.attentionDiskCount > 0;
+                final barColor = hasCrit
+                    ? colors.critical
+                    : (hasWarn ? colors.attention : colors.healthy);
+                final barBg = hasCrit
+                    ? colors.criticalContainer.withValues(alpha: 0.45)
+                    : (hasWarn
+                        ? colors.attentionContainer.withValues(alpha: 0.45)
+                        : colors.healthyContainer.withValues(alpha: 0.35));
+                final detailTag = healthReport.topAlertingDiskName != null
+                    ? (healthReport.topAlertingDiskCelsius != null
+                        ? ' (${healthReport.topAlertingDiskName} ${healthReport.topAlertingDiskCelsius}°C)'
+                        : ' (${healthReport.topAlertingDiskName})')
+                    : (healthReport.hottestDiskCelsius != null
+                        ? (AppLocalizations.of(context).mobMaxC((healthReport.hottestDiskCelsius).toString()))
+                        : '');
+                final summaryText = hasCrit
+                    ? (AppLocalizations.of(context).mobDrivesCritical((healthReport.totalPhysicalDisks).toString(), (healthReport.criticalDiskCount).toString(), (detailTag).toString()))
+                    : (hasWarn
+                        ? (AppLocalizations.of(context).mobDrivesOkWarn((healthReport.totalPhysicalDisks).toString(), (healthReport.healthyDiskCount).toString(), (healthReport.attentionDiskCount).toString(), (detailTag).toString()))
+                        : (AppLocalizations.of(context).mobDrivesAllHealthy((healthReport.totalPhysicalDisks).toString(), (detailTag).toString())));
+                return PoolDeckHoverCard(
+                  key: const Key('mobile_overview_drive_health_bar'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 11,
+                  ),
+                  backgroundColor: barBg,
+                  borderColor: barColor.withValues(alpha: 0.38),
+                  onTap: () => context.go('/storage'),
+                  child: Row(
+                    children: [
+                      Icon(
+                        hasCrit
+                            ? Icons.gpp_maybe_rounded
+                            : (hasWarn
+                                ? Icons.warning_amber_rounded
+                                : Icons.monitor_heart_outlined),
+                        size: 18,
+                        color: barColor,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          summaryText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: hasCrit || hasWarn ? barColor : null,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 18,
+                        color: barColor,
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 10),
+          ],
           if (snapshot.unusedDisks.isNotEmpty) ...[
             PoolDeckHoverCard(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -378,9 +464,7 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      isZh
-                          ? '${snapshot.unusedDisks.length} 块空闲硬盘可用，前往「存储」管理'
-                          : '${snapshot.unusedDisks.length} unused drive(s) — manage in Storage',
+                      AppLocalizations.of(context).mobUnusedDriveSManageIn((snapshot.unusedDisks.length).toString()),
                       style: theme.textTheme.bodySmall?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),

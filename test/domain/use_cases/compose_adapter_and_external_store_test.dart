@@ -6,7 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pooldeck/data/services/apps/external_app_store_service.dart';
 import 'package:pooldeck/domain/use_cases/compose_adapter_and_linter.dart';
 import 'package:pooldeck/ui/core/catalog_category_presenter.dart';
-import 'package:pooldeck/ui/core/zh_plan_localizer.dart';
+import 'package:pooldeck/l10n/generated/app_localizations_en.dart';
+import 'package:pooldeck/l10n/generated/app_localizations_zh.dart';
+import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 
 void main() {
   const adapter = ComposeAdapterAndLinter();
@@ -92,6 +94,7 @@ x-casaos:
       );
 
       // Verify every ComposeRiskCode produces Chinese copy without raw English titles
+      final l10nZh = AppLocalizationsZh();
       for (final code in ComposeRiskCode.values) {
         final finding = ComposeRiskFinding(
           code: code,
@@ -99,8 +102,8 @@ x-casaos:
           serviceName: 'app',
           detail: 'demo',
         );
-        expect(finding.localizedTitle(isZh: true), isNotEmpty);
-        expect(finding.localizedDescription(isZh: true), isNotEmpty);
+        expect(l10nZh.resolveMessage(finding.titleMessage), isNotEmpty);
+        expect(l10nZh.resolveMessage(finding.descriptionMessage), isNotEmpty);
       }
     });
 
@@ -139,9 +142,8 @@ x-casaos:
       expect(adapted.adaptedYaml, isNot(contains('x-casaos')));
       expect(adapted.hasHighRisk, isTrue);
 
-      final plan = PoolDeckZhLocalizer.localizePlan(
+      final plan = AppLocalizationsZh().resolvePlan(
         adapter.buildDeployPlan(adapted: adapted, displayTitle: '网盘聚合'),
-        isZh: true,
       );
       expect(plan.title, '部署自定义 Compose「网盘聚合」');
       expect(plan.summary, contains('TrueNAS 官方接口'));
@@ -436,24 +438,26 @@ services:
     });
 
     test('CatalogCategoryPresenter localizes Social and Others categories cleanly in ZH & EN', () {
+      final l10nZh = AppLocalizationsZh();
+      final l10nEn = AppLocalizationsEn();
       expect(
-        CatalogCategoryPresenter.localizedLabel('Social', isZh: true),
+        CatalogCategoryPresenter.localizedLabel('Social', l10nZh),
         '社交与社区',
       );
       expect(
-        CatalogCategoryPresenter.localizedLabel('Social', isZh: false),
+        CatalogCategoryPresenter.localizedLabel('Social', l10nEn),
         'Social',
       );
       expect(
-        CatalogCategoryPresenter.localizedLabel('Others', isZh: true),
+        CatalogCategoryPresenter.localizedLabel('Others', l10nZh),
         '其他应用',
       );
       expect(
-        CatalogCategoryPresenter.localizedLabel('Other', isZh: true),
+        CatalogCategoryPresenter.localizedLabel('Other', l10nZh),
         '其他应用',
       );
       expect(
-        CatalogCategoryPresenter.localizedLabel('Others', isZh: false),
+        CatalogCategoryPresenter.localizedLabel('Others', l10nEn),
         'Others',
       );
     });

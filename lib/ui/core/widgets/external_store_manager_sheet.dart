@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:pooldeck/data/services/apps/external_app_store_service.dart';
+import 'package:pooldeck/domain/models/external_store_models.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
@@ -75,9 +77,7 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
       );
       if (!mounted) return;
       setState(() {
-        _statusBanner = isZh
-            ? '已同步「${synced.name}」：共缓存 ${synced.appCount} 款社区应用（本地离线秒搜）。'
-            : 'Synced "${synced.name}": ${synced.appCount} apps cached locally for 0ms offline search.';
+        _statusBanner = AppLocalizations.of(context).extStSyncedAppsCachedLocallyFor((synced.name).toString(), (synced.appCount).toString());
       });
     } catch (e) {
       if (!mounted) return;
@@ -92,28 +92,21 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
     if (error is UnsafeExternalStoreArchiveException &&
         msg.toLowerCase().contains('download limit')) {
       final limitMb =
-          ExternalAppStoreService.kMaxDownloadBytes ~/ (1024 * 1024);
-      return isZh
-          ? '商店 ZIP 体积超过安全上限（$limitMb MB）。GitHub 源码分支打包常包含大量高清截图，请改用该仓库 Releases 中的轻量版 .zip 链接。'
-          : 'Store ZIP exceeds the $limitMb MB safety limit. Raw GitHub branch archives often bundle large screenshots — use the repository\'s lightweight Release .zip instead.';
+          kExternalStoreMaxDownloadBytes ~/ (1024 * 1024);
+      return AppLocalizations.of(context).extStStoreZipExceedsTheMb((limitMb).toString());
     }
     if (msg.contains('HTTP 404')) {
-      return isZh
-          ? '商店下载地址返回 404（上游仓库或分支可能已移动、重命名或停止维护），请检查链接是否最新或改用其他社区源。'
-          : 'Store download returned HTTP 404 (the upstream repository or branch may have moved, been renamed, or been taken offline). Please verify the URL or choose another store.';
+      return AppLocalizations.of(context).extStStoreDownloadReturnedHttp404;
     }
     return msg;
   }
 
   Future<void> _addCustom() async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final name = _nameCtrl.text.trim();
     final url = _urlCtrl.text.trim();
     if (name.isEmpty || url.isEmpty) {
       setState(() {
-        _error = isZh
-            ? '请填写商店名称与 ZIP 下载链接。'
-            : 'Please enter both store name and ZIP URL.';
+        _error = AppLocalizations.of(context).extStPleaseEnterBothStoreName;
       });
       return;
     }
@@ -131,13 +124,12 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.watch<DashboardViewModel>();
     final subscribed = vm.externalStoreSources;
     final subscribedIds = {for (final s in subscribed) s.id: s};
 
     return PoolDeckSheetScaffold(
-      title: isZh ? '商店源管理（x-casaos 社区生态）' : 'Manage External App Stores',
+      title: AppLocalizations.of(context).extStManageExternalAppStores,
       icon: Icons.storefront_rounded,
       body: Column(
         mainAxisSize: MainAxisSize.min,
@@ -154,9 +146,7 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
               borderRadius: BorderRadius.circular(12),
             ),
             child: Text(
-              isZh
-                  ? '默认不包含第三方商店源。手动订阅后将下载商店索引并缓存在本机，支持离线检索。'
-                  : 'No third-party stores are enabled by default. Subscribing downloads one ZIP index cached locally for offline browsing.',
+              AppLocalizations.of(context).extStNoThirdPartyStoresAre,
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
@@ -166,11 +156,9 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
             controller: _mirrorCtrl,
             decoration: InputDecoration(
               isDense: true,
-              labelText: isZh ? '可选：国内镜像加速前缀（对下方订阅生效）' : 'Optional Mirror Prefix (applied to ZIP URL)',
+              labelText: AppLocalizations.of(context).extStOptionalMirrorPrefixAppliedTo,
               hintText: 'https://gh-proxy.com/',
-              helperText: isZh
-                  ? '示例格式：https://gh-proxy.com/ 或自建加速前缀（必须以 https:// 开头并以 / 结尾，会自动拼接在 GitHub ZIP 地址前）。'
-                  : 'Example: https://gh-proxy.com/ (must start with https:// and end with /; prepended to GitHub ZIP URLs).',
+              helperText: AppLocalizations.of(context).extStExampleHttpsGhProxyCom,
               helperMaxLines: 2,
               border: const OutlineInputBorder(),
             ),
@@ -187,9 +175,7 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
               borderRadius: BorderRadius.circular(10),
             ),
             child: Text(
-              isZh
-                  ? '提示：上述前缀仅加速拉取商店 ZIP 清单；若安装应用时 Docker 镜像拉取缓慢或超时，请在 TrueNAS 主机或路由器网络环境配置 Docker 镜像加速/代理。'
-                  : 'Tip: The mirror prefix speeds up store ZIP downloads only. If Docker image pulls time out during install, configure a proxy or registry mirror on your TrueNAS host/router.',
+              AppLocalizations.of(context).extStTipTheMirrorPrefixSpeeds,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                     fontSize: 11.5,
@@ -220,14 +206,14 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
           ],
           const SizedBox(height: 14),
           Text(
-            isZh ? '一键推荐社区源（按需启用）' : 'Community Presets (Opt-In)',
+            AppLocalizations.of(context).extStCommunityPresetsOptIn,
             style: Theme.of(context)
                 .textTheme
                 .titleSmall
                 ?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 8),
-          for (final preset in ExternalAppStoreService.builtInPresets)
+          for (final preset in kBuiltInExternalStorePresets)
             Builder(
               builder: (_) {
                 final existing = subscribedIds[preset.id];
@@ -241,10 +227,9 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
                     ),
                     subtitle: Text(
                       existing != null
-                          ? (isZh
-                              ? '已订阅 · 缓存 ${existing.appCount} 款应用'
-                              : 'Subscribed · ${existing.appCount} cached apps')
-                          : (isZh ? preset.descriptionZh : preset.descriptionEn),
+                          ? (AppLocalizations.of(context).extStSubscribedCachedApps((existing.appCount).toString()))
+                          : AppLocalizations.of(context)
+                              .resolveMessage(preset.descriptionMessage),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                     trailing: busy
@@ -258,7 +243,7 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   IconButton(
-                                    tooltip: isZh ? '刷新同步' : 'Refresh',
+                                    tooltip: AppLocalizations.of(context).extStRefresh,
                                     icon: const Icon(Icons.refresh_rounded, size: 18),
                                     onPressed: _busySourceId != null
                                         ? null
@@ -272,7 +257,7 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
                                             ),
                                   ),
                                   IconButton(
-                                    tooltip: isZh ? '移除商店源' : 'Remove store',
+                                    tooltip: AppLocalizations.of(context).extStRemoveStore,
                                     icon: Icon(
                                       Icons.delete_outline_rounded,
                                       size: 18,
@@ -294,17 +279,17 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
                                           zipUrl: preset.zipUrl,
                                           mirrorPrefix: _mirrorCtrl.text.trim(),
                                         ),
-                                child: Text(isZh ? '订阅' : 'Add'),
+                                child: Text(AppLocalizations.of(context).extStAdd),
                               ),
                   ),
                 );
               },
             ),
           if (subscribed.any((s) =>
-              !ExternalAppStoreService.builtInPresets.any((p) => p.id == s.id))) ...[
+              !kBuiltInExternalStorePresets.any((p) => p.id == s.id))) ...[
             const SizedBox(height: 10),
             Text(
-              isZh ? '已添加的自定义商店源' : 'Subscribed Custom Stores',
+              AppLocalizations.of(context).extStSubscribedCustomStores,
               style: Theme.of(context)
                   .textTheme
                   .titleSmall
@@ -312,7 +297,7 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
             ),
             const SizedBox(height: 6),
             for (final s in subscribed.where((s) =>
-                !ExternalAppStoreService.builtInPresets.any((p) => p.id == s.id)))
+                !kBuiltInExternalStorePresets.any((p) => p.id == s.id)))
               Card(
                 margin: const EdgeInsets.only(bottom: 6),
                 child: ListTile(
@@ -333,7 +318,7 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
           ],
           const Divider(height: 24),
           Text(
-            isZh ? '添加自定义 x-casaos ZIP 商店源' : 'Add Custom x-casaos ZIP Store',
+            AppLocalizations.of(context).extStAddCustomXCasaosZip,
             style: Theme.of(context)
                 .textTheme
                 .titleSmall
@@ -345,8 +330,8 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
             controller: _nameCtrl,
             decoration: InputDecoration(
               isDense: true,
-              labelText: isZh ? '商店源名称' : 'Store Name',
-              hintText: isZh ? '例如：我的社区源' : 'e.g. My Community Store',
+              labelText: AppLocalizations.of(context).extStStoreName,
+              hintText: AppLocalizations.of(context).extStEGMyCommunityStore,
               border: const OutlineInputBorder(),
             ),
           ),
@@ -356,7 +341,7 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
             controller: _urlCtrl,
             decoration: InputDecoration(
               isDense: true,
-              labelText: isZh ? '商店 ZIP 链接 (HTTPS)' : 'Store ZIP URL (HTTPS)',
+              labelText: AppLocalizations.of(context).extStStoreZipUrlHttps,
               hintText: 'https://github.com/org/repo/releases/latest/download/main.zip',
               border: const OutlineInputBorder(),
             ),
@@ -368,7 +353,7 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
               key: const Key('ext_store_add_btn'),
               onPressed: _busySourceId != null ? null : _addCustom,
               icon: const Icon(Icons.add_rounded, size: 16),
-              label: Text(isZh ? '添加并同步' : 'Add & Sync'),
+              label: Text(AppLocalizations.of(context).extStAddSync),
             ),
           ),
         ],
@@ -376,7 +361,7 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
       actions: [
         FilledButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(isZh ? '完成' : 'Done'),
+          child: Text(AppLocalizations.of(context).extStDone),
         ),
       ],
     );

@@ -2,11 +2,15 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pooldeck/l10n/generated/app_localizations_en.dart';
+import 'package:pooldeck/l10n/generated/app_localizations_zh.dart';
+import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/data/adapters/server_capabilities.dart';
 import 'package:pooldeck/data/adapters/truenas_api_dialect.dart';
 import 'package:pooldeck/data/models/system_ops_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
+import 'package:pooldeck/data/services/os_bridge/ui_preferences_store.dart';
 import 'package:pooldeck/domain/models/api_compatibility_models.dart';
 import 'package:pooldeck/domain/use_cases/api_compatibility_diff_use_case.dart';
 import 'package:pooldeck/domain/use_cases/disk_native_health_evaluator.dart';
@@ -287,7 +291,10 @@ void main() {
       expect(res.tier, DiskNativeHealthTier.healthy);
       expect(res.hasZfsErrors, isFalse);
       expect(res.hasAlerts, isFalse);
-      expect(res.shortBadgeLabel(isZh: true), '原生健康');
+      expect(
+        AppLocalizationsZh().resolveMessage(res.shortBadgeMessage),
+        '原生健康',
+      );
     });
 
     test('strict word-boundary prevents sda from matching sdaa, while matching /dev/sda and serial', () {
@@ -328,7 +335,10 @@ void main() {
       );
       expect(sdaaSummary.tier, DiskNativeHealthTier.critical);
       expect(sdaaSummary.hasSmartAlert, isTrue);
-      expect(sdaaSummary.shortBadgeLabel(isZh: true), 'SMART 告警');
+      expect(
+        AppLocalizationsZh().resolveMessage(sdaaSummary.shortBadgeMessage),
+        'SMART 告警',
+      );
 
       final serialMatched = evaluator.evaluate(
         deviceName: 'sdb',
@@ -348,7 +358,10 @@ void main() {
       );
       expect(zfsErr.tier, DiskNativeHealthTier.attention);
       expect(zfsErr.totalZfsErrors, 3);
-      expect(zfsErr.shortBadgeLabel(isZh: false), 'I/O Errors');
+      expect(
+        AppLocalizationsEn().resolveMessage(zfsErr.shortBadgeMessage),
+        'I/O Errors',
+      );
 
       final warm = evaluator.evaluate(
         deviceName: 'sdd',
@@ -373,12 +386,77 @@ void main() {
       expect(faulted.tier, DiskNativeHealthTier.critical);
       expect(faulted.isFaultedOrUnavailable, isTrue);
     });
+
+    test('applies media-aware thermal thresholds for HDD (45/52), SATA SSD (55/65), and NVMe (65/75)', () {
+      // SATA SSD at 54°C is healthy (would falsely alert under old 45/52 HDD thresholds)
+      const sataSsd54 = DiskDto(
+        name: 'sdg',
+        serial: 'SSD-SN-01',
+        model: 'Samsung 870 EVO',
+        sizeBytes: 2 * 1024 * 1024 * 1024 * 1024,
+        type: 'SSD',
+        bus: 'SATA',
+        temperatureCelsius: 54,
+      );
+      final ssdOk = evaluator.evaluate(deviceName: 'sdg', disk: sataSsd54);
+      expect(ssdOk.tier, DiskNativeHealthTier.healthy);
+      expect(ssdOk.thermalThresholds.warmC, 55);
+      expect(ssdOk.thermalThresholds.criticalC, 65);
+
+      final ssdWarm = evaluator.evaluate(
+        deviceName: 'sdg',
+        disk: sataSsd54.copyWith(temperatureCelsius: 55),
+      );
+      expect(ssdWarm.tier, DiskNativeHealthTier.attention);
+      expect(ssdWarm.isThermalWarm, isTrue);
+
+      final ssdCrit = evaluator.evaluate(
+        deviceName: 'sdg',
+        disk: sataSsd54.copyWith(temperatureCelsius: 65),
+      );
+      expect(ssdCrit.tier, DiskNativeHealthTier.critical);
+      expect(ssdCrit.isThermalCritical, isTrue);
+
+      // NVMe at 60°C and 64°C is healthy; warms at 65°C and escalates critical at 75°C
+      const nvme64 = DiskDto(
+        name: 'nvme0n1',
+        serial: 'NVME-SN-01',
+        model: 'WD Black SN850X',
+        sizeBytes: 2 * 1024 * 1024 * 1024 * 1024,
+        type: 'SSD',
+        bus: 'NVME',
+        subsystem: 'nvme',
+        temperatureCelsius: 64,
+      );
+      final nvmeOk = evaluator.evaluate(deviceName: 'nvme0n1', disk: nvme64);
+      expect(nvmeOk.tier, DiskNativeHealthTier.healthy);
+      expect(nvmeOk.thermalThresholds.warmC, 65);
+      expect(nvmeOk.thermalThresholds.criticalC, 75);
+
+      final nvmeWarm = evaluator.evaluate(
+        deviceName: 'nvme0n1',
+        disk: nvme64.copyWith(temperatureCelsius: 65),
+      );
+      expect(nvmeWarm.tier, DiskNativeHealthTier.attention);
+      expect(nvmeWarm.isThermalWarm, isTrue);
+
+      final nvmeCrit = evaluator.evaluate(
+        deviceName: 'nvme0n1',
+        disk: nvme64.copyWith(temperatureCelsius: 75),
+      );
+      expect(nvmeCrit.tier, DiskNativeHealthTier.critical);
+      expect(nvmeCrit.isThermalCritical, isTrue);
+    });
   });
 
   group('5. AppPreferencesViewModel Welcome Guide & Biometric Prompt Persistence', () {
     test('persists hasCompletedWelcomeGuide & biometricPromptDismissed across restarts', () async {
       final vault = InMemorySecureVaultService();
-      final prefs1 = AppPreferencesViewModel(vaultService: vault);
+      final prefsStore = InMemoryUiPreferencesStore();
+      final prefs1 = AppPreferencesViewModel(
+        vaultService: vault,
+        prefsStore: prefsStore,
+      );
       await prefs1.initialize();
       expect(prefs1.hasCompletedWelcomeGuide, isFalse);
       expect(prefs1.biometricPromptDismissed, isFalse);
@@ -389,14 +467,20 @@ void main() {
       expect(prefs1.hasCompletedWelcomeGuide, isTrue);
       expect(prefs1.biometricPromptDismissed, isTrue);
 
-      final prefs2 = AppPreferencesViewModel(vaultService: vault);
+      final prefs2 = AppPreferencesViewModel(
+        vaultService: vault,
+        prefsStore: prefsStore,
+      );
       await prefs2.initialize();
       expect(prefs2.hasCompletedWelcomeGuide, isTrue);
       expect(prefs2.biometricPromptDismissed, isTrue);
 
       prefs2.resetWelcomeGuide();
       await Future<void>.delayed(const Duration(milliseconds: 20));
-      final prefs3 = AppPreferencesViewModel(vaultService: vault);
+      final prefs3 = AppPreferencesViewModel(
+        vaultService: vault,
+        prefsStore: prefsStore,
+      );
       await prefs3.initialize();
       expect(prefs3.hasCompletedWelcomeGuide, isFalse);
     });

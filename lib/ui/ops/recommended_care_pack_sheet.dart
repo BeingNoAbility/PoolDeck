@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/domain/models/smart_test_models.dart';
 import 'package:pooldeck/domain/use_cases/recommended_care_pack_use_case.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
@@ -132,9 +134,7 @@ class _RecommendedCarePackSheetState extends State<RecommendedCarePackSheet> {
           if (mounted) setState(() => _applying = false);
         }
       },
-      successMessage: isZh
-          ? '一键系统护航已全部生效！以后将静默自动养护您的 NAS。'
-          : 'Recommended Care Pack applied! Auto-maintenance is now active.',
+      successMessage: AppLocalizations.of(context).opsRecommendedCarePackAppliedAuto,
     );
     if (ok && mounted) {
       Navigator.of(context).pop(true);
@@ -178,15 +178,13 @@ class _RecommendedCarePackSheetState extends State<RecommendedCarePackSheet> {
         );
 
     return PoolDeckSheetScaffold(
-      title: isZh ? '一键开启推荐系统护航包' : 'One-Click Recommended Care Pack',
-      subtitle: isZh
-          ? '将 4 项“配一次管三年”的自动养护与安全基线一次打通，日常静默护航'
-          : 'Apply 4 set-and-forget maintenance & security baselines in one previewed batch',
+      title: AppLocalizations.of(context).opsOneClickRecommendedCarePack,
+      subtitle: AppLocalizations.of(context).opsApply4SetAndForget,
       icon: Icons.health_and_safety_rounded,
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: Text(isZh ? '稍后再说' : 'Close'),
+          child: Text(AppLocalizations.of(context).opsClose),
         ),
         if (!assessment.isFullyCovered)
           FilledButton.icon(
@@ -194,9 +192,7 @@ class _RecommendedCarePackSheetState extends State<RecommendedCarePackSheet> {
             onPressed: canSubmit ? () => _applySelected(assessment) : null,
             icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
             label: Text(
-              isZh
-                  ? '预览并一键开启 (${_selected.length})'
-                  : 'Preview & Apply (${_selected.length})',
+              AppLocalizations.of(context).opsPreviewApply((_selected.length).toString()),
             ),
           ),
       ],
@@ -221,9 +217,7 @@ class _RecommendedCarePackSheetState extends State<RecommendedCarePackSheet> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      isZh
-                          ? '全部 4 项基础自动养护均已就绪！您无需任何日常手动操作。'
-                          : 'All 4 core maintenance safeguards are already active!',
+                      AppLocalizations.of(context).opsAll4CoreMaintenanceSafeguards,
                       style: theme.textTheme.bodyMedium?.copyWith(
                         fontWeight: FontWeight.w700,
                       ),
@@ -264,7 +258,8 @@ class _RecommendedCarePackSheetState extends State<RecommendedCarePackSheet> {
                     children: [
                       Expanded(
                         child: Text(
-                          isZh ? item.titleZh : item.titleEn,
+                          AppLocalizations.of(context)
+                              .resolveMessage(item.titleMessage),
                           style: theme.textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.w700,
                           ),
@@ -272,8 +267,8 @@ class _RecommendedCarePackSheetState extends State<RecommendedCarePackSheet> {
                       ),
                       SoftBadgePill(
                         label: item.alreadyConfigured
-                            ? (isZh ? '已开启' : 'Active')
-                            : (isZh ? '推荐开启' : 'Recommended'),
+                            ? (AppLocalizations.of(context).opsActivea733)
+                            : (AppLocalizations.of(context).opsRecommended),
                         color: item.alreadyConfigured
                             ? colors.healthy
                             : colors.attention,
@@ -283,7 +278,8 @@ class _RecommendedCarePackSheetState extends State<RecommendedCarePackSheet> {
                   subtitle: Padding(
                     padding: const EdgeInsets.only(top: 4),
                     child: Text(
-                      isZh ? item.detailZh : item.detailEn,
+                      AppLocalizations.of(context)
+                          .resolveMessage(item.detailMessage),
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -366,18 +362,14 @@ class RecommendedCarePackPromptCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      isZh
-                          ? '一键开启系统自动护航（还有 ${assessment.pendingCount} 项推荐未开启）'
-                          : 'One-Click Auto-Care (${assessment.pendingCount} safeguard(s) recommended)',
+                      AppLocalizations.of(context).opsOneClickAutoCareSafeguard((assessment.pendingCount).toString()),
                       style: theme.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      isZh
-                          ? '一次配齐时区校时、HTTPS、月度数据校验、SSD 优化与定时硬盘体检，配完后静默运行'
-                          : 'Set timezone, NTP, HTTPS, monthly Scrub, Auto-TRIM & SMART tests in one step',
+                      AppLocalizations.of(context).opsSetTimezoneNtpHttpsMonthly,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -394,11 +386,11 @@ class RecommendedCarePackPromptCard extends StatelessWidget {
                 key: const Key('overview_open_care_pack_btn'),
                 onPressed: () => RecommendedCarePackSheet.show(context),
                 icon: const Icon(Icons.auto_fix_high_rounded, size: 17),
-                label: Text(isZh ? '一键配置' : 'Configure'),
+                label: Text(AppLocalizations.of(context).opsConfigure792c),
               ),
               const SizedBox(width: 4),
               IconButton(
-                tooltip: isZh ? '忽略提醒' : 'Dismiss',
+                tooltip: AppLocalizations.of(context).opsDismiss,
                 onPressed: () => prefs.dismissSignpost('overview_care_pack'),
                 icon: const Icon(Icons.close_rounded, size: 17),
               ),

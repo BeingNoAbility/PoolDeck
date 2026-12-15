@@ -4,6 +4,7 @@ import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
 import 'package:provider/provider.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// TrueNAS 27.0+ capability-gated collapsible card displaying live active SMB
 /// client sessions and open file locks via read-only `smb.status`.
@@ -38,7 +39,6 @@ class _SmbLiveSessionsCardState extends State<SmbLiveSessionsCard> {
       return const SizedBox.shrink();
     }
 
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final status = vm.smbLiveStatus;
@@ -46,19 +46,15 @@ class _SmbLiveSessionsCardState extends State<SmbLiveSessionsCard> {
     final locks = status?.openLocks ?? const [];
 
     final summaryText = status == null
-        ? (isZh ? '正在读取实时 SMB 连接状态…' : 'Loading live SMB status…')
-        : (isZh
-            ? '${sessions.length} 台活跃客户端 · ${locks.length} 个已打开文件'
-            : '${sessions.length} active client(s) · ${locks.length} open file(s)');
+        ? (AppLocalizations.of(context).shrLoadingLiveSmbStatus)
+        : (AppLocalizations.of(context).shrActiveClientSOpenFile((sessions.length).toString(), (locks.length).toString()));
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: PoolDeckCollapsibleCard(
         key: const Key('smb_live_sessions_card'),
         headerKey: const Key('smb_live_sessions_card_header'),
-        title: isZh
-            ? '实时 SMB 连接与文件占用'
-            : 'Active SMB Sessions & Open Files',
+        title: AppLocalizations.of(context).shrActiveSmbSessionsOpenFiles,
         summaryText: summaryText,
         leadingIcon: Icons.devices_other_rounded,
         accentColor: theme.colorScheme.primary,
@@ -76,9 +72,7 @@ class _SmbLiveSessionsCardState extends State<SmbLiveSessionsCard> {
               children: [
                 Expanded(
                   child: Text(
-                    isZh
-                        ? '通过官方 smb.status 实时查询局域网挂载会话与占用文件，方便排查“文件被占用无法删除”。'
-                        : 'Live read-only smb.status view showing active LAN mounts and open file locks.',
+                    AppLocalizations.of(context).shrLiveReadOnlySmbStatus,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -86,7 +80,7 @@ class _SmbLiveSessionsCardState extends State<SmbLiveSessionsCard> {
                 ),
                 IconButton(
                   key: const Key('smb_live_sessions_refresh_btn'),
-                  tooltip: isZh ? '刷新' : 'Refresh',
+                  tooltip: AppLocalizations.of(context).actRefresh,
                   onPressed: vm.loadingSmbStatus
                       ? null
                       : () => vm.loadSmbStatus(force: true),
@@ -102,16 +96,14 @@ class _SmbLiveSessionsCardState extends State<SmbLiveSessionsCard> {
             else ...[
               const SizedBox(height: 8),
               Text(
-                isZh
-                    ? '已连接设备 (${sessions.length})'
-                    : 'Connected Clients (${sessions.length})',
+                AppLocalizations.of(context).shrConnectedClients((sessions.length).toString()),
                 style: theme.textTheme.labelLarge
                     ?.copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 6),
               if (sessions.isEmpty)
                 Text(
-                  isZh ? '当前没有活跃的 SMB 客户端连接。' : 'No active SMB client sessions.',
+                  AppLocalizations.of(context).shrNoActiveSmbClientSessions,
                   style: theme.textTheme.bodySmall,
                 )
               else
@@ -158,9 +150,9 @@ class _SmbLiveSessionsCardState extends State<SmbLiveSessionsCard> {
                           Text(
                             [
                               if (s.shareNames.isNotEmpty)
-                                '${isZh ? "共享" : "Shares"}: ${s.shareNames.join(", ")}',
+                                '${AppLocalizations.of(context).uiShares}: ${s.shareNames.join(", ")}',
                               if (s.encryptionCipher.isNotEmpty)
-                                '${isZh ? "加密" : "Cipher"}: ${s.encryptionCipher}',
+                                '${AppLocalizations.of(context).shrCipher}: ${s.encryptionCipher}',
                             ].join(' · '),
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: theme.colorScheme.onSurfaceVariant,
@@ -172,16 +164,14 @@ class _SmbLiveSessionsCardState extends State<SmbLiveSessionsCard> {
                   ),
               const SizedBox(height: 8),
               Text(
-                isZh
-                    ? '已打开文件 / 锁 (${locks.length})'
-                    : 'Open Files / Locks (${locks.length})',
+                AppLocalizations.of(context).shrOpenFilesLocks((locks.length).toString()),
                 style: theme.textTheme.labelLarge
                     ?.copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 6),
               if (locks.isEmpty)
                 Text(
-                  isZh ? '当前没有被占用的打开文件。' : 'No open file locks.',
+                  AppLocalizations.of(context).shrNoOpenFileLocks,
                   style: theme.textTheme.bodySmall,
                 )
               else

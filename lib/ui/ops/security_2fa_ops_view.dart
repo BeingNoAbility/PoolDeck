@@ -13,6 +13,7 @@ import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// Account Security & 2FA TOTP Management View.
 ///
@@ -76,9 +77,7 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
       action: () async {
         issued = await vm.executeRenewUser2faSecret(username);
       },
-      successMessage: isZh
-          ? '已生成新的动态口令密钥！请用验证器 App 扫描二维码并输入 6 位码完成核验。'
-          : 'New 2FA TOTP secret issued! Scan the QR code and verify a 6-digit code.',
+      successMessage: AppLocalizations.of(context).opsNew2faTotpSecretIssued,
     );
     if (ok && issued != null && mounted) {
       setState(() {
@@ -108,9 +107,7 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
         _totpVerifyError = null;
       } else {
         _totpVerified = false;
-        _totpVerifyError = isZh
-            ? '6 位动态码不匹配，请核对手机验证器与 NAS 时间是否同步后重试。'
-            : '6-digit code did not match. Ensure phone and NAS clocks (NTP) are synced and retry.';
+        _totpVerifyError = AppLocalizations.of(context).ops6DigitCodeDidNot;
       }
     });
   }
@@ -136,8 +133,8 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
         sshEnabled: _ssh2fa,
       ),
       successMessage: enabled
-          ? (isZh ? 'TrueNAS 全局双因素认证 (2FA) 已开启！' : 'Global TrueNAS 2FA is now ENABLED!')
-          : (isZh ? 'TrueNAS 全局双因素认证已关闭。' : 'Global TrueNAS 2FA disabled.'),
+          ? (AppLocalizations.of(context).opsGlobalTruenas2faIsNow)
+          : (AppLocalizations.of(context).opsGlobalTruenas2faDisabled),
     );
     if (ok && mounted) {
       setState(() {
@@ -161,9 +158,7 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
       context,
       plan: plan,
       action: () => vm.executeUnsetUser2faSecret(username),
-      successMessage: isZh
-          ? '已清除账号「$username」的 2FA 密钥。'
-          : 'Cleared 2FA secret for "$username".',
+      successMessage: AppLocalizations.of(context).opsCleared2faSecretFor((username).toString()),
     );
     if (ok && mounted) {
       setState(() {
@@ -210,7 +205,7 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: Text(
-              isZh ? '正在读取双因素认证 (2FA) 状态…' : 'Loading Two-Factor Authentication status…',
+              AppLocalizations.of(context).opsLoadingTwoFactorAuthenticationStatus,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -240,9 +235,7 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            isZh
-                                ? '管理员双因素认证 (2FA / TOTP)'
-                                : 'Administrator Two-Factor Auth (2FA / TOTP)',
+                            AppLocalizations.of(context).opsAdministratorTwoFactorAuth2fa,
                             style: theme.textTheme.titleSmall?.copyWith(
                               fontWeight: FontWeight.w800,
                             ),
@@ -250,12 +243,8 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                           const SizedBox(height: 3),
                           Text(
                             globalEnabled
-                                ? (isZh
-                                    ? 'TrueNAS 全局 2FA 已启用：密码登录均需 6 位动态口令保护（已签发的 API Key 不受影响）。'
-                                    : 'Global 2FA is ACTIVE: password logins require a 6-digit TOTP code (API keys continue working).')
-                                : (isZh
-                                    ? '当前尚未启用全局 2FA。按下方防锁死三步向导绑定手机验证器后即可一键开启。'
-                                    : 'Global 2FA is currently OFF. Follow the 3-step anti-lockout guide below to enable it safely.'),
+                                ? (AppLocalizations.of(context).opsGlobal2faIsActivePassword)
+                                : (AppLocalizations.of(context).opsGlobal2faIsCurrentlyOff),
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: theme.colorScheme.onSurfaceVariant,
                             ),
@@ -265,8 +254,8 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                     ),
                     SoftBadgePill(
                       label: globalEnabled
-                          ? (isZh ? '已开启' : 'Enabled')
-                          : (isZh ? '未开启' : 'Off'),
+                          ? (AppLocalizations.of(context).auditCheckEnabled)
+                          : (AppLocalizations.of(context).opsOffe3de),
                       color: globalEnabled ? colors.healthy : colors.attention,
                     ),
                   ],
@@ -283,9 +272,11 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                         color: userConfigured ? colors.healthy : colors.attention,
                       ),
                       label: Text(
-                        isZh
-                            ? '当前账号 ($username)：${userConfigured ? '已绑定 TOTP 密钥' : '未绑定密钥'}'
-                            : 'Current Admin ($username): ${userConfigured ? 'TOTP Bound' : 'Not Bound'}',
+                        userConfigured
+                            ? AppLocalizations.of(context)
+                                .sec2faUserBound(username)
+                            : AppLocalizations.of(context)
+                                .sec2faUserUnbound(username),
                         style: const TextStyle(fontSize: 12),
                       ),
                     ),
@@ -299,7 +290,7 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                             ? null
                             : () => _setGlobal2fa(context, vm, enabled: false),
                         icon: const Icon(Icons.lock_open_rounded, size: 16),
-                        label: Text(isZh ? '关闭全局 2FA' : 'Disable Global 2FA'),
+                        label: Text(AppLocalizations.of(context).opsDisableGlobal2fa),
                       ),
                   ],
                 ),
@@ -313,21 +304,19 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
         PoolDeckCollapsibleCard(
           key: const Key('twofa_setup_wizard_card'),
           leadingIcon: Icons.qr_code_2_rounded,
-          title: isZh ? '防锁死三步向导：绑定验证器并启用 2FA' : 'Anti-Lockout 2FA Setup Wizard',
+          title: AppLocalizations.of(context).opsAntiLockout2faSetupWizard,
           summaryText: _pendingSecret != null
               ? (_totpVerified
-                  ? (isZh ? '动态码核验通过 · 可安全开启全局 2FA' : '6-digit code verified • Ready to enable')
-                  : (isZh ? '请扫码并输入 6 位动态码核验' : 'Scan QR & verify 6-digit code'))
-              : (isZh ? '支持 Google / Apple 密码 / 1Password / Bitwarden' : 'Works with Google, Apple Passwords, 1Password, Bitwarden'),
+                  ? (AppLocalizations.of(context).ops6DigitCodeVerifiedReady)
+                  : (AppLocalizations.of(context).opsScanQrVerify6Digit))
+              : (AppLocalizations.of(context).opsWorksWithGoogleApplePasswords),
           initiallyExpanded: !globalEnabled || _pendingSecret != null,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // Step 1
               Text(
-                isZh
-                    ? '第 1 步：为账号「$username」生成个人动态口令密钥'
-                    : 'Step 1: Generate Personal TOTP Secret for "$username"',
+                AppLocalizations.of(context).opsStep1GeneratePersonalTotp((username).toString()),
                 style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 6),
@@ -343,8 +332,8 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                     icon: const Icon(Icons.qr_code_rounded, size: 18),
                     label: Text(
                       userConfigured
-                          ? (isZh ? '重新生成新二维码密钥' : 'Rotate / Regenerate QR Secret')
-                          : (isZh ? '生成我的 2FA 二维码' : 'Generate My 2FA QR Code'),
+                          ? (AppLocalizations.of(context).opsRotateRegenerateQrSecret)
+                          : (AppLocalizations.of(context).opsGenerateMy2faQrCode),
                     ),
                   ),
                   if (userConfigured && !globalEnabled)
@@ -354,7 +343,7 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                           ? null
                           : () => _unsetPersonalSecret(context, vm, username),
                       icon: const Icon(Icons.delete_outline_rounded, size: 16),
-                      label: Text(isZh ? '清除个人密钥' : 'Clear Personal Secret'),
+                      label: Text(AppLocalizations.of(context).opsClearPersonalSecret),
                     ),
                 ],
               ),
@@ -371,9 +360,7 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        isZh
-                            ? '请使用身份验证器 App 扫描上方二维码（本地生成）'
-                            : 'Scan this locally generated QR code with your authenticator app',
+                        AppLocalizations.of(context).opsScanThisLocallyGeneratedQr,
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
@@ -397,7 +384,7 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                             label: Text(
                               _revealRawSecret
                                   ? _pendingSecret!.secret
-                                  : (isZh ? '显示手动输入密钥' : 'Reveal Setup Key'),
+                                  : (AppLocalizations.of(context).opsRevealSetupKey),
                             ),
                           ),
                           OutlinedButton.icon(
@@ -408,14 +395,14 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                               ScaffoldMessenger.of(context).showSnackBar(
                                 SnackBar(
                                   content: Text(
-                                    isZh ? '已复制 Base32 密钥' : 'Copied Base32 setup key',
+                                    AppLocalizations.of(context).opsCopiedBase32SetupKey,
                                   ),
                                   behavior: SnackBarBehavior.floating,
                                 ),
                               );
                             },
                             icon: const Icon(Icons.copy_rounded, size: 16),
-                            label: Text(isZh ? '复制密钥' : 'Copy Key'),
+                            label: Text(AppLocalizations.of(context).opsCopyKey),
                           ),
                         ],
                       ),
@@ -426,9 +413,7 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
 
                 // Step 2: Mandatory Local RFC 6238 Verification
                 Text(
-                  isZh
-                      ? '第 2 步：输入验证器显示的 6 位动态码（防锁死强制核验）'
-                      : 'Step 2: Verify 6-Digit Code (Anti-Lockout Guard)',
+                  AppLocalizations.of(context).opsStep2Verify6Digit,
                   style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 8),
@@ -442,7 +427,7 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                         maxLength: 6,
                         decoration: InputDecoration(
                           counterText: '',
-                          labelText: isZh ? '6 位动态验证码' : '6-Digit TOTP Code',
+                          labelText: AppLocalizations.of(context).ops6DigitTotpCode,
                           hintText: '123456',
                           errorText: _totpVerifyError,
                         ),
@@ -452,7 +437,7 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                     FilledButton.tonal(
                       key: const Key('twofa_verify_otp_btn'),
                       onPressed: () => _verifyEnteredOtp(isZh),
-                      child: Text(isZh ? '核验动态码' : 'Verify Code'),
+                      child: Text(AppLocalizations.of(context).opsVerifyCode),
                     ),
                   ],
                 ),
@@ -465,9 +450,7 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          isZh
-                              ? '核验通过！动态口令同步正常，您现在可以安全开启全局 2FA。'
-                              : 'Code verified! Your authenticator is in sync — safe to enable global 2FA.',
+                          AppLocalizations.of(context).opsCodeVerifiedYourAuthenticatorIs,
                           style: TextStyle(
                             color: colors.healthy,
                             fontWeight: FontWeight.w700,
@@ -484,9 +467,7 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
 
               // Step 3: Global Activation & Pro options
               Text(
-                isZh
-                    ? '第 3 步：启用 TrueNAS 全局双因素认证'
-                    : 'Step 3: Activate Global TrueNAS 2FA',
+                AppLocalizations.of(context).opsStep3ActivateGlobalTruenas,
                 style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
               ),
               if (prefs.isProMode) ...[
@@ -495,7 +476,7 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                   isExpanded: true,
                   initialValue: _window,
                   decoration: InputDecoration(
-                    labelText: isZh ? '时钟容错窗口 (Window, 推荐 1)' : 'Clock Tolerance Window (Recommended: 1)',
+                    labelText: AppLocalizations.of(context).opsClockToleranceWindowRecommended1,
                   ),
                   items: const [
                     DropdownMenuItem(value: 0, child: Text('0 (Strict 30s)')),
@@ -512,7 +493,7 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                   type: MaterialType.transparency,
                   child: SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: Text(isZh ? '同时对 SSH 登录强制 2FA (services.ssh)' : 'Also require 2FA for SSH logins'),
+                    title: Text(AppLocalizations.of(context).opsAlsoRequire2faForSsh),
                     value: _ssh2fa,
                     onChanged: vm.isReadOnlySession
                         ? null
@@ -526,12 +507,8 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                   padding: const EdgeInsets.only(bottom: 8),
                   child: Text(
                     _pendingSecret != null
-                        ? (isZh
-                            ? '请先完成第 2 步 6 位动态码核验，通过后才允许开启全局 2FA（防锁死保护）。'
-                            : 'Complete Step 2 code verification before enabling global 2FA (anti-lockout protection).')
-                        : (isZh
-                            ? '请先在第 1 步为当前管理员生成并核验 2FA 二维码密钥。'
-                            : 'Generate and verify a personal 2FA QR secret in Step 1 first.'),
+                        ? (AppLocalizations.of(context).opsCompleteStep2CodeVerification)
+                        : (AppLocalizations.of(context).opsGenerateAndVerifyAPersonal),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: colors.attention,
                       fontWeight: FontWeight.w600,
@@ -546,8 +523,8 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                 icon: const Icon(Icons.verified_user_rounded, size: 18),
                 label: Text(
                   globalEnabled
-                      ? (isZh ? '保存 2FA 高级参数' : 'Save 2FA Settings')
-                      : (isZh ? '预览并开启全局 2FA' : 'Preview & Enable Global 2FA'),
+                      ? (AppLocalizations.of(context).opsSave2faSettings)
+                      : (AppLocalizations.of(context).opsPreviewEnableGlobal2fa),
                 ),
               ),
             ],
@@ -574,7 +551,7 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          isZh ? '系统基础状态' : 'System Basics',
+                          AppLocalizations.of(context).opsSystemBasics,
                           style: theme.textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.w800,
                           ),
@@ -590,9 +567,11 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                       Chip(
                         avatar: const Icon(Icons.public_rounded, size: 15),
                         label: Text(
-                          isZh
-                              ? '时区：${vm.generalConfig.timezone.isEmpty ? "自动" : vm.generalConfig.timezone}'
-                              : 'Timezone: ${vm.generalConfig.timezone.isEmpty ? "Auto" : vm.generalConfig.timezone}',
+                          AppLocalizations.of(context).secTimezoneChip(
+                            vm.generalConfig.timezone.isEmpty
+                                ? AppLocalizations.of(context).secTimezoneAuto
+                                : vm.generalConfig.timezone,
+                          ),
                           style: const TextStyle(fontSize: 12),
                         ),
                       ),
@@ -608,8 +587,8 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                         ),
                         label: Text(
                           vm.generalConfig.uiHttpsRedirect
-                              ? (isZh ? '强制 HTTPS 已开启' : 'Force HTTPS ON')
-                              : (isZh ? '未强制 HTTPS' : 'HTTP Allowed'),
+                              ? (AppLocalizations.of(context).opsForceHttpsOn)
+                              : (AppLocalizations.of(context).opsHttpAllowed),
                           style: const TextStyle(fontSize: 12),
                         ),
                       ),
@@ -625,9 +604,7 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    isZh
-                        ? '重启与安全关机已统一收口至顶部服务器切换菜单（以及专业模式的「常规、密钥与诊断」）。'
-                        : 'Host reboot and safe shutdown are consolidated in the top Server Switcher menu (and General & API in Pro Mode).',
+                    AppLocalizations.of(context).opsHostRebootAndSafeShutdown,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -636,10 +613,9 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
               ),
             ),
           ),
-          const ProModeSignpostBanner(
+          ProModeSignpostBanner(
             signpostId: 'security_pro',
-            messageZh: '需要配置 ACME DNS 自动续签、修改静态 IP/网桥、NTP 服务器、API 密钥或启动环境回滚？',
-            messageEn: 'Need ACME DNS-01, Static IP/Bridge, NTP, API Keys, or Boot Environments?',
+            message: AppLocalizations.of(context).signpostSecurityPro,
           ),
         ],
         ],

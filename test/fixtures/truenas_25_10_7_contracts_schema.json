@@ -1,7 +1,7 @@
 {
   "truenas_version": "TrueNAS-25.10.7",
   "source": "sanitized_core_get_methods_contract_subset",
-  "method_count": 277,
+  "method_count": 279,
   "methods": {
     "acme.dns.authenticator.authenticator_schemas": {
       "accepts": [],
@@ -38801,6 +38801,19 @@
         "VM_DEVICE_WRITE",
         "VM_WRITE"
       ],
+      "is_job": false
+    },
+    "core.job_abort": {
+      "accepts": [
+        {
+          "description": "ID of the job to abort.",
+          "title": "id",
+          "type": "integer",
+          "_name_": "id",
+          "_required_": true
+        }
+      ],
+      "roles": [],
       "is_job": false
     }
   }

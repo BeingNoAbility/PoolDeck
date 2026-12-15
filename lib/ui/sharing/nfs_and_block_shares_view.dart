@@ -9,6 +9,7 @@ import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
 import 'package:pooldeck/ui/sharing/native_s3_section.dart';
 import 'package:provider/provider.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// Shared cross-platform view for `/spaces?tab=nfs`:
 /// - Full NFS Share CRUD (`sharing.nfs.*`) with plain-language CIDR presets & Pro maproot/mapall
@@ -65,10 +66,15 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
         // ── 1. NFS Shares CRUD Card ──
         PoolDeckCollapsibleCard(
           key: const Key('nfs_shares_card'),
-          title: isZh ? 'NFS 网络文件系统共享' : 'NFS Exports',
-          summaryText: isZh
-              ? '共 ${vm.nfsShares.length} 条导出${unrestrictedCount > 0 ? " • ⚠️ $unrestrictedCount 条未限网段" : " • 均已设访问控制"}'
-              : '${vm.nfsShares.length} exports${unrestrictedCount > 0 ? " • $unrestrictedCount unrestricted" : ""}',
+          title: AppLocalizations.of(context).shrNfsExports,
+          summaryText: unrestrictedCount > 0
+              ? AppLocalizations.of(context).nfsSummaryUnrestricted(
+                  '${vm.nfsShares.length}',
+                  '$unrestrictedCount',
+                )
+              : AppLocalizations.of(context).nfsSummaryRestricted(
+                  '${vm.nfsShares.length}',
+                ),
           leadingIcon: Icons.lan_rounded,
           accentColor: unrestrictedCount > 0
               ? colors.attention
@@ -85,14 +91,12 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
                 children: [
                   Expanded(
                     child: Text(
-                      isZh
-                          ? '适合 Linux 服务器、Proxmox 虚拟化宿主机及 Apple TV / 播放器高速挂载。'
-                          : 'Ideal for Linux servers, Proxmox hypervisors, and LAN media players.',
+                      AppLocalizations.of(context).shrIdealForLinuxServersProxmox,
                       style: theme.textTheme.bodySmall,
                     ),
                   ),
                   IconButton(
-                    tooltip: isZh ? '刷新' : 'Refresh',
+                    tooltip: AppLocalizations.of(context).actRefresh,
                     onPressed: vm.loadingNfsAndBlock
                         ? null
                         : () => vm.loadNfsAndBlock(force: true),
@@ -105,7 +109,7 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Text(
-                    isZh ? '暂无 NFS 共享导出。' : 'No NFS exports configured yet.',
+                    AppLocalizations.of(context).shrNoNfsExportsConfiguredYet,
                     style: theme.textTheme.bodySmall,
                   ),
                 ),
@@ -124,7 +128,7 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
                           builder: (_) => const NfsShareEditorSheet(),
                         ),
                 icon: const Icon(Icons.add_rounded, size: 18),
-                label: Text(isZh ? '新建 NFS 共享' : 'Add NFS Share'),
+                label: Text(AppLocalizations.of(context).shrAddNfsShare),
               ),
             ],
           ),
@@ -135,21 +139,15 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
         PoolDeckCollapsibleCard(
           key: const Key('block_storage_monitor_card'),
           title: supportsNvmeOf
-              ? (isZh
-                  ? '块存储只读监控 (iSCSI / NVMe-oF)'
-                  : 'Block Storage Monitor (iSCSI & NVMe-oF)')
-              : (isZh ? '块存储只读监控 (iSCSI)' : 'Block Storage Monitor (iSCSI)'),
-          summaryText: isZh
-              ? '活跃会话 ${block.totalActiveSessions} 个 • 已配置目标 ${block.totalTargets} 个'
-              : '${block.totalActiveSessions} active sessions • ${block.totalTargets} targets',
+              ? (AppLocalizations.of(context).shrBlockStorageMonitorIscsiNvme)
+              : (AppLocalizations.of(context).shrBlockStorageMonitorIscsi),
+          summaryText: AppLocalizations.of(context).shrActiveSessionsTargets((block.totalActiveSessions).toString(), (block.totalTargets).toString()),
           leadingIcon: Icons.storage_rounded,
           accentColor: block.totalActiveSessions > 0
               ? colors.healthy
               : theme.colorScheme.secondary,
           trailingBadge: SoftBadgePill(
-            label: isZh
-                ? '${block.totalActiveSessions} 活跃'
-                : '${block.totalActiveSessions} active',
+            label: AppLocalizations.of(context).shrActive((block.totalActiveSessions).toString()),
             color: block.totalActiveSessions > 0
                 ? colors.healthy
                 : theme.colorScheme.outline,
@@ -159,9 +157,7 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
             children: [
               // iSCSI summary
               Text(
-                isZh
-                    ? 'iSCSI：${block.iscsiTargetNames.length} 个 Target / ${block.iscsiExtentCount} 个 Extent / ${block.iscsiSessions.length} 个实时连接'
-                    : 'iSCSI: ${block.iscsiTargetNames.length} targets / ${block.iscsiExtentCount} extents / ${block.iscsiSessions.length} sessions',
+                AppLocalizations.of(context).shrIscsiTargetsExtentsSessions((block.iscsiTargetNames.length).toString(), (block.iscsiExtentCount).toString(), (block.iscsiSessions.length).toString()),
                 style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
               ),
               if (block.iscsiTargetNames.isNotEmpty)
@@ -190,9 +186,7 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
                 const Divider(height: 18),
                 // NVMe-oF summary
                 Text(
-                  isZh
-                      ? 'NVMe-oF：${block.nvmetSubsysNames.length} 个 Subsystem / ${block.nvmetNamespaceCount} 个 Namespace / ${block.nvmetSessions.length} 个实时连接'
-                      : 'NVMe-oF: ${block.nvmetSubsysNames.length} subsystems / ${block.nvmetNamespaceCount} namespaces / ${block.nvmetSessions.length} sessions',
+                  AppLocalizations.of(context).shrNvmeOfSubsystemsNamespacesSessions((block.nvmetSubsysNames.length).toString(), (block.nvmetNamespaceCount).toString(), (block.nvmetSessions.length).toString()),
                   style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
                 ),
                 if (block.nvmetSubsysNames.isNotEmpty)
@@ -220,9 +214,7 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
               ],
               const SizedBox(height: 10),
               Text(
-                isZh
-                    ? '提示：iSCSI 与 NVMe-oF 块存储会话可在此实时巡检；启停服务可跳转「系统服务」，复杂 LUN/Portal/Initiator 编排建议在官方 TrueNAS WebUI 中完成。'
-                    : 'Monitor live iSCSI & NVMe-oF sessions here. Manage service state in System Services; configure complex SAN LUN/Portal mappings in official TrueNAS WebUI.',
+                AppLocalizations.of(context).shrMonitorLiveIscsiNvmeOf,
                 style: theme.textTheme.bodySmall,
               ),
               const SizedBox(height: 10),
@@ -232,7 +224,7 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
                   context.go(isMobile ? '/device/ops/services' : '/system?tab=services');
                 },
                 icon: const Icon(Icons.miscellaneous_services_rounded, size: 16),
-                label: Text(isZh ? '前往系统服务启停 iSCSI / NVMe-oF' : 'Manage in System Services'),
+                label: Text(AppLocalizations.of(context).shrManageInSystemServices),
               ),
             ],
           ),
@@ -251,7 +243,7 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
   ) {
     final colors = context.semanticColors;
     final allowSummary = share.isUnrestricted
-        ? (isZh ? '⚠️ 全网开放 (建议限制网段)' : 'Unrestricted (Any Host)')
+        ? (AppLocalizations.of(context).shrUnrestrictedAnyHost)
         : [
             ...share.networks,
             ...share.hosts,
@@ -268,17 +260,22 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
           : Icons.folder_shared_outlined,
       accentColor: accent,
       statusLabel: !share.enabled
-          ? (isZh ? '已暂停' : 'Paused')
-          : (share.ro ? (isZh ? '只读 RO' : 'RO') : (isZh ? '读写 RW' : 'RW')),
+          ? (AppLocalizations.of(context).protPaused)
+          : (share.ro ? (AppLocalizations.of(context).shrRo) : (AppLocalizations.of(context).shrRw)),
       summaryHint:
           '${share.comment.isNotEmpty ? "${share.comment} • " : ""}$allowSummary',
       expandedBody: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            isZh
-                ? '允许网段：${share.networks.isEmpty ? "无" : share.networks.join(", ")} • 允许主机：${share.hosts.isEmpty ? "无" : share.hosts.join(", ")}'
-                : 'Networks: ${share.networks.isEmpty ? "none" : share.networks.join(", ")} • Hosts: ${share.hosts.isEmpty ? "none" : share.hosts.join(", ")}',
+            AppLocalizations.of(context).nfsNetworksHostsMeta(
+              share.networks.isEmpty
+                  ? AppLocalizations.of(context).acctUserSshNone
+                  : share.networks.join(', '),
+              share.hosts.isEmpty
+                  ? AppLocalizations.of(context).acctUserSshNone
+                  : share.hosts.join(', '),
+            ),
             style: Theme.of(context).textTheme.bodySmall,
           ),
           if (share.maprootUser.isNotEmpty || share.mapallUser.isNotEmpty) ...[
@@ -306,7 +303,7 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
                           builder: (_) => NfsShareEditorSheet(existing: share),
                         ),
                 icon: const Icon(Icons.edit_outlined, size: 16),
-                label: Text(isZh ? '编辑' : 'Edit'),
+                label: Text(AppLocalizations.of(context).acctEdit),
               ),
               TextButton.icon(
                 key: Key('nfs_delete_btn_${share.id}'),
@@ -321,10 +318,10 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
                               throw Exception(vm.lastActionError ?? 'Delete failed');
                             }
                           },
-                          successMessage: isZh ? 'NFS 共享已删除' : 'NFS share deleted',
+                          successMessage: AppLocalizations.of(context).shrNfsShareDeleted,
                         ),
                 icon: Icon(Icons.delete_outline_rounded, size: 16, color: colors.critical),
-                label: Text(isZh ? '删除' : 'Delete', style: TextStyle(color: colors.critical)),
+                label: Text(AppLocalizations.of(context).acctDeletef6fd, style: TextStyle(color: colors.critical)),
               ),
             ],
           ),
@@ -432,24 +429,21 @@ class _NfsShareEditorSheetState extends State<NfsShareEditorSheet> {
         );
         if (!saved) throw Exception(vm.lastActionError ?? 'Save failed');
       },
-      successMessage: isZh ? 'NFS 共享已保存' : 'NFS share saved',
+      successMessage: AppLocalizations.of(context).shrNfsShareSaved,
     );
     if (ok && mounted) Navigator.of(context).pop(true);
   }
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final datasets = context.watch<DashboardViewModel>().snapshot?.datasets ?? const [];
 
     return PoolDeckSheetScaffold(
       icon: Icons.folder_shared_outlined,
       title: widget.existing != null
-          ? (isZh ? '编辑 NFS 共享' : 'Edit NFS Share')
-          : (isZh ? '新建 NFS 共享' : 'New NFS Share'),
-      subtitle: isZh
-          ? '配置 Linux / Proxmox / 虚拟化主机挂载路径与网段权限'
-          : 'Configure export path and allowed networks for Linux / hypervisor clients',
+          ? (AppLocalizations.of(context).shrEditNfsShare)
+          : (AppLocalizations.of(context).shrNewNfsShare),
+      subtitle: AppLocalizations.of(context).shrConfigureExportPathAndAllowed,
       body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -475,7 +469,7 @@ class _NfsShareEditorSheetState extends State<NfsShareEditorSheet> {
                 key: const Key('nfs_path_field'),
                 controller: _pathCtrl,
                 decoration: InputDecoration(
-                  labelText: isZh ? '导出目录路径 (/mnt/...)' : 'Export Path (/mnt/...)',
+                  labelText: AppLocalizations.of(context).shrExportPathMnt,
                 ),
               ),
               const SizedBox(height: 10),
@@ -483,13 +477,13 @@ class _NfsShareEditorSheetState extends State<NfsShareEditorSheet> {
                 key: const Key('nfs_comment_field'),
                 controller: _commentCtrl,
                 decoration: InputDecoration(
-                  labelText: isZh ? '说明备注' : 'Comment',
-                  hintText: isZh ? '例如：Proxmox 虚拟机存储 / Apple TV 影音' : 'e.g. Proxmox VM store',
+                  labelText: AppLocalizations.of(context).shrComment,
+                  hintText: AppLocalizations.of(context).shrEGProxmoxVmStore,
                 ),
               ),
               const SizedBox(height: 12),
               Text(
-                isZh ? '快速限定访问网段（推荐，防全网暴露）' : 'Quick LAN Subnet Presets',
+                AppLocalizations.of(context).shrQuickLanSubnetPresets,
                 style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 6),
@@ -516,14 +510,14 @@ class _NfsShareEditorSheetState extends State<NfsShareEditorSheet> {
                 key: const Key('nfs_networks_field'),
                 controller: _networksCtrl,
                 decoration: InputDecoration(
-                  labelText: isZh ? '允许网段 CIDR（逗号分隔）' : 'Authorized Networks (CIDR)',
+                  labelText: AppLocalizations.of(context).shrAuthorizedNetworksCidr,
                 ),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: _hostsCtrl,
                 decoration: InputDecoration(
-                  labelText: isZh ? '允许指定主机 IP（可选，逗号分隔）' : 'Authorized Hosts (optional)',
+                  labelText: AppLocalizations.of(context).shrAuthorizedHostsOptional,
                 ),
               ),
               const SizedBox(height: 8),
@@ -532,7 +526,7 @@ class _NfsShareEditorSheetState extends State<NfsShareEditorSheet> {
                 child: SwitchListTile(
                   key: const Key('nfs_ro_switch'),
                   contentPadding: EdgeInsets.zero,
-                  title: Text(isZh ? '只读模式 (Read-Only)' : 'Read-Only Export'),
+                  title: Text(AppLocalizations.of(context).shrReadOnlyExport),
                   value: _ro,
                   onChanged: (v) => setState(() => _ro = v),
                 ),
@@ -541,15 +535,15 @@ class _NfsShareEditorSheetState extends State<NfsShareEditorSheet> {
                 type: MaterialType.transparency,
                 child: SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text(isZh ? '启用此共享' : 'Enabled'),
+                  title: Text(AppLocalizations.of(context).shrEnableddf17),
                   value: _enabled,
                   onChanged: (v) => setState(() => _enabled = v),
                 ),
               ),
               const SizedBox(height: 8),
               PoolDeckCollapsibleCard(
-                title: isZh ? '专业参数：身份映射 (Maproot / Mapall)' : 'Pro: User/Group Mapping',
-                summaryText: isZh ? '留空默认按客户端 UID 映射' : 'Optional maproot / mapall',
+                title: AppLocalizations.of(context).shrProUserGroupMapping,
+                summaryText: AppLocalizations.of(context).shrOptionalMaprootMapall,
                 leadingIcon: Icons.tune_rounded,
                 child: Column(
                   children: [
@@ -596,12 +590,12 @@ class _NfsShareEditorSheetState extends State<NfsShareEditorSheet> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: Text(isZh ? '取消' : 'Cancel'),
+          child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('nfs_save_btn'),
           onPressed: _submit,
-          child: Text(isZh ? '预览并保存' : 'Review & Save'),
+          child: Text(AppLocalizations.of(context).acctReviewSave),
         ),
       ],
     );

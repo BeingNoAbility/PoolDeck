@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:provider/provider.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// Shared two-segment switcher (`Simple` / `Pro`) replacing the old opaque
 /// "Technical Details" toggle across Desktop sidebar, Settings, and Mobile.
@@ -15,7 +16,6 @@ class WorkspaceModeSwitcher extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final prefs = context.watch<AppPreferencesViewModel>();
     final theme = Theme.of(context);
 
@@ -25,7 +25,7 @@ class WorkspaceModeSwitcher extends StatelessWidget {
       style: SegmentedButton.styleFrom(
         visualDensity: compact ? VisualDensity.compact : VisualDensity.standard,
         padding: EdgeInsets.symmetric(
-          horizontal: compact ? 8 : 12,
+          horizontal: compact ? 6 : 12,
           vertical: compact ? 6 : 8,
         ),
         textStyle: (compact
@@ -36,18 +36,18 @@ class WorkspaceModeSwitcher extends StatelessWidget {
       segments: [
         ButtonSegment<WorkspaceMode>(
           value: WorkspaceMode.simple,
-          icon: Icon(Icons.auto_awesome_outlined, size: compact ? 14 : 16),
+          icon: compact ? null : const Icon(Icons.view_cozy_outlined, size: 16),
           label: Text(
-            isZh ? '简洁模式' : 'Simple',
+            AppLocalizations.of(context).modeSimple,
             key: const Key('workspace_mode_simple'),
             overflow: TextOverflow.ellipsis,
           ),
         ),
         ButtonSegment<WorkspaceMode>(
           value: WorkspaceMode.pro,
-          icon: Icon(Icons.tune_rounded, size: compact ? 14 : 16),
+          icon: compact ? null : const Icon(Icons.tune_rounded, size: 16),
           label: Text(
-            isZh ? '专业模式' : 'Pro',
+            AppLocalizations.of(context).modePro,
             key: const Key('workspace_mode_pro'),
             overflow: TextOverflow.ellipsis,
           ),
@@ -68,14 +68,12 @@ class ProModeSignpostBanner extends StatelessWidget {
   const ProModeSignpostBanner({
     super.key,
     required this.signpostId,
-    required this.messageZh,
-    required this.messageEn,
+    required this.message,
     this.margin = const EdgeInsets.only(top: 16),
   });
 
   final String signpostId;
-  final String messageZh;
-  final String messageEn;
+  final String message;
   final EdgeInsetsGeometry margin;
 
   @override
@@ -85,7 +83,6 @@ class ProModeSignpostBanner extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
     final colors = context.semanticColors;
 
@@ -109,7 +106,7 @@ class ProModeSignpostBanner extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              isZh ? messageZh : messageEn,
+              message,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
                 height: 1.35,
@@ -125,13 +122,13 @@ class ProModeSignpostBanner extends StatelessWidget {
             ),
             onPressed: () => prefs.setWorkspaceMode(WorkspaceMode.pro),
             child: Text(
-              isZh ? '切到专业模式' : 'Switch to Pro',
+              AppLocalizations.of(context).modeSwitchToPro,
               style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12),
             ),
           ),
           IconButton(
             key: Key('pro_signpost_dismiss_$signpostId'),
-            tooltip: isZh ? '不再提示' : 'Dismiss tip',
+            tooltip: AppLocalizations.of(context).modeDismissTip,
             visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
@@ -153,19 +150,16 @@ class ProModeSignpostBanner extends StatelessWidget {
 class ProRouteAutoRevealBanner extends StatelessWidget {
   const ProRouteAutoRevealBanner({
     super.key,
-    required this.featureTitleZh,
-    required this.featureTitleEn,
+    required this.featureTitle,
   });
 
-  final String featureTitleZh;
-  final String featureTitleEn;
+  final String featureTitle;
 
   @override
   Widget build(BuildContext context) {
     final prefs = context.watch<AppPreferencesViewModel>();
     if (prefs.isProMode) return const SizedBox.shrink();
 
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
     final colors = context.semanticColors;
 
@@ -184,9 +178,8 @@ class ProRouteAutoRevealBanner extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              isZh
-                  ? '您正通过快捷入口查看专业配置「$featureTitleZh」（当前仍处于简洁模式）。'
-                  : 'Viewing pro section "$featureTitleEn" via direct link while in Simple Mode.',
+              AppLocalizations.of(context)
+                  .modeViewingProSectionViaDirect(featureTitle, featureTitle),
               style: theme.textTheme.bodySmall?.copyWith(
                 fontWeight: FontWeight.w600,
               ),
@@ -194,7 +187,7 @@ class ProRouteAutoRevealBanner extends StatelessWidget {
           ),
           TextButton(
             onPressed: () => prefs.setWorkspaceMode(WorkspaceMode.pro),
-            child: Text(isZh ? '常驻专业模式' : 'Enable Pro Mode'),
+            child: Text(AppLocalizations.of(context).modeEnableProMode),
           ),
         ],
       ),

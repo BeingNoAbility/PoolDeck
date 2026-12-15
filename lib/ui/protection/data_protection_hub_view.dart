@@ -2,6 +2,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/data_protection_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
@@ -11,6 +13,8 @@ import 'package:pooldeck/ui/protection/protection_task_editors.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/data_protection_view_model.dart';
 import 'package:provider/provider.dart';
+
+part 'data_protection_hub_rows.dart';
 
 /// Unified 3-2-1 Data Protection Hub shared across Desktop (`/storage?tab=protection`)
 /// and Mobile (`/device/protection`).
@@ -156,10 +160,8 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                         Flexible(
                           child: Text(
                             isPro
-                                ? (isZh
-                                    ? '3-2-1 数据保护态势'
-                                    : '3-2-1 Data Protection Posture')
-                                : (isZh ? '数据备份与同步' : 'Backup & Cloud Sync'),
+                                ? (AppLocalizations.of(context).prot321DataProtection)
+                                : (AppLocalizations.of(context).protBackupCloudSync),
                             style: theme.textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.w800,
                             ),
@@ -171,13 +173,6 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        IconButton(
-                          tooltip: isZh ? '刷新数据保护状态' : 'Refresh',
-                          onPressed: vm.loading
-                              ? null
-                              : () => vm.loadAll(force: true),
-                          icon: const Icon(Icons.refresh_rounded, size: 20),
-                        ),
                         FilledButton.icon(
                           key: const Key('protection_321_wizard_btn'),
                           onPressed: ro ? null : () => _openWizard(context),
@@ -185,10 +180,8 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                               const Icon(Icons.auto_fix_high_rounded, size: 18),
                           label: Text(
                             isPro
-                                ? (isZh
-                                    ? '3-2-1 一键备份向导'
-                                    : '3-2-1 Backup Wizard')
-                                : (isZh ? '一键备份向导' : 'Backup Wizard'),
+                                ? (AppLocalizations.of(context).prot321BackupWizard)
+                                : (AppLocalizations.of(context).protBackupWizard),
                           ),
                         ),
                       ],
@@ -203,28 +196,20 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                 children: [
                   _PosturePill(
                     icon: Icons.history_rounded,
-                    label: isZh
-                        ? '本地防误删快照 (${vm.activeLocalSnapshotCount})'
-                        : 'Local Snapshots (${vm.activeLocalSnapshotCount})',
+                    label: AppLocalizations.of(context).protLocalSnapshots((vm.activeLocalSnapshotCount).toString()),
                     healthy: vm.activeLocalSnapshotCount > 0,
                   ),
                   _PosturePill(
                     icon: Icons.cloud_upload_rounded,
                     label: isPro
-                        ? (isZh
-                            ? '云同步 / Restic (${vm.activeOffsiteCloudCount})'
-                            : 'Cloud Sync & Restic (${vm.activeOffsiteCloudCount})')
-                        : (isZh
-                            ? '云端加密备份 (${vm.activeOffsiteCloudCount})'
-                            : 'Cloud Backup (${vm.activeOffsiteCloudCount})'),
+                        ? (AppLocalizations.of(context).protCloudSyncRestic((vm.activeOffsiteCloudCount).toString()))
+                        : (AppLocalizations.of(context).protCloudBackup((vm.activeOffsiteCloudCount).toString())),
                     healthy: vm.activeOffsiteCloudCount > 0,
                   ),
                   if (showReplication || showRsync)
                     _PosturePill(
                       icon: Icons.sync_alt_rounded,
-                      label: isZh
-                          ? 'ZFS 复制 / Rsync (${vm.activeReplicationAndRsyncCount})'
-                          : 'Replication & Rsync (${vm.activeReplicationAndRsyncCount})',
+                      label: AppLocalizations.of(context).protReplicationRsync((vm.activeReplicationAndRsyncCount).toString()),
                       healthy: vm.activeReplicationAndRsyncCount > 0,
                     ),
                 ],
@@ -238,11 +223,9 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
         PoolDeckCollapsibleCard(
           key: const Key('protection_card_snapshots'),
           title: isPro
-              ? (isZh ? '定期快照计划 (Snapshots)' : 'Periodic Snapshot Tasks')
-              : (isZh ? '本地防误删快照' : 'Local Undo Snapshots'),
-          summaryText: isZh
-              ? '共 ${vm.snapshotTasks.length} 条任务，已启用 ${vm.activeLocalSnapshotCount} 条'
-              : '${_taskCountEn(vm.snapshotTasks.length)} (${vm.activeLocalSnapshotCount} enabled)',
+              ? (AppLocalizations.of(context).protPeriodicSnapshotTasks)
+              : (AppLocalizations.of(context).protLocalUndoSnapshots),
+          summaryText: AppLocalizations.of(context).protEnabled((_taskCountEn(vm.snapshotTasks.length)).toString(), (vm.activeLocalSnapshotCount).toString(), (vm.snapshotTasks.length).toString()),
           leadingIcon: Icons.history_toggle_off_rounded,
           accentColor: vm.activeLocalSnapshotCount > 0
               ? colors.healthy
@@ -261,9 +244,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Text(
-                    isZh
-                        ? '尚未配置自动快照。建议至少为家庭照片/重要数据开启每日快照。'
-                        : 'No periodic snapshot tasks yet. Add daily snapshots for critical datasets.',
+                    AppLocalizations.of(context).protNoPeriodicSnapshotTasksYet,
                     style: theme.textTheme.bodySmall,
                   ),
                 ),
@@ -282,7 +263,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                           builder: (_) => const SnapshotTaskEditorSheet(),
                         ),
                 icon: const Icon(Icons.add_rounded, size: 18),
-                label: Text(isZh ? '新建定期快照' : 'Add Snapshot Task'),
+                label: Text(AppLocalizations.of(context).protAddSnapshotTask),
               ),
             ],
           ),
@@ -293,11 +274,9 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
         PoolDeckCollapsibleCard(
           key: const Key('protection_card_cloudsync'),
           title: isPro
-              ? (isZh ? '云同步任务 (Cloud Sync)' : 'Cloud Sync Tasks')
-              : (isZh ? '云端加密备份' : 'Encrypted Cloud Backup'),
-          summaryText: isZh
-              ? 'S3 / 阿里云 OSS / B2 / WebDAV • 共 ${vm.cloudSyncTasks.length} 条'
-              : 'S3 / B2 / WebDAV / SFTP • ${_taskCountEn(vm.cloudSyncTasks.length)}',
+              ? (AppLocalizations.of(context).protCloudSyncTasks)
+              : (AppLocalizations.of(context).protEncryptedCloudBackup),
+          summaryText: AppLocalizations.of(context).protS3B2WebdavSftp((_taskCountEn(vm.cloudSyncTasks.length)).toString(), (vm.cloudSyncTasks.length).toString()),
           leadingIcon: Icons.cloud_sync_rounded,
           accentColor: theme.colorScheme.primary,
           trailingBadge: SoftBadgePill(
@@ -313,9 +292,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Text(
-                    isZh
-                        ? '暂无云同步任务。可一键将本地目录定时同步到 S3 / 阿里云 OSS / Backblaze B2 / WebDAV。'
-                        : 'No Cloud Sync tasks configured yet.',
+                    AppLocalizations.of(context).protNoCloudSyncTasksConfigured,
                     style: theme.textTheme.bodySmall,
                   ),
                 ),
@@ -334,7 +311,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                           builder: (_) => const CloudSyncTaskEditorSheet(),
                         ),
                 icon: const Icon(Icons.add_rounded, size: 18),
-                label: Text(isZh ? '新建云同步任务' : 'Add Cloud Sync Task'),
+                label: Text(AppLocalizations.of(context).protAddCloudSyncTask),
               ),
             ],
           ),
@@ -345,10 +322,8 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
         if (showRestic) ...[
         PoolDeckCollapsibleCard(
           key: const Key('protection_card_cloudbackup'),
-          title: isZh ? '加密云备份 (Restic)' : 'Encrypted Cloud Backup (Restic)',
-          summaryText: isZh
-              ? '去重端到端加密云端多版本仓库 • 共 ${vm.cloudBackupTasks.length} 条'
-              : 'Deduplicated encrypted backups • ${_taskCountEn(vm.cloudBackupTasks.length)}',
+          title: AppLocalizations.of(context).protEncryptedCloudBackupRestic,
+          summaryText: AppLocalizations.of(context).protDeduplicatedEncryptedBackups((_taskCountEn(vm.cloudBackupTasks.length)).toString(), (vm.cloudBackupTasks.length).toString()),
           leadingIcon: Icons.enhanced_encryption_rounded,
           accentColor: colors.healthy,
           trailingBadge: SoftBadgePill(
@@ -364,7 +339,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Text(
-                    isZh ? '暂无加密云备份任务。' : 'No encrypted cloud backup tasks yet.',
+                    AppLocalizations.of(context).protNoEncryptedCloudBackupTasks,
                     style: theme.textTheme.bodySmall,
                   ),
                 ),
@@ -383,7 +358,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                           builder: (_) => const CloudBackupTaskEditorSheet(),
                         ),
                 icon: const Icon(Icons.add_rounded, size: 18),
-                label: Text(isZh ? '新建加密云备份' : 'Add Encrypted Backup'),
+                label: Text(AppLocalizations.of(context).protAddEncryptedBackup),
               ),
             ],
           ),
@@ -395,10 +370,8 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
         if (showReplication) ...[
         PoolDeckCollapsibleCard(
           key: const Key('protection_card_replication'),
-          title: isZh ? 'ZFS 跨池/异地复制 (Replication)' : 'ZFS Replication Tasks',
-          summaryText: isZh
-              ? '本机跨池或 SSH 异地增量快照复制 • 共 ${vm.replicationTasks.length} 条'
-              : 'Local or SSH ZFS replication • ${_taskCountEn(vm.replicationTasks.length)}',
+          title: AppLocalizations.of(context).protZfsReplicationTasks,
+          summaryText: AppLocalizations.of(context).protLocalOrSshZfsReplication((_taskCountEn(vm.replicationTasks.length)).toString(), (vm.replicationTasks.length).toString()),
           leadingIcon: Icons.compare_arrows_rounded,
           accentColor: theme.colorScheme.tertiary,
           trailingBadge: SoftBadgePill(
@@ -414,7 +387,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Text(
-                    isZh ? '暂无 ZFS 复制任务。' : 'No ZFS replication tasks configured.',
+                    AppLocalizations.of(context).protNoZfsReplicationTasksConfigured,
                     style: theme.textTheme.bodySmall,
                   ),
                 ),
@@ -433,7 +406,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                           builder: (_) => const ReplicationTaskEditorSheet(),
                         ),
                 icon: const Icon(Icons.add_rounded, size: 18),
-                label: Text(isZh ? '新建 ZFS 复制' : 'Add Replication Task'),
+                label: Text(AppLocalizations.of(context).protAddReplicationTask),
               ),
             ],
           ),
@@ -445,10 +418,8 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
         if (showRsync) ...[
         PoolDeckCollapsibleCard(
           key: const Key('protection_card_rsync'),
-          title: isZh ? 'Rsync 文件同步' : 'Rsync Synchronization Tasks',
-          summaryText: isZh
-              ? '跨品牌 NAS / Linux 服务器文件级同步 • 共 ${vm.rsyncTasks.length} 条'
-              : 'Cross-NAS file synchronization • ${_taskCountEn(vm.rsyncTasks.length)}',
+          title: AppLocalizations.of(context).protRsyncSynchronizationTasks,
+          summaryText: AppLocalizations.of(context).protCrossNasFileSynchronization((_taskCountEn(vm.rsyncTasks.length)).toString(), (vm.rsyncTasks.length).toString()),
           leadingIcon: Icons.sync_rounded,
           accentColor: theme.colorScheme.secondary,
           trailingBadge: SoftBadgePill(
@@ -462,7 +433,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                 Padding(
                   padding: const EdgeInsets.only(bottom: 10),
                   child: Text(
-                    isZh ? '暂无 Rsync 任务。' : 'No Rsync tasks configured.',
+                    AppLocalizations.of(context).protNoRsyncTasksConfigured,
                     style: theme.textTheme.bodySmall,
                   ),
                 ),
@@ -481,7 +452,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                           builder: (_) => const RsyncTaskEditorSheet(),
                         ),
                 icon: const Icon(Icons.add_rounded, size: 18),
-                label: Text(isZh ? '新建 Rsync 任务' : 'Add Rsync Task'),
+                label: Text(AppLocalizations.of(context).protAddRsyncTask),
               ),
             ],
           ),
@@ -493,15 +464,11 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
         PoolDeckCollapsibleCard(
           key: const Key('protection_card_credentials'),
           title: isPro
-              ? (isZh ? '云存储凭证与 SSH 密钥库' : 'Cloud Credentials & SSH Keychain')
-              : (isZh ? '已保存的云网盘凭证' : 'Saved Cloud Credentials'),
+              ? (AppLocalizations.of(context).protCloudCredentialsSshKeychain)
+              : (AppLocalizations.of(context).protSavedCloudCredentials),
           summaryText: isPro
-              ? (isZh
-                  ? '云凭证 ${vm.cloudCredentials.length} 个 • SSH 密钥链 ${vm.keychainCredentials.length} 个'
-                  : '${vm.cloudCredentials.length} Cloud Credentials • ${vm.keychainCredentials.length} SSH Keychain')
-              : (isZh
-                  ? '已保存 ${vm.cloudCredentials.length} 个云存储账号（支持随时编辑或删除）'
-                  : '${vm.cloudCredentials.length} saved cloud account(s)'),
+              ? (AppLocalizations.of(context).protCloudCredentialsSshKeychaind6da((vm.cloudCredentials.length).toString(), (vm.keychainCredentials.length).toString()))
+              : (AppLocalizations.of(context).protSavedCloudAccountS((vm.cloudCredentials.length).toString())),
           leadingIcon: Icons.vpn_key_rounded,
           accentColor: theme.colorScheme.primary,
           child: Column(
@@ -511,7 +478,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                 children: [
                   Expanded(
                     child: Text(
-                      isZh ? '云存储凭证 (S3 / B2 / WebDAV / SFTP)' : 'Cloud Credentials',
+                      AppLocalizations.of(context).protCloudCredentials,
                       style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                     ),
                   ),
@@ -525,7 +492,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                               builder: (_) => const CloudCredentialEditorSheet(),
                             ),
                     icon: const Icon(Icons.add_rounded, size: 16),
-                    label: Text(isZh ? '新增云凭证' : 'Add'),
+                    label: Text(AppLocalizations.of(context).protAdd),
                   ),
                 ],
               ),
@@ -542,7 +509,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             IconButton(
-                              tooltip: isZh ? '编辑' : 'Edit',
+                              tooltip: AppLocalizations.of(context).acctEdit,
                               icon: const Icon(Icons.edit_outlined, size: 18),
                               onPressed: () => showPoolDeckActionSheet<bool>(
                                 context: context,
@@ -552,7 +519,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                               ),
                             ),
                             IconButton(
-                              tooltip: isZh ? '删除' : 'Delete',
+                              tooltip: AppLocalizations.of(context).acctDeletef6fd,
                               icon: Icon(
                                 Icons.delete_outline_rounded,
                                 size: 18,
@@ -570,7 +537,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                                     throw Exception(vm.lastActionError ?? 'Delete failed');
                                   }
                                 },
-                                successMessage: isZh ? '云凭证已删除' : 'Credential deleted',
+                                successMessage: AppLocalizations.of(context).protCredentialDeleted,
                               ),
                             ),
                           ],
@@ -582,7 +549,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                 children: [
                   Expanded(
                     child: Text(
-                      isZh ? 'SSH 密钥链 (用于异地复制 / Rsync)' : 'SSH Keychain',
+                      AppLocalizations.of(context).protSshKeychain,
                       style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                     ),
                   ),
@@ -596,7 +563,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                               builder: (_) => const SshKeychainEditorSheet(),
                             ),
                     icon: const Icon(Icons.add_rounded, size: 16),
-                    label: Text(isZh ? '新增 SSH 凭证' : 'Add'),
+                    label: Text(AppLocalizations.of(context).protAdd61cc),
                   ),
                 ],
               ),
@@ -619,13 +586,13 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                     children: [
                       if (kc.publicKey.isNotEmpty)
                         IconButton(
-                          tooltip: isZh ? '复制公钥' : 'Copy Public Key',
+                          tooltip: AppLocalizations.of(context).protCopyPublicKey,
                           icon: const Icon(Icons.copy_rounded, size: 18),
                           onPressed: () {
                             Clipboard.setData(ClipboardData(text: kc.publicKey));
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(
-                                content: Text(isZh ? '公钥已复制' : 'Public key copied'),
+                                content: Text(AppLocalizations.of(context).protPublicKeyCopied),
                                 behavior: SnackBarBehavior.floating,
                               ),
                             );
@@ -633,7 +600,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                         ),
                       if (!ro)
                         IconButton(
-                          tooltip: isZh ? '删除' : 'Delete',
+                          tooltip: AppLocalizations.of(context).acctDeletef6fd,
                           icon: Icon(
                             Icons.delete_outline_rounded,
                             size: 18,
@@ -651,7 +618,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                                 throw Exception(vm.lastActionError ?? 'Delete failed');
                               }
                             },
-                            successMessage: isZh ? 'SSH 凭证已删除' : 'SSH credential deleted',
+                            successMessage: AppLocalizations.of(context).protSshCredentialDeleted,
                           ),
                         ),
                     ],
@@ -661,10 +628,9 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
             ],
           ),
         ),
-        const ProModeSignpostBanner(
+        ProModeSignpostBanner(
           signpostId: 'protection_pro',
-          messageZh: '需要 Restic 去重加密库、ZFS 跨池/SSH 异地复制、Rsync 或 SSH 密钥链管理？',
-          messageEn: 'Need Restic deduplicated vaults, ZFS Replication, Rsync, or SSH Keychain?',
+          message: AppLocalizations.of(context).signpostProtectionPro,
         ),
       ],
     );
@@ -672,557 +638,6 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
 
   String _taskCountEn(int n) => n == 1 ? '1 task' : '$n tasks';
 
-  String _localizedLifetime(int value, String unit, bool isZh) {
-    final u = unit.toUpperCase();
-    if (isZh) {
-      final zhUnit = switch (u) {
-        'HOUR' => '小时',
-        'DAY' => '天',
-        'WEEK' => '周',
-        'MONTH' => '个月',
-        'YEAR' => '年',
-        _ => unit,
-      };
-      return '保留 $value $zhUnit';
-    }
-    final enUnit = switch (u) {
-      'HOUR' => value == 1 ? 'hour' : 'hours',
-      'DAY' => value == 1 ? 'day' : 'days',
-      'WEEK' => value == 1 ? 'week' : 'weeks',
-      'MONTH' => value == 1 ? 'month' : 'months',
-      'YEAR' => value == 1 ? 'year' : 'years',
-      _ => unit.toLowerCase(),
-    };
-    return 'Keep $value $enUnit';
-  }
-
-  Widget _buildSnapshotRow(
-    BuildContext context,
-    DataProtectionViewModel vm,
-    SnapshotTaskDto task,
-    bool isZh,
-    bool ro,
-    bool isPro,
-  ) {
-    final colors = context.semanticColors;
-    final sched = CronScheduleDto(
-      minute: task.scheduleMinute,
-      hour: task.scheduleHour,
-      dom: task.scheduleDom,
-      month: task.scheduleMonth,
-      dow: task.scheduleDow,
-    );
-    Future<void> runNow() => confirmAndRunOpsAction(
-          context,
-          plan: vm.planRunSnapshotTask(task: task, isZh: isZh),
-          riskTier: OperationRiskTier.low,
-          action: () async {
-            final ok = await vm.runSnapshotTask(task.id);
-            if (!ok) throw Exception(vm.lastActionError ?? 'Run failed');
-          },
-          successMessage: isZh ? '已手动触发快照拍摄' : 'Snapshot triggered',
-        );
-
-    Future<void> toggleEnabled(bool nextEnabled) => confirmAndRunOpsAction(
-          context,
-          plan: vm.planSaveSnapshotTask(
-            taskId: task.id,
-            payload: {'enabled': nextEnabled},
-            isZh: isZh,
-          ),
-          riskTier: OperationRiskTier.low,
-          action: () async {
-            final ok = await vm.saveSnapshotTask(
-              taskId: task.id,
-              payload: {'enabled': nextEnabled},
-            );
-            if (!ok) throw Exception(vm.lastActionError ?? 'Update failed');
-          },
-          successMessage: isZh
-              ? '快照计划「${task.dataset}」已${nextEnabled ? '启用' : '暂停'}'
-              : 'Snapshot task "${task.dataset}" ${nextEnabled ? 'enabled' : 'paused'}',
-        );
-
-    return PoolDeckCollapsibleRow(
-      rowKey: Key('snap_task_row_${task.id}'),
-      title: task.dataset,
-      icon: Icons.camera_alt_outlined,
-      accentColor: task.enabled ? colors.healthy : Theme.of(context).colorScheme.outline,
-      statusLabel: task.enabled
-          ? (isZh ? '已启用' : 'Enabled')
-          : (isZh ? '已暂停' : 'Paused'),
-      summaryHint:
-          '${sched.summaryLabel(isZh: isZh)} • ${_localizedLifetime(task.lifetimeValue, task.lifetimeUnit, isZh)}',
-      inlineTrailingActions: isPro
-          ? [
-              Tooltip(
-                message: task.enabled
-                    ? (isZh ? '暂停任务' : 'Pause task')
-                    : (isZh ? '启用任务' : 'Enable task'),
-                child: SizedBox(
-                  height: 26,
-                  child: Transform.scale(
-                    scale: 0.74,
-                    child: Switch(
-                      key: Key('snap_inline_toggle_${task.id}'),
-                      value: task.enabled,
-                      onChanged: ro ? null : toggleEnabled,
-                    ),
-                  ),
-                ),
-              ),
-              IconButton(
-                key: Key('snap_inline_run_${task.id}'),
-                tooltip: isZh ? '立即拍摄' : 'Run Now',
-                padding: EdgeInsets.zero,
-                constraints:
-                    const BoxConstraints.tightFor(width: 28, height: 28),
-                visualDensity: VisualDensity.compact,
-                onPressed: ro ? null : runNow,
-                icon: const Icon(Icons.play_arrow_rounded, size: 17),
-              ),
-            ]
-          : const [],
-      expandedBody: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            isZh
-                ? '递归包含子数据集：${task.recursive ? "是" : "否"} • 命名模板：${task.namingSchema.isEmpty ? "默认" : task.namingSchema}'
-                : 'Recursive: ${task.recursive} • Naming: ${task.namingSchema}',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              FilledButton.tonalIcon(
-                key: Key('snap_task_run_btn_${task.id}'),
-                onPressed: ro ? null : runNow,
-                icon: const Icon(Icons.play_arrow_rounded, size: 16),
-                label: Text(isZh ? '立即拍摄' : 'Run Now'),
-              ),
-              OutlinedButton.icon(
-                key: Key('snap_task_edit_btn_${task.id}'),
-                onPressed: ro
-                    ? null
-                    : () => showPoolDeckActionSheet<bool>(
-                          context: context,
-                          desktopWidth: 520,
-                          builder: (_) => SnapshotTaskEditorSheet(existing: task),
-                        ),
-                icon: const Icon(Icons.edit_outlined, size: 16),
-                label: Text(isZh ? '编辑' : 'Edit'),
-              ),
-              TextButton.icon(
-                onPressed: ro
-                    ? null
-                    : () => confirmAndRunOpsAction(
-                          context,
-                          plan: vm.planDeleteSnapshotTask(task: task, isZh: isZh),
-                          action: () async {
-                            final ok = await vm.deleteSnapshotTask(task.id);
-                            if (!ok) throw Exception(vm.lastActionError ?? 'Delete failed');
-                          },
-                          successMessage: isZh ? '定期快照任务已删除' : 'Snapshot task deleted',
-                        ),
-                icon: Icon(Icons.delete_outline_rounded, size: 16, color: colors.critical),
-                label: Text(
-                  isZh ? '删除' : 'Delete',
-                  style: TextStyle(color: colors.critical),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCloudSyncRow(
-    BuildContext context,
-    DataProtectionViewModel vm,
-    CloudSyncTaskDto task,
-    bool isZh,
-    bool ro,
-    bool isPro,
-  ) {
-    final colors = context.semanticColors;
-    final stColor = _stateColor(context, task.state, task.enabled);
-    Future<void> runNow() => confirmAndRunOpsAction(
-          context,
-          plan: vm.planRunCloudSyncTask(task: task, isZh: isZh),
-          riskTier: OperationRiskTier.low,
-          action: () async {
-            final ok = await vm.runCloudSyncTask(task.id);
-            if (!ok) throw Exception(vm.lastActionError ?? 'Sync failed');
-          },
-          successMessage: isZh ? '云同步已执行完成' : 'Cloud Sync completed',
-        );
-
-    Future<void> toggleEnabled(bool nextEnabled) => confirmAndRunOpsAction(
-          context,
-          plan: vm.planSaveCloudSyncTask(
-            taskId: task.id,
-            payload: {'enabled': nextEnabled},
-            isZh: isZh,
-          ),
-          riskTier: OperationRiskTier.low,
-          action: () async {
-            final ok = await vm.saveCloudSyncTask(
-              taskId: task.id,
-              payload: {'enabled': nextEnabled},
-            );
-            if (!ok) throw Exception(vm.lastActionError ?? 'Update failed');
-          },
-          successMessage: isZh
-              ? '云同步「${task.description}」已${nextEnabled ? '启用' : '暂停'}'
-              : 'Cloud Sync "${task.description}" ${nextEnabled ? 'enabled' : 'paused'}',
-        );
-
-    return PoolDeckCollapsibleRow(
-      rowKey: Key('cloudsync_row_${task.id}'),
-      title: task.description,
-      icon: Icons.cloud_upload_outlined,
-      accentColor: stColor,
-      statusLabel: task.enabled ? task.state : (isZh ? '已暂停' : 'PAUSED'),
-      summaryHint:
-          '${task.direction}/${task.transferMode} • ${task.providerType} • ${task.schedule.summaryLabel(isZh: isZh)}',
-      inlineTrailingActions: isPro
-          ? [
-              Tooltip(
-                message: task.enabled
-                    ? (isZh ? '暂停任务' : 'Pause task')
-                    : (isZh ? '启用任务' : 'Enable task'),
-                child: SizedBox(
-                  height: 26,
-                  child: Transform.scale(
-                    scale: 0.74,
-                    child: Switch(
-                      key: Key('cloudsync_inline_toggle_${task.id}'),
-                      value: task.enabled,
-                      onChanged: ro ? null : toggleEnabled,
-                    ),
-                  ),
-                ),
-              ),
-              IconButton(
-                key: Key('cloudsync_inline_run_${task.id}'),
-                tooltip: isZh ? '立即同步' : 'Sync Now',
-                padding: EdgeInsets.zero,
-                constraints:
-                    const BoxConstraints.tightFor(width: 28, height: 28),
-                visualDensity: VisualDensity.compact,
-                onPressed: ro ? null : runNow,
-                icon: const Icon(Icons.play_arrow_rounded, size: 17),
-              ),
-            ]
-          : const [],
-      expandedBody: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '${task.path} → ${task.credentialsName} (${task.bucket.isNotEmpty ? "${task.bucket}/" : ""}${task.folder})${task.encryption ? " • 🔒 Encrypted" : ""}',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          if (task.lastError.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(task.lastError, style: TextStyle(color: colors.critical, fontSize: 12)),
-          ],
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              FilledButton.tonalIcon(
-                key: Key('cloudsync_run_btn_${task.id}'),
-                onPressed: ro ? null : runNow,
-                icon: const Icon(Icons.play_arrow_rounded, size: 16),
-                label: Text(isZh ? '立即同步' : 'Sync Now'),
-              ),
-              if (task.isRunning)
-                OutlinedButton.icon(
-                  onPressed: ro
-                      ? null
-                      : () => confirmAndRunOpsAction(
-                            context,
-                            plan: vm.planAbortCloudSyncTask(task: task, isZh: isZh),
-                            action: () async {
-                              final ok = await vm.abortCloudSyncTask(task.id);
-                              if (!ok) throw Exception(vm.lastActionError ?? 'Abort failed');
-                            },
-                            successMessage: isZh ? '已中止云同步' : 'Cloud Sync aborted',
-                          ),
-                  icon: const Icon(Icons.stop_rounded, size: 16),
-                  label: Text(isZh ? '中止' : 'Abort'),
-                ),
-              OutlinedButton.icon(
-                onPressed: ro
-                    ? null
-                    : () => showPoolDeckActionSheet<bool>(
-                          context: context,
-                          desktopWidth: 540,
-                          builder: (_) => CloudSyncTaskEditorSheet(existing: task),
-                        ),
-                icon: const Icon(Icons.edit_outlined, size: 16),
-                label: Text(isZh ? '编辑' : 'Edit'),
-              ),
-              TextButton.icon(
-                onPressed: ro
-                    ? null
-                    : () => confirmAndRunOpsAction(
-                          context,
-                          plan: vm.planDeleteCloudSyncTask(task: task, isZh: isZh),
-                          action: () async {
-                            final ok = await vm.deleteCloudSyncTask(task.id);
-                            if (!ok) throw Exception(vm.lastActionError ?? 'Delete failed');
-                          },
-                          successMessage: isZh ? '云同步任务已删除' : 'Cloud Sync deleted',
-                        ),
-                icon: Icon(Icons.delete_outline_rounded, size: 16, color: colors.critical),
-                label: Text(isZh ? '删除' : 'Delete', style: TextStyle(color: colors.critical)),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCloudBackupRow(
-    BuildContext context,
-    DataProtectionViewModel vm,
-    CloudBackupTaskDto task,
-    bool isZh,
-    bool ro,
-  ) {
-    final colors = context.semanticColors;
-    final stColor = _stateColor(context, task.state, task.enabled);
-    return PoolDeckCollapsibleRow(
-      rowKey: Key('cloudbackup_row_${task.id}'),
-      title: task.description,
-      icon: Icons.lock_clock_outlined,
-      accentColor: stColor,
-      statusLabel: task.enabled ? task.state : (isZh ? '已暂停' : 'PAUSED'),
-      summaryHint:
-          'Restic • ${isZh ? "保留最近" : "Keep"} ${task.keepLast} • ${task.schedule.summaryLabel(isZh: isZh)}',
-      expandedBody: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '${task.path} → ${task.credentialsName} (${task.bucket}/${task.folder})',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              FilledButton.tonalIcon(
-                key: Key('cloudbackup_run_btn_${task.id}'),
-                onPressed: ro
-                    ? null
-                    : () => confirmAndRunOpsAction(
-                          context,
-                          plan: vm.planRunCloudBackupTask(task: task, isZh: isZh),
-                          action: () async {
-                            final ok = await vm.runCloudBackupTask(task.id);
-                            if (!ok) throw Exception(vm.lastActionError ?? 'Backup failed');
-                          },
-                          successMessage: isZh ? '加密云备份已执行完成' : 'Encrypted backup completed',
-                        ),
-                icon: const Icon(Icons.play_arrow_rounded, size: 16),
-                label: Text(isZh ? '立即备份' : 'Backup Now'),
-              ),
-              OutlinedButton.icon(
-                onPressed: ro
-                    ? null
-                    : () => showPoolDeckActionSheet<bool>(
-                          context: context,
-                          desktopWidth: 540,
-                          builder: (_) => CloudBackupTaskEditorSheet(existing: task),
-                        ),
-                icon: const Icon(Icons.edit_outlined, size: 16),
-                label: Text(isZh ? '编辑' : 'Edit'),
-              ),
-              TextButton.icon(
-                onPressed: ro
-                    ? null
-                    : () => confirmAndRunOpsAction(
-                          context,
-                          plan: vm.planDeleteCloudBackupTask(task: task, isZh: isZh),
-                          action: () async {
-                            final ok = await vm.deleteCloudBackupTask(task.id);
-                            if (!ok) throw Exception(vm.lastActionError ?? 'Delete failed');
-                          },
-                          successMessage: isZh ? '加密云备份已删除' : 'Cloud Backup deleted',
-                        ),
-                icon: Icon(Icons.delete_outline_rounded, size: 16, color: colors.critical),
-                label: Text(isZh ? '删除' : 'Delete', style: TextStyle(color: colors.critical)),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildReplicationRow(
-    BuildContext context,
-    DataProtectionViewModel vm,
-    ReplicationTaskDto task,
-    bool isZh,
-    bool ro,
-  ) {
-    final colors = context.semanticColors;
-    final stColor = _stateColor(context, task.state, task.enabled);
-    return PoolDeckCollapsibleRow(
-      rowKey: Key('repl_row_${task.id}'),
-      title: task.name,
-      icon: Icons.compare_arrows_rounded,
-      accentColor: stColor,
-      statusLabel: task.enabled ? task.state : (isZh ? '已暂停' : 'PAUSED'),
-      summaryHint:
-          '${task.transport} • ${task.direction} • ${task.schedule.summaryLabel(isZh: isZh)}',
-      expandedBody: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '${task.sourceDatasets.join(", ")} → ${task.targetDataset}',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              FilledButton.tonalIcon(
-                key: Key('repl_run_btn_${task.id}'),
-                onPressed: ro
-                    ? null
-                    : () => confirmAndRunOpsAction(
-                          context,
-                          plan: vm.planRunReplicationTask(task: task, isZh: isZh),
-                          action: () async {
-                            final ok = await vm.runReplicationTask(task.id);
-                            if (!ok) throw Exception(vm.lastActionError ?? 'Replication failed');
-                          },
-                          successMessage: isZh ? 'ZFS 复制已完成' : 'Replication completed',
-                        ),
-                icon: const Icon(Icons.play_arrow_rounded, size: 16),
-                label: Text(isZh ? '立即复制' : 'Run Now'),
-              ),
-              OutlinedButton.icon(
-                onPressed: ro
-                    ? null
-                    : () => showPoolDeckActionSheet<bool>(
-                          context: context,
-                          desktopWidth: 540,
-                          builder: (_) => ReplicationTaskEditorSheet(existing: task),
-                        ),
-                icon: const Icon(Icons.edit_outlined, size: 16),
-                label: Text(isZh ? '编辑' : 'Edit'),
-              ),
-              TextButton.icon(
-                onPressed: ro
-                    ? null
-                    : () => confirmAndRunOpsAction(
-                          context,
-                          plan: vm.planDeleteReplicationTask(task: task, isZh: isZh),
-                          action: () async {
-                            final ok = await vm.deleteReplicationTask(task.id);
-                            if (!ok) throw Exception(vm.lastActionError ?? 'Delete failed');
-                          },
-                          successMessage: isZh ? 'ZFS 复制已删除' : 'Replication deleted',
-                        ),
-                icon: Icon(Icons.delete_outline_rounded, size: 16, color: colors.critical),
-                label: Text(isZh ? '删除' : 'Delete', style: TextStyle(color: colors.critical)),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildRsyncRow(
-    BuildContext context,
-    DataProtectionViewModel vm,
-    RsyncTaskDto task,
-    bool isZh,
-    bool ro,
-  ) {
-    final colors = context.semanticColors;
-    final stColor = _stateColor(context, task.state, task.enabled);
-    return PoolDeckCollapsibleRow(
-      rowKey: Key('rsync_row_${task.id}'),
-      title: task.displayTitle,
-      icon: Icons.sync_rounded,
-      accentColor: stColor,
-      statusLabel: task.enabled ? task.state : (isZh ? '已暂停' : 'PAUSED'),
-      summaryHint:
-          '${task.mode}/${task.direction} • ${task.remoteHost} • ${task.schedule.summaryLabel(isZh: isZh)}',
-      expandedBody: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '${task.path} ↔ ${task.user}@${task.remoteHost}:${task.mode == 'MODULE' ? task.remoteModule : task.remotePath}',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              FilledButton.tonalIcon(
-                key: Key('rsync_run_btn_${task.id}'),
-                onPressed: ro
-                    ? null
-                    : () => confirmAndRunOpsAction(
-                          context,
-                          plan: vm.planRunRsyncTask(task: task, isZh: isZh),
-                          action: () async {
-                            final ok = await vm.runRsyncTask(task.id);
-                            if (!ok) throw Exception(vm.lastActionError ?? 'Rsync failed');
-                          },
-                          successMessage: isZh ? 'Rsync 同步已完成' : 'Rsync completed',
-                        ),
-                icon: const Icon(Icons.play_arrow_rounded, size: 16),
-                label: Text(isZh ? '立即同步' : 'Run Now'),
-              ),
-              OutlinedButton.icon(
-                onPressed: ro
-                    ? null
-                    : () => showPoolDeckActionSheet<bool>(
-                          context: context,
-                          desktopWidth: 540,
-                          builder: (_) => RsyncTaskEditorSheet(existing: task),
-                        ),
-                icon: const Icon(Icons.edit_outlined, size: 16),
-                label: Text(isZh ? '编辑' : 'Edit'),
-              ),
-              TextButton.icon(
-                onPressed: ro
-                    ? null
-                    : () => confirmAndRunOpsAction(
-                          context,
-                          plan: vm.planDeleteRsyncTask(task: task, isZh: isZh),
-                          action: () async {
-                            final ok = await vm.deleteRsyncTask(task.id);
-                            if (!ok) throw Exception(vm.lastActionError ?? 'Delete failed');
-                          },
-                          successMessage: isZh ? 'Rsync 任务已删除' : 'Rsync task deleted',
-                        ),
-                icon: Icon(Icons.delete_outline_rounded, size: 16, color: colors.critical),
-                label: Text(isZh ? '删除' : 'Delete', style: TextStyle(color: colors.critical)),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _PosturePill extends StatelessWidget {

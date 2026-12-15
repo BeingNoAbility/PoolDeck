@@ -1,0 +1,122 @@
+import 'dart:math' as math;
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/jq_json_preview.dart';
+
+double _channelLinear(double channel) => channel <= 0.03928
+    ? channel / 12.92
+    : math.pow((channel + 0.055) / 1.055, 2.4).toDouble();
+
+double _relativeLuminance(Color c) {
+  final r = _channelLinear(c.r);
+  final g = _channelLinear(c.g);
+  final b = _channelLinear(c.b);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+double _contrastRatio(Color fg, Color bg) {
+  final l1 = _relativeLuminance(fg);
+  final l2 = _relativeLuminance(bg);
+  final lighter = math.max(l1, l2);
+  final darker = math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+void main() {
+  group('Pillar 3 — WCAG 2.1 AA (>= 4.5:1) Design System Contrast Gate', () {
+    void verifySemanticPalette(
+      String label,
+      PoolDeckSemanticColors c,
+      Color cardSurface,
+    ) {
+      final pairs = <(String, Color, Color)>[
+        ('healthy on healthyContainer', c.healthy, c.healthyContainer),
+        ('healthy on cardSurface', c.healthy, cardSurface),
+        ('attention on attentionContainer', c.attention, c.attentionContainer),
+        ('attention on cardSurface', c.attention, cardSurface),
+        ('critical on criticalContainer', c.critical, c.criticalContainer),
+        ('critical on cardSurface', c.critical, cardSurface),
+        ('protected on protectedContainer', c.protected, c.protectedContainer),
+        ('protected on cardSurface', c.protected, cardSurface),
+        (
+          'neutralBadge on neutralBadgeContainer',
+          c.neutralBadge,
+          c.neutralBadgeContainer,
+        ),
+        ('guardrail on guardrailContainer', c.guardrail, c.guardrailContainer),
+        ('sandbox on sandboxContainer', c.sandbox, c.sandboxContainer),
+        ('proBadge on proBadgeContainer', c.proBadge, c.proBadgeContainer),
+        ('baySlogFg on baySlogTint', c.baySlogFg, c.baySlogTint),
+      ];
+
+      for (final (name, fg, bg) in pairs) {
+        final ratio = _contrastRatio(fg, bg);
+        expect(
+          ratio,
+          greaterThanOrEqualTo(4.5),
+          reason:
+              '$label $name failed WCAG AA (>=4.5:1): got ${ratio.toStringAsFixed(2)}:1',
+        );
+      }
+
+      // Ensure Sandbox hue is visually distinct from Attention warning hue.
+      expect(c.sandbox, isNot(equals(c.attention)));
+      expect(c.sandboxContainer, isNot(equals(c.attentionContainer)));
+    }
+
+    test('PoolDeckSemanticColors.light passes WCAG 2.1 AA for all pairs', () {
+      verifySemanticPalette(
+        'Light',
+        PoolDeckSemanticColors.light,
+        Colors.white,
+      );
+    });
+
+    test('PoolDeckSemanticColors.dark passes WCAG 2.1 AA for all pairs', () {
+      verifySemanticPalette(
+        'Dark',
+        PoolDeckSemanticColors.dark,
+        const Color(0xFF151F33),
+      );
+    });
+
+    test('JqJsonColorPalette light & dark pass WCAG 2.1 AA for all token colors', () {
+      for (final brightness in [Brightness.light, Brightness.dark]) {
+        final p = JqJsonColorPalette.of(brightness);
+        final tokens = <(String, Color)>[
+          ('punctuation', p.punctuation),
+          ('key', p.key),
+          ('string', p.string),
+          ('number', p.number),
+          ('boolean', p.boolean),
+          ('nullValue', p.nullValue),
+        ];
+        for (final (name, fg) in tokens) {
+          final ratio = _contrastRatio(fg, p.surface);
+          expect(
+            ratio,
+            greaterThanOrEqualTo(4.5),
+            reason:
+                'JqJsonColorPalette(${brightness.name}) $name on surface failed WCAG AA: ${ratio.toStringAsFixed(2)}:1',
+          );
+        }
+      }
+    });
+
+    test('PoolDeckTheme defines SegmentedButtonTheme, SwitchTheme, and IconButtonTheme in Light & Dark', () {
+      for (final theme in [
+        PoolDeckTheme.light(compactPro: false),
+        PoolDeckTheme.light(compactPro: true),
+        PoolDeckTheme.dark(compactPro: false),
+        PoolDeckTheme.dark(compactPro: true),
+      ]) {
+        expect(theme.segmentedButtonTheme.style, isNotNull);
+        expect(theme.switchTheme.thumbColor, isNotNull);
+        expect(theme.switchTheme.trackColor, isNotNull);
+        expect(theme.iconButtonTheme.style, isNotNull);
+      }
+    });
+  });
+}

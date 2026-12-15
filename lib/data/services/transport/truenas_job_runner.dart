@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
@@ -106,7 +107,13 @@ class TrueNasJobRunner {
       graceTimer?.cancel();
       try {
         await sub?.cancel();
-      } catch (_) {}
+      } catch (e) {
+        developer.log(
+          'Job subscription cancel error on finishOk.',
+          name: 'pooldeck.job_runner',
+          error: e,
+        );
+      }
       if (!completer.isCompleted) {
         completer.complete(jobId);
       }
@@ -118,7 +125,13 @@ class TrueNasJobRunner {
       graceTimer?.cancel();
       try {
         await sub?.cancel();
-      } catch (_) {}
+      } catch (e) {
+        developer.log(
+          'Job subscription cancel error on finishOk.',
+          name: 'pooldeck.job_runner',
+          error: e,
+        );
+      }
       if (!completer.isCompleted) {
         completer.completeError(e);
       }

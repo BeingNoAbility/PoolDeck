@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// Unified Storage Mount Picker shared by Official Catalog, Curated Apps, and
 /// Custom Docker Compose wizards.
@@ -93,7 +94,6 @@ class _PoolDeckStorageMountPickerState
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final colors = context.semanticColors;
     final writable = DatasetWritePolicy.writableSpaces(widget.datasets);
     final protected = DatasetWritePolicy.protectedSpaces(widget.datasets);
@@ -129,13 +129,9 @@ class _PoolDeckStorageMountPickerState
           )
         : null;
     final customError = (customEval != null && !customEval.isValidMntPath)
-        ? (isZh
-            ? '路径必须以 /mnt/<存储池>/ 开头且不得包含 ".."'
-            : 'Path must start with /mnt/<pool>/ and cannot contain ".."')
+        ? (AppLocalizations.of(context).mntPathMustStartWithMnt)
         : (customEval != null && customEval.isProtected && !widget.readOnlyMount)
-            ? (isZh
-                ? '该路径属于「只读安全保护」数据集（含复杂原生 ACL），已禁止自动改权；请改选可写空间或勾选只读挂载。'
-                : 'This path belongs to a Read-Only Protected dataset (complex ACL). Auto-ACL mutation is blocked; pick a writable space or enable read-only mount.')
+            ? (AppLocalizations.of(context).mntThisPathBelongsToA)
             : null;
 
     return Column(
@@ -185,9 +181,7 @@ class _PoolDeckStorageMountPickerState
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        isZh
-                            ? '${p.smbShare?.name ?? p.dataset.name}（只读安全保护 · 禁止自动改权）'
-                            : '${p.smbShare?.name ?? p.dataset.name} (Protected · Auto-ACL disabled)',
+                        AppLocalizations.of(context).mntProtectedAutoAclDisabled((p.smbShare?.name ?? p.dataset.name).toString()),
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: colors.guardrail.withValues(alpha: 0.85),
@@ -207,9 +201,7 @@ class _PoolDeckStorageMountPickerState
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        isZh
-                            ? '手动输入 /mnt/ 非共享数据集路径…'
-                            : 'Custom /mnt/ dataset path…',
+                        AppLocalizations.of(context).mntCustomMntDatasetPath,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -235,7 +227,7 @@ class _PoolDeckStorageMountPickerState
           TextField(
             controller: _customCtrl,
             decoration: InputDecoration(
-              labelText: isZh ? '宿主机绝对路径' : 'Host absolute path',
+              labelText: AppLocalizations.of(context).mntHostAbsolutePath,
               hintText: '/mnt/tank/media',
               isDense: true,
               border: const OutlineInputBorder(),
@@ -244,9 +236,7 @@ class _PoolDeckStorageMountPickerState
               helperText: (customEval != null &&
                       customEval.isProtected &&
                       widget.readOnlyMount)
-                  ? (isZh
-                      ? '只读挂载：保持该受保护路径的原有 ACL 权限不变。'
-                      : 'Read-only mount: keeps existing ACL permissions unchanged.')
+                  ? (AppLocalizations.of(context).mntReadOnlyMountKeepsExisting)
                   : null,
               helperMaxLines: 2,
             ),

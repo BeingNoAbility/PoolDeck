@@ -8,6 +8,7 @@ import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// System Services Control Console:
 /// - Start / Stop / Restart / Start-Automatically toggles for all TrueNAS daemons
@@ -40,63 +41,49 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
     });
   }
 
-  ({String titleZh, String titleEn, String descZh, String descEn, IconData icon})
-      _metaFor(String service) {
+  ({String title, String desc, IconData icon}) _metaFor(
+    String service,
+    AppLocalizations l10n,
+  ) {
     return switch (service) {
       'cifs' => (
-          titleZh: 'SMB 文件共享',
-          titleEn: 'SMB File Sharing',
-          descZh: 'Windows / macOS / 手机局域网共享访问',
-          descEn: 'Windows / macOS / LAN file sharing',
+          title: l10n.svcTitleSmb,
+          desc: l10n.svcDescSmb,
           icon: Icons.folder_shared_rounded,
         ),
       'ssh' => (
-          titleZh: 'SSH 远程终端',
-          titleEn: 'SSH Secure Shell',
-          descZh: '命令行运维与 SFTP 传输（建议禁用密码登录）',
-          descEn: 'Remote shell & SFTP (key-only recommended)',
+          title: l10n.svcTitleSsh,
+          desc: l10n.svcDescSsh,
           icon: Icons.terminal_rounded,
         ),
       'ups' => (
-          titleZh: 'UPS 断电保护',
-          titleEn: 'UPS Power Protection',
-          descZh: '市电停电时自动安全刷盘关机，守护 ZFS 阵列',
-          descEn: 'Clean auto-shutdown on battery power outages',
+          title: l10n.svcTitleUps,
+          desc: l10n.svcDescUps,
           icon: Icons.battery_charging_full_rounded,
         ),
       'nfs' => (
-          titleZh: 'NFS 网络文件系统',
-          titleEn: 'NFS File Sharing',
-          descZh: 'Linux / Proxmox / K8s / 影音播放器高速挂载',
-          descEn: 'High-speed Linux / Proxmox / media mounts',
+          title: l10n.svcTitleNfs,
+          desc: l10n.svcDescNfs,
           icon: Icons.lan_rounded,
         ),
       'ftp' => (
-          titleZh: 'FTP 文件传输',
-          titleEn: 'FTP File Transfer',
-          descZh: '传统 FTP / FTPS 传输服务（局域网按需启用）',
-          descEn: 'Legacy FTP / FTPS transfer daemon',
+          title: l10n.svcTitleFtp,
+          desc: l10n.svcDescFtp,
           icon: Icons.cloud_upload_outlined,
         ),
       'iscsitarget' => (
-          titleZh: 'iSCSI 块存储目标',
-          titleEn: 'iSCSI Block Target',
-          descZh: 'SAN 块级存储共享（完整向导规划于高阶版本）',
-          descEn: 'SAN block target (advanced wizard planned)',
+          title: l10n.svcTitleIscsi,
+          desc: l10n.svcDescIscsi,
           icon: Icons.sd_storage_outlined,
         ),
       'nvmet' => (
-          titleZh: 'NVMe-oF 块存储',
-          titleEn: 'NVMe-oF Target',
-          descZh: '高速 NVMe 网络块存储（NVMe-oF）',
-          descEn: 'High-speed NVMe over Fabrics target',
+          title: l10n.svcTitleNvmeof,
+          desc: l10n.svcDescNvmeof,
           icon: Icons.memory_rounded,
         ),
       _ => (
-          titleZh: service.toUpperCase(),
-          titleEn: service.toUpperCase(),
-          descZh: 'TrueNAS 系统守护服务',
-          descEn: 'TrueNAS system service',
+          title: service.toUpperCase(),
+          desc: l10n.svcDescGeneric,
           icon: Icons.settings_applications_outlined,
         ),
     };
@@ -125,11 +112,14 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
       case 'ups':
         return vm.upsConfig.configured
             ? '${vm.upsConfig.mode} • ${vm.upsConfig.driver.isEmpty ? vm.upsConfig.remoteHost : vm.upsConfig.driver} • ${vm.upsConfig.shutdownMode}'
-            : (isZh ? '未配置驱动或从机' : 'Not configured');
+            : (AppLocalizations.of(context).opsNotConfigured);
       case 'ssh':
-        return isZh
-            ? '端口 ${vm.sshConfig.tcpPort} · 密码登录:${vm.sshConfig.passwordAuth ? '开' : '关'} · Root:${vm.sshConfig.rootLogin ? '开' : '关'}'
-            : 'Port ${vm.sshConfig.tcpPort} • Pass:${vm.sshConfig.passwordAuth ? 'ON' : 'OFF'} • Root:${vm.sshConfig.rootLogin ? 'ON' : 'OFF'}';
+        final l10n = AppLocalizations.of(context);
+        return l10n.svcSshConfigBrief(
+          '${vm.sshConfig.tcpPort}',
+          vm.sshConfig.passwordAuth ? l10n.opsOn : l10n.opsOff,
+          vm.sshConfig.rootLogin ? l10n.opsOn : l10n.opsOff,
+        );
       case 'cifs':
         return '${vm.smbConfig.workgroup} • Apple:${vm.smbConfig.appleExtensions ? 'ON' : 'OFF'} • Multi:${vm.smbConfig.multichannel ? 'ON' : 'OFF'}';
       case 'nfs':
@@ -157,9 +147,9 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
         serviceName: svc.service,
         start: start,
       ),
-      successMessage: isZh
-          ? '服务「${svc.service}」已${start ? '启动' : '停止'}。'
-          : 'Service "${svc.service}" ${start ? 'started' : 'stopped'}.',
+      successMessage: start
+          ? AppLocalizations.of(context).svcToggleStarted(svc.service)
+          : AppLocalizations.of(context).svcToggleStopped(svc.service),
     );
   }
 
@@ -169,7 +159,6 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
     ServiceStatusDto svc,
     bool enable,
   ) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
     try {
       await vm.executeSetServiceAutostart(
@@ -180,9 +169,9 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            isZh
-                ? '已将「${svc.service}」开机自启设为 ${enable ? '开启' : '关闭'}。'
-                : 'Set "${svc.service}" autostart to ${enable ? 'ON' : 'OFF'}.',
+            enable
+                ? AppLocalizations.of(context).svcAutostartOn(svc.service)
+                : AppLocalizations.of(context).svcAutostartOff(svc.service),
           ),
           behavior: SnackBarBehavior.floating,
         ),
@@ -209,9 +198,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
       context,
       plan: plan,
       action: () => vm.executeRestartService(svc.service),
-      successMessage: isZh
-          ? '服务「${svc.service}」已重启。'
-          : 'Service "${svc.service}" restarted.',
+      successMessage: AppLocalizations.of(context).opsServiceRestarted((svc.service).toString()),
     );
   }
 
@@ -224,11 +211,10 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
   ) {
     final colors = context.semanticColors;
     final theme = Theme.of(context);
-    final meta = _metaFor(svc.service);
+    final l10n = AppLocalizations.of(context);
+    final meta = _metaFor(svc.service, l10n);
     final brief = _configBrief(vm, svc.service, isZh);
-    final title = showTech
-        ? '${isZh ? meta.titleZh : meta.titleEn} (${svc.service})'
-        : (isZh ? meta.titleZh : meta.titleEn);
+    final title = showTech ? '${meta.title} (${svc.service})' : meta.title;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
@@ -238,36 +224,30 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
         icon: meta.icon,
         accentColor: svc.isRunning ? colors.healthy : theme.colorScheme.outline,
         statusLabel: svc.isRunning
-            ? (isZh ? '运行中' : 'Running')
-            : (isZh ? '已停止' : 'Stopped'),
+            ? (AppLocalizations.of(context).auditCheckRunning)
+            : (AppLocalizations.of(context).auditCheckStopped),
         summaryHint: svc.enabled
-            ? (isZh ? '开机自启' : 'Autostart')
-            : (isZh ? '手动启动' : 'Manual'),
+            ? (AppLocalizations.of(context).opsAutostart)
+            : (AppLocalizations.of(context).opsManual),
         inlineTrailingActions: showTech
             ? [
                 Tooltip(
                   message: svc.isRunning
-                      ? (isZh ? '停止服务' : 'Stop service')
-                      : (isZh ? '启动服务' : 'Start service'),
-                  child: SizedBox(
-                    height: 26,
-                    child: Transform.scale(
-                      scale: 0.74,
-                      child: Switch(
-                        key: Key('service_inline_run_${svc.service}'),
-                        value: svc.isRunning,
-                        onChanged: (vm.isReadOnlySession || vm.isBusy)
-                            ? null
-                            : (v) => _toggleService(context, vm, svc, v),
-                      ),
-                    ),
+                      ? (AppLocalizations.of(context).opsStopService)
+                      : (AppLocalizations.of(context).opsStartService),
+                  child: Switch(
+                    key: Key('service_inline_run_${svc.service}'),
+                    value: svc.isRunning,
+                    onChanged: (vm.isReadOnlySession || vm.isBusy)
+                        ? null
+                        : (v) => _toggleService(context, vm, svc, v),
                   ),
                 ),
                 IconButton(
                   key: Key('service_inline_autostart_${svc.service}'),
                   tooltip: svc.enabled
-                      ? (isZh ? '已开启开机自启（点击关闭）' : 'Autostart ON (tap to turn off)')
-                      : (isZh ? '已关闭开机自启（点击开启）' : 'Autostart OFF (tap to turn on)'),
+                      ? (AppLocalizations.of(context).opsAutostartOnTapToTurn)
+                      : (AppLocalizations.of(context).opsAutostartOffTapToTurn),
                   padding: EdgeInsets.zero,
                   constraints:
                       const BoxConstraints.tightFor(width: 28, height: 28),
@@ -276,7 +256,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
                       ? null
                       : () => _setAutostart(context, vm, svc, !svc.enabled),
                   icon: Icon(
-                    Icons.power_settings_new_rounded,
+                    Icons.autorenew_rounded,
                     size: 16,
                     color: svc.enabled
                         ? colors.healthy
@@ -287,7 +267,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
                 if (svc.isRunning)
                   IconButton(
                     key: Key('service_inline_restart_${svc.service}'),
-                    tooltip: isZh ? '重启服务' : 'Restart',
+                    tooltip: AppLocalizations.of(context).opsRestart,
                     padding: EdgeInsets.zero,
                     constraints:
                         const BoxConstraints.tightFor(width: 28, height: 28),
@@ -300,7 +280,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
                 if (_hasNativeConfig(svc.service))
                   IconButton(
                     key: Key('service_inline_config_${svc.service}'),
-                    tooltip: isZh ? '配置参数' : 'Configure',
+                    tooltip: AppLocalizations.of(context).opsConfigure279,
                     padding: EdgeInsets.zero,
                     constraints:
                         const BoxConstraints.tightFor(width: 28, height: 28),
@@ -314,7 +294,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              isZh ? meta.descZh : meta.descEn,
+              meta.desc,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -335,7 +315,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
                 key: Key('service_autostart_${svc.service}'),
                 dense: true,
                 contentPadding: EdgeInsets.zero,
-                title: Text(isZh ? '开机自动启动' : 'Start Automatically at Boot'),
+                title: Text(AppLocalizations.of(context).opsStartAutomaticallyAtBoot),
                 value: svc.enabled,
                 onChanged: (vm.isReadOnlySession || vm.isBusy)
                     ? null
@@ -354,7 +334,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
                         ? null
                         : () => _toggleService(context, vm, svc, false),
                     icon: const Icon(Icons.stop_circle_outlined, size: 16),
-                    label: Text(isZh ? '停止' : 'Stop'),
+                    label: Text(AppLocalizations.of(context).appsStopAction),
                   )
                 else
                   FilledButton.tonalIcon(
@@ -363,7 +343,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
                         ? null
                         : () => _toggleService(context, vm, svc, true),
                     icon: const Icon(Icons.play_arrow_rounded, size: 16),
-                    label: Text(isZh ? '启动' : 'Start'),
+                    label: Text(AppLocalizations.of(context).appsStartAction),
                   ),
                 if (svc.isRunning)
                   OutlinedButton.icon(
@@ -372,21 +352,21 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
                         ? null
                         : () => _restartService(context, vm, svc),
                     icon: const Icon(Icons.restart_alt_rounded, size: 16),
-                    label: Text(isZh ? '重启' : 'Restart'),
+                    label: Text(AppLocalizations.of(context).appWizRestart),
                   ),
                 if (_hasNativeConfig(svc.service))
                   FilledButton.icon(
                     key: Key('service_config_${svc.service}'),
                     onPressed: () => _openConfigSheet(context, svc.service),
                     icon: const Icon(Icons.tune_rounded, size: 16),
-                    label: Text(isZh ? '配置参数' : 'Configure'),
+                    label: Text(AppLocalizations.of(context).opsConfigure279),
                   )
                 else if (svc.service == 'iscsitarget' || svc.service == 'nvmet')
                   OutlinedButton.icon(
                     onPressed: () =>
                         context.read<DashboardViewModel>().openNativeWebUi(),
                     icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                    label: Text(isZh ? '在 WebUI 精配' : 'Configure in WebUI'),
+                    label: Text(AppLocalizations.of(context).opsConfigureInWebui),
                   ),
               ],
             ),
@@ -424,7 +404,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: Text(
-              isZh ? '正在读取系统服务状态…' : 'Loading TrueNAS system services…',
+              AppLocalizations.of(context).opsLoadingTruenasSystemServices,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -443,16 +423,14 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        isZh ? 'TrueNAS 系统服务总控台' : 'TrueNAS System Services',
+                        AppLocalizations.of(context).opsTruenasSystemServices,
                         style: theme.textTheme.titleSmall?.copyWith(
                           fontWeight: FontWeight.w800,
                         ),
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        isZh
-                            ? '运行中 $runningCount/${vm.services.length} · 开机自启 $autostartCount 项'
-                            : '$runningCount/${vm.services.length} running • $autostartCount autostart',
+                        AppLocalizations.of(context).opsRunningAutostart((runningCount).toString(), (vm.services.length).toString(), (autostartCount).toString()),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
@@ -461,7 +439,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
                   ),
                 ),
                 IconButton(
-                  tooltip: isZh ? '刷新' : 'Refresh',
+                  tooltip: AppLocalizations.of(context).actRefresh,
                   onPressed: vm.loadingServices
                       ? null
                       : () => vm.loadServices(force: true),
@@ -479,10 +457,8 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
           PoolDeckCollapsibleCard(
             key: const Key('services_other_group_card'),
             leadingIcon: Icons.apps_outage_outlined,
-            title: isZh ? '更多后台系统服务' : 'More Background Services',
-            summaryText: isZh
-                ? '共 ${otherServices.length} 项辅助守护服务'
-                : '${otherServices.length} auxiliary system daemon(s)',
+            title: AppLocalizations.of(context).opsMoreBackgroundServices,
+            summaryText: AppLocalizations.of(context).opsAuxiliarySystemDaemonS((otherServices.length).toString()),
             trailingBadge: SoftBadgePill(
               label: '${otherServices.length}',
               color: colors.neutralBadge,

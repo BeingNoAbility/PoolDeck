@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -21,6 +22,7 @@ import 'package:pooldeck/data/services/transport/tofu_cert_verifier.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/use_cases/disk_native_health_evaluator.dart';
 import 'package:pooldeck/ui/core/widgets/app_deployment_wizards.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/router/app_router.dart';
 import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -110,6 +112,11 @@ Future<void> _captureBoundaryPng(
     return;
   }
   if (_screenshotDir.isEmpty) return;
+  if (Platform.isAndroid) {
+    // Ensure Android provisions the app's external files directory before
+    // writing screenshots even when Test 1 (plugin audit) is skipped.
+    await LocalFileConfigVaultService.resolveDefaultExportDirectory();
+  }
   final renderObj = boundaryKey.currentContext?.findRenderObject();
   if (renderObj is! RenderRepaintBoundary) return;
   final image = await renderObj.toImage(pixelRatio: pixelRatio);
@@ -377,7 +384,14 @@ void main() {
             await _safePumpSettle(tester, steps: 8);
           }
 
-          // 1. Overview + Global Jobs & Alerts Drawers + Ctrl+K Command Palette
+          // 1. Overview (Light + Dark + jq Dry-Run) + Global Jobs & Alerts Drawers + Ctrl+K Command Palette
+          final shellCtx = tester.element(find.byKey(const Key('desktop_sidebar')));
+          final prefsVm = shellCtx.read<AppPreferencesViewModel>();
+          final dashVm = shellCtx.read<DashboardViewModel>();
+
+          // Deterministic Light Mode capture first
+          prefsVm.setThemeMode(ThemeMode.light);
+          await _safePumpSettle(tester, steps: 8);
           await _captureBoundaryPng(
             tester,
             binding,
@@ -385,6 +399,46 @@ void main() {
             'desktop_overview',
             pixelRatio: 2.0,
           );
+
+          // Dark Mode Overview screenshot capture
+          prefsVm.setThemeMode(ThemeMode.dark);
+          await _safePumpSettle(tester, steps: 8);
+          await _captureBoundaryPng(
+            tester,
+            binding,
+            boundaryKey,
+            'desktop_overview_dark',
+            pixelRatio: 2.0,
+          );
+          prefsVm.setThemeMode(ThemeMode.light);
+          await _safePumpSettle(tester, steps: 6);
+
+          // jq Dry-Run Preview dialog capture
+          final firstPool = dashVm.snapshot?.pools.firstOrNull;
+          if (firstPool != null && shellCtx.mounted) {
+            final scrubPlan = dashVm.buildPoolScrubPlan(firstPool.dto);
+            unawaited(
+              showDialog<bool>(
+                context: shellCtx,
+                builder: (_) => DryRunPreviewDialog(
+                  plan: scrubPlan,
+                  initiallyExpanded: true,
+                ),
+              ),
+            );
+            await _safePumpSettle(tester, steps: 8);
+            await _captureBoundaryPng(
+              tester,
+              binding,
+              boundaryKey,
+              'desktop_dry_run_jq',
+              pixelRatio: 2.0,
+            );
+            if (shellCtx.mounted) {
+              Navigator.of(shellCtx, rootNavigator: true).maybePop(false);
+            }
+            await _safePumpSettle(tester, steps: 6);
+          }
 
           final jobsBtn = find.byKey(const Key('global_jobs_drawer_btn'));
           if (jobsBtn.evaluate().isNotEmpty) {
@@ -618,12 +672,27 @@ void main() {
           );
           expect(find.byIcon(Icons.auto_awesome_outlined), findsNothing);
 
+          final mobCtx = tester.element(find.byType(NavigationBar));
+          final mobPrefs = mobCtx.read<AppPreferencesViewModel>();
+          mobPrefs.setThemeMode(ThemeMode.light);
+          await _safePumpSettle(tester, steps: 8);
           await _captureBoundaryPng(
             tester,
             binding,
             boundaryKey,
             'mobile_01_overview',
           );
+
+          mobPrefs.setThemeMode(ThemeMode.dark);
+          await _safePumpSettle(tester, steps: 8);
+          await _captureBoundaryPng(
+            tester,
+            binding,
+            boundaryKey,
+            'mobile_01_overview_dark',
+          );
+          mobPrefs.setThemeMode(ThemeMode.light);
+          await _safePumpSettle(tester, steps: 6);
 
           // Tab 1: Dedicated Mobile Storage Page
           await tester.tap(navDestinations.at(1));
@@ -744,7 +813,7 @@ void main() {
         endpointResolver: EndpointResolver(),
         configVaultService: configVault,
       );
-      final serverKey = '${uri.host}:${uri.port}';
+      final serverKey = TofuCertVerifier.serverKeyFor(uri);
       const profileId = '__live_real_device_selftest__';
 
       try {
@@ -927,7 +996,7 @@ void main() {
 
       final uri = Uri.parse(_liveUri);
       final vault = KeychainSecureVaultService();
-      final serverKey = '${uri.host}:${uri.port}';
+      final serverKey = TofuCertVerifier.serverKeyFor(uri);
       const profileId = '__live_ui_walkthrough__';
 
       try {
@@ -1034,10 +1103,19 @@ void main() {
             final s = scrutinyVm.matchSummaryForDisk(deviceName: d.name, disk: d);
             if (s == null) continue;
             final details = scrutinyVm.cachedDetailsFor(s);
+            if (details == null) {
+              debugPrint(
+                '[REAL_DEVICE][LIVE_UI][SCRUTINY_MISS] disk=${d.name} serial=${d.serial} '
+                'summaryDev=${s.deviceName} detailKey=${s.detailKey} '
+                'loading=${scrutinyVm.isLoadingDetails(s)} err=${scrutinyVm.lastError}',
+              );
+            }
             expect(
               details,
               isNotNull,
-              reason: 'Background prefetch must hydrate details without manual tap',
+              reason:
+                  'Background prefetch must hydrate details without manual tap '
+                  '(missing ${d.name}/${s.detailKey})',
             );
             if (s.isNvme) {
               nvmeChecked++;
@@ -1085,6 +1163,48 @@ void main() {
             find.byKey(const Key('overview_workloads_card')),
             findsOneWidget,
           );
+        }
+
+        // Capture live production Overview & Storage screenshots into ephemeral SCREENSHOT_DIR
+        prefsVm.setThemeMode(ThemeMode.light);
+        await _safePumpSettle(tester, steps: 8);
+        await _captureBoundaryPng(
+          tester,
+          binding,
+          boundaryKey,
+          isDesktop ? 'live_desktop_overview' : 'live_mobile_overview',
+          pixelRatio: isDesktop ? 2.0 : 1.5,
+        );
+        if (isDesktop) {
+          final storageNav = find.byKey(const Key('desktop_nav_item_1'));
+          if (storageNav.evaluate().isNotEmpty) {
+            await tester.tap(storageNav);
+            await _safePumpSettle(tester, steps: 8);
+            await _captureBoundaryPng(
+              tester,
+              binding,
+              boundaryKey,
+              'live_desktop_storage',
+              pixelRatio: 2.0,
+            );
+            await tester.tap(find.byKey(const Key('desktop_nav_item_0')));
+            await _safePumpSettle(tester, steps: 6);
+          }
+        } else {
+          final navDest = find.byType(NavigationDestination);
+          if (navDest.evaluate().length >= 2) {
+            await tester.tap(navDest.at(1));
+            await _safePumpSettle(tester, steps: 8);
+            await _captureBoundaryPng(
+              tester,
+              binding,
+              boundaryKey,
+              'live_mobile_storage',
+              pixelRatio: 1.5,
+            );
+            await tester.tap(navDest.at(0));
+            await _safePumpSettle(tester, steps: 6);
+          }
         }
 
         // Traverse both Simple Mode and Pro Mode across all primary tabs

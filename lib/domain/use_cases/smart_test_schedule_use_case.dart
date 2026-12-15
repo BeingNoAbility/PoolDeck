@@ -19,7 +19,7 @@ class SmartTestScheduleUseCase {
   static final RegExp _poolDeckTagRegex =
       RegExp(r'^\[PoolDeck SMART:(SHORT|LONG|CONVEYANCE)\]\s*(.*)$');
   static final RegExp _serialLoopRegex =
-      RegExp(r'^for s in ([A-Za-z0-9._: -]+); do d=\$\(lsblk');
+      RegExp(r'(?:^|rc=0;\s*)for s in ([A-Za-z0-9._: -]+); do d=\$\(lsblk');
   static final RegExp _smartctlModeRegex =
       RegExp(r'smartctl\s+-t\s+(short|long|conveyance)\b', caseSensitive: false);
   static final RegExp _midcltModeRegex =
@@ -57,35 +57,36 @@ class SmartTestScheduleUseCase {
       }
       final serialList = cleanSerials.join(' ');
       if (mode == SmartTestMode.conveyance) {
-        // Conveyance is ATA/SATA HDD-only; use `lsblk -dnPo` key="value" pairs
-        // so empty SERIAL or empty TRAN columns NEVER cause awk field shifting.
-        return 'for s in $serialList; do '
-            'd=\$(lsblk -dnPo NAME,TYPE,ROTA,SERIAL,TRAN | awk -v s="\$s" '
+        // Conveyance is ATA/SATA HDD-only; use `lsblk -dnPpo` (`-p` full
+        // `/dev/...` paths + `-P` key="value" pairs) so empty SERIAL/TRAN
+        // columns never shift fields and `smartctl` receives real device paths.
+        return 'rc=0; for s in $serialList; do '
+            'd=\$(lsblk -dnPpo NAME,TYPE,ROTA,SERIAL,TRAN | awk -v s="\$s" '
             '\'index(\$0,"SERIAL=\\"" s "\\"") && index(\$0,"ROTA=\\"1\\"") && '
             '!index(\$0,"TRAN=\\"nvme\\"") && !index(\$0,"TRAN=\\"usb\\"") '
             '{if (match(\$0,/NAME="[^"]+"/)) {print substr(\$0,RSTART+6,RLENGTH-7); exit}}\'); '
-            '[ -n "\$d" ] && smartctl -t $cliMode "\$d" || true; done';
+            'if [ -n "\$d" ] && [ -b "\$d" ]; then smartctl -t $cliMode "\$d" || rc=1; fi; done; exit \$rc';
       }
-      return 'for s in $serialList; do '
-          'd=\$(lsblk -dnPo NAME,SERIAL | awk -v s="\$s" '
+      return 'rc=0; for s in $serialList; do '
+          'd=\$(lsblk -dnPpo NAME,SERIAL | awk -v s="\$s" '
           '\'index(\$0,"SERIAL=\\"" s "\\"") '
           '{if (match(\$0,/NAME="[^"]+"/)) {print substr(\$0,RSTART+6,RLENGTH-7); exit}}\'); '
-          '[ -n "\$d" ] && smartctl -t $cliMode "\$d" || true; done';
+          'if [ -n "\$d" ] && [ -b "\$d" ]; then smartctl -t $cliMode "\$d" || rc=1; fi; done; exit \$rc';
     }
 
     if (scope == SmartTestTargetScope.allHddOnly ||
         mode == SmartTestMode.conveyance) {
-      return 'for d in \$(lsblk -dnPo NAME,TYPE,ROTA,TRAN | '
+      return 'rc=0; for d in \$(lsblk -dnPpo NAME,TYPE,ROTA,TRAN | '
           'awk \'index(\$0,"TYPE=\\"disk\\"") && index(\$0,"ROTA=\\"1\\"") && '
           '!index(\$0,"TRAN=\\"nvme\\"") && !index(\$0,"TRAN=\\"usb\\"") '
           '{if (match(\$0,/NAME="[^"]+"/)) print substr(\$0,RSTART+6,RLENGTH-7)}\'); '
-          'do smartctl -t $cliMode "\$d" || true; done';
+          'do [ -b "\$d" ] && { smartctl -t $cliMode "\$d" || rc=1; }; done; exit \$rc';
     }
 
-    return 'for d in \$(lsblk -dnPo NAME,TYPE,TRAN | '
+    return 'rc=0; for d in \$(lsblk -dnPpo NAME,TYPE,TRAN | '
         'awk \'index(\$0,"TYPE=\\"disk\\"") && !index(\$0,"TRAN=\\"usb\\"") '
         '{if (match(\$0,/NAME="[^"]+"/)) print substr(\$0,RSTART+6,RLENGTH-7)}\'); '
-        'do smartctl -t $cliMode "\$d" || true; done';
+        'do [ -b "\$d" ] && { smartctl -t $cliMode "\$d" || rc=1; }; done; exit \$rc';
   }
 
   /// Plain-language recommended schedules (Long offset from 1st-of-month Scrub).

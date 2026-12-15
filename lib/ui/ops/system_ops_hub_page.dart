@@ -56,14 +56,19 @@ enum SystemOpsTab {
 
 class _SystemNavGroup {
   const _SystemNavGroup({
-    required this.titleZh,
-    required this.titleEn,
+    required this.id,
     required this.tabs,
   });
 
-  final String titleZh;
-  final String titleEn;
+  final String id;
   final List<SystemOpsTab> tabs;
+
+  String title(AppLocalizations l10n) => switch (id) {
+        'alerts' => l10n.sysNavGroupAlerts,
+        'security' => l10n.sysNavGroupSecurity,
+        'network' => l10n.sysNavGroupNetwork,
+        _ => l10n.sysNavGroupAutomation,
+      };
 }
 
 /// Unified Desktop System Hub featuring a Linear/Vercel-style 196px vertical
@@ -92,23 +97,19 @@ class _SystemOpsHubPageState extends State<SystemOpsHubPage> {
 
   static const _groups = <_SystemNavGroup>[
     _SystemNavGroup(
-      titleZh: '告警与保护',
-      titleEn: 'ALERTS & UPS',
+      id: 'alerts',
       tabs: [SystemOpsTab.notifications],
     ),
     _SystemNavGroup(
-      titleZh: '安全与体检',
-      titleEn: 'SECURITY & AUDIT',
+      id: 'security',
       tabs: [SystemOpsTab.audit, SystemOpsTab.security],
     ),
     _SystemNavGroup(
-      titleZh: '网络与服务',
-      titleEn: 'NETWORK & SERVICES',
+      id: 'network',
       tabs: [SystemOpsTab.network, SystemOpsTab.services],
     ),
     _SystemNavGroup(
-      titleZh: '系统与自动化',
-      titleEn: 'SYSTEM & AUTOMATION',
+      id: 'automation',
       tabs: [SystemOpsTab.automation, SystemOpsTab.general],
     ),
   ];
@@ -138,21 +139,21 @@ class _SystemOpsHubPageState extends State<SystemOpsHubPage> {
     return switch (tab) {
       SystemOpsTab.notifications => (
           Icons.notifications_active_outlined,
-          isZh ? '告警与 UPS' : 'Alerts & UPS',
+          AppLocalizations.of(context).mobAlertsUps4d9f,
         ),
       SystemOpsTab.audit => (
           Icons.shield_outlined,
           isPro
-              ? (isZh ? '体检与配置库' : 'Audit & Vault')
-              : (isZh ? '体检与配置备份' : 'Audit & Backup'),
+              ? (AppLocalizations.of(context).opsAuditVault)
+              : (AppLocalizations.of(context).opsAuditBackup),
         ),
       SystemOpsTab.security => (
           Icons.verified_user_outlined,
-          isZh ? '2FA 与证书' : '2FA & TLS',
+          AppLocalizations.of(context).mob2faTls,
         ),
       SystemOpsTab.network => (
           Icons.lan_outlined,
-          isPro ? l10n.opsTabNetwork : (isZh ? '网络与静态 IP' : 'Network & IP'),
+          isPro ? l10n.opsTabNetwork : (AppLocalizations.of(context).opsNetworkIp),
         ),
       SystemOpsTab.services => (
           Icons.miscellaneous_services_outlined,
@@ -164,22 +165,16 @@ class _SystemOpsHubPageState extends State<SystemOpsHubPage> {
         ),
       SystemOpsTab.general => (
           Icons.tune_rounded,
-          isZh ? '常规、密钥与诊断' : 'General & API',
+          AppLocalizations.of(context).opsGeneralApi,
         ),
     };
   }
 
-  ({String zh, String en}) _proTitleFor(SystemOpsTab tab) => switch (tab) {
-        SystemOpsTab.services => (zh: '系统服务', en: 'System Services'),
-        SystemOpsTab.automation => (
-            zh: '自动化与系统启动环境',
-            en: 'Automation & Boot Environments',
-          ),
-        SystemOpsTab.general => (
-            zh: '系统常规、密钥与接口诊断',
-            en: 'General, Keys & API Diagnostics',
-          ),
-        _ => (zh: '系统管理', en: 'System Management'),
+  String _proTitleFor(SystemOpsTab tab, AppLocalizations l10n) => switch (tab) {
+        SystemOpsTab.services => l10n.sysTabTitleServices,
+        SystemOpsTab.automation => l10n.sysTabTitleAutomation,
+        SystemOpsTab.general => l10n.sysTabTitleGeneral,
+        _ => l10n.sysTabTitleDefault,
       };
 
   /// Live micro status dot surfaced in the secondary vertical nav so Pro admins
@@ -252,7 +247,7 @@ class _SystemOpsHubPageState extends State<SystemOpsHubPage> {
     ];
 
     final showAutoReveal = !isPro && _activeTab.isProOnly;
-    final proTitle = _proTitleFor(_activeTab);
+    final proTitle = _proTitleFor(_activeTab, l10n);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -294,8 +289,7 @@ class _SystemOpsHubPageState extends State<SystemOpsHubPage> {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
                   child: ProRouteAutoRevealBanner(
-                    featureTitleZh: proTitle.zh,
-                    featureTitleEn: proTitle.en,
+                    featureTitle: proTitle,
                   ),
                 ),
               Divider(height: 1, color: colors.cardBorder),
@@ -314,10 +308,10 @@ class _SystemOpsHubPageState extends State<SystemOpsHubPage> {
         return Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // 196px Linear/Vercel-style grouped vertical secondary sidebar
+            // 176px Linear/Vercel-style grouped vertical secondary sidebar
             Container(
               key: const Key('system_ops_tab_selector'),
-              width: 198,
+              width: 176,
               decoration: BoxDecoration(
                 color: navSurface,
                 border: Border(right: BorderSide(color: colors.cardBorder)),
@@ -338,9 +332,9 @@ class _SystemOpsHubPageState extends State<SystemOpsHubPage> {
                             Padding(
                               padding: const EdgeInsets.fromLTRB(10, 10, 10, 5),
                               child: Text(
-                                isZh ? group.titleZh : group.titleEn,
+                                group.title(l10n),
                                 style: theme.textTheme.labelSmall?.copyWith(
-                                  fontSize: 10.5,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w800,
                                   letterSpacing: 0.45,
                                   color: theme.colorScheme.onSurfaceVariant
@@ -363,65 +357,72 @@ class _SystemOpsHubPageState extends State<SystemOpsHubPage> {
                                   );
                                   return Padding(
                                     padding: const EdgeInsets.only(bottom: 2),
-                                    child: Material(
-                                      color: selected
-                                          ? activeBg
-                                          : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(9),
-                                      child: InkWell(
-                                        key: Key('system_nav_${tab.name}'),
+                                    child: Semantics(
+                                      button: true,
+                                      selected: selected,
+                                      label: label,
+                                      child: Material(
+                                        color: selected
+                                            ? activeBg
+                                            : Colors.transparent,
                                         borderRadius: BorderRadius.circular(9),
-                                        onTap: () =>
-                                            setState(() => _activeTab = tab),
-                                        child: Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 9,
-                                          ),
-                                          child: Row(
-                                            children: [
-                                              Icon(
-                                                icon,
-                                                size: 17,
-                                                color: selected
-                                                    ? theme.colorScheme.primary
-                                                    : theme.colorScheme
-                                                        .onSurfaceVariant,
-                                              ),
-                                              const SizedBox(width: 9),
-                                              Expanded(
-                                                child: Text(
-                                                  label,
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: theme
-                                                      .textTheme.bodySmall
-                                                      ?.copyWith(
-                                                    fontSize: 12.5,
-                                                    fontWeight: selected
-                                                        ? FontWeight.w700
-                                                        : FontWeight.w500,
-                                                    color: selected
-                                                        ? theme
-                                                            .colorScheme.primary
-                                                        : theme.colorScheme
-                                                            .onSurface,
+                                        child: InkWell(
+                                          key: Key('system_nav_${tab.name}'),
+                                          borderRadius:
+                                              BorderRadius.circular(9),
+                                          onTap: () =>
+                                              setState(() => _activeTab = tab),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 9,
+                                            ),
+                                            child: Row(
+                                              children: [
+                                                Icon(
+                                                  icon,
+                                                  size: 17,
+                                                  color: selected
+                                                      ? theme
+                                                          .colorScheme.primary
+                                                      : theme.colorScheme
+                                                          .onSurfaceVariant,
+                                                ),
+                                                const SizedBox(width: 9),
+                                                Expanded(
+                                                  child: Text(
+                                                    label,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: theme
+                                                        .textTheme.bodySmall
+                                                        ?.copyWith(
+                                                      fontSize: 12.5,
+                                                      fontWeight: selected
+                                                          ? FontWeight.w700
+                                                          : FontWeight.w500,
+                                                      color: selected
+                                                          ? theme.colorScheme
+                                                              .primary
+                                                          : theme.colorScheme
+                                                              .onSurface,
+                                                    ),
                                                   ),
                                                 ),
-                                              ),
-                                              if (dotColor != null) ...[
-                                                const SizedBox(width: 6),
-                                                Container(
-                                                  width: 7,
-                                                  height: 7,
-                                                  decoration: BoxDecoration(
-                                                    color: dotColor,
-                                                    shape: BoxShape.circle,
+                                                if (dotColor != null) ...[
+                                                  const SizedBox(width: 6),
+                                                  Container(
+                                                    width: 7,
+                                                    height: 7,
+                                                    decoration: BoxDecoration(
+                                                      color: dotColor,
+                                                      shape: BoxShape.circle,
+                                                    ),
                                                   ),
-                                                ),
+                                                ],
                                               ],
-                                            ],
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -446,8 +447,7 @@ class _SystemOpsHubPageState extends State<SystemOpsHubPage> {
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
                       child: ProRouteAutoRevealBanner(
-                        featureTitleZh: proTitle.zh,
-                        featureTitleEn: proTitle.en,
+                        featureTitle: proTitle,
                       ),
                     ),
                   Expanded(child: _buildActiveBody()),
@@ -473,23 +473,22 @@ class MobileSingleSystemOpsBody extends StatelessWidget {
 
   static String titleFor(BuildContext context, SystemOpsTab tab) {
     final l10n = AppLocalizations.of(context);
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final isPro =
         Provider.of<AppPreferencesViewModel?>(context, listen: false)?.isProMode ??
             false;
     return switch (tab) {
       SystemOpsTab.notifications => isPro
           ? l10n.opsTabNotifications
-          : (isZh ? '通知与 UPS 保护' : 'Alerts & UPS'),
+          : (AppLocalizations.of(context).opsAlertsUps),
       SystemOpsTab.audit => isPro
-          ? (isZh ? '体检与配置库' : 'Audit & Vault')
-          : (isZh ? '系统体检与配置备份' : 'Audit & Config Backup'),
+          ? (AppLocalizations.of(context).opsAuditVault)
+          : (AppLocalizations.of(context).opsAuditConfigBackup),
       SystemOpsTab.services => l10n.opsTabServices,
       SystemOpsTab.network => l10n.opsTabNetwork,
       SystemOpsTab.automation => l10n.opsTabAutomation,
       SystemOpsTab.security => isPro
           ? l10n.opsTabSecurity
-          : (isZh ? '安全与基础设置' : 'Security & Basics'),
+          : (AppLocalizations.of(context).opsSecurityBasics),
       SystemOpsTab.general => l10n.opsTabGeneral,
     };
   }

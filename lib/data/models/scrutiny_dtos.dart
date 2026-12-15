@@ -1,3 +1,5 @@
+import 'package:pooldeck/domain/models/localized_message.dart';
+
 /// Scrutiny device status bitmask matching `github.com/AnalogJ/scrutiny`:
 /// - `0`: Passed
 /// - `1`: Failed SMART (manufacturer threshold / smartctl exit)
@@ -53,33 +55,40 @@ class ScrutinyAnomalousAttributeDto {
     return '—';
   }
 
-  /// Friendly localized label for common ATA & NVMe SMART attributes.
-  String friendlyLabel({required bool isZh}) {
+  /// Friendly localizable label token for common ATA & NVMe SMART attributes.
+  LocalizedMessage get friendlyLabelMessage {
     final key = id.trim().toLowerCase();
     return switch (key) {
       '5' || 'reallocated_sector_ct' =>
-        isZh ? 'SMART 05 重映射扇区' : 'SMART 5 Reallocated Sectors',
+        const LocalizedMessage(DomainModelL10nKey.scrutinyAttrReallocated),
       '10' || 'spin_retry_count' =>
-        isZh ? 'SMART 0A 主轴重试次数' : 'SMART 10 Spin Retry Count',
+        const LocalizedMessage(DomainModelL10nKey.scrutinyAttrSpinRetry),
       '184' || 'end-to-end_error' =>
-        isZh ? 'SMART B8 端到端校验错误' : 'SMART 184 End-to-End Error',
+        const LocalizedMessage(DomainModelL10nKey.scrutinyAttrEndToEnd),
       '187' || 'reported_uncorrect' =>
-        isZh ? 'SMART BB 不可纠错扇区' : 'SMART 187 Reported Uncorrectable',
+        const LocalizedMessage(DomainModelL10nKey.scrutinyAttrUncorrectable),
       '188' || 'command_timeout' =>
-        isZh ? 'SMART BC 指令超时' : 'SMART 188 Command Timeout',
+        const LocalizedMessage(DomainModelL10nKey.scrutinyAttrCmdTimeout),
       '196' || 'reallocated_event_count' =>
-        isZh ? 'SMART C4 重映射事件数' : 'SMART 196 Reallocated Events',
+        const LocalizedMessage(DomainModelL10nKey.scrutinyAttrReallocEvent),
       '197' || 'current_pending_sector' =>
-        isZh ? 'SMART C5 待映射扇区' : 'SMART 197 Current Pending Sectors',
+        const LocalizedMessage(DomainModelL10nKey.scrutinyAttrPending),
       '198' || 'offline_uncorrectable' =>
-        isZh ? 'SMART C6 脱机不可纠错' : 'SMART 198 Offline Uncorrectable',
+        const LocalizedMessage(DomainModelL10nKey.scrutinyAttrOfflineUnc),
       '199' || 'udma_crc_error_count' =>
-        isZh ? 'SMART C7 线缆/背板 CRC 错误 (199)' : 'SMART 199 UDMA CRC Errors',
-      'available_spare' => isZh ? 'NVMe 可用冗余块' : 'NVMe Available Spare',
-      'percentage_used' => isZh ? 'NVMe 已用寿命' : 'NVMe Percentage Used',
-      'media_errors' => isZh ? 'NVMe 介质错误' : 'NVMe Media Errors',
-      'critical_warning' => isZh ? 'NVMe 严重警告位' : 'NVMe Critical Warning',
-      _ => isZh ? 'SMART 属性 $id' : 'SMART Attribute $id',
+        const LocalizedMessage(DomainModelL10nKey.scrutinyAttrUdmaCrc),
+      'available_spare' =>
+        const LocalizedMessage(DomainModelL10nKey.scrutinyAttrNvmeSpare),
+      'percentage_used' =>
+        const LocalizedMessage(DomainModelL10nKey.scrutinyAttrNvmeUsed),
+      'media_errors' =>
+        const LocalizedMessage(DomainModelL10nKey.scrutinyAttrNvmeMediaErr),
+      'critical_warning' =>
+        const LocalizedMessage(DomainModelL10nKey.scrutinyAttrNvmeCritWarn),
+      _ => LocalizedMessage(
+          DomainModelL10nKey.scrutinyAttrGeneric,
+          {'p0': id},
+        ),
     };
   }
 }
@@ -135,19 +144,25 @@ class ScrutinyDeviceSummaryDto {
     return trimmed.toLowerCase();
   }
 
-  /// Human-readable power-on duration (e.g. `14,200h · 1.6 年`).
-  String formatPowerOnHours({required bool isZh}) {
+  /// Localizable power-on duration token.
+  LocalizedMessage get powerOnDurationMessage {
     final h = powerOnHours;
-    if (h == null || h < 0) return '—';
+    if (h == null || h < 0) return const LocalizedMessage.literal('—');
     if (h >= 8760) {
       final yrs = (h / 8760).toStringAsFixed(1);
-      return isZh ? '${h}h（约 $yrs 年）' : '${h}h (~$yrs yr)';
+      return LocalizedMessage(
+        DomainModelL10nKey.scrutinyPowerOnYears,
+        {'p0': '$h', 'p1': yrs},
+      );
     }
     if (h >= 24) {
       final days = (h / 24).round();
-      return isZh ? '${h}h（$days 天）' : '${h}h (${days}d)';
+      return LocalizedMessage(
+        DomainModelL10nKey.scrutinyPowerOnDays,
+        {'p0': '$h', 'p1': '$days'},
+      );
     }
-    return '${h}h';
+    return LocalizedMessage.literal('${h}h');
   }
 
   factory ScrutinyDeviceSummaryDto.fromSummaryEntry(

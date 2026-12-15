@@ -1,6 +1,7 @@
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
+import 'package:pooldeck/domain/models/localized_message.dart';
 
 /// A faulty, degraded, or physically removed drive detected inside a ZFS pool.
 class FaultyDiskCandidate {
@@ -173,12 +174,24 @@ class DiskReplacementUseCase {
   ExecutionPlan buildOfflineDiskPlan(FaultyDiskCandidate target) {
     return ExecutionPlan(
       title: 'Safely Offline Faulty Drive (${target.displayDeviceName})',
+      titleMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanOfflineDriveTitle,
+        {'p0': target.displayDeviceName},
+      ),
       summary:
           'Detaches the failing drive from pool "${target.poolName}" cleanly before you physically pull it out of the chassis.',
+      summaryMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanOfflineDriveSummary,
+        {'p0': target.displayDeviceName},
+      ),
       steps: [
         ExecutionStep(
           plainTitle:
               'Take drive ${target.displayDeviceName} (S/N …${target.serialLast6}) offline',
+          plainTitleMessage: LocalizedMessage(
+            UseCasePlanL10nKey.ucPlanOfflineDriveStep,
+            {'p0': target.displayDeviceName, 'p1': target.poolName},
+          ),
           rpcMethod: 'pool.offline',
           rpcParamsPreview: [
             target.poolId,
@@ -215,12 +228,28 @@ class DiskReplacementUseCase {
     return ExecutionPlan(
       title:
           'Replace ${target.displayDeviceName} → ${replacementDisk.name} (${target.poolName})',
+      titleMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanReplaceDriveTitle,
+        {
+          'p0': target.displayDeviceName,
+          'p1': replacementDisk.name,
+          'p2': target.poolName,
+        },
+      ),
       summary:
           'Formats the spare drive and starts ZFS data rebuild (resilver) to restore full redundancy on "${target.poolName}".',
+      summaryMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanReplaceDriveSummary,
+        {'p0': replacementDisk.name},
+      ),
       steps: [
         ExecutionStep(
           plainTitle:
               'Replace faulty member (${target.member.status}) with ${replacementDisk.name} and start rebuild',
+          plainTitleMessage: LocalizedMessage(
+            UseCasePlanL10nKey.ucPlanReplaceDriveStep,
+            {'p0': target.displayDeviceName, 'p1': replacementDisk.name},
+          ),
           rpcMethod: 'pool.replace',
           rpcParamsPreview: [
             target.poolId,
@@ -234,6 +263,12 @@ class DiskReplacementUseCase {
         ),
       ],
       warnings: warnings,
+      warningMessages: [
+        LocalizedMessage(
+          UseCasePlanL10nKey.ucPlanReplaceDriveWarn,
+          {'p0': replacementDisk.name},
+        ),
+      ],
     );
   }
 

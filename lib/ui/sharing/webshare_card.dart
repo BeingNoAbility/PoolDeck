@@ -9,6 +9,7 @@ import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
 import 'package:provider/provider.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// Capability-gated collapsible WebShare management card for TrueNAS 27.0+.
 ///
@@ -38,7 +39,6 @@ class _WebShareCardState extends State<WebShareCard> {
       });
     }
 
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final ro = vm.isReadOnlySession;
@@ -47,10 +47,16 @@ class _WebShareCardState extends State<WebShareCard> {
     final tsStatus = vm.trueSearchStatus;
 
     final summaryText = !vm.webShareLoaded && vm.loadingWebShare
-        ? (isZh ? '正在读取 WebShare 共享配置…' : 'Loading WebShare configuration…')
-        : (isZh
-            ? '${shares.length} 个网页共享${cfg?.searchEnabled == true ? " • TrueSearch 已启" : ""}${cfg?.mcpEnabled == true ? " • AI MCP 已启" : ""}'
-            : '${shares.length} WebShare(s)${cfg?.searchEnabled == true ? " • TrueSearch On" : ""}${cfg?.mcpEnabled == true ? " • AI MCP On" : ""}');
+        ? (AppLocalizations.of(context).shrLoadingWebshareConfiguration)
+        : AppLocalizations.of(context).webshareSummaryCount(
+            '${shares.length}',
+            cfg?.searchEnabled == true
+                ? AppLocalizations.of(context).webshareTrueSearchTag
+                : '',
+            cfg?.mcpEnabled == true
+                ? AppLocalizations.of(context).webshareMcpTag
+                : '',
+          );
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -59,7 +65,7 @@ class _WebShareCardState extends State<WebShareCard> {
         headerKey: const Key('webshare_card_header'),
         leadingIcon: Icons.language_rounded,
         accentColor: theme.colorScheme.primary,
-        title: isZh ? 'WebShare 网页文件共享' : 'WebShare Browser Shares',
+        title: AppLocalizations.of(context).shrWebshareBrowserShares,
         summaryText: summaryText,
         trailingBadge: SoftBadgePill(
           label: '${shares.length}',
@@ -73,16 +79,14 @@ class _WebShareCardState extends State<WebShareCard> {
               children: [
                 Expanded(
                   child: Text(
-                    isZh
-                        ? '免挂载 SMB/NFS，直接在浏览器浏览和上传文件，并原生联动 TrueSearch 索引与可选 AI MCP 助手接入。'
-                        : 'Browser-native file sharing backed by TrueSearch indexing and optional AI MCP server access.',
+                    AppLocalizations.of(context).shrBrowserNativeFileSharingBacked,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
                 ),
                 IconButton(
-                  tooltip: isZh ? '刷新' : 'Refresh',
+                  tooltip: AppLocalizations.of(context).actRefresh,
                   onPressed: vm.loadingWebShare
                       ? null
                       : () => vm.loadWebShare(force: true),
@@ -98,24 +102,20 @@ class _WebShareCardState extends State<WebShareCard> {
                 children: [
                   SoftBadgePill(
                     label: tsStatus.running
-                        ? (isZh
-                            ? 'TrueSearch 运行中 (${tsStatus.totalEntries} 条索引)'
-                            : 'TrueSearch Ready (${tsStatus.totalEntries} indexed)')
-                        : (isZh ? 'TrueSearch 未启动' : 'TrueSearch Stopped'),
+                        ? (AppLocalizations.of(context).shrTruesearchReadyIndexed((tsStatus.totalEntries).toString()))
+                        : (AppLocalizations.of(context).shrTruesearchStopped),
                     color: tsStatus.running ? colors.healthy : colors.attention,
                   ),
                   if (cfg != null)
                     SoftBadgePill(
-                      label: isZh
-                          ? 'Passkey: ${cfg.passkeyPolicy}'
-                          : 'Passkey: ${cfg.passkeyPolicy}',
+                      label: AppLocalizations.of(context).shrPasskey((cfg.passkeyPolicy).toString()),
                       color: theme.colorScheme.primary,
                     ),
                   if (cfg?.mcpEnabled == true)
                     SoftBadgePill(
                       label: cfg!.mcpAllowWrite
-                          ? (isZh ? 'AI MCP (可建新文件)' : 'AI MCP (Create)')
-                          : (isZh ? 'AI MCP (只读)' : 'AI MCP (Read-Only)'),
+                          ? (AppLocalizations.of(context).shrAiMcpCreate)
+                          : (AppLocalizations.of(context).shrAiMcpReadOnly),
                       color: cfg.mcpAllowWrite
                           ? colors.attention
                           : colors.neutralBadge,
@@ -135,7 +135,7 @@ class _WebShareCardState extends State<WebShareCard> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Text(
-                  isZh ? '暂无 WebShare 共享条目。' : 'No WebShare entries configured yet.',
+                  AppLocalizations.of(context).shrNoWebshareEntriesConfiguredYet,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -171,15 +171,15 @@ class _WebShareCardState extends State<WebShareCard> {
                                 ),
                                 SoftBadgePill(
                                   label: share.enabled
-                                      ? (isZh ? '已启用' : 'Enabled')
-                                      : (isZh ? '已停用' : 'Disabled'),
+                                      ? (AppLocalizations.of(context).opsEnabled2df)
+                                      : (AppLocalizations.of(context).opsDisabled),
                                   color: share.enabled
                                       ? colors.healthy
                                       : theme.colorScheme.onSurfaceVariant,
                                 ),
                                 if (share.isHomeBase)
                                   SoftBadgePill(
-                                    label: isZh ? '用户主目录根' : 'Home Base',
+                                    label: AppLocalizations.of(context).shrHomeBase,
                                     color: colors.neutralBadge,
                                   ),
                               ],
@@ -198,7 +198,7 @@ class _WebShareCardState extends State<WebShareCard> {
                       if (!ro) ...[
                         IconButton(
                           key: Key('webshare_edit_btn_${share.id}'),
-                          tooltip: isZh ? '编辑' : 'Edit',
+                          tooltip: AppLocalizations.of(context).acctEdit,
                           onPressed: () => WebShareEditorSheet.show(
                             context,
                             existing: share,
@@ -207,7 +207,7 @@ class _WebShareCardState extends State<WebShareCard> {
                         ),
                         IconButton(
                           key: Key('webshare_delete_btn_${share.id}'),
-                          tooltip: isZh ? '删除' : 'Delete',
+                          tooltip: AppLocalizations.of(context).acctDeletef6fd,
                           onPressed: () => _deleteShare(context, vm, share),
                           icon: Icon(
                             Icons.delete_outline_rounded,
@@ -229,7 +229,7 @@ class _WebShareCardState extends State<WebShareCard> {
                       ? null
                       : () => WebShareEditorSheet.show(context),
                   icon: const Icon(Icons.add_rounded, size: 17),
-                  label: Text(isZh ? '新建 WebShare' : 'Add WebShare'),
+                  label: Text(AppLocalizations.of(context).shrAddWebshare),
                 ),
                 OutlinedButton.icon(
                   key: const Key('webshare_global_config_btn'),
@@ -241,7 +241,7 @@ class _WebShareCardState extends State<WebShareCard> {
                           ),
                   icon: const Icon(Icons.tune_rounded, size: 16),
                   label: Text(
-                    isZh ? '索引 / Passkey / AI MCP 设置' : 'Search / Passkey / MCP',
+                    AppLocalizations.of(context).shrSearchPasskeyMcp,
                   ),
                 ),
                 OutlinedButton.icon(
@@ -254,7 +254,7 @@ class _WebShareCardState extends State<WebShareCard> {
                     dash?.openNativeWebUi();
                   },
                   icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                  label: Text(isZh ? '浏览器打开' : 'Open WebUI'),
+                  label: Text(AppLocalizations.of(context).shrOpenWebui),
                 ),
               ],
             ),
@@ -280,9 +280,7 @@ class _WebShareCardState extends State<WebShareCard> {
           throw Exception(vm.lastActionError ?? 'Delete WebShare failed');
         }
       },
-      successMessage: isZh
-          ? '已删除 WebShare 共享「${share.name}」'
-          : 'Deleted WebShare "${share.name}"',
+      successMessage: AppLocalizations.of(context).shrDeletedWebshare((share.name).toString()),
     );
   }
 }
@@ -337,14 +335,12 @@ class _WebShareEditorSheetState extends State<WebShareEditorSheet> {
     final name = _nameCtrl.text.trim();
     final path = _pathCtrl.text.trim();
     if (name.isEmpty) {
-      setState(() => _error = isZh ? '请填写共享名称' : 'Name is required');
+      setState(() => _error = AppLocalizations.of(context).shrNameIsRequired);
       return;
     }
     if (!path.startsWith('/mnt/') || path.contains('..')) {
       setState(
-        () => _error = isZh
-            ? '路径必须位于 /mnt/<pool>/ 下且不能包含 ..'
-            : 'Path must start with /mnt/ without ..',
+        () => _error = AppLocalizations.of(context).shrPathMustStartWithMnt,
       );
       return;
     }
@@ -372,30 +368,29 @@ class _WebShareEditorSheetState extends State<WebShareEditorSheet> {
           throw Exception(vm.lastActionError ?? 'Save WebShare failed');
         }
       },
-      successMessage: isZh ? '已保存 WebShare「$name」' : 'Saved WebShare "$name"',
+      successMessage: AppLocalizations.of(context).shrSavedWebshare((name).toString()),
     );
     if (ok && mounted) Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final isEdit = widget.existing != null;
     return PoolDeckSheetScaffold(
       key: const Key('webshare_editor_sheet'),
       title: isEdit
-          ? (isZh ? '编辑 WebShare 共享' : 'Edit WebShare')
-          : (isZh ? '新建 WebShare 共享' : 'New WebShare'),
+          ? (AppLocalizations.of(context).shrEditWebshare)
+          : (AppLocalizations.of(context).shrNewWebshare),
       icon: Icons.language_rounded,
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(isZh ? '取消' : 'Cancel'),
+          child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('webshare_save_btn'),
           onPressed: _submit,
-          child: Text(isZh ? '预览并保存' : 'Preview & Save'),
+          child: Text(AppLocalizations.of(context).bayPreviewSave),
         ),
       ],
       body: Column(
@@ -406,7 +401,7 @@ class _WebShareEditorSheetState extends State<WebShareEditorSheet> {
             key: const Key('webshare_name_field'),
             controller: _nameCtrl,
             decoration: InputDecoration(
-              labelText: isZh ? '共享名称' : 'Share Name',
+              labelText: AppLocalizations.of(context).shrShareName,
               hintText: 'FamilyDocs',
             ),
           ),
@@ -415,24 +410,22 @@ class _WebShareEditorSheetState extends State<WebShareEditorSheet> {
             key: const Key('webshare_path_field'),
             controller: _pathCtrl,
             decoration: InputDecoration(
-              labelText: isZh ? 'ZFS 目录路径（/mnt/...）' : 'ZFS Path (/mnt/...)',
+              labelText: AppLocalizations.of(context).shrZfsPathMnt,
               hintText: '/mnt/tank/documents',
             ),
           ),
           const SizedBox(height: 8),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: Text(isZh ? '启用此共享' : 'Enabled'),
+            title: Text(AppLocalizations.of(context).shrEnableddf17),
             value: _enabled,
             onChanged: (v) => setState(() => _enabled = v),
           ),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: Text(isZh ? '设为用户主目录根（is_home_base）' : 'User Home Base'),
+            title: Text(AppLocalizations.of(context).shrUserHomeBase),
             subtitle: Text(
-              isZh
-                  ? '全系统至多可将一个 WebShare 设为用户主目录根目录'
-                  : 'At most one WebShare may act as the user home base path',
+              AppLocalizations.of(context).shrAtMostOneWebshareMay,
             ),
             value: _isHomeBase,
             onChanged: (v) => setState(() => _isHomeBase = v),
@@ -514,27 +507,26 @@ class _WebShareGlobalConfigSheetState extends State<WebShareGlobalConfigSheet> {
         }
       },
       successMessage:
-          isZh ? '已保存 WebShare 全局设置' : 'Saved global WebShare settings',
+          AppLocalizations.of(context).shrSavedGlobalWebshareSettings,
     );
     if (ok && mounted) Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     return PoolDeckSheetScaffold(
       key: const Key('webshare_global_config_sheet'),
-      title: isZh ? 'WebShare 全局与 AI MCP 设置' : 'WebShare & AI MCP Settings',
+      title: AppLocalizations.of(context).shrWebshareAiMcpSettings,
       icon: Icons.tune_rounded,
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(isZh ? '取消' : 'Cancel'),
+          child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('webshare_config_save_btn'),
           onPressed: _save,
-          child: Text(isZh ? '预览并保存' : 'Preview & Save'),
+          child: Text(AppLocalizations.of(context).bayPreviewSave),
         ),
       ],
       body: Column(
@@ -544,11 +536,9 @@ class _WebShareGlobalConfigSheetState extends State<WebShareGlobalConfigSheet> {
           SwitchListTile(
             key: const Key('webshare_search_switch'),
             contentPadding: EdgeInsets.zero,
-            title: Text(isZh ? '启用 TrueSearch 文件索引' : 'Enable TrueSearch Indexing'),
+            title: Text(AppLocalizations.of(context).shrEnableTruesearchIndexing),
             subtitle: Text(
-              isZh
-                  ? '为所有 WebShare 共享构建本地检索索引，支持毫秒级模糊搜文件'
-                  : 'Builds local Spotlight-compatible index across WebShare folders',
+              AppLocalizations.of(context).shrBuildsLocalSpotlightCompatibleIndex,
             ),
             value: _search,
             onChanged: (v) => setState(() => _search = v),
@@ -559,20 +549,20 @@ class _WebShareGlobalConfigSheetState extends State<WebShareGlobalConfigSheet> {
             key: const Key('webshare_passkey_dropdown'),
             initialValue: _passkey,
             decoration: InputDecoration(
-              labelText: isZh ? 'Passkey 通行密钥认证策略' : 'Passkey Policy',
+              labelText: AppLocalizations.of(context).shrPasskeyPolicy,
             ),
             items: [
               DropdownMenuItem(
                 value: 'ENABLED',
-                child: Text(isZh ? '允许使用 Passkey（推荐）' : 'ENABLED (Optional)'),
+                child: Text(AppLocalizations.of(context).shrEnabledOptional),
               ),
               DropdownMenuItem(
                 value: 'REQUIRED',
-                child: Text(isZh ? '强制仅限 Passkey 登录' : 'REQUIRED'),
+                child: Text(AppLocalizations.of(context).shrRequired),
               ),
               DropdownMenuItem(
                 value: 'DISABLED',
-                child: Text(isZh ? '禁用 Passkey' : 'DISABLED'),
+                child: Text(AppLocalizations.of(context).shrDisabled),
               ),
             ],
             onChanged: (v) {
@@ -584,12 +574,10 @@ class _WebShareGlobalConfigSheetState extends State<WebShareGlobalConfigSheet> {
             key: const Key('webshare_mcp_switch'),
             contentPadding: EdgeInsets.zero,
             title: Text(
-              isZh ? '启用 WebShare AI 助手 (MCP 服务)' : 'Enable WebShare AI MCP Server',
+              AppLocalizations.of(context).shrEnableWebshareAiMcpServer,
             ),
             subtitle: Text(
-              isZh
-                  ? '允许授权组用户通过 Model Context Protocol 将 AI 助手连接到自己的 WebShare 文件'
-                  : 'Lets authorized users connect an AI assistant to their WebShare files via MCP',
+              AppLocalizations.of(context).shrLetsAuthorizedUsersConnectAn,
             ),
             value: _mcpEnabled,
             onChanged: (v) => setState(() => _mcpEnabled = v),
@@ -599,14 +587,10 @@ class _WebShareGlobalConfigSheetState extends State<WebShareGlobalConfigSheet> {
               key: const Key('webshare_mcp_write_switch'),
               contentPadding: EdgeInsets.zero,
               title: Text(
-                isZh
-                    ? '允许 AI 助手新建文件/目录（默认只读）'
-                    : 'Allow AI Assistant to Create New Files (Read-Only by Default)',
+                AppLocalizations.of(context).shrAllowAiAssistantToCreate,
               ),
               subtitle: Text(
-                isZh
-                    ? '即使开启也只能创建新文件，TrueNAS 服务端硬性禁止 AI 覆盖、改名或删除已有文件'
-                    : 'Even when enabled, TrueNAS strictly forbids overwriting, renaming, or deleting existing files',
+                AppLocalizations.of(context).shrEvenWhenEnabledTruenasStrictly,
               ),
               value: _mcpAllowWrite,
               onChanged: (v) => setState(() => _mcpAllowWrite = v),

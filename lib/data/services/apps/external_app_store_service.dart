@@ -5,179 +5,42 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:pooldeck/domain/models/external_store_models.dart';
 import 'package:pooldeck/domain/use_cases/compose_adapter_and_linter.dart';
 import 'package:yaml/yaml.dart';
 
-/// Security exception thrown when a third-party app store ZIP violates size
-/// caps or attempts a ZIP Slip directory traversal attack.
-class UnsafeExternalStoreArchiveException implements Exception {
-  const UnsafeExternalStoreArchiveException(this.message);
-  final String message;
+export 'package:pooldeck/domain/models/external_store_models.dart';
+
+class _BoundedOutputStream extends OutputMemoryStream {
+  _BoundedOutputStream({
+    required this.maxBytes,
+    required this.entryName,
+  });
+
+  final int maxBytes;
+  final String entryName;
+  int _written = 0;
+
+  void _checkAdd(int delta) {
+    _written += delta;
+    if (_written > maxBytes) {
+      throw UnsafeExternalStoreArchiveException(
+        'Decompressed entry "$entryName" exceeded the ${maxBytes ~/ 1024} KB safety cap during streaming decompression (possible ZIP bomb).',
+      );
+    }
+  }
 
   @override
-  String toString() => 'UnsafeExternalStoreArchiveException: $message';
-}
-
-/// Curated opt-in preset definition for well-known `x-casaos` repositories.
-///
-/// Presets are NEVER enabled or contacted on startup — users explicitly choose
-/// whether to subscribe in "Manage App Stores".
-class ExternalStorePreset {
-  const ExternalStorePreset({
-    required this.id,
-    required this.name,
-    required this.zipUrl,
-    required this.descriptionEn,
-    required this.descriptionZh,
-  });
-
-  final String id;
-  final String name;
-  final String zipUrl;
-  final String descriptionEn;
-  final String descriptionZh;
-}
-
-/// Persisted user subscription for a third-party `x-casaos` ZIP app store.
-class ExternalAppStoreSource {
-  const ExternalAppStoreSource({
-    required this.id,
-    required this.name,
-    required this.zipUrl,
-    this.mirrorPrefix = '',
-    this.lastSyncedAt,
-    this.appCount = 0,
-  });
-
-  final String id;
-  final String name;
-  final String zipUrl;
-  final String mirrorPrefix;
-  final DateTime? lastSyncedAt;
-  final int appCount;
-
-  /// Effective download URL applying optional user mirror acceleration prefix.
-  Uri get effectiveDownloadUri {
-    final cleanUrl = zipUrl.trim();
-    final prefix = mirrorPrefix.trim();
-    if (prefix.isEmpty) return Uri.parse(cleanUrl);
-    final normPrefix = prefix.endsWith('/') ? prefix : '$prefix/';
-    return Uri.parse('$normPrefix$cleanUrl');
+  void writeByte(int value) {
+    _checkAdd(1);
+    super.writeByte(value);
   }
 
-  ExternalAppStoreSource copyWith({
-    String? name,
-    String? zipUrl,
-    String? mirrorPrefix,
-    DateTime? lastSyncedAt,
-    int? appCount,
-  }) {
-    return ExternalAppStoreSource(
-      id: id,
-      name: name ?? this.name,
-      zipUrl: zipUrl ?? this.zipUrl,
-      mirrorPrefix: mirrorPrefix ?? this.mirrorPrefix,
-      lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
-      appCount: appCount ?? this.appCount,
-    );
-  }
-
-  Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'zipUrl': zipUrl,
-        'mirrorPrefix': mirrorPrefix,
-        'lastSyncedAt': lastSyncedAt?.toIso8601String(),
-        'appCount': appCount,
-      };
-
-  factory ExternalAppStoreSource.fromJson(Map<String, dynamic> json) {
-    return ExternalAppStoreSource(
-      id: json['id']?.toString() ?? '',
-      name: json['name']?.toString() ?? '',
-      zipUrl: json['zipUrl']?.toString() ?? '',
-      mirrorPrefix: json['mirrorPrefix']?.toString() ?? '',
-      lastSyncedAt: json['lastSyncedAt'] != null
-          ? DateTime.tryParse(json['lastSyncedAt'].toString())
-          : null,
-      appCount: (json['appCount'] as num?)?.toInt() ?? 0,
-    );
-  }
-}
-
-/// Locally cached third-party app entry parsed from an `x-casaos` Compose file.
-class ExternalStoreAppEntry {
-  const ExternalStoreAppEntry({
-    required this.sourceId,
-    required this.sourceName,
-    required this.appKey,
-    required this.titleEn,
-    required this.titleZh,
-    required this.taglineEn,
-    required this.taglineZh,
-    required this.category,
-    required this.iconUrl,
-    required this.author,
-    required this.portMap,
-    required this.composeYaml,
-  });
-
-  final String sourceId;
-  final String sourceName;
-  final String appKey;
-  final String titleEn;
-  final String titleZh;
-  final String taglineEn;
-  final String taglineZh;
-  final String category;
-  final String iconUrl;
-  final String author;
-  final String portMap;
-  final String composeYaml;
-
-  String displayTitle({required bool isZh}) {
-    if (isZh && titleZh.isNotEmpty) return titleZh;
-    if (titleEn.isNotEmpty) return titleEn;
-    if (titleZh.isNotEmpty) return titleZh;
-    return appKey;
-  }
-
-  String displayTagline({required bool isZh}) {
-    if (isZh && taglineZh.isNotEmpty) return taglineZh;
-    if (taglineEn.isNotEmpty) return taglineEn;
-    return taglineZh;
-  }
-
-  Map<String, dynamic> toJson() => {
-        'sourceId': sourceId,
-        'sourceName': sourceName,
-        'appKey': appKey,
-        'titleEn': titleEn,
-        'titleZh': titleZh,
-        'taglineEn': taglineEn,
-        'taglineZh': taglineZh,
-        'category': category,
-        'iconUrl': iconUrl,
-        'author': author,
-        'portMap': portMap,
-        'composeYaml': composeYaml,
-      };
-
-  factory ExternalStoreAppEntry.fromJson(Map<String, dynamic> json) {
-    return ExternalStoreAppEntry(
-      sourceId: json['sourceId']?.toString() ?? '',
-      sourceName: json['sourceName']?.toString() ?? '',
-      appKey: json['appKey']?.toString() ?? '',
-      titleEn: json['titleEn']?.toString() ?? '',
-      titleZh: json['titleZh']?.toString() ?? '',
-      taglineEn: json['taglineEn']?.toString() ?? '',
-      taglineZh: json['taglineZh']?.toString() ?? '',
-      category: json['category']?.toString() ?? 'Utilities',
-      iconUrl: json['iconUrl']?.toString() ?? '',
-      author: json['author']?.toString() ?? '',
-      portMap: json['portMap']?.toString() ?? '',
-      composeYaml: json['composeYaml']?.toString() ?? '',
-    );
+  @override
+  void writeBytes(List<int> bytes, {int? length}) {
+    final count = length ?? bytes.length;
+    _checkAdd(count);
+    super.writeBytes(bytes, length: length);
   }
 }
 
@@ -193,56 +56,22 @@ class ExternalAppStoreService {
   ExternalAppStoreService({
     Directory? storageDirectory,
     this.inMemoryOnly = false,
+    this.allowLoopbackForTests = false,
   }) : _explicitDir = storageDirectory;
 
   final Directory? _explicitDir;
   final bool inMemoryOnly;
+  final bool allowLoopbackForTests;
 
   /// Cold-start invariant: PoolDeck ships with 0 enabled external stores.
   static const List<ExternalAppStoreSource> defaultEnabledSources = [];
 
-  static const int kMaxDownloadBytes = 50 * 1024 * 1024; // 50 MB
-  static const int kMaxDecompressedBytes = 50 * 1024 * 1024; // 50 MB
-  static const int kMaxSingleYamlBytes = 512 * 1024; // 512 KB
+  static const int kMaxDownloadBytes = kExternalStoreMaxDownloadBytes;
+  static const int kMaxDecompressedBytes = kExternalStoreMaxDecompressedBytes;
+  static const int kMaxSingleYamlBytes = kExternalStoreMaxSingleYamlBytes;
 
-  static const List<ExternalStorePreset> builtInPresets = [
-    ExternalStorePreset(
-      id: 'casaos-official',
-      name: 'CasaOS AppStore',
-      zipUrl:
-          'https://github.com/IceWhaleTech/CasaOS-AppStore/releases/latest/download/main.zip',
-      descriptionEn:
-          'Official CasaOS community catalog (~180 popular home apps, ~1.5 MB release ZIP).',
-      descriptionZh: 'CasaOS 官方社区应用库（约 180 款常见家用应用，轻量发行版 ZIP 约 1.5 MB）。',
-    ),
-    ExternalStorePreset(
-      id: 'linuxserver-casaos',
-      name: 'LinuxServer.io AppStore',
-      zipUrl:
-          'https://github.com/WisdomSky/LinuxServer-AppStore/archive/refs/heads/main.zip',
-      descriptionEn:
-          '240+ actively maintained LinuxServer.io Docker Compose apps (~2.9 MB ZIP).',
-      descriptionZh: '240+ 款 LinuxServer.io 精选镜像应用库（持续维护，约 2.9 MB）。',
-    ),
-    ExternalStorePreset(
-      id: 'casaos-appstore-play',
-      name: 'CasaOS AppStore Play',
-      zipUrl:
-          'https://github.com/Cp0204/CasaOS-AppStore-Play/releases/latest/download/AppStore.zip',
-      descriptionEn:
-          'Popular bilingual community Docker Compose catalog (~150 apps, ~0.2 MB release ZIP).',
-      descriptionZh: '高人气中英双语社区应用库（约 150 款应用，轻量发行版 ZIP 仅 0.2 MB）。',
-    ),
-    ExternalStorePreset(
-      id: 'casaos-coolstore',
-      name: 'CasaOS Coolstore',
-      zipUrl:
-          'https://github.com/WisdomSky/CasaOS-Coolstore/archive/refs/heads/main.zip',
-      descriptionEn:
-          'Curated third-party self-hosted apps by WisdomSky (~60 apps, ~1.3 MB ZIP).',
-      descriptionZh: 'WisdomSky 维护的精选自托管第三方应用库（约 60 款应用，约 1.3 MB）。',
-    ),
-  ];
+  static const List<ExternalStorePreset> builtInPresets =
+      kBuiltInExternalStorePresets;
 
   final List<ExternalAppStoreSource> _sources = [];
   final Map<String, List<ExternalStoreAppEntry>> _appsBySource = {};
@@ -275,6 +104,7 @@ class ExternalAppStoreService {
     required List<int> zipBytes,
     required String sourceId,
     required String sourceName,
+    int maxDecompressedBytes = kMaxDecompressedBytes,
   }) {
     if (zipBytes.length > kMaxDownloadBytes) {
       final limitMb = kMaxDownloadBytes ~/ (1024 * 1024);
@@ -322,14 +152,36 @@ class ExternalAppStoreService {
         );
       }
 
-      final bytes = file.content;
+      final remainingBudget = maxDecompressedBytes - totalDecompressed;
+      final effectiveEntryCap = remainingBudget < kMaxSingleYamlBytes
+          ? remainingBudget
+          : kMaxSingleYamlBytes;
+      if (effectiveEntryCap <= 0) {
+        throw const UnsafeExternalStoreArchiveException(
+          'Archive decompression exceeded the 50 MB ZIP bomb safety limit.',
+        );
+      }
+      final bounded = _BoundedOutputStream(
+        maxBytes: effectiveEntryCap,
+        entryName: entryName,
+      );
+      try {
+        file.writeContent(bounded, freeMemory: true);
+      } on UnsafeExternalStoreArchiveException {
+        rethrow;
+      } catch (e) {
+        throw UnsafeExternalStoreArchiveException(
+          'Blocked unsafe archive entry "$entryName" during streaming decompression: $e',
+        );
+      }
+      final bytes = bounded.getBytes();
       if (bytes.length > kMaxSingleYamlBytes) {
         throw UnsafeExternalStoreArchiveException(
           'Decompressed compose entry "$entryName" exceeds the 512 KB limit (possible forged ZIP header).',
         );
       }
       totalDecompressed += bytes.length;
-      if (totalDecompressed > kMaxDecompressedBytes) {
+      if (totalDecompressed > maxDecompressedBytes) {
         throw const UnsafeExternalStoreArchiveException(
           'Archive decompression exceeded the 50 MB ZIP bomb safety limit.',
         );
@@ -526,18 +378,76 @@ class ExternalAppStoreService {
     );
   }
 
-  static bool _isAllowedStoreUri(Uri uri) =>
-      uri.scheme == 'https' ||
-      (uri.scheme == 'http' &&
-          (uri.host == '127.0.0.1' || uri.host == 'localhost'));
+  static bool _isPrivateOrLoopbackHost(String rawHost) {
+    final host = rawHost.trim().toLowerCase();
+    if (host.isEmpty) return true;
+    if (host == 'localhost' ||
+        host == '::1' ||
+        host == '0.0.0.0' ||
+        host.endsWith('.local') ||
+        host.endsWith('.localhost')) {
+      return true;
+    }
+    final ip = InternetAddress.tryParse(host);
+    if (ip != null) {
+      if (ip.isLoopback || ip.isLinkLocal || ip.isMulticast) return true;
+      if (ip.type == InternetAddressType.IPv4) {
+        final b = ip.rawAddress;
+        if (b[0] == 0 || b[0] == 10 || b[0] == 127) return true;
+        if (b[0] == 169 && b[1] == 254) return true;
+        if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return true;
+        if (b[0] == 192 && b[1] == 168) return true;
+        if (b[0] == 100 && b[1] >= 64 && b[1] <= 127) return true;
+      } else if (ip.type == InternetAddressType.IPv6) {
+        final b = ip.rawAddress;
+        // fc00::/7 Unique Local, fe80::/10 Link-Local, ::ffff:0:0/96 IPv4-mapped
+        if ((b[0] & 0xfe) == 0xfc) return true;
+        if (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) return true;
+        final isV4Mapped = b.take(10).every((x) => x == 0) &&
+            b[10] == 0xff &&
+            b[11] == 0xff;
+        if (isV4Mapped) {
+          final v4 = '${b[12]}.${b[13]}.${b[14]}.${b[15]}';
+          return _isPrivateOrLoopbackHost(v4);
+        }
+      }
+    }
+    return false;
+  }
+
+  static bool isAllowedStoreUri(
+    Uri uri, {
+    bool allowLoopbackForTests = false,
+    bool isRedirectTarget = false,
+  }) {
+    final host = uri.host.trim().toLowerCase();
+    if (host.isEmpty) return false;
+    if (allowLoopbackForTests &&
+        !isRedirectTarget &&
+        uri.scheme == 'http' &&
+        (host == '127.0.0.1' || host == 'localhost')) {
+      return true;
+    }
+    if (uri.scheme != 'https') return false;
+    if (isRedirectTarget && _isPrivateOrLoopbackHost(host)) {
+      return false;
+    }
+    if (!allowLoopbackForTests && _isPrivateOrLoopbackHost(host)) {
+      return false;
+    }
+    return true;
+  }
 
   Future<List<int>> _downloadZipBytes(
     Uri uri, {
     required Duration timeout,
   }) async {
-    if (!_isAllowedStoreUri(uri)) {
+    if (!isAllowedStoreUri(
+      uri,
+      allowLoopbackForTests: allowLoopbackForTests,
+    )) {
       throw const UnsafeExternalStoreArchiveException(
-        'External app store URLs must use HTTPS.',
+        'External app store URLs must use HTTPS targeting a public host.',
       );
     }
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
@@ -546,7 +456,7 @@ class ExternalAppStoreService {
       HttpClientResponse? finalResp;
       for (var hop = 0; hop <= 5; hop++) {
         final req = await client.getUrl(currentUri).timeout(timeout);
-        req.headers.set(HttpHeaders.userAgentHeader, 'PoolDeck/1.2');
+        req.headers.set(HttpHeaders.userAgentHeader, 'PoolDeck/1.6');
         req.followRedirects = false;
         final resp = await req.close().timeout(timeout);
         if (resp.isRedirect) {
@@ -559,9 +469,27 @@ class ExternalAppStoreService {
             );
           }
           final nextUri = currentUri.resolve(loc.trim());
-          if (!_isAllowedStoreUri(nextUri)) {
+          // Never allow scheme downgrade (https -> http) or SSRF redirects to
+          // loopback / RFC1918 / link-local / private addresses.
+          if (currentUri.scheme == 'https' && nextUri.scheme != 'https') {
             throw const UnsafeExternalStoreArchiveException(
               'Blocked insecure redirect downgrade to non-HTTPS URL.',
+            );
+          }
+          final sameLoopbackTestHop = allowLoopbackForTests &&
+              currentUri.scheme == 'http' &&
+              nextUri.scheme == 'http' &&
+              (currentUri.host == '127.0.0.1' ||
+                  currentUri.host == 'localhost') &&
+              (nextUri.host == '127.0.0.1' || nextUri.host == 'localhost');
+          if (!sameLoopbackTestHop &&
+              !isAllowedStoreUri(
+                nextUri,
+                allowLoopbackForTests: allowLoopbackForTests,
+                isRedirectTarget: true,
+              )) {
+            throw const UnsafeExternalStoreArchiveException(
+              'Blocked unsafe redirect to private/loopback or non-HTTPS URL.',
             );
           }
           currentUri = nextUri;

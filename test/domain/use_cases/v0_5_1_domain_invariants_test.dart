@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pooldeck/l10n/generated/app_localizations_zh.dart';
+import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/data/repositories/nas_repository.dart';
@@ -369,8 +371,8 @@ void main() {
       );
 
       expect(summary.topologyPlainLabel, 'MIRROR (2) + SPECIAL (2) + L2ARC (1)');
-      final friendlyZh = summary.topologyFriendlyLabel(
-        isChinese: true,
+      final friendlyZh = AppLocalizationsZh().resolvePoolTopology(
+        summary,
         showTechnical: false,
       );
       expect(friendlyZh, contains('2 块元数据盘（关键）'));

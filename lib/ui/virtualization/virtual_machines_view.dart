@@ -12,6 +12,7 @@ import 'package:pooldeck/ui/virtualization/lxc_containers_section.dart';
 import 'package:pooldeck/ui/virtualization/vm_editors.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// Unified Virtual Machines (`vm.*` / `vm.device.*`) + Experimental Incus
 /// Read-Only Preview (`virt.instance.query`) view mounted at `/apps?tab=vms`.
@@ -58,14 +59,11 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
           throw Exception(virtVm.lastActionError ?? 'Power action failed');
         }
       },
-      successMessage: isZh
-          ? '已向虚拟机「${vm.name}」发送指令 ($action)'
-          : 'Sent "$action" command to "${vm.name}"',
+      successMessage: AppLocalizations.of(context).virtSentCommandTo((action).toString(), (vm.name).toString()),
     );
   }
 
   Future<void> _openWebConsole(VirtualMachineDto vm) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final virtVm = context.read<VirtualizationViewModel>();
     final result = await virtVm.fetchDisplayWebUriResult(vm.id);
     if (!mounted) return;
@@ -76,12 +74,8 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
         SnackBar(
           content: Text(
             reason != null && reason.isNotEmpty
-                ? (isZh
-                    ? '无法打开「${vm.name}」的网页控制台：$reason（请在虚拟机 DISPLAY 设备中开启 Web 接口）'
-                    : 'Web console unavailable for "${vm.name}": $reason')
-                : (isZh
-                    ? '未获取到「${vm.name}」的 noVNC 网页控制台地址（请确认已开机并挂载已启用 Web 的 DISPLAY 设备）。'
-                    : 'No live noVNC web console URL available for "${vm.name}".'),
+                ? (AppLocalizations.of(context).virtWebConsoleUnavailableFor((vm.name).toString(), (reason).toString()))
+                : (AppLocalizations.of(context).virtNoLiveNovncWebConsole((vm.name).toString())),
           ),
           behavior: SnackBarBehavior.floating,
         ),
@@ -99,16 +93,12 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
       SnackBar(
         content: Text(
           launched
-              ? (isZh
-                  ? '已拉起「${vm.name}」的 noVNC 网页控制台'
-                  : 'Opened noVNC console for "${vm.name}"')
-              : (isZh
-                  ? '无法自动打开浏览器，可复制地址手动访问：$url'
-                  : 'Could not open browser automatically: $url'),
+              ? (AppLocalizations.of(context).virtOpenedNovncConsoleFor((vm.name).toString()))
+              : (AppLocalizations.of(context).virtCouldNotOpenBrowserAutomatically((url).toString())),
         ),
         behavior: SnackBarBehavior.floating,
         action: SnackBarAction(
-          label: isZh ? '复制地址' : 'Copy URL',
+          label: AppLocalizations.of(context).virtCopyUrl,
           onPressed: () => Clipboard.setData(ClipboardData(text: url)),
         ),
       ),
@@ -118,32 +108,10 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
   Future<void> _cloneVm(VirtualMachineDto vm) async {
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final virtVm = context.read<VirtualizationViewModel>();
-    final nameCtrl = TextEditingController(text: '${vm.name}_clone');
     final newName = await showDialog<String>(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: Text(isZh ? '克隆虚拟机「${vm.name}」' : 'Clone VM "${vm.name}"'),
-        content: TextField(
-          key: const Key('vm_clone_name_field'),
-          controller: nameCtrl,
-          decoration: InputDecoration(
-            labelText: isZh ? '新虚拟机名称' : 'New VM Name',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(),
-            child: Text(isZh ? '取消' : 'Cancel'),
-          ),
-          FilledButton(
-            key: const Key('vm_clone_confirm_btn'),
-            onPressed: () => Navigator.of(dialogCtx).pop(nameCtrl.text.trim()),
-            child: Text(isZh ? '下一步' : 'Continue'),
-          ),
-        ],
-      ),
+      builder: (_) => _CloneVmNameDialog(vmName: vm.name),
     );
-    nameCtrl.dispose();
     if (newName == null || newName.isEmpty || !mounted) return;
 
     final plan = virtVm.planCloneVm(vm: vm, newName: newName, isZh: isZh);
@@ -156,9 +124,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
           throw Exception(virtVm.lastActionError ?? 'Clone failed');
         }
       },
-      successMessage: isZh
-          ? '已克隆虚拟机「$newName」'
-          : 'Cloned VM as "$newName"',
+      successMessage: AppLocalizations.of(context).virtClonedVmAs((newName).toString()),
     );
   }
 
@@ -192,9 +158,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
                 onChanged: (v) =>
                     setDialogState(() => deleteZvols = v ?? false),
                 title: Text(
-                  isZh
-                      ? '同时永久销毁关联 ZVOL 虚拟磁盘（默认保留磁盘以防误删）'
-                      : 'Also permanently destroy attached ZVOL disks (kept safe by default)',
+                  AppLocalizations.of(context).virtAlsoPermanentlyDestroyAttachedZvol,
                   style: TextStyle(
                     color: deleteZvols
                         ? Theme.of(ctx).colorScheme.error
@@ -223,7 +187,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            isZh ? '已删除虚拟机「${vm.name}」' : 'Deleted VM "${vm.name}"',
+            AppLocalizations.of(context).virtDeletedVm((vm.name).toString()),
           ),
           behavior: SnackBarBehavior.floating,
         ),
@@ -232,7 +196,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(isZh ? '操作未完成：$e' : 'Operation failed: $e'),
+          content: Text(AppLocalizations.of(context).opsOperationFailed((e).toString())),
           backgroundColor: Theme.of(context).colorScheme.error,
           behavior: SnackBarBehavior.floating,
         ),
@@ -281,7 +245,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
                     Expanded(child: Text(vm.loadError!)),
                     TextButton(
                       onPressed: () => vm.loadAll(force: true),
-                      child: Text(isZh ? '重试' : 'Retry'),
+                      child: Text(AppLocalizations.of(context).opsRetry),
                     ),
                   ],
                 ),
@@ -296,7 +260,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
           margin: const EdgeInsets.only(bottom: 14),
           decoration: BoxDecoration(
             color: theme.cardTheme.color ?? theme.colorScheme.surface,
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(context.poolDeckCardRadius),
             border: Border.all(color: colors.cardBorder),
           ),
           child: Wrap(
@@ -312,22 +276,18 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
                 children: [
                   SoftBadgePill(
                     label: caps.supportsVirtualization
-                        ? (isZh ? 'KVM 硬件虚拟化就绪' : 'KVM Ready')
-                        : (isZh ? '未检测到硬件虚拟化' : 'KVM Unavailable'),
+                        ? (AppLocalizations.of(context).virtKvmReady)
+                        : (AppLocalizations.of(context).virtKvmUnavailable),
                     color: caps.supportsVirtualization
                         ? colors.healthy
                         : colors.attention,
                   ),
                   SoftBadgePill(
-                    label: isZh
-                        ? '可用内存 $availGiB GiB'
-                        : 'Free RAM $availGiB GiB',
+                    label: AppLocalizations.of(context).virtFreeRamGib((availGiB).toString()),
                     color: theme.colorScheme.primary,
                   ),
                   SoftBadgePill(
-                    label: isZh
-                        ? '运行中 ${vm.runningVmCount} / ${vm.vms.length}'
-                        : 'Running ${vm.runningVmCount} / ${vm.vms.length}',
+                    label: AppLocalizations.of(context).virtRunning((vm.runningVmCount).toString(), (vm.vms.length).toString()),
                     color: vm.runningVmCount > 0
                         ? colors.healthy
                         : theme.colorScheme.onSurfaceVariant,
@@ -342,12 +302,6 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
                 spacing: 8,
                 runSpacing: 8,
                 children: [
-                  IconButton.outlined(
-                    tooltip: isZh ? '刷新虚拟机状态' : 'Refresh VMs',
-                    onPressed:
-                        vm.loading ? null : () => vm.loadAll(force: true),
-                    icon: const Icon(Icons.refresh_rounded, size: 18),
-                  ),
                   FilledButton.icon(
                     key: const Key('vm_create_btn'),
                     onPressed: (vm.isReadOnlySession || vmCreateLocked)
@@ -361,8 +315,8 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
                     ),
                     label: Text(
                       vmCreateLocked
-                          ? (isZh ? '接口变动已锁定' : 'Locked (API Drift)')
-                          : (isZh ? '新建虚拟机' : 'New VM'),
+                          ? (AppLocalizations.of(context).stgLockedApiDrift)
+                          : (AppLocalizations.of(context).virtNewVm),
                     ),
                   ),
                 ],
@@ -378,7 +332,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
             margin: const EdgeInsets.only(bottom: 14),
             decoration: BoxDecoration(
               color: theme.cardTheme.color ?? theme.colorScheme.surface,
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(context.poolDeckCardRadius),
               border: Border.all(color: colors.cardBorder),
             ),
             child: Column(
@@ -390,16 +344,14 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  isZh ? '当前尚未创建 KVM 虚拟机' : 'No KVM virtual machines yet',
+                  AppLocalizations.of(context).virtNoKvmVirtualMachinesYet,
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  isZh
-                      ? '支持 Home Assistant、Ubuntu、Windows 11 与软路由向导一键部署，并内置 noVNC 网页控制台入口。'
-                      : 'Deploy Home Assistant, Ubuntu, Windows 11, or OpenWrt with guided presets and noVNC console.',
+                  AppLocalizations.of(context).virtDeployHomeAssistantUbuntuWindows,
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
@@ -419,26 +371,20 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
           PoolDeckCollapsibleCard(
           headerKey: const Key('incus_ro_card_header'),
           persistKey: 'incus_ro_instances',
-          title: isZh
-              ? 'Incus 实例（只读）'
-              : 'Incus Instances (Read-Only)',
-          summaryText: isZh
-              ? '检测到 ${vm.experimentalInstances.length} 个实验性实例 · 仅记录与只读观测，不执行写入'
-              : '${vm.experimentalInstances.length} experimental instance(s) · strictly read-only',
+          title: AppLocalizations.of(context).virtIncusInstancesReadOnly,
+          summaryText: AppLocalizations.of(context).virtExperimentalInstanceSStrictlyRead((vm.experimentalInstances.length).toString()),
           leadingIcon: Icons.science_outlined,
           accentColor: theme.colorScheme.tertiary,
           initiallyExpanded: false,
           trailingBadge: SoftBadgePill(
-            label: isZh ? '只读记录' : 'Read-Only',
+            label: AppLocalizations.of(context).virtReadOnly,
             color: theme.colorScheme.tertiary,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                isZh
-                    ? '当前系统的 Incus 实例处于实验阶段，此处以只读方式展示运行状态。'
-                    : 'Incus instances on this TrueNAS host are experimental and shown in read-only mode.',
+                AppLocalizations.of(context).virtIncusInstancesOnThisTruenas,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -446,9 +392,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
               const SizedBox(height: 12),
               if (vm.experimentalInstances.isEmpty)
                 Text(
-                  isZh
-                      ? '当前 NAS 上未发现 Incus 实例。'
-                      : 'No Incus instances detected on this NAS.',
+                  AppLocalizations.of(context).virtNoIncusInstancesDetectedOn,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -529,9 +473,9 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
         : (item.hasError ? colors.critical : theme.colorScheme.onSurfaceVariant);
     final memGiB = (item.memoryMiB / 1024).toStringAsFixed(1);
     final statusLabel = switch (item.status) {
-      'RUNNING' => isZh ? '运行中' : 'Running',
-      'STOPPED' => isZh ? '已关机' : 'Stopped',
-      'ERROR' => isZh ? '异常' : 'Error',
+      'RUNNING' => AppLocalizations.of(context).auditCheckRunning,
+      'STOPPED' => AppLocalizations.of(context).virtStopped,
+      'ERROR' => AppLocalizations.of(context).virtError,
       _ => item.status,
     };
 
@@ -542,7 +486,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
         persistKey: 'vm_card_${item.id}',
         title: item.name,
         summaryText:
-            '${item.totalLogicalCpus} vCPU · $memGiB GiB · ${item.bootloader}${item.autostart ? (isZh ? " · 开机自启" : " · Autostart") : ""}',
+            '${item.totalLogicalCpus} vCPU · $memGiB GiB · ${item.bootloader}${item.autostart ? (AppLocalizations.of(context).virtAutostart) : ""}',
         leadingIcon: Icons.computer_rounded,
         accentColor: statusColor,
         initiallyExpanded: false,
@@ -551,7 +495,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
           if (item.isRunning && item.hasDisplayDevice)
             IconButton(
               key: Key('vm_quick_console_btn_${item.id}'),
-              tooltip: isZh ? '网页控制台 (noVNC)' : 'Web Console (noVNC)',
+              tooltip: AppLocalizations.of(context).virtWebConsoleNovnc,
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints.tightFor(width: 32, height: 32),
@@ -565,8 +509,8 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
           IconButton(
             key: Key('vm_quick_power_btn_${item.id}'),
             tooltip: item.isRunning
-                ? (isZh ? '优雅关机' : 'Shutdown')
-                : (isZh ? '开机' : 'Start'),
+                ? (AppLocalizations.of(context).virtShutdown)
+                : (AppLocalizations.of(context).virtStart),
             visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints.tightFor(width: 32, height: 32),
@@ -608,7 +552,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
                         ? null
                         : () => _runPowerAction(item, 'start'),
                     icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                    label: Text(isZh ? '开机' : 'Start'),
+                    label: Text(AppLocalizations.of(context).virtStart),
                   ),
                 if (item.isRunning) ...[
                   FilledButton.tonalIcon(
@@ -617,7 +561,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
                         ? () => _openWebConsole(item)
                         : null,
                     icon: const Icon(Icons.desktop_windows_rounded, size: 17),
-                    label: Text(isZh ? '网页控制台 (noVNC)' : 'Web Console (noVNC)'),
+                    label: Text(AppLocalizations.of(context).virtWebConsoleNovnc),
                   ),
                   OutlinedButton.icon(
                     key: Key('vm_stop_btn_${item.id}'),
@@ -625,7 +569,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
                         ? null
                         : () => _runPowerAction(item, 'stop'),
                     icon: const Icon(Icons.power_settings_new_rounded, size: 17),
-                    label: Text(isZh ? '优雅关机' : 'Shutdown'),
+                    label: Text(AppLocalizations.of(context).virtShutdown),
                   ),
                   OutlinedButton.icon(
                     key: Key('vm_restart_btn_${item.id}'),
@@ -633,7 +577,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
                         ? null
                         : () => _runPowerAction(item, 'restart'),
                     icon: const Icon(Icons.restart_alt_rounded, size: 17),
-                    label: Text(isZh ? '重启' : 'Restart'),
+                    label: Text(AppLocalizations.of(context).appWizRestart),
                   ),
                   OutlinedButton.icon(
                     key: Key('vm_poweroff_btn_${item.id}'),
@@ -644,7 +588,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
                         ? null
                         : () => _runPowerAction(item, 'poweroff', force: true),
                     icon: const Icon(Icons.flash_off_rounded, size: 17),
-                    label: Text(isZh ? '强行断电' : 'Power Off'),
+                    label: Text(AppLocalizations.of(context).virtPowerOff),
                   ),
                 ],
               ],
@@ -661,16 +605,14 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
                       ? null
                       : () => VmEditSheet.show(context, item),
                   icon: const Icon(Icons.tune_rounded, size: 16),
-                  label: Text(isZh ? '编辑配置' : 'Edit'),
+                  label: Text(AppLocalizations.of(context).virtEdit5301),
                 ),
                 OutlinedButton.icon(
                   key: Key('vm_devices_btn_${item.id}'),
                   onPressed: () => VmDevicesSheet.show(context, item),
                   icon: const Icon(Icons.memory_rounded, size: 16),
                   label: Text(
-                    isZh
-                        ? '硬件设备 (${item.devices.length})'
-                        : 'Devices (${item.devices.length})',
+                    AppLocalizations.of(context).virtDevices((item.devices.length).toString()),
                   ),
                 ),
                 OutlinedButton.icon(
@@ -679,7 +621,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
                       ? null
                       : () => _cloneVm(item),
                   icon: const Icon(Icons.copy_all_rounded, size: 16),
-                  label: Text(isZh ? '克隆' : 'Clone'),
+                  label: Text(AppLocalizations.of(context).opsClone),
                 ),
                 TextButton.icon(
                   key: Key('vm_delete_btn_${item.id}'),
@@ -690,14 +632,14 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
                       ? null
                       : () => _deleteVm(item),
                   icon: const Icon(Icons.delete_outline_rounded, size: 16),
-                  label: Text(isZh ? '删除' : 'Delete'),
+                  label: Text(AppLocalizations.of(context).acctDeletef6fd),
                 ),
               ],
             ),
             if (item.devices.isNotEmpty) ...[
               const Divider(height: 20),
               Text(
-                isZh ? '已挂载虚拟硬件' : 'Attached Virtual Hardware',
+                AppLocalizations.of(context).virtAttachedVirtualHardware,
                 style: theme.textTheme.labelMedium?.copyWith(
                   fontWeight: FontWeight.w700,
                   color: theme.colorScheme.onSurfaceVariant,
@@ -730,6 +672,55 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _CloneVmNameDialog extends StatefulWidget {
+  const _CloneVmNameDialog({required this.vmName});
+
+  final String vmName;
+
+  @override
+  State<_CloneVmNameDialog> createState() => _CloneVmNameDialogState();
+}
+
+class _CloneVmNameDialogState extends State<_CloneVmNameDialog> {
+  late final TextEditingController _nameCtrl =
+      TextEditingController(text: '${widget.vmName}_clone');
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(
+        AppLocalizations.of(context).virtCloneVm((widget.vmName).toString()),
+      ),
+      content: TextField(
+        key: const Key('vm_clone_name_field'),
+        controller: _nameCtrl,
+        autofocus: true,
+        onSubmitted: (_) => Navigator.of(context).pop(_nameCtrl.text.trim()),
+        decoration: InputDecoration(
+          labelText: AppLocalizations.of(context).virtNewVmName,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(AppLocalizations.of(context).tofuCancel),
+        ),
+        FilledButton(
+          key: const Key('vm_clone_confirm_btn'),
+          onPressed: () => Navigator.of(context).pop(_nameCtrl.text.trim()),
+          child: Text(AppLocalizations.of(context).vaultContinue),
+        ),
+      ],
     );
   }
 }

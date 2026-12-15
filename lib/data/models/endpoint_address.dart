@@ -95,6 +95,15 @@ class EndpointAddress {
         EndpointAddress(host: raw.trim(), port: defaultPort);
   }
 
+  /// Extracts the bare host (IPv4, IPv6 without brackets, or hostname) from a
+  /// `host`, `host:port`, `[ipv6]`, or `[ipv6]:port` string without breaking
+  /// IPv6 colons (unlike naive `.split(':').first`).
+  static String extractHost(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    return tryParse(trimmed, defaultPort: 443)?.host ?? trimmed;
+  }
+
   /// Formats `host` or `host:port`, omitting ONLY the canonical default port
   /// (`443` when [useTls] is true, `80` when [useTls] is false).
   String format({required bool useTls}) {

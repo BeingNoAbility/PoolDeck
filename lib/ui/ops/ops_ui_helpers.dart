@@ -3,6 +3,7 @@ import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:provider/provider.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// Risk-graded execution policy for TrueNAS JSON-RPC operations:
 /// - [low]: Reversible/safe actions execute directly without a blocking dialog
@@ -30,7 +31,6 @@ Future<bool> runPoolDeckOperation(
   Widget? extraOptions,
 }) async {
   final prefs = Provider.of<AppPreferencesViewModel?>(context, listen: false);
-  final isZh = Localizations.localeOf(context).languageCode == 'zh';
   final resolvedTier = riskTier ??
       ((plan.hasDestructiveSteps ||
               (confirmationTextTarget?.trim().isNotEmpty ?? false))
@@ -64,7 +64,7 @@ Future<bool> runPoolDeckOperation(
         behavior: SnackBarBehavior.floating,
         action: bypassDryRun
             ? SnackBarAction(
-                label: isZh ? '查看 RPC' : 'View RPC',
+                label: AppLocalizations.of(context).opsViewRpc,
                 onPressed: () {
                   if (!context.mounted) return;
                   showDialog<void>(
@@ -86,7 +86,7 @@ Future<bool> runPoolDeckOperation(
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          isZh ? '操作未完成：$e' : 'Operation failed: $e',
+          AppLocalizations.of(context).opsOperationFailed((e).toString()),
         ),
         backgroundColor: Theme.of(context).colorScheme.error,
         behavior: SnackBarBehavior.floating,
@@ -127,7 +127,6 @@ class OpsReadOnlyNoticeBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
     return Container(
       width: double.infinity,
@@ -150,9 +149,7 @@ class OpsReadOnlyNoticeBanner extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              isZh
-                  ? '当前处于只读模式：可完整巡检所有 TrueNAS 系统配置，保存与测试写入按钮已锁定保护。'
-                  : 'Read-Only Mode active: you can inspect all TrueNAS settings safely; write & test actions are locked.',
+              AppLocalizations.of(context).opsReadOnlyModeActiveYou,
               style: theme.textTheme.bodySmall,
             ),
           ),
@@ -168,10 +165,12 @@ class SoftBadgePill extends StatelessWidget {
     super.key,
     required this.label,
     required this.color,
+    this.icon,
   });
 
   final String label;
   final Color color;
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
@@ -182,15 +181,27 @@ class SoftBadgePill extends StatelessWidget {
         borderRadius: BorderRadius.circular(999),
         border: Border.all(color: color.withValues(alpha: 0.35)),
       ),
-      child: Text(
-        label,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          color: color,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 13, color: color),
+            const SizedBox(width: 4),
+          ],
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: color,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

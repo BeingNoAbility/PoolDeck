@@ -2,6 +2,8 @@ import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/guardrails/guardrail_evaluator.dart';
 import 'package:pooldeck/domain/models/domain_messages.dart';
+import 'package:pooldeck/domain/models/localized_message.dart';
+import 'package:pooldeck/domain/use_cases/disk_native_health_evaluator.dart';
 import 'package:pooldeck/domain/use_cases/share_space_use_case.dart';
 
 enum OverallHealthLevel {
@@ -79,15 +81,15 @@ class PoolSummary {
     return parts.join(' + ');
   }
 
-  /// Friendly plain-language topology description when [showTechnical] is
-  /// false, strictly separating pool-critical metadata/dedup vdevs from
-  /// non-fatal read/write acceleration caches (`L2ARC` / `SLOG`).
-  String topologyFriendlyLabel({
-    required bool isChinese,
+  /// Pure-Dart localizable topology message tokens resolved in UI via
+  /// `AppLocalizations.resolvePoolTopology`.
+  List<LocalizedMessage> topologyFriendlyMessages({
     required bool showTechnical,
   }) {
-    if (showTechnical) return topologyPlainLabel;
-    if (dto.dataVdevs.isEmpty) return isChinese ? 'ZFS 存储池' : 'ZFS Pool';
+    if (showTechnical) return [LocalizedMessage.literal(topologyPlainLabel)];
+    if (dto.dataVdevs.isEmpty) {
+      return const [LocalizedMessage(DomainModelL10nKey.poolTopoDefault)];
+    }
     final types = dto.dataVdevs.map((v) => v.type.toUpperCase()).toSet();
     final totalDataDisks = _countVdevDisks(dto.dataVdevs);
     final specialDisks = _countVdevDisks(dto.specialVdevs);
@@ -96,60 +98,86 @@ class PoolSummary {
     final logDisks = _countVdevDisks(dto.logVdevs);
     final spareDisks = _countVdevDisks(dto.spareVdevs);
 
-    String baseLabel;
+    final LocalizedMessage baseMsg;
     if (types.length == 1) {
       final t = types.first;
-      baseLabel = switch (t) {
-        'MIRROR' => isChinese
-            ? (totalDataDisks >= 3
-                ? '多盘全镜像（$totalDataDisks 盘）'
-                : '双盘互备（$totalDataDisks 盘）')
-            : (totalDataDisks >= 3
-                ? '$totalDataDisks-Way Mirror'
-                : 'Mirror ($totalDataDisks drives)'),
-        'RAIDZ1' => isChinese
-            ? '单盘容错保护（$totalDataDisks 盘）'
-            : 'Single-Drive Protection ($totalDataDisks drives)',
-        'RAIDZ2' => isChinese
-            ? '双盘容错保护（$totalDataDisks 盘）'
-            : 'Dual-Drive Protection ($totalDataDisks drives)',
-        'RAIDZ3' => isChinese
-            ? '三盘容错保护（$totalDataDisks 盘）'
-            : 'Triple-Drive Protection ($totalDataDisks drives)',
-        'STRIPE' => isChinese
-            ? '无冗余直连（$totalDataDisks 盘）'
-            : 'No Redundancy ($totalDataDisks drives)',
-        _ => topologyPlainLabel,
+      baseMsg = switch (t) {
+        'MIRROR' => totalDataDisks >= 3
+            ? LocalizedMessage(
+                DomainModelL10nKey.poolTopoMultiMirror,
+                {'p0': '$totalDataDisks'},
+              )
+            : LocalizedMessage(
+                DomainModelL10nKey.poolTopoDualMirror,
+                {'p0': '$totalDataDisks'},
+              ),
+        'RAIDZ1' => LocalizedMessage(
+            DomainModelL10nKey.poolTopoRaidz1,
+            {'p0': '$totalDataDisks'},
+          ),
+        'RAIDZ2' => LocalizedMessage(
+            DomainModelL10nKey.poolTopoRaidz2,
+            {'p0': '$totalDataDisks'},
+          ),
+        'RAIDZ3' => LocalizedMessage(
+            DomainModelL10nKey.poolTopoRaidz3,
+            {'p0': '$totalDataDisks'},
+          ),
+        'STRIPE' => LocalizedMessage(
+            DomainModelL10nKey.poolTopoStripe,
+            {'p0': '$totalDataDisks'},
+          ),
+        _ => LocalizedMessage.literal(topologyPlainLabel),
       };
     } else {
-      baseLabel = isChinese ? '混合存储阵列（$totalDataDisks 盘）' : 'Mixed Array ($totalDataDisks drives)';
+      baseMsg = LocalizedMessage(
+        DomainModelL10nKey.poolTopoMixed,
+        {'p0': '$totalDataDisks'},
+      );
     }
 
-    final extras = <String>[baseLabel];
+    final extras = <LocalizedMessage>[baseMsg];
     if (specialDisks > 0) {
       extras.add(
-        isChinese
-            ? '+ $specialDisks 块元数据盘（关键）'
-            : '+ $specialDisks metadata (critical)',
+        LocalizedMessage(
+          DomainModelL10nKey.poolTopoExtraSpecial,
+          {'p0': '$specialDisks'},
+        ),
       );
     }
     if (dedupDisks > 0) {
       extras.add(
-        isChinese
-            ? '+ $dedupDisks 块去重盘（关键）'
-            : '+ $dedupDisks dedup (critical)',
+        LocalizedMessage(
+          DomainModelL10nKey.poolTopoExtraDedup,
+          {'p0': '$dedupDisks'},
+        ),
       );
     }
     if (cacheDisks > 0) {
-      extras.add(isChinese ? '+ $cacheDisks 块读缓存盘' : '+ $cacheDisks read cache');
+      extras.add(
+        LocalizedMessage(
+          DomainModelL10nKey.poolTopoExtraCache,
+          {'p0': '$cacheDisks'},
+        ),
+      );
     }
     if (logDisks > 0) {
-      extras.add(isChinese ? '+ $logDisks 块写日志盘' : '+ $logDisks write log');
+      extras.add(
+        LocalizedMessage(
+          DomainModelL10nKey.poolTopoExtraLog,
+          {'p0': '$logDisks'},
+        ),
+      );
     }
     if (spareDisks > 0) {
-      extras.add(isChinese ? '+ $spareDisks 块热备盘' : '+ $spareDisks spare');
+      extras.add(
+        LocalizedMessage(
+          DomainModelL10nKey.poolTopoExtraSpare,
+          {'p0': '$spareDisks'},
+        ),
+      );
     }
-    return extras.join(' ');
+    return extras;
   }
 }
 
@@ -538,8 +566,11 @@ class DashboardSnapshot {
       (p) => p.dto.status == 'DEGRADED' || p.dto.ioErrorMembers.isNotEmpty,
     );
     final hasWarningAlert = activeAlerts.any((a) => a.level == 'WARNING');
-    final hasHotDrive =
-        disks.any((d) => (d.temperatureCelsius ?? 0) >= 52);
+    final hasHotDrive = disks.any((d) {
+      final t = d.temperatureCelsius;
+      if (t == null || t <= 0) return false;
+      return t >= DiskThermalThresholds.resolve(disk: d).criticalC;
+    });
     if (hasDegradedPool || hasWarningAlert || hasHotDrive) {
       return OverallHealthLevel.attention;
     }

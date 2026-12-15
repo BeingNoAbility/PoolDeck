@@ -5,6 +5,8 @@
 /// - Rsync Tasks (`rsynctask.*`)
 library;
 
+import 'package:pooldeck/domain/models/localized_message.dart';
+
 /// Common schedule helper normalizing TrueNAS cron map `{minute, hour, dom, month, dow}`.
 class CronScheduleDto {
   const CronScheduleDto({
@@ -29,22 +31,31 @@ class CronScheduleDto {
         'dow': dow,
       };
 
-  String summaryLabel({required bool isZh}) {
+  LocalizedMessage get summaryMessage {
     final hh = hour.padLeft(2, '0');
     final mm = minute.padLeft(2, '0');
     if (hour == '*') {
-      return isZh ? '每小时 (:$mm)' : 'Hourly (:$mm)';
+      return LocalizedMessage(DomainModelL10nKey.cronSummaryHourly, {'p0': mm});
     }
     if (dom == '*' && dow == '*') {
-      return isZh ? '每天 $hh:$mm' : 'Daily $hh:$mm';
+      return LocalizedMessage(
+        DomainModelL10nKey.cronSummaryDaily,
+        {'p0': hh, 'p1': mm},
+      );
     }
     if (dow != '*' && dom == '*') {
-      return isZh ? '每周($dow) $hh:$mm' : 'Weekly($dow) $hh:$mm';
+      return LocalizedMessage(
+        DomainModelL10nKey.cronSummaryWeekly,
+        {'p0': dow, 'p1': hh, 'p2': mm},
+      );
     }
     if (dom != '*') {
-      return isZh ? '每月 $dom 日 $hh:$mm' : 'Monthly day $dom $hh:$mm';
+      return LocalizedMessage(
+        DomainModelL10nKey.cronSummaryMonthly,
+        {'p0': dom, 'p1': hh, 'p2': mm},
+      );
     }
-    return '$minute $hour $dom $month $dow';
+    return LocalizedMessage.literal('$minute $hour $dom $month $dow');
   }
 
   factory CronScheduleDto.fromJson(dynamic raw) {

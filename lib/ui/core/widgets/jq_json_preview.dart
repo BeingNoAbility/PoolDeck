@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// Palette tokens mirroring `jq`'s terminal color semantics while maintaining
 /// WCAG AA contrast across both PoolDeck Light and Dark themes.
@@ -41,7 +42,7 @@ class JqJsonColorPalette {
         string: Color(0xFF86EFAC), // jq emerald strings
         number: Color(0xFFFCD34D), // amber numbers
         boolean: Color(0xFFC4B5FD), // violet booleans
-        nullValue: Color(0xFF64748B), // dim slate null
+        nullValue: Color(0xFF94A3B8), // WCAG AA slate null (7.5:1 on #0B1220)
       );
     }
     return const JqJsonColorPalette(
@@ -53,7 +54,7 @@ class JqJsonColorPalette {
       string: Color(0xFF15803D), // crisp green strings
       number: Color(0xFFB45309), // warm amber numbers
       boolean: Color(0xFF6D28D9), // deep violet booleans
-      nullValue: Color(0xFF64748B), // muted slate null
+      nullValue: Color(0xFF475569), // WCAG AA slate null (7.1:1 on #F7F9FC)
     );
   }
 }
@@ -260,6 +261,7 @@ class JqJsonPreview extends StatefulWidget {
     this.copyPayloadOverride,
     this.copyButtonKey,
     this.fontSize = 11.5,
+    this.allowFullscreenExpand = true,
   });
 
   /// Arbitrary JSON-encodable Dart structure (`Map`, `List`, primitives).
@@ -282,6 +284,7 @@ class JqJsonPreview extends StatefulWidget {
 
   final Key? copyButtonKey;
   final double fontSize;
+  final bool allowFullscreenExpand;
 
   @override
   State<JqJsonPreview> createState() => _JqJsonPreviewState();
@@ -289,6 +292,67 @@ class JqJsonPreview extends StatefulWidget {
 
 class _JqJsonPreviewState extends State<JqJsonPreview> {
   bool _copied = false;
+  late final ScrollController _vScroll = ScrollController();
+  late final ScrollController _hScroll = ScrollController();
+
+  @override
+  void dispose() {
+    _vScroll.dispose();
+    _hScroll.dispose();
+    super.dispose();
+  }
+
+  void _openFullscreenDialog(BuildContext context, String copyPayload) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        insetPadding: const EdgeInsets.all(24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 960, maxHeight: 720),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    if (widget.headerLeading != null)
+                      Expanded(child: widget.headerLeading!)
+                    else
+                      Expanded(
+                        child: Text(
+                          AppLocalizations.of(context).uiJsonPayloadPreview,
+                          style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
+                        ),
+                      ),
+                    IconButton(
+                      tooltip: AppLocalizations.of(context).uiClose,
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: JqJsonPreview(
+                    data: widget.data,
+                    headerBadges: widget.headerBadges,
+                    maxHeight: 620,
+                    showCopyButton: widget.showCopyButton,
+                    copyPayloadOverride: copyPayload,
+                    fontSize: widget.fontSize,
+                    allowFullscreenExpand: false,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   Future<void> _copyToClipboard(String text) async {
     await Clipboard.setData(ClipboardData(text: text));
@@ -304,13 +368,14 @@ class _JqJsonPreviewState extends State<JqJsonPreview> {
   Widget build(BuildContext context) {
     final brightness = Theme.of(context).brightness;
     final palette = JqJsonColorPalette.of(brightness);
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
 
     final formatted = JqJsonFormatter.format(widget.data);
+    final lineCount = '\n'.allMatches(formatted).length + 1;
     final copyPayload = widget.copyPayloadOverride ?? formatted;
     final hasHeader = widget.headerLeading != null ||
         widget.headerBadges.isNotEmpty ||
-        widget.showCopyButton;
+        widget.showCopyButton ||
+        lineCount > 1;
 
     final baseStyle = TextStyle(
       fontFamily: 'monospace',
@@ -356,12 +421,42 @@ class _JqJsonPreviewState extends State<JqJsonPreview> {
                       children: widget.headerBadges,
                     ),
                   ],
+                  if (lineCount > 1) ...[
+                    const SizedBox(width: 6),
+                    Text(
+                      AppLocalizations.of(context).uiLines((lineCount).toString()),
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: palette.punctuation,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                  if (widget.allowFullscreenExpand && lineCount >= 8) ...[
+                    const SizedBox(width: 4),
+                    Tooltip(
+                      message: AppLocalizations.of(context).uiExpandFullscreen,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: () => _openFullscreenDialog(context, copyPayload),
+                        child: Padding(
+                          padding: const EdgeInsets.all(4),
+                          child: Icon(
+                            Icons.open_in_full_rounded,
+                            size: 13.5,
+                            color: palette.punctuation,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                   if (widget.showCopyButton) ...[
                     const SizedBox(width: 6),
                     Tooltip(
                       message: _copied
-                          ? (isZh ? '已复制' : 'Copied')
-                          : (isZh ? '复制格式化 JSON' : 'Copy formatted JSON'),
+                          ? (AppLocalizations.of(context).uiCopied)
+                          : (AppLocalizations.of(context).uiCopyFormattedJson),
                       child: InkWell(
                         key: widget.copyButtonKey,
                         borderRadius: BorderRadius.circular(6),
@@ -386,10 +481,10 @@ class _JqJsonPreviewState extends State<JqJsonPreview> {
                               const SizedBox(width: 4),
                               Text(
                                 _copied
-                                    ? (isZh ? '已复制' : 'Copied')
-                                    : (isZh ? '复制' : 'Copy'),
+                                    ? (AppLocalizations.of(context).uiCopied)
+                                    : (AppLocalizations.of(context).appWizCopy),
                                 style: TextStyle(
-                                  fontSize: 10.5,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w700,
                                   color: _copied
                                       ? context.semanticColors.healthy
@@ -409,11 +504,22 @@ class _JqJsonPreviewState extends State<JqJsonPreview> {
           ],
           ConstrainedBox(
             constraints: BoxConstraints(maxHeight: widget.maxHeight),
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Scrollbar(
+              controller: _vScroll,
+              thumbVisibility: lineCount > 12,
               child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: SelectableText.rich(highlightedSpan),
+                controller: _vScroll,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Scrollbar(
+                  controller: _hScroll,
+                  notificationPredicate: (n) => n.depth == 0,
+                  child: SingleChildScrollView(
+                    controller: _hScroll,
+                    scrollDirection: Axis.horizontal,
+                    child: SelectableText.rich(highlightedSpan),
+                  ),
+                ),
               ),
             ),
           ),

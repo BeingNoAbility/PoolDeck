@@ -8,6 +8,7 @@ import 'package:pooldeck/data/repositories/nas_repository.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
+import 'package:pooldeck/data/services/os_bridge/ui_preferences_store.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/tofu_cert_verifier.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
@@ -137,7 +138,11 @@ void main() {
     test('AppPreferencesViewModel persists all 5 DashboardRefreshPreset values',
         () async {
       final vault = InMemorySecureVaultService();
-      final prefs = AppPreferencesViewModel(vaultService: vault);
+      final prefsStore = InMemoryUiPreferencesStore();
+      final prefs = AppPreferencesViewModel(
+        vaultService: vault,
+        prefsStore: prefsStore,
+      );
       await prefs.initialize();
       expect(prefs.refreshPreset, DashboardRefreshPreset.balanced);
       expect(prefs.refreshPreset.pulseInterval, const Duration(seconds: 15));
@@ -146,7 +151,10 @@ void main() {
       for (final preset in DashboardRefreshPreset.values) {
         prefs.setRefreshPreset(preset);
         await Future<void>.delayed(const Duration(milliseconds: 5));
-        final reloaded = AppPreferencesViewModel(vaultService: vault);
+        final reloaded = AppPreferencesViewModel(
+          vaultService: vault,
+          prefsStore: prefsStore,
+        );
         await reloaded.initialize();
         expect(reloaded.refreshPreset, preset);
       }

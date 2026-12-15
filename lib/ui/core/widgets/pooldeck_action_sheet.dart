@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/router/app_router.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// Displays an adaptive PoolDeck wizard container:
 /// - Desktop (`width >= 760`): slides a rounded right-hand Side Sheet (240ms)
@@ -219,7 +220,6 @@ class _PoolDeckSheetScaffoldState extends State<PoolDeckSheetScaffold> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final isDesktop =
         MediaQuery.sizeOf(context).width >= kPoolDeckWideLayoutBreakpoint;
     final horizontalPad = isDesktop ? 24.0 : 20.0;
@@ -364,9 +364,7 @@ class _PoolDeckSheetScaffoldState extends State<PoolDeckSheetScaffold> {
                               ),
                               const SizedBox(width: 4),
                               Text(
-                                isZh
-                                    ? '向下滚动查看更多选项'
-                                    : 'Scroll down for more options',
+                                AppLocalizations.of(context).uiScrollDownForMoreOptions,
                                 style: theme.textTheme.labelSmall?.copyWith(
                                   color: theme.colorScheme.onSecondaryContainer,
                                   fontWeight: FontWeight.w700,

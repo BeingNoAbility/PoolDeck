@@ -65,12 +65,19 @@ void main() {
     await tester.pumpAndSettle();
 
     // 1. Enter manual server details with TLS disabled (local loopback 2FA demo)
-    final fields = find.byType(TextField);
-    await tester.enterText(fields.at(0), '127.0.0.1:${twoFaServer.port}');
-    // Disable HTTPS/WSS switch for plaintext loopback test
+    await tester.enterText(
+      find.byKey(const Key('connection_host_field')),
+      '127.0.0.1:${twoFaServer.port}',
+    );
+    // Expand collapsed Remote/HTTPS section on Desktop and disable HTTPS/WSS
+    await tester.tap(find.byKey(const Key('connection_advanced_endpoint_toggle')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byType(SwitchListTile).first);
     await tester.pumpAndSettle();
-    await tester.enterText(fields.at(3), twoFaServer.validPassword);
+    await tester.enterText(
+      find.byKey(const Key('desktop_password_field')),
+      twoFaServer.validPassword,
+    );
     await tester.pumpAndSettle();
 
     final connectBtn = find.text('Connect to NAS');
@@ -86,15 +93,15 @@ void main() {
     await tester.enterText(find.byKey(const Key('otp_code_input')), '246810');
     await tester.tap(find.byKey(const Key('otp_submit_btn')));
 
-    // 3. Arrives on Overview with OpsProtectionSummaryStrip (UPS + Replication + VM)
+    // 3. Arrives on lean Bento Overview with System Pulse & Pool summary
     await pumpAcrossLoopback(
       tester,
       () =>
-          find.byKey(const Key('ops_protection_strip')).evaluate().isNotEmpty &&
+          find.byKey(const Key('system_pulse_card')).evaluate().isNotEmpty &&
           find.text('tank').evaluate().isNotEmpty,
     );
-    expect(find.byKey(const Key('ops_protection_strip')), findsOneWidget);
-    expect(find.textContaining('UPS Protected'), findsOneWidget);
+    expect(find.byKey(const Key('system_pulse_card')), findsOneWidget);
+    expect(find.byKey(const Key('pool_summary_tile_tank')), findsOneWidget);
 
     // 4. Storage page shows friendly topology pill (with L2ARC bay badge) + Scrub badge;
     //    switching to Pro Mode reveals ZVOL block volumes & All Datasets tree!
@@ -172,11 +179,18 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final fields = find.byType(TextField);
-    await tester.enterText(fields.at(0), '127.0.0.1:${roServer.port}');
+    await tester.enterText(
+      find.byKey(const Key('connection_host_field')),
+      '127.0.0.1:${roServer.port}',
+    );
+    await tester.tap(find.byKey(const Key('connection_advanced_endpoint_toggle')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byType(SwitchListTile).first);
     await tester.pumpAndSettle();
-    await tester.enterText(fields.at(3), roServer.validPassword);
+    await tester.enterText(
+      find.byKey(const Key('desktop_password_field')),
+      roServer.validPassword,
+    );
     // Onboarding defaults to Read-Only Inspection; verify label is visible.
     expect(find.text('Read-Only'), findsOneWidget);
     await tester.pumpAndSettle();

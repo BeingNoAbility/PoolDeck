@@ -1,14 +1,19 @@
-import 'package:flutter/services.dart';
+import 'dart:async';
+
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/navigation/pooldeck_nav_registry.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/command_palette_dialog.dart';
 import 'package:pooldeck/ui/core/widgets/config_vault_page.dart';
 import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
+import 'package:pooldeck/ui/core/widgets/global_activity_center_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/global_jobs_and_alerts_sheets.dart';
+import 'package:pooldeck/ui/core/widgets/global_shell_banners.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_toolbar_icon_button.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/server_switcher_menu.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
@@ -16,8 +21,15 @@ import 'package:pooldeck/ui/ops/recommended_care_pack_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/data_protection_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/scrutiny_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/virtualization_view_model.dart';
 import 'package:provider/provider.dart';
+
+part 'desktop_shell_helpers.dart';
 
 /// Dedicated Desktop Workspace Shell with collapsible soft Sidebar (232px <->
 /// 76px icon rail), desktop keyboard shortcuts (Ctrl/Meta+R, Ctrl/Meta+1..6),
@@ -35,6 +47,8 @@ class DesktopShell extends StatefulWidget {
 }
 
 class _DesktopShellState extends State<DesktopShell> {
+  void _rebuild(VoidCallback fn) => setState(fn);
+
   /// `null` follows viewport auto-collapse (`width < 1080`); explicit bool
   /// honors the user's manual toggle.
   bool? _manualCollapsed;
@@ -43,18 +57,6 @@ class _DesktopShellState extends State<DesktopShell> {
     widget.navigationShell.goBranch(
       index,
       initialLocation: index == widget.navigationShell.currentIndex,
-    );
-  }
-
-  void _openCommandPalette() {
-    PoolDeckCommandPalette.show(
-      context,
-      onTriggerAction: (actionId) {
-        if (!mounted) return;
-        if (actionId == 'open_care_pack') {
-          RecommendedCarePackSheet.show(context);
-        }
-      },
     );
   }
 
@@ -72,7 +74,9 @@ class _DesktopShellState extends State<DesktopShell> {
     final colors = context.semanticColors;
     final screenWidth = MediaQuery.sizeOf(context).width;
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    final isCollapsed = _manualCollapsed ?? (screenWidth < 1080);
+    final persistedCollapsed = prefs.desktopSidebarCollapsed;
+    final isCollapsed =
+        _manualCollapsed ?? (persistedCollapsed ? true : screenWidth < 1080);
 
     final dashVmCount = context.select<DashboardViewModel, int>(
       (vm) => vm.snapshot?.vms.length ?? 0,
@@ -84,94 +88,29 @@ class _DesktopShellState extends State<DesktopShell> {
         (dashVmCount + lxcCount) > 0 ||
         widget.navigationShell.currentIndex == 6;
 
-    // Mode-invariant top-level labels (never renamed on Simple <-> Pro toggle).
-    // Branch indices preserve canonical 0..5 ordering; Virtualization is branch 6
-    // rendered visually directly below Apps when Pro Mode or VM/LXC is present.
-    final navItems = <(int, IconData, String, Key)>[
-      (0, Icons.dashboard_rounded, l10n.navOverview, const Key('desktop_nav_item_0')),
-      (
-        1,
-        Icons.storage_rounded,
-        isZh ? '存储' : 'Storage',
-        const Key('desktop_nav_item_1'),
-      ),
-      (
-        2,
-        Icons.folder_shared_rounded,
-        isZh ? '共享' : 'Shares',
-        const Key('desktop_nav_item_2'),
-      ),
-      (
-        3,
-        Icons.apps_rounded,
-        isZh ? '应用' : 'Apps',
-        const Key('desktop_nav_item_3'),
-      ),
-      if (showVirtualizationNav)
-        (
-          6,
-          Icons.developer_board_rounded,
-          isZh ? '虚拟化' : 'Virtualization',
-          const Key('desktop_nav_item_virtualization'),
-        ),
-      (
-        4,
-        Icons.tune_rounded,
-        isZh ? '系统' : 'System',
-        const Key('desktop_nav_item_4'),
-      ),
-      (
-        5,
-        Icons.settings_rounded,
-        isZh ? '偏好设置' : 'Preferences',
-        const Key('desktop_nav_item_5'),
-      ),
-    ];
+    final navItems = PoolDeckNavRegistry.buildDesktopNavItems(
+      l10n: l10n,
+      isZh: isZh,
+      showVirtualizationNav: showVirtualizationNav,
+    );
 
     final currentTitle = navItems
-            .where((item) => item.$1 == widget.navigationShell.currentIndex)
+            .where((item) => item.branchIndex == widget.navigationShell.currentIndex)
             .firstOrNull
-            ?.$3 ??
+            ?.label ??
         l10n.navOverview;
 
-    final bindings = <ShortcutActivator, VoidCallback>{
-      const SingleActivator(LogicalKeyboardKey.keyK, control: true):
-          _openCommandPalette,
-      const SingleActivator(LogicalKeyboardKey.keyK, meta: true):
-          _openCommandPalette,
-      const SingleActivator(LogicalKeyboardKey.keyR, control: true): () {
-        final d = context.read<DashboardViewModel>();
-        if (!d.isLoading) d.refresh();
-      },
-      const SingleActivator(LogicalKeyboardKey.keyR, meta: true): () {
-        final d = context.read<DashboardViewModel>();
-        if (!d.isLoading) d.refresh();
-      },
-      const SingleActivator(LogicalKeyboardKey.digit1, control: true): () =>
-          _selectBranch(0),
-      const SingleActivator(LogicalKeyboardKey.digit2, control: true): () =>
-          _selectBranch(1),
-      const SingleActivator(LogicalKeyboardKey.digit3, control: true): () =>
-          _selectBranch(2),
-      const SingleActivator(LogicalKeyboardKey.digit4, control: true): () =>
-          _selectBranch(3),
-      const SingleActivator(LogicalKeyboardKey.digit5, control: true): () =>
-          _selectBranch(4),
-      const SingleActivator(LogicalKeyboardKey.digit6, control: true): () =>
-          _selectBranch(5),
-      const SingleActivator(LogicalKeyboardKey.digit1, meta: true): () =>
-          _selectBranch(0),
-      const SingleActivator(LogicalKeyboardKey.digit2, meta: true): () =>
-          _selectBranch(1),
-      const SingleActivator(LogicalKeyboardKey.digit3, meta: true): () =>
-          _selectBranch(2),
-      const SingleActivator(LogicalKeyboardKey.digit4, meta: true): () =>
-          _selectBranch(3),
-      const SingleActivator(LogicalKeyboardKey.digit5, meta: true): () =>
-          _selectBranch(4),
-      const SingleActivator(LogicalKeyboardKey.digit6, meta: true): () =>
-          _selectBranch(5),
-    };
+    final bindings = PoolDeckNavRegistry.buildDesktopShortcuts(
+      navItems: navItems,
+      onSelectBranch: _selectBranch,
+      onOpenCommandPalette: _openCommandPalette,
+      onContextAwareRefresh: _triggerContextAwareRefresh,
+      onToggleSidebar: () => _toggleSidebar(prefs, isCollapsed),
+      onOpenJobs: () => GlobalActivityCenterSheet.show(context, initialTab: 1),
+      onOpenAlerts: () => GlobalActivityCenterSheet.show(context, initialTab: 0),
+      onToggleReadOnlyLock: _toggleReadOnlyShortcut,
+    );
+    final searchShortcut = PoolDeckNavRegistry.shortcutHint('K');
 
     final sidebarSurface = theme.brightness == Brightness.dark
         ? const Color(0xFF111A2C)
@@ -194,7 +133,7 @@ class _DesktopShellState extends State<DesktopShell> {
                     ? Duration.zero
                     : const Duration(milliseconds: 200),
                 curve: Curves.easeOutCubic,
-                width: isCollapsed ? 76 : 232,
+                width: isCollapsed ? 76 : 204,
                 decoration: BoxDecoration(
                   color: sidebarSurface,
                   border: Border(
@@ -205,7 +144,7 @@ class _DesktopShellState extends State<DesktopShell> {
                   type: MaterialType.transparency,
                   child: LayoutBuilder(
                     builder: (context, sidebarConstraints) {
-                      final compactView = sidebarConstraints.maxWidth < 214;
+                      final compactView = sidebarConstraints.maxWidth < 188;
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -228,9 +167,8 @@ class _DesktopShellState extends State<DesktopShell> {
                                           key: const Key(
                                             'desktop_sidebar_toggle_btn',
                                           ),
-                                          onPressed: () => setState(
-                                            () => _manualCollapsed = false,
-                                          ),
+                                          onPressed: () =>
+                                              _toggleSidebar(prefs, true),
                                           icon: const Icon(
                                             Icons
                                                 .keyboard_double_arrow_right_rounded,
@@ -248,16 +186,17 @@ class _DesktopShellState extends State<DesktopShell> {
                                         children: [
                                           _BrandLogoMark(
                                             colors: colors,
-                                            size: 34,
+                                            size: 28,
                                           ),
-                                          const SizedBox(width: 10),
+                                          const SizedBox(width: 8),
                                           Expanded(
                                             child: Text(
                                               l10n.appTitle,
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
-                                              style: theme.textTheme.titleLarge
+                                              style: theme.textTheme.titleMedium
                                                   ?.copyWith(
+                                                fontSize: 17,
                                                 fontWeight: FontWeight.w800,
                                                 letterSpacing: -0.3,
                                               ),
@@ -272,13 +211,17 @@ class _DesktopShellState extends State<DesktopShell> {
                                               ),
                                               visualDensity:
                                                   VisualDensity.compact,
-                                              onPressed: () => setState(
-                                                () => _manualCollapsed = true,
+                                              padding: EdgeInsets.zero,
+                                              constraints: const BoxConstraints(
+                                                minWidth: 28,
+                                                minHeight: 28,
                                               ),
+                                              onPressed: () =>
+                                                  _toggleSidebar(prefs, false),
                                               icon: const Icon(
                                                 Icons
                                                     .keyboard_double_arrow_left_rounded,
-                                                size: 20,
+                                                size: 18,
                                               ),
                                             ),
                                           ),
@@ -402,8 +345,11 @@ class _DesktopShellState extends State<DesktopShell> {
                               ),
                                 itemCount: navItems.length,
                                 itemBuilder: (context, index) {
-                                final (branchIndex, icon, label, itemKey) =
-                                    navItems[index];
+                                final item = navItems[index];
+                                final branchIndex = item.branchIndex;
+                                final icon = item.icon;
+                                final label = item.label;
+                                final itemKey = item.key;
                                 final selected =
                                     widget.navigationShell.currentIndex ==
                                         branchIndex;
@@ -455,48 +401,54 @@ class _DesktopShellState extends State<DesktopShell> {
 
                                 return Padding(
                                   padding: const EdgeInsets.only(bottom: 4),
-                                  child: Material(
-                                    color: selected
-                                        ? activeBg
-                                        : Colors.transparent,
-                                    borderRadius: BorderRadius.circular(10),
-                                    child: InkWell(
-                                      key: itemKey,
+                                  child: Semantics(
+                                    button: true,
+                                    selected: selected,
+                                    label: label,
+                                    child: Material(
+                                      color: selected
+                                          ? activeBg
+                                          : Colors.transparent,
                                       borderRadius: BorderRadius.circular(10),
-                                      onTap: () => _selectBranch(branchIndex),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 12,
-                                          vertical: 9.5,
-                                        ),
-                                        child: Row(
-                                          children: [
-                                            Icon(
-                                              icon,
-                                              size: 19,
-                                              color: fgColor,
-                                            ),
-                                            const SizedBox(width: 11),
-                                            Expanded(
-                                              child: Text(
-                                                label,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: theme
-                                                    .textTheme.bodyMedium
-                                                    ?.copyWith(
-                                                  color: selected
-                                                      ? theme
-                                                          .colorScheme.primary
-                                                      : theme
-                                                          .colorScheme.onSurface,
-                                                  fontWeight: selected
-                                                      ? FontWeight.w700
-                                                      : FontWeight.w500,
+                                      child: InkWell(
+                                        key: itemKey,
+                                        borderRadius: BorderRadius.circular(10),
+                                        onTap: () => _selectBranch(branchIndex),
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 9.5,
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Icon(
+                                                icon,
+                                                size: 19,
+                                                color: fgColor,
+                                              ),
+                                              const SizedBox(width: 11),
+                                              Expanded(
+                                                child: Text(
+                                                  label,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: theme
+                                                      .textTheme.bodyMedium
+                                                      ?.copyWith(
+                                                    color: selected
+                                                        ? theme
+                                                            .colorScheme.primary
+                                                        : theme.colorScheme
+                                                            .onSurface,
+                                                    fontWeight: selected
+                                                        ? FontWeight.w700
+                                                        : FontWeight.w500,
+                                                  ),
                                                 ),
                                               ),
-                                            ),
-                                          ],
+                                            ],
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -513,12 +465,8 @@ class _DesktopShellState extends State<DesktopShell> {
                                     children: [
                                       Tooltip(
                                         message: isPro
-                                            ? (isZh
-                                                ? '当前：专业模式（点击切回简洁模式）'
-                                                : 'Pro Mode (click for Simple Mode)')
-                                            : (isZh
-                                                ? '当前：简洁模式（点击开启专业模式）'
-                                                : 'Simple Mode (click for Pro Mode)'),
+                                            ? (AppLocalizations.of(context).deskProModeClickForSimple)
+                                            : (AppLocalizations.of(context).deskSimpleModeClickForPro),
                                         child: IconButton(
                                           key: const Key(
                                             'desktop_compact_workspace_mode_btn',
@@ -594,7 +542,7 @@ class _DesktopShellState extends State<DesktopShell> {
                                               size: 16,
                                             ),
                                             label: Text(
-                                              isZh ? '断开连接' : 'Disconnect',
+                                              AppLocalizations.of(context).uiDisconnect,
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style:
@@ -617,8 +565,8 @@ class _DesktopShellState extends State<DesktopShell> {
                 child: Column(
                   children: [
                     Container(
-                      height: 68,
-                      padding: const EdgeInsets.symmetric(horizontal: 26),
+                      height: 56,
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
                       decoration: BoxDecoration(
                         color: topbarSurface,
                         border: Border(
@@ -647,29 +595,11 @@ class _DesktopShellState extends State<DesktopShell> {
                               ),
                               const SizedBox(width: 12),
                               if (veryCompact)
-                                Tooltip(
-                                  message: isZh ? '速查 Ctrl+K' : 'Search ⌘K',
-                                  child: SizedBox(
-                                    height: 34,
-                                    width: 34,
-                                    child: OutlinedButton(
-                                      key: const Key('desktop_command_palette_btn'),
-                                      style: OutlinedButton.styleFrom(
-                                        padding: EdgeInsets.zero,
-                                        minimumSize: const Size(34, 34),
-                                        tapTargetSize:
-                                            MaterialTapTargetSize.shrinkWrap,
-                                        side: BorderSide(
-                                          color: colors.cardBorder,
-                                        ),
-                                      ),
-                                      onPressed: _openCommandPalette,
-                                      child: const Icon(
-                                        Icons.search_rounded,
-                                        size: 17,
-                                      ),
-                                    ),
-                                  ),
+                                PoolDeckToolbarIconButton(
+                                  key: const Key('desktop_command_palette_btn'),
+                                  icon: Icons.search_rounded,
+                                  tooltip: AppLocalizations.of(context).deskSearch((searchShortcut).toString()),
+                                  onPressed: _openCommandPalette,
                                 )
                               else
                                 SizedBox(
@@ -692,7 +622,7 @@ class _DesktopShellState extends State<DesktopShell> {
                                       size: 15,
                                     ),
                                     label: Text(
-                                      isZh ? '速查 Ctrl+K' : 'Search ⌘K',
+                                      AppLocalizations.of(context).deskSearch((searchShortcut).toString()),
                                       style: const TextStyle(fontSize: 12),
                                     ),
                                   ),
@@ -755,7 +685,7 @@ class _DesktopShellState extends State<DesktopShell> {
                                       size: 15,
                                     ),
                                     label: Text(
-                                      isZh ? '原版后台' : 'WebUI',
+                                      AppLocalizations.of(context).deskWebui,
                                       style: const TextStyle(fontSize: 12),
                                     ),
                                   ),
@@ -780,9 +710,7 @@ class _DesktopShellState extends State<DesktopShell> {
                                     ),
                                     onPressed: dashLoading
                                         ? null
-                                        : () => context
-                                            .read<DashboardViewModel>()
-                                            .refresh(),
+                                        : _triggerContextAwareRefresh,
                                     child: dashLoading
                                         ? const SizedBox(
                                             width: 14,
@@ -803,7 +731,7 @@ class _DesktopShellState extends State<DesktopShell> {
                         },
                       ),
                     ),
-                    const SessionConnectionStatusBanner(),
+                    const GlobalShellBanners(),
                     Expanded(child: widget.navigationShell),
                   ],
                 ),
@@ -816,17 +744,3 @@ class _DesktopShellState extends State<DesktopShell> {
   }
 }
 
-class _BrandLogoMark extends StatelessWidget {
-  const _BrandLogoMark({
-    required this.colors,
-    required this.size,
-  });
-
-  final PoolDeckSemanticColors colors;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return PoolDeckLogo(size: size, showShadow: true);
-  }
-}

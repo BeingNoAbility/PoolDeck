@@ -10,6 +10,7 @@ import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// WebUI TLS Certificates (`certificate.*`) & ACME DNS-01 Authenticators
 /// (`acme.dns.authenticator.*`) management card mounted inside Security & 2FA
@@ -31,9 +32,7 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
       context,
       plan: plan,
       action: () => vm.executeSwitchWebUiCertificate(cert.id),
-      successMessage: isZh
-          ? '已将 WebUI 证书切换为「${cert.name}」'
-          : 'Switched WebUI certificate to "${cert.name}"',
+      successMessage: AppLocalizations.of(context).opsSwitchedWebuiCertificateTo((cert.name).toString()),
     );
   }
 
@@ -49,9 +48,7 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
       context,
       plan: plan,
       action: () => vm.executeDeleteCertificate(cert.id),
-      successMessage: isZh
-          ? '已删除未使用的证书「${cert.name}」'
-          : 'Deleted unused certificate "${cert.name}"',
+      successMessage: AppLocalizations.of(context).opsDeletedUnusedCertificate((cert.name).toString()),
     );
   }
 
@@ -66,15 +63,12 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
       context,
       plan: plan,
       action: () => vm.executeDeleteAcmeAuthenticator(auth.id),
-      successMessage: isZh
-          ? '已删除 ACME DNS 认证器「${auth.name}」'
-          : 'Deleted ACME DNS authenticator "${auth.name}"',
+      successMessage: AppLocalizations.of(context).opsDeletedAcmeDnsAuthenticator((auth.name).toString()),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final vm = context.watch<SystemOpsViewModel>();
@@ -103,13 +97,21 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
             ? colors.critical
             : (activeCert.isExpiringSoon ? colors.attention : colors.healthy));
 
+    final l10n = AppLocalizations.of(context);
     final summaryText = activeCert != null
-        ? (isZh
-            ? '当前 WebUI 证书：${activeCert.name}${activeDays != null ? (activeDays < 0 ? "（已过期 ${-activeDays} 天）" : "（剩余 $activeDays 天）") : ""} · 共 ${vm.certificates.length} 张证书'
-            : 'Active WebUI cert: ${activeCert.name}${activeDays != null ? (activeDays < 0 ? " (expired ${-activeDays}d ago)" : " (${activeDays}d left)") : ""} · ${vm.certificates.length} total')
-        : (isZh
-            ? '共 ${vm.certificates.length} 张 TLS 证书 · ${vm.acmeAuthenticators.length} 个 ACME DNS 认证器'
-            : '${vm.certificates.length} TLS cert(s) · ${vm.acmeAuthenticators.length} ACME DNS authenticator(s)');
+        ? l10n.tlsCertSummaryActive(
+            activeCert.name,
+            activeDays != null
+                ? (activeDays < 0
+                    ? l10n.tlsCertExpiredSuffix('${-activeDays}')
+                    : l10n.tlsCertDaysLeftSuffix('$activeDays'))
+                : '',
+            '${vm.certificates.length}',
+          )
+        : l10n.opsTlsCertSAcmeDns(
+            vm.certificates.length.toString(),
+            vm.acmeAuthenticators.length.toString(),
+          );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -126,9 +128,7 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
         PoolDeckCollapsibleCard(
           headerKey: const Key('tls_certs_card_header'),
           leadingIcon: Icons.https_outlined,
-          title: isZh
-              ? 'WebUI TLS 证书与 ACME 自动续签'
-              : 'WebUI TLS Certificates & ACME',
+          title: AppLocalizations.of(context).opsWebuiTlsCertificatesAcme,
           summaryText: summaryText,
           accentColor: headerColor,
           initiallyExpanded: isPro ||
@@ -136,10 +136,10 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
               (activeCert?.isExpiringSoon ?? false),
           trailingBadge: SoftBadgePill(
             label: activeDays == null
-                ? (isZh ? '${vm.certificates.length} 张' : '${vm.certificates.length}')
+                ? (AppLocalizations.of(context).opsText((vm.certificates.length).toString()))
                 : (activeDays < 0
-                    ? (isZh ? '已过期' : 'Expired')
-                    : (isZh ? '剩余 ${activeDays}d' : '${activeDays}d left')),
+                    ? (AppLocalizations.of(context).opsExpired)
+                    : (AppLocalizations.of(context).opsDLeft((activeDays).toString()))),
             color: headerColor,
           ),
           child: Column(
@@ -163,7 +163,7 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
                       size: 17,
                     ),
                     label: Text(
-                      isZh ? '快速生成新自签名证书' : 'Create Self-Signed Cert',
+                      AppLocalizations.of(context).opsCreateSelfSignedCert,
                     ),
                   ),
                   if (showAcmeSection)
@@ -181,7 +181,7 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
                       size: 16,
                     ),
                     label: Text(
-                      isZh ? '新增 ACME DNS 认证器' : 'Add ACME DNS Auth',
+                      AppLocalizations.of(context).opsAddAcmeDnsAuth,
                     ),
                   ),
                 ],
@@ -189,9 +189,7 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
               const SizedBox(height: 12),
               if (vm.certificates.isEmpty)
                 Text(
-                  isZh
-                      ? '暂未查询到 TLS 证书列表。'
-                      : 'No TLS certificates returned by server.',
+                  AppLocalizations.of(context).opsNoTlsCertificatesReturnedBy,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -206,15 +204,15 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
                           ? colors.attention
                           : (isActive ? colors.healthy : theme.colorScheme.primary));
                   final statusLabel = isActive
-                      ? (isZh ? '当前 WebUI' : 'Active UI')
+                      ? (AppLocalizations.of(context).opsActiveUi)
                       : (cert.isExpired
-                          ? (isZh ? '已过期' : 'Expired')
+                          ? (AppLocalizations.of(context).opsExpired)
                           : (days != null ? '${days}d' : 'Valid'));
                   return PoolDeckCollapsibleRow(
                     rowKey: Key('tls_cert_row_${cert.id}'),
                     title: cert.name,
                     summaryHint:
-                        '${cert.commonName.isNotEmpty ? cert.commonName : cert.issuer}${days != null ? (days < 0 ? (isZh ? " · 已过期 ${-days} 天" : " · Expired ${-days}d") : (isZh ? " · 剩余 $days 天" : " · ${days}d left")) : ""}',
+                        '${cert.commonName.isNotEmpty ? cert.commonName : cert.issuer}${days != null ? (days < 0 ? (AppLocalizations.of(context).opsExpiredD((-days).toString())) : (AppLocalizations.of(context).opsDLeft0a55((days).toString()))) : ""}',
                     statusLabel: statusLabel,
                     icon: isActive
                         ? Icons.verified_rounded
@@ -271,15 +269,13 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
                                   size: 16,
                                 ),
                                 label: Text(
-                                  isZh ? '设为 WebUI 活动证书' : 'Use for WebUI',
+                                  AppLocalizations.of(context).opsUseForWebui,
                                 ),
                               ),
                             Tooltip(
                               message: isActive
-                                  ? (isZh
-                                      ? '当前 WebUI 正在使用的活动证书禁止删除'
-                                      : 'Active WebUI certificate cannot be deleted')
-                                  : (isZh ? '删除未使用证书' : 'Delete unused cert'),
+                                  ? (AppLocalizations.of(context).opsActiveWebuiCertificateCannotBe)
+                                  : (AppLocalizations.of(context).opsDeleteUnusedCert),
                               child: TextButton.icon(
                                 key: Key('tls_delete_cert_${cert.id}'),
                                 style: TextButton.styleFrom(
@@ -295,7 +291,7 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
                                   Icons.delete_outline_rounded,
                                   size: 16,
                                 ),
-                                label: Text(isZh ? '删除' : 'Delete'),
+                                label: Text(AppLocalizations.of(context).acctDeletef6fd),
                               ),
                             ),
                           ],
@@ -307,9 +303,7 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
               if (showAcmeSection) ...[
                 const Divider(height: 20),
                 Text(
-                  isZh
-                      ? 'ACME DNS-01 认证器（${vm.acmeAuthenticators.length}）'
-                      : 'ACME DNS-01 Authenticators (${vm.acmeAuthenticators.length})',
+                  AppLocalizations.of(context).opsAcmeDns01Authenticators((vm.acmeAuthenticators.length).toString()),
                   style: theme.textTheme.labelLarge?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
@@ -317,9 +311,7 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
                 const SizedBox(height: 8),
                 if (vm.acmeAuthenticators.isEmpty)
                   Text(
-                    isZh
-                        ? '尚未配置 Cloudflare / Route53 / OVH 等 DNS-01 认证器。'
-                        : 'No ACME DNS-01 authenticators configured yet.',
+                    AppLocalizations.of(context).opsNoAcmeDns01Authenticators,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -357,7 +349,7 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
                           ),
                           IconButton(
                             key: Key('acme_delete_auth_${auth.id}'),
-                            tooltip: isZh ? '删除认证器' : 'Delete authenticator',
+                            tooltip: AppLocalizations.of(context).opsDeleteAuthenticator,
                             onPressed: (vm.isReadOnlySession ||
                                     lockAcmeDelete ||
                                     vm.isBusy)
@@ -457,22 +449,17 @@ class _CreateSelfSignedCertSheetState
         lifetimeDays: _lifetimeDays,
         setAsActiveWebUiCert: _setActive,
       ),
-      successMessage: isZh
-          ? '新自签名 TLS 证书「$name」已生成'
-          : 'Created self-signed TLS certificate "$name"',
+      successMessage: AppLocalizations.of(context).opsCreatedSelfSignedTlsCertificate((name).toString()),
     );
     if (ok && mounted) Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.watch<SystemOpsViewModel>();
     return PoolDeckSheetScaffold(
-      title: isZh ? '快速生成自签名 TLS 证书' : 'Create Self-Signed TLS Certificate',
-      subtitle: isZh
-          ? '一键替代已过期或即将过期的 TrueNAS 默认证书'
-          : 'Replace an expired or expiring TrueNAS built-in certificate in one step',
+      title: AppLocalizations.of(context).opsCreateSelfSignedTlsCertificate,
+      subtitle: AppLocalizations.of(context).opsReplaceAnExpiredOrExpiring,
       icon: Icons.add_moderator_outlined,
       body: Form(
         key: _formKey,
@@ -483,15 +470,13 @@ class _CreateSelfSignedCertSheetState
               key: const Key('tls_cert_name_field'),
               controller: _nameCtrl,
               decoration: InputDecoration(
-                labelText: isZh ? '证书名称' : 'Certificate Name',
+                labelText: AppLocalizations.of(context).opsCertificateName,
               ),
               validator: (v) {
                 final t = v?.trim() ?? '';
-                if (t.isEmpty) return isZh ? '不能为空' : 'Required';
+                if (t.isEmpty) return AppLocalizations.of(context).opsRequired2ee;
                 if (!RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(t)) {
-                  return isZh
-                      ? '仅支持字母、数字、下划线与横杠'
-                      : 'Alphanumeric, underscore, hyphen only';
+                  return AppLocalizations.of(context).opsAlphanumericUnderscoreHyphenOnly;
                 }
                 return null;
               },
@@ -501,19 +486,17 @@ class _CreateSelfSignedCertSheetState
               key: const Key('tls_cert_cn_field'),
               controller: _cnCtrl,
               decoration: InputDecoration(
-                labelText: isZh ? '通用域名 (Common Name)' : 'Common Name (CN)',
+                labelText: AppLocalizations.of(context).opsCommonNameCn,
               ),
               validator: (v) =>
-                  (v?.trim().isEmpty ?? true) ? (isZh ? '不能为空' : 'Required') : null,
+                  (v?.trim().isEmpty ?? true) ? (AppLocalizations.of(context).opsRequired2ee) : null,
             ),
             const SizedBox(height: 12),
             TextFormField(
               controller: _sanCtrl,
               maxLines: 2,
               decoration: InputDecoration(
-                labelText: isZh
-                    ? '备用域名 / IP（SAN，逗号或换行分隔）'
-                    : 'Subject Alternative Names (comma or newline separated)',
+                labelText: AppLocalizations.of(context).opsSubjectAlternativeNamesCommaOr,
               ),
             ),
             const SizedBox(height: 12),
@@ -521,20 +504,20 @@ class _CreateSelfSignedCertSheetState
               initialValue: _lifetimeDays,
               isExpanded: true,
               decoration: InputDecoration(
-                labelText: isZh ? '有效期限' : 'Certificate Lifetime',
+                labelText: AppLocalizations.of(context).opsCertificateLifetime,
               ),
               items: [
                 DropdownMenuItem(
                   value: 825,
                   child: Text(
-                    isZh ? '825 天（约 2.2 年，推荐兼容苹果/浏览器）' : '825 days (~2.2 years, Apple/Browser safe)',
+                    AppLocalizations.of(context).ops825Days22Years,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 DropdownMenuItem(
                   value: 3650,
                   child: Text(
-                    isZh ? '3650 天（10 年，内网长期省心）' : '3650 days (10 years, homelab long-term)',
+                    AppLocalizations.of(context).ops3650Days10YearsHomelab,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -549,9 +532,7 @@ class _CreateSelfSignedCertSheetState
               child: SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(
-                  isZh
-                      ? '生成后立即设为 WebUI 活动证书'
-                      : 'Activate immediately for TrueNAS WebUI',
+                  AppLocalizations.of(context).opsActivateImmediatelyForTruenasWebui,
                 ),
                 value: _setActive,
                 onChanged: (v) => setState(() => _setActive = v),
@@ -563,12 +544,12 @@ class _CreateSelfSignedCertSheetState
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(isZh ? '取消' : 'Cancel'),
+          child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('tls_cert_submit_btn'),
           onPressed: (vm.isReadOnlySession || vm.isBusy) ? null : _submit,
-          child: Text(isZh ? '预览并生成证书' : 'Preview & Create'),
+          child: Text(AppLocalizations.of(context).opsPreviewCreate),
         ),
       ],
     );
@@ -644,22 +625,17 @@ class _AcmeAuthenticatorSheetState extends State<_AcmeAuthenticatorSheet> {
       context,
       plan: plan,
       action: () => vm.executeSaveAcmeAuthenticator(payload: payload),
-      successMessage: isZh
-          ? 'ACME DNS 认证器「${payload['name']}」已保存'
-          : 'Saved ACME DNS authenticator "${payload['name']}"',
+      successMessage: AppLocalizations.of(context).opsSavedAcmeDnsAuthenticator((payload['name']).toString()),
     );
     if (ok && mounted) Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.watch<SystemOpsViewModel>();
     return PoolDeckSheetScaffold(
-      title: isZh ? '新增 ACME DNS-01 认证器' : 'Add ACME DNS-01 Authenticator',
-      subtitle: isZh
-          ? '用于自动续签内网/公网 HTTPS 证书，API 令牌在预览与日志中自动脱敏'
-          : 'Automates Let\'s Encrypt DNS-01 renewals; secret tokens are masked in Dry-Run',
+      title: AppLocalizations.of(context).opsAddAcmeDns01Authenticator,
+      subtitle: AppLocalizations.of(context).opsAutomatesLetSEncryptDns,
       icon: Icons.dns_outlined,
       body: Form(
         key: _formKey,
@@ -670,18 +646,18 @@ class _AcmeAuthenticatorSheetState extends State<_AcmeAuthenticatorSheet> {
               key: const Key('acme_name_field'),
               controller: _nameCtrl,
               decoration: InputDecoration(
-                labelText: isZh ? '认证器名称' : 'Authenticator Name',
+                labelText: AppLocalizations.of(context).opsAuthenticatorName,
                 hintText: 'Cloudflare-DNS',
               ),
               validator: (v) =>
-                  (v?.trim().isEmpty ?? true) ? (isZh ? '不能为空' : 'Required') : null,
+                  (v?.trim().isEmpty ?? true) ? (AppLocalizations.of(context).opsRequired2ee) : null,
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
               initialValue: _provider,
               isExpanded: true,
               decoration: InputDecoration(
-                labelText: isZh ? 'DNS 服务商' : 'DNS Provider',
+                labelText: AppLocalizations.of(context).opsDnsProvider,
               ),
               items: const [
                 DropdownMenuItem(
@@ -706,7 +682,7 @@ class _AcmeAuthenticatorSheetState extends State<_AcmeAuthenticatorSheet> {
               TextFormField(
                 controller: _emailCtrl,
                 decoration: InputDecoration(
-                  labelText: isZh ? 'Cloudflare 邮箱（可选）' : 'Cloudflare Email (optional)',
+                  labelText: AppLocalizations.of(context).opsCloudflareEmailOptional,
                 ),
               ),
               const SizedBox(height: 12),
@@ -719,7 +695,7 @@ class _AcmeAuthenticatorSheetState extends State<_AcmeAuthenticatorSheet> {
                       : 'OVH Application Key',
                 ),
                 validator: (v) =>
-                    (v?.trim().isEmpty ?? true) ? (isZh ? '不能为空' : 'Required') : null,
+                    (v?.trim().isEmpty ?? true) ? (AppLocalizations.of(context).opsRequired2ee) : null,
               ),
               const SizedBox(height: 12),
             ],
@@ -733,7 +709,7 @@ class _AcmeAuthenticatorSheetState extends State<_AcmeAuthenticatorSheet> {
                     : 'Secret Access Key / Application Secret',
               ),
               validator: (v) =>
-                  (v?.trim().isEmpty ?? true) ? (isZh ? '不能为空' : 'Required') : null,
+                  (v?.trim().isEmpty ?? true) ? (AppLocalizations.of(context).opsRequired2ee) : null,
             ),
             if (_provider == 'OVH') ...[
               const SizedBox(height: 12),
@@ -744,14 +720,14 @@ class _AcmeAuthenticatorSheetState extends State<_AcmeAuthenticatorSheet> {
                   labelText: 'OVH Consumer Key',
                 ),
                 validator: (v) =>
-                    (v?.trim().isEmpty ?? true) ? (isZh ? '不能为空' : 'Required') : null,
+                    (v?.trim().isEmpty ?? true) ? (AppLocalizations.of(context).opsRequired2ee) : null,
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 initialValue: _ovhEndpoint,
                 isExpanded: true,
                 decoration: InputDecoration(
-                  labelText: isZh ? 'OVH 区域节点 (Endpoint)' : 'OVH Endpoint',
+                  labelText: AppLocalizations.of(context).opsOvhEndpoint,
                 ),
                 items: const [
                   DropdownMenuItem(value: 'ovh-eu', child: Text('ovh-eu')),
@@ -769,12 +745,12 @@ class _AcmeAuthenticatorSheetState extends State<_AcmeAuthenticatorSheet> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(isZh ? '取消' : 'Cancel'),
+          child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('acme_submit_btn'),
           onPressed: (vm.isReadOnlySession || vm.isBusy) ? null : _submit,
-          child: Text(isZh ? '预览并保存认证器' : 'Preview & Save'),
+          child: Text(AppLocalizations.of(context).opsPreviewSave),
         ),
       ],
     );

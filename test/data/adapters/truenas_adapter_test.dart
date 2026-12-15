@@ -1,9 +1,13 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pooldeck/data/adapters/server_capabilities.dart';
 import 'package:pooldeck/data/adapters/truenas_adapter_factory.dart';
 import 'package:pooldeck/data/adapters/truenas_adapter_v25.dart';
 import 'package:pooldeck/data/adapters/truenas_api_dialect.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
+import 'package:pooldeck/data/services/transport/rpc_transport.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 
 import '../../fakes/fake_truenas_server.dart';
@@ -115,7 +119,11 @@ void main() {
         expect(pools.length, equals(2));
 
         final disks = await adapter.fetchDisks();
-        expect(disks.length, equals(8));
+        expect(disks.length, equals(11));
+        expect(
+          disks.map((d) => d.name),
+          containsAll(const ['nvme1n1', 'nvme2n1', 'nvme3n1']),
+        );
         expect(disks.where((d) => d.isUnused).map((d) => d.name), contains('sdf'));
         expect(disks.first.temperatureCelsius, isNotNull);
 
@@ -178,4 +186,98 @@ void main() {
     expect(v28.isSupported, isTrue);
     expect(v28.shortLabel, equals('28.0.0'));
   });
+
+  test('fetchDisks marks used disks carrying stale exported_zpool as unused/wipeable', () async {
+    final controller = StreamController<dynamic>.broadcast();
+    final transport = _StubRpcTransport(
+      controller: controller,
+      handler: (method) => switch (method) {
+        'disk.query' => [
+            {
+              'name': 'sde',
+              'devname': 'sde',
+              'serial': 'SN-EXPORTED-1',
+              'model': 'ST4000VN008',
+              'size': 4000000000000,
+              'type': 'HDD',
+              'pool': null,
+            },
+          ],
+        'disk.details' => {
+            'unused': <dynamic>[],
+            'used': [
+              {
+                'name': 'sde',
+                'exported_zpool': 'old_pool',
+                'imported_zpool': null,
+              },
+            ],
+          },
+        'disk.temperatures' => {'sde': 34},
+        _ => null,
+      },
+    );
+    final rpc = TrueNasRpcClient();
+    addTearDown(() async {
+      await rpc.disconnect();
+      await rpc.dispose();
+      await controller.close();
+    });
+    await rpc.connectWithTransport(
+      transport,
+      displayUri: Uri.parse('wss://127.0.0.1:443/api/current'),
+    );
+    final adapter = TrueNasAdapterV25(
+      rpcClient: rpc,
+      version: TrueNasVersion.parse('TrueNAS-25.10.7'),
+    );
+    final disks = await adapter.fetchDisks();
+    expect(disks, hasLength(1));
+    expect(disks.first.name, 'sde');
+    expect(disks.first.exportedZpool, 'old_pool');
+    expect(disks.first.isUnused, isTrue);
+  });
+}
+
+class _StubRpcTransport implements RpcTransport {
+  _StubRpcTransport({required this.controller, required this.handler});
+
+  final StreamController<dynamic> controller;
+  final dynamic Function(String method) handler;
+
+  @override
+  Stream<dynamic> get incomingFrames => controller.stream;
+
+  @override
+  void sendFrame(String frame) {
+    final req = jsonDecode(frame) as Map<String, dynamic>;
+    final id = req['id'];
+    final method = req['method'] as String;
+    final result = handler(method);
+    scheduleMicrotask(() {
+      if (!controller.isClosed) {
+        controller.add(jsonEncode({'jsonrpc': '2.0', 'id': id, 'result': result}));
+      }
+    });
+  }
+
+  @override
+  Future<void> close() async {
+    if (!controller.isClosed) await controller.close();
+  }
+
+  @override
+  bool get supportsInMemoryHttp => false;
+
+  @override
+  Future<List<int>>? tryDownloadPath(String relativePath) => null;
+
+  @override
+  Future<Map<String, dynamic>>? tryUploadMultipart({
+    required String rpcMethod,
+    required List<dynamic> rpcParams,
+    required String filename,
+    required List<int> bytes,
+  }) =>
+      null;
 }

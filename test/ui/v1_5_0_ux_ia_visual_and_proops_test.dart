@@ -391,11 +391,27 @@ void main() {
           expect(poolRect.top, lessThan(800.0));
           expect(pulseRect.top, lessThan(800.0));
 
-          // OpsProtectionSummaryStrip routes in-app via GoRouter
-          await tester.ensureVisible(
-            find.byKey(const Key('ops_ups_summary_btn')),
+          // Lean Desktop Overview routes in-app via Bento Workloads & Storage tiles
+          expect(
+            find.byKey(const Key('overview_workloads_card')),
+            findsOneWidget,
           );
-          await tester.tap(find.byKey(const Key('ops_ups_summary_btn')));
+          expect(
+            find.byKey(const Key('overview_drive_matrix_card')),
+            findsOneWidget,
+          );
+          await tester.tap(find.byKey(const Key('pool_summary_tile_tank')));
+          await _pumpUntilFound(
+            tester,
+            find.byKey(const Key('pool_capacity_bays_card_tank')),
+          );
+
+          await tester.tap(find.byKey(const Key('desktop_nav_item_0')));
+          await _pumpUntilFound(
+            tester,
+            find.byKey(const Key('overview_workloads_card')),
+          );
+          await tester.tap(find.byKey(const Key('desktop_nav_item_4')));
           await _pumpUntilFound(
             tester,
             find.byKey(const Key('notifications_pipeline_card')),
@@ -404,26 +420,14 @@ void main() {
           await tester.tap(find.byKey(const Key('desktop_nav_item_0')));
           await _pumpUntilFound(
             tester,
-            find.byKey(const Key('ops_replication_summary_btn')),
+            find.byKey(const Key('pool_summary_tile_tank')),
           );
-          await tester.ensureVisible(
-            find.byKey(const Key('ops_replication_summary_btn')),
+          // Switch to Pro mode so dedicated Virtualization branch is reachable
+          await tester.tap(find.byKey(const Key('workspace_mode_pro')));
+          await _pumpBrief(tester, ticks: 6);
+          await tester.tap(
+            find.byKey(const Key('desktop_nav_item_virtualization')),
           );
-          await tester.tap(find.byKey(const Key('ops_replication_summary_btn')));
-          await _pumpUntilFound(
-            tester,
-            find.byKey(const Key('protection_321_posture_strip')),
-          );
-
-          await tester.tap(find.byKey(const Key('desktop_nav_item_0')));
-          await _pumpUntilFound(
-            tester,
-            find.byKey(const Key('ops_vm_summary_chip')),
-          );
-          await tester.ensureVisible(
-            find.byKey(const Key('ops_vm_summary_chip')),
-          );
-          await tester.tap(find.byKey(const Key('ops_vm_summary_chip')));
           await _pumpUntilFound(
             tester,
             find.byKey(const Key('virtual_machines_view')),

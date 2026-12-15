@@ -8,6 +8,7 @@ import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// Dataset Properties Editor & Encrypted Dataset Unlock / Lock Sheet.
 ///
@@ -134,7 +135,7 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              isZh ? '请输入大于 0 的容量上限（GB）。' : 'Please enter a quota greater than 0 GB.',
+              AppLocalizations.of(context).opsPleaseEnterAQuotaGreater,
             ),
           ),
         );
@@ -157,9 +158,7 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
       context,
       plan: plan,
       action: () => vm.executeUpdateDataset(spec),
-      successMessage: isZh
-          ? '数据集「${widget.dataset.name}」属性已更新。'
-          : 'Updated properties for "${widget.dataset.name}".',
+      successMessage: AppLocalizations.of(context).opsUpdatedPropertiesFor((widget.dataset.name).toString()),
     );
     if (ok && context.mounted) {
       Navigator.of(context).pop();
@@ -176,9 +175,7 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            isZh
-                ? '请输入加密口令或十六进制密钥。'
-                : 'Please enter the encryption passphrase or hex key.',
+            AppLocalizations.of(context).opsPleaseEnterTheEncryptionPassphrase,
           ),
         ),
       );
@@ -200,9 +197,7 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
         hexKey: _usePassphrase ? null : secret.trim(),
         recursive: _recursiveUnlock,
       ),
-      successMessage: isZh
-          ? '加密数据集「${widget.dataset.name}」已成功解锁并挂载！'
-          : 'Encrypted dataset "${widget.dataset.name}" unlocked & mounted!',
+      successMessage: AppLocalizations.of(context).opsEncryptedDatasetUnlockedMounted((widget.dataset.name).toString()),
     );
     if (ok && context.mounted) {
       _secretCtrl.clear();
@@ -223,9 +218,7 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
       context,
       plan: plan,
       action: () => vm.executeLockDataset(datasetId: widget.dataset.id),
-      successMessage: isZh
-          ? '加密数据集「${widget.dataset.name}」已安全锁定卸载。'
-          : 'Encrypted dataset "${widget.dataset.name}" locked.',
+      successMessage: AppLocalizations.of(context).opsEncryptedDatasetLocked((widget.dataset.name).toString()),
     );
     if (ok && context.mounted) {
       Navigator.of(context).pop();
@@ -234,7 +227,6 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.watch<SystemOpsViewModel>();
     final prefs = context.watch<AppPreferencesViewModel>();
     final colors = context.semanticColors;
@@ -265,8 +257,8 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
                       ),
                     ),
                     Text(
-                      '${isZh ? '已用' : 'Used'} ${PoolDeckFormatters.formatBytes(ds.usedBytes)} · '
-                      '${isZh ? '可用' : 'Avail'} ${PoolDeckFormatters.formatBytes(ds.availableBytes)}',
+                      '${AppLocalizations.of(context).opsUsed} ${PoolDeckFormatters.formatBytes(ds.usedBytes)} · '
+                      '${AppLocalizations.of(context).opsAvail} ${PoolDeckFormatters.formatBytes(ds.availableBytes)}',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -306,12 +298,8 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
                         Expanded(
                           child: Text(
                             ds.locked
-                                ? (isZh
-                                    ? 'ZFS 加密数据集已锁定（重启后需手动解锁）'
-                                    : 'Encrypted Dataset Locked (Unlock Required)')
-                                : (isZh
-                                    ? 'ZFS 加密数据集已解锁挂载'
-                                    : 'Encrypted Dataset Unlocked'),
+                                ? (AppLocalizations.of(context).opsEncryptedDatasetLockedUnlockRequired)
+                                : (AppLocalizations.of(context).opsEncryptedDatasetUnlocked),
                             style: theme.textTheme.titleSmall?.copyWith(
                               fontWeight: FontWeight.w800,
                             ),
@@ -325,11 +313,11 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
                         segments: [
                           ButtonSegment(
                             value: true,
-                            label: Text(isZh ? '口令解锁' : 'Passphrase'),
+                            label: Text(AppLocalizations.of(context).opsPassphrase),
                           ),
                           ButtonSegment(
                             value: false,
-                            label: Text(isZh ? '64位密钥 (HEX)' : 'Hex Key'),
+                            label: Text(AppLocalizations.of(context).opsHexKey),
                           ),
                         ],
                         selected: {_usePassphrase},
@@ -345,8 +333,8 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
                         obscureText: _obscureSecret,
                         decoration: InputDecoration(
                           labelText: _usePassphrase
-                              ? (isZh ? '输入解锁口令 (Passphrase)' : 'Encryption Passphrase')
-                              : (isZh ? '输入 64 位十六进制密钥' : '64-Char Hex Encryption Key'),
+                              ? (AppLocalizations.of(context).opsEncryptionPassphrase)
+                              : (AppLocalizations.of(context).ops64CharHexEncryptionKey),
                           suffixIcon: IconButton(
                             icon: Icon(
                               _obscureSecret
@@ -368,7 +356,7 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
                               ? null
                               : (v) => setState(() => _recursiveUnlock = v ?? true),
                           title: Text(
-                            isZh ? '同时递归解锁子数据集' : 'Also unlock child datasets recursively',
+                            AppLocalizations.of(context).opsAlsoUnlockChildDatasetsRecursively,
                             style: theme.textTheme.bodySmall,
                           ),
                         ),
@@ -380,13 +368,11 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
                             ? null
                             : () => _unlockDataset(context, vm),
                         icon: const Icon(Icons.lock_open_rounded, size: 18),
-                        label: Text(isZh ? '预览并解锁挂载' : 'Preview & Unlock'),
+                        label: Text(AppLocalizations.of(context).opsPreviewUnlock),
                       ),
                     ] else ...[
                       Text(
-                        isZh
-                            ? '当前密钥已加载在 TrueNAS 内存中，共享与应用可正常访问。'
-                            : 'Encryption key is loaded in TrueNAS RAM; shares and apps can access files.',
+                        AppLocalizations.of(context).opsEncryptionKeyIsLoadedIn,
                         style: theme.textTheme.bodySmall,
                       ),
                       const SizedBox(height: 8),
@@ -399,7 +385,7 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
                             ? null
                             : () => _lockDataset(context, vm),
                         icon: const Icon(Icons.lock_outline_rounded, size: 18),
-                        label: Text(isZh ? '安全锁定卸载' : 'Lock & Unmount'),
+                        label: Text(AppLocalizations.of(context).opsLockUnmount),
                       ),
                     ],
                   ],
@@ -412,7 +398,7 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
           // 2. Dataset Properties Form (Quota, Presets, Compression, Recordsize, Comments)
           if (!ds.locked) ...[
             Text(
-              isZh ? '容量配额与性能调优' : 'Quota & Performance Tuning',
+              AppLocalizations.of(context).opsQuotaPerformanceTuning,
               style: theme.textTheme.titleSmall?.copyWith(
                 fontWeight: FontWeight.w800,
               ),
@@ -423,7 +409,7 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
               controller: _commentsCtrl,
               enabled: !vm.isReadOnlySession,
               decoration: InputDecoration(
-                labelText: isZh ? '备注说明 (Comments)' : 'Description / Comments',
+                labelText: AppLocalizations.of(context).opsDescriptionComments,
               ),
             ),
             const SizedBox(height: 8),
@@ -432,7 +418,7 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
               child: SwitchListTile(
                 key: const Key('dataset_unlimited_quota_switch'),
                 contentPadding: EdgeInsets.zero,
-                title: Text(isZh ? '不限制容量上限（共享整池剩余空间）' : 'Unlimited Quota (Share Pool Free Space)'),
+                title: Text(AppLocalizations.of(context).opsUnlimitedQuotaSharePoolFree),
                 value: _unlimitedQuota,
                 onChanged: vm.isReadOnlySession
                     ? null
@@ -446,7 +432,7 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
                 enabled: !vm.isReadOnlySession,
                 keyboardType: TextInputType.number,
                 decoration: InputDecoration(
-                  labelText: isZh ? '容量上限 (GB)' : 'Dataset Quota (GB)',
+                  labelText: AppLocalizations.of(context).opsDatasetQuotaGb,
                   hintText: '500',
                   suffixText: 'GB',
                 ),
@@ -454,7 +440,7 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
               const SizedBox(height: 10),
             ],
             Text(
-              isZh ? '场景一键调优预设（自动设置压缩与块大小）' : 'Scenario Presets (Compression & Recordsize)',
+              AppLocalizations.of(context).opsScenarioPresetsCompressionRecordsize,
               style: theme.textTheme.labelMedium?.copyWith(
                 fontWeight: FontWeight.w700,
               ),
@@ -466,28 +452,28 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
               children: [
                 ActionChip(
                   key: const Key('dataset_preset_general'),
-                  label: Text(isZh ? '通用文件 (LZ4 · 128K)' : 'General (LZ4 • 128K)'),
+                  label: Text(AppLocalizations.of(context).opsGeneralLz4128k),
                   onPressed: vm.isReadOnlySession
                       ? null
                       : () => _applyProfilePreset('LZ4', '128K'),
                 ),
                 ActionChip(
                   key: const Key('dataset_preset_media'),
-                  label: Text(isZh ? '影音大文件 (LZ4 · 1M)' : 'Media (LZ4 • 1M)'),
+                  label: Text(AppLocalizations.of(context).opsMediaLz41m),
                   onPressed: vm.isReadOnlySession
                       ? null
                       : () => _applyProfilePreset('LZ4', '1M'),
                 ),
                 ActionChip(
                   key: const Key('dataset_preset_archive'),
-                  label: Text(isZh ? '高压缩冷备 (ZSTD · 128K)' : 'Archive (ZSTD • 128K)'),
+                  label: Text(AppLocalizations.of(context).opsArchiveZstd128k),
                   onPressed: vm.isReadOnlySession
                       ? null
                       : () => _applyProfilePreset('ZSTD', '128K'),
                 ),
                 ActionChip(
                   key: const Key('dataset_preset_db'),
-                  label: Text(isZh ? '数据库随机读写 (LZ4 · 16K)' : 'Database (LZ4 • 16K)'),
+                  label: Text(AppLocalizations.of(context).opsDatabaseLz416k),
                   onPressed: vm.isReadOnlySession
                       ? null
                       : () => _applyProfilePreset('LZ4', '16K'),
@@ -505,7 +491,7 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
                         ? _compression
                         : _compressionChoices.first,
                     decoration: InputDecoration(
-                      labelText: isZh ? '压缩算法' : 'Compression',
+                      labelText: AppLocalizations.of(context).opsCompression,
                     ),
                     items: [
                       for (final c in _compressionChoices)
@@ -527,7 +513,7 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
                         ? _recordSize
                         : _recordSizeChoices.first,
                     decoration: InputDecoration(
-                      labelText: isZh ? '记录块大小 (Recordsize)' : 'Recordsize',
+                      labelText: AppLocalizations.of(context).opsRecordsize,
                     ),
                     items: [
                       for (final r in _recordSizeChoices)
@@ -597,7 +583,7 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
                     ? null
                     : () => _saveProperties(context, vm),
                 icon: const Icon(Icons.save_rounded, size: 18),
-                label: Text(isZh ? '预览并保存数据集属性' : 'Preview & Save Dataset'),
+                label: Text(AppLocalizations.of(context).opsPreviewSaveDataset),
               ),
             ),
           ],

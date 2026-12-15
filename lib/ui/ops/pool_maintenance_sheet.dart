@@ -10,6 +10,7 @@ import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:pooldeck/ui/storage/pool_lifecycle_sheets.dart';
 import 'package:provider/provider.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// Pool Maintenance Sheet:
 /// - Scheduled ZFS Scrub CRUD (`pool.scrub.create / update / delete`) with plain presets & pro Cron
@@ -179,9 +180,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
         existingTaskId: widget.scrubTask?.id,
         spec: spec,
       ),
-      successMessage: isZh
-          ? '存储池「${widget.pool.dto.name}」的定期 Scrub 计划已保存。'
-          : 'Scrub schedule for "${widget.pool.dto.name}" saved.',
+      successMessage: AppLocalizations.of(context).opsScrubScheduleForSaved((widget.pool.dto.name).toString()),
     );
     if (ok && context.mounted) {
       Navigator.of(context).pop();
@@ -197,9 +196,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
       context,
       plan: plan,
       action: () => vm.executeDeleteScrubTask(task.id),
-      successMessage: isZh
-          ? '已移除「${widget.pool.dto.name}」的定期 Scrub 计划。'
-          : 'Removed scrub schedule for "${widget.pool.dto.name}".',
+      successMessage: AppLocalizations.of(context).opsRemovedScrubScheduleFor((widget.pool.dto.name).toString()),
     );
     if (ok && context.mounted) {
       Navigator.of(context).pop();
@@ -225,9 +222,11 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
         poolId: widget.pool.dto.id,
         enable: enable,
       ),
-      successMessage: isZh
-          ? '已将「${widget.pool.dto.name}」的 SSD Auto-TRIM 设为 ${enable ? '开启' : '关闭'}。'
-          : 'Set Auto-TRIM on "${widget.pool.dto.name}" to ${enable ? 'ON' : 'OFF'}.',
+      successMessage: enable
+          ? AppLocalizations.of(context)
+              .poolAutoTrimOnToast(widget.pool.dto.name)
+          : AppLocalizations.of(context)
+              .poolAutoTrimOffToast(widget.pool.dto.name),
     );
     if (ok && mounted) {
       setState(() => _autoTrimOn = enable);
@@ -236,7 +235,6 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.watch<SystemOpsViewModel>();
     final prefs = context.watch<AppPreferencesViewModel>();
     final colors = context.semanticColors;
@@ -245,12 +243,8 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
 
     return PoolDeckSheetScaffold(
       icon: Icons.build_circle_outlined,
-      title: isZh
-          ? '存储池维护：${widget.pool.dto.name}'
-          : 'Pool Maintenance: ${widget.pool.dto.name}',
-      subtitle: isZh
-          ? '定时 Scrub 体检、SSD Auto-TRIM 与存储池生命周期维护'
-          : 'Scheduled Scrub checks, SSD Auto-TRIM & pool lifecycle',
+      title: AppLocalizations.of(context).opsPoolMaintenance((widget.pool.dto.name).toString()),
+      subtitle: AppLocalizations.of(context).opsScheduledScrubChecksSsdAuto,
       body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -261,14 +255,14 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
           PoolDeckCollapsibleCard(
             key: const Key('pool_maint_scrub_card'),
             leadingIcon: Icons.health_and_safety_outlined,
-            title: isZh ? '定期深度体检 (ZFS Scrub 计划)' : 'Scheduled Integrity Check (ZFS Scrub)',
+            title: AppLocalizations.of(context).opsScheduledIntegrityCheckZfsScrub,
             summaryText: widget.scrubTask != null
                 ? '${widget.scrubTask!.scheduleSummary} (${widget.scrubTask!.thresholdDays}d)'
-                : (isZh ? '尚未配置自动计划' : 'No schedule configured yet'),
+                : (AppLocalizations.of(context).opsNoScheduleConfiguredYet),
             trailingBadge: SoftBadgePill(
               label: widget.scrubTask?.enabled == true
-                  ? (isZh ? '已启用' : 'Active')
-                  : (isZh ? '未配置' : 'Off'),
+                  ? (AppLocalizations.of(context).auditCheckActivea733)
+                  : (AppLocalizations.of(context).opsOff),
               color: widget.scrubTask?.enabled == true
                   ? colors.healthy
                   : colors.attention,
@@ -285,11 +279,9 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
                   child: SwitchListTile(
                     key: const Key('pool_maint_scrub_enabled_switch'),
                     contentPadding: EdgeInsets.zero,
-                    title: Text(isZh ? '启用定时自动体检' : 'Enable Scheduled Scrub'),
+                    title: Text(AppLocalizations.of(context).opsEnableScheduledScrub),
                     subtitle: Text(
-                      isZh
-                          ? '后台自动校验所有数据块完整性，发现静默位翻转立即用冗余副本修复。'
-                          : 'Automatically verifies checksums and repairs silent bit-rot using ZFS redundancy.',
+                      AppLocalizations.of(context).opsAutomaticallyVerifiesChecksumsAndRepairs,
                     ),
                     value: _scrubEnabled,
                     onChanged: vm.isReadOnlySession
@@ -304,7 +296,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
                   children: [
                     ChoiceChip(
                       key: const Key('scrub_preset_monthly'),
-                      label: Text(isZh ? '每月 1 号 03:00（推荐）' : 'Monthly 1st 03:00 (Rec.)'),
+                      label: Text(AppLocalizations.of(context).opsMonthly1st0300Rec),
                       selected: _presetId == 'monthly',
                       onSelected: vm.isReadOnlySession
                           ? null
@@ -312,7 +304,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
                     ),
                     ChoiceChip(
                       key: const Key('scrub_preset_biweekly'),
-                      label: Text(isZh ? '每两周周日 03:00' : 'Bi-weekly Sun 03:00'),
+                      label: Text(AppLocalizations.of(context).opsBiWeeklySun0300),
                       selected: _presetId == 'biweekly',
                       onSelected: vm.isReadOnlySession
                           ? null
@@ -320,7 +312,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
                     ),
                     ChoiceChip(
                       key: const Key('scrub_preset_weekly'),
-                      label: Text(isZh ? '每周周日 03:00' : 'Weekly Sun 03:00'),
+                      label: Text(AppLocalizations.of(context).opsWeeklySun0300),
                       selected: _presetId == 'weekly',
                       onSelected: vm.isReadOnlySession
                           ? null
@@ -329,7 +321,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
                     if (prefs.isProMode)
                       ChoiceChip(
                         key: const Key('scrub_preset_custom'),
-                        label: Text(isZh ? '自定义 Cron' : 'Custom Cron'),
+                        label: Text(AppLocalizations.of(context).opsCustomCron),
                         selected: _presetId == 'custom',
                         onSelected: vm.isReadOnlySession
                             ? null
@@ -347,7 +339,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
                           enabled: !vm.isReadOnlySession,
                           keyboardType: TextInputType.number,
                           decoration: InputDecoration(
-                            labelText: isZh ? '最小间隔天数 (Threshold)' : 'Threshold Days',
+                            labelText: AppLocalizations.of(context).opsThresholdDays,
                           ),
                         ),
                       ),
@@ -357,7 +349,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
                           controller: _descCtrl,
                           enabled: !vm.isReadOnlySession,
                           decoration: InputDecoration(
-                            labelText: isZh ? '备注说明' : 'Description',
+                            labelText: AppLocalizations.of(context).opsDescription255,
                           ),
                         ),
                       ),
@@ -370,7 +362,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
                         child: TextField(
                           controller: _minuteCtrl,
                           enabled: !vm.isReadOnlySession,
-                          decoration: InputDecoration(labelText: isZh ? '分' : 'Min'),
+                          decoration: InputDecoration(labelText: AppLocalizations.of(context).opsMin),
                         ),
                       ),
                       const SizedBox(width: 6),
@@ -378,7 +370,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
                         child: TextField(
                           controller: _hourCtrl,
                           enabled: !vm.isReadOnlySession,
-                          decoration: InputDecoration(labelText: isZh ? '时' : 'Hour'),
+                          decoration: InputDecoration(labelText: AppLocalizations.of(context).opsHour),
                         ),
                       ),
                       const SizedBox(width: 6),
@@ -386,7 +378,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
                         child: TextField(
                           controller: _domCtrl,
                           enabled: !vm.isReadOnlySession,
-                          decoration: InputDecoration(labelText: isZh ? '日' : 'DOM'),
+                          decoration: InputDecoration(labelText: AppLocalizations.of(context).opsDom61f6),
                         ),
                       ),
                       const SizedBox(width: 6),
@@ -394,7 +386,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
                         child: TextField(
                           controller: _dowCtrl,
                           enabled: !vm.isReadOnlySession,
-                          decoration: InputDecoration(labelText: isZh ? '周' : 'DOW'),
+                          decoration: InputDecoration(labelText: AppLocalizations.of(context).opsDowc348),
                         ),
                       ),
                     ],
@@ -413,8 +405,8 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
                       icon: const Icon(Icons.save_rounded, size: 18),
                       label: Text(
                         widget.scrubTask == null
-                            ? (isZh ? '创建定期 Scrub 计划' : 'Create Scrub Schedule')
-                            : (isZh ? '保存 Scrub 计划' : 'Save Scrub Schedule'),
+                            ? (AppLocalizations.of(context).opsCreateScrubSchedule)
+                            : (AppLocalizations.of(context).opsSaveScrubSchedule),
                       ),
                     ),
                     if (widget.scrubTask != null)
@@ -427,7 +419,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
                             ? null
                             : () => _deleteScrub(context, vm),
                         icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                        label: Text(isZh ? '删除计划' : 'Delete Schedule'),
+                        label: Text(AppLocalizations.of(context).opsDeleteSchedule),
                       ),
                   ],
                 ),
@@ -440,10 +432,10 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
           PoolDeckCollapsibleCard(
             key: const Key('pool_maint_autotrim_card'),
             leadingIcon: Icons.bolt_rounded,
-            title: isZh ? 'SSD 自动优化 (ZFS Auto-TRIM)' : 'SSD Auto-TRIM (ZFS autotrim)',
+            title: AppLocalizations.of(context).opsSsdAutoTrimZfsAutotrim,
             summaryText: _autoTrimOn
-                ? (isZh ? '已开启 (ON) · 后台自动回收闲置闪存块' : 'Enabled (ON) • Reclaims freed SSD blocks')
-                : (isZh ? '已关闭 (OFF)' : 'Disabled (OFF)'),
+                ? (AppLocalizations.of(context).opsEnabledOnReclaimsFreedSsd)
+                : (AppLocalizations.of(context).opsDisabledOff),
             trailingBadge: SoftBadgePill(
               label: _autoTrimOn ? 'ON' : 'OFF',
               color: _autoTrimOn ? colors.healthy : theme.colorScheme.primary,
@@ -455,16 +447,10 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
               children: [
                 Text(
                   media.allSsd
-                      ? (isZh
-                          ? '检测到此存储池全部为固态硬盘（${media.ssdCount} 块 SSD/NVMe），强烈建议开启 Auto-TRIM 维持长期写入速度与闪存寿命。'
-                          : 'All-SSD/NVMe pool detected (${media.ssdCount} drive(s)). Enabling Auto-TRIM is recommended for sustained write speed & wear leveling.')
+                      ? (AppLocalizations.of(context).opsAllSsdNvmePoolDetected((media.ssdCount).toString()))
                       : media.allHdd
-                          ? (isZh
-                              ? '检测到此存储池为纯机械硬盘（${media.hddCount} 块 HDD）。机械硬盘不支持 TRIM，建议保持关闭。'
-                              : 'All-HDD pool detected (${media.hddCount} drive(s)). Spinning HDDs do not benefit from TRIM; keep OFF.')
-                          : (isZh
-                              ? '通过 ZFS 存储池属性 autotrim 自动执行 SSD 块回收。'
-                              : 'Manages SSD TRIM natively via the ZFS pool autotrim property.'),
+                          ? (AppLocalizations.of(context).opsAllHddPoolDetectedDrive((media.hddCount).toString()))
+                          : (AppLocalizations.of(context).opsManagesSsdTrimNativelyVia),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -476,7 +462,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
                     key: const Key('pool_maint_autotrim_switch'),
                     contentPadding: EdgeInsets.zero,
                     title: Text(
-                      isZh ? '启用存储池自动 TRIM (autotrim=ON)' : 'Enable Pool Auto-TRIM (autotrim=ON)',
+                      AppLocalizations.of(context).opsEnablePoolAutoTrimAutotrim,
                     ),
                     value: _autoTrimOn,
                     onChanged: (vm.isReadOnlySession || vm.isBusy)
@@ -499,7 +485,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
       actions: [
         FilledButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(isZh ? '完成' : 'Done'),
+          child: Text(AppLocalizations.of(context).extStDone),
         ),
       ],
     );

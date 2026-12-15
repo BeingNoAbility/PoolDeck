@@ -2,6 +2,8 @@
 /// read-only API audit snapshots, timeline diffs, and local plain-language notes.
 library;
 
+import 'package:pooldeck/domain/models/localized_message.dart';
+
 enum ConfigDiffType {
   added,
   removed,
@@ -316,8 +318,13 @@ class ConfigDiffItem {
     this.domain = 'system',
     this.summaryValue,
     this.details = const [],
+    this.detailMessages = const [],
     this.beforeValue,
     this.afterValue,
+    this.titleMessage,
+    this.summaryMessage,
+    this.beforeMessage,
+    this.afterMessage,
     this.recommendedRoute,
     this.nativeWebUiPath,
   });
@@ -329,8 +336,13 @@ class ConfigDiffItem {
   final ConfigDiffType changeType;
   final String? summaryValue;
   final List<String> details;
+  final List<LocalizedMessage> detailMessages;
   final String? beforeValue;
   final String? afterValue;
+  final LocalizedMessage? titleMessage;
+  final LocalizedMessage? summaryMessage;
+  final LocalizedMessage? beforeMessage;
+  final LocalizedMessage? afterMessage;
 
   /// Optional PoolDeck route (e.g. `/spaces`, `/storage`, `/apps`) so users can
   /// safely modify this item through guided RPC + Dry-Run instead of raw SQLite.

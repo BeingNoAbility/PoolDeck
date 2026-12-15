@@ -5,154 +5,11 @@ import 'package:flutter/services.dart';
 import 'package:pooldeck/data/models/endpoint_address.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
+import 'package:pooldeck/domain/models/localized_message.dart';
 import 'package:pooldeck/domain/use_cases/app_fingerprint_detector.dart';
 
-/// Backend engine used to deploy a core home-cloud scenario.
-enum AppInstallBackend {
-  /// Delegates to TrueNAS's own Official App Catalog (`app.create` with
-  /// `custom_app: false`), inheriting official DB migrations, upgrades & rollbacks.
-  officialCatalog,
-
-  /// Deploys a PoolDeck externalized Custom Docker Compose template
-  /// (`app.create` with `custom_app: true`) for deep linkage or CN-specific apps.
-  customCompose,
-}
-
-/// Core home-cloud scenario identifiers supported by PoolDeck.
-enum CuratedAppId {
-  tailscale,
-  zerotier,
-  immich,
-  jellyfin,
-  qbittorrent,
-  syncthing,
-  filebrowser,
-  openlist,
-}
-
-/// Declarative descriptor for a PoolDeck core home-cloud scenario.
-class CuratedAppTemplate {
-  const CuratedAppTemplate({
-    required this.id,
-    required this.category,
-    required this.defaultAppName,
-    required this.displayName,
-    required this.pinnedImage,
-    required this.needsMediaFolder,
-    required this.needsAuthKey,
-    this.installBackend = AppInstallBackend.customCompose,
-    this.officialCatalogName,
-    this.officialCatalogTrain = 'community',
-    this.officialStorageSlot,
-    this.officialAdditionalMountPath,
-    this.needsZeroTierNetworkId = false,
-    this.supportsSyncthingPairing = false,
-    this.defaultPort,
-    this.serviceRunAsUid,
-    this.serviceRunAsGid,
-    this.officialClientHint = '',
-    this.bestForEn = '',
-    this.bestForZh = '',
-  });
-
-  final CuratedAppId id;
-  final CloudServiceCategory category;
-  final String defaultAppName;
-  final String displayName;
-  final String pinnedImage;
-  final bool needsMediaFolder;
-  final bool needsAuthKey;
-  final AppInstallBackend installBackend;
-  final String? officialCatalogName;
-  final String officialCatalogTrain;
-  final String? officialStorageSlot;
-  final String? officialAdditionalMountPath;
-  final bool needsZeroTierNetworkId;
-  final bool supportsSyncthingPairing;
-  final int? defaultPort;
-
-  /// Non-root UID/GID used by this container when accessing mounted spaces
-  /// (e.g. Syncthing runs as TrueNAS `apps` 568:568). When non-null, PoolDeck
-  /// automatically merges a non-destructive NFSv4 ACE so the container never
-  /// hits `Permission denied` on PoolDeck-created shared spaces.
-  final int? serviceRunAsUid;
-  final int? serviceRunAsGid;
-  final String officialClientHint;
-  final String bestForEn;
-  final String bestForZh;
-
-  bool get prefersOfficialCatalog =>
-      installBackend == AppInstallBackend.officialCatalog &&
-      (officialCatalogName?.isNotEmpty ?? false);
-}
-
-/// User inputs for deploying a curated Custom Docker Compose app onto TrueNAS 25.10+.
-class CuratedAppDeployRequest {
-  const CuratedAppDeployRequest({
-    required this.templateId,
-    required this.appName,
-    this.dataMountPath,
-    this.hostPort,
-    this.tailscaleAuthKey,
-    this.tailscaleHostname = 'truenas-pooldeck',
-    this.tailscaleAdvertiseExitNode = false,
-    this.zeroTierNetworkId,
-    this.syncthingApiKey,
-    this.enableHardwareTranscoding = false,
-    this.timezone = 'UTC',
-  });
-
-  final CuratedAppId templateId;
-  final String appName;
-  final String? dataMountPath;
-  final int? hostPort;
-  final String? tailscaleAuthKey;
-  final String tailscaleHostname;
-  final bool tailscaleAdvertiseExitNode;
-  final String? zeroTierNetworkId;
-  final String? syncthingApiKey;
-  final bool enableHardwareTranscoding;
-  final String timezone;
-}
-
-/// Normalized host + port parsed from a user-entered Tailscale MagicDNS / IP / URL.
-class NormalizedRemoteEndpoint {
-  const NormalizedRemoteEndpoint({
-    required this.host,
-    required this.port,
-  });
-
-  final String host;
-  final int port;
-}
-
-/// Validation + generated Compose bundle for an audited Custom Compose deployment.
-class CuratedAppBuildResult {
-  const CuratedAppBuildResult({
-    required this.isValid,
-    this.errorReason,
-    this.sanitizedAppName = '',
-    this.composeYaml = '',
-    this.redactedPreviewYaml = '',
-    this.generatedApiKey,
-    this.generatedCredentials = const {},
-  });
-
-  final bool isValid;
-  final String? errorReason;
-  final String sanitizedAppName;
-  final String composeYaml;
-  final String redactedPreviewYaml;
-
-  /// Generated or user-supplied Syncthing GUI/REST API key (stored locally by
-  /// PoolDeck so the encrypted peer pairing panel works out of the box).
-  final String? generatedApiKey;
-
-  /// Initial login credentials generated for this deployment (e.g. FileBrowser
-  /// or PhotoPrism admin password) so PoolDeck can present them once in the
-  /// post-install Connection & Credentials Card with 1-click copy.
-  final Map<String, String> generatedCredentials;
-}
+part 'curated_apps_models.dart';
+part 'curated_apps_compose_builder.dart';
 
 /// Generates security-audited, version-pinned Custom Docker Compose stacks
 /// directly targeting TrueNAS 25.10+/26.x `app.create(custom_app: true)`,
@@ -237,7 +94,7 @@ class CuratedAppsUseCase {
     }
   }
 
-  /// Primary core home scenarios shown in the "精选场景" tab (strictly <= 8).
+  /// Primary core home scenarios shown in the Featured tab (strictly <= 8).
   List<CuratedAppTemplate> get coreScenarios =>
       _assetLoadedScenarios ?? catalog;
 
@@ -259,7 +116,7 @@ class CuratedAppsUseCase {
           'Download the official Immich mobile app and enter http://<NAS-IP>:30041',
       bestForEn:
           'Closest to iCloud / Google Photos — powered by Official TrueNAS Catalog',
-      bestForZh: '最像手机原生相册与 Google Photos，底层走 TrueNAS 官方目录，省心享受官方升级与回滚',
+      bestForZh: '',
     ),
     CuratedAppTemplate(
       id: CuratedAppId.jellyfin,
@@ -278,7 +135,7 @@ class CuratedAppsUseCase {
           'Connect via Infuse, Swiftfin, Findroid, or Jellyfin TV at http://<NAS-IP>:30013',
       bestForEn:
           'Open-source home theater with hardware transcoding — powered by the Official TrueNAS Catalog',
-      bestForZh: '开源核显硬解家庭影院，基于 TrueNAS 官方目录，适配 Infuse 与智能电视',
+      bestForZh: '',
     ),
     CuratedAppTemplate(
       id: CuratedAppId.qbittorrent,
@@ -299,7 +156,7 @@ class CuratedAppsUseCase {
           'Open http://<NAS-IP>:30024 in your browser and check Live Container Logs for the initial password.',
       bestForEn:
           'Clean BT/PT download engine mounted into your NAS space — powered by Official TrueNAS Catalog',
-      bestForZh: '干净省心的 BT/PT 下载引擎，直挂共享空间，底层走 TrueNAS 官方目录',
+      bestForZh: '',
     ),
     CuratedAppTemplate(
       id: CuratedAppId.tailscale,
@@ -312,7 +169,7 @@ class CuratedAppsUseCase {
       officialClientHint:
           'Install Tailscale on iOS/Android/Mac/Windows & sign in with the same account.',
       bestForEn: 'Easiest 1-click P2P setup & smoothest mobile apps',
-      bestForZh: '开箱省心、手机端体验顺滑（点对点直连）',
+      bestForZh: '',
     ),
     CuratedAppTemplate(
       id: CuratedAppId.zerotier,
@@ -326,7 +183,7 @@ class CuratedAppsUseCase {
       officialClientHint:
           'Authorize this NAS in my.zerotier.com, then enter its ZeroTier IP in PoolDeck Remote Endpoint.',
       bestForEn: 'Supports custom Moon relays & flexible L2 virtual LANs',
-      bestForZh: '支持自建 Moon 加速节点与虚拟二层局域网，适合复杂网络',
+      bestForZh: '',
     ),
     CuratedAppTemplate(
       id: CuratedAppId.syncthing,
@@ -344,7 +201,7 @@ class CuratedAppsUseCase {
           'Pair directly in PoolDeck "Encrypted Friend Backup" panel or open http://<NAS-IP>:8384',
       bestForEn:
           'Zero-cost off-site 3-2-1 backup with friend NAS — full content & filename encryption',
-      bestForZh: '零云费好友异地互助容灾：端到端内容加密 + 文件名混淆，对方完全看不见',
+      bestForZh: '',
     ),
     CuratedAppTemplate(
       id: CuratedAppId.filebrowser,
@@ -358,7 +215,7 @@ class CuratedAppsUseCase {
       officialClientHint:
           'Open http://<NAS-IP>:8085 in any browser and sign in with the generated admin password shown after install.',
       bestForEn: 'Ultra-lightweight web file explorer & temporary share links',
-      bestForZh: '超轻量网页文件管理与临时分享，不占内存开箱即用',
+      bestForZh: '',
     ),
     CuratedAppTemplate(
       id: CuratedAppId.openlist,
@@ -375,7 +232,7 @@ class CuratedAppsUseCase {
           'Open http://<NAS-IP>:5244 in your browser and check Live Container Logs for the initial admin password.',
       bestForEn:
           'Aggregate cloud drives & WebDAV alongside your local NAS folders in one clean web portal',
-      bestForZh: '多网盘聚合与 WebDAV 挂载（中文高频刚需），将本地 NAS 与云盘统一呈现',
+      bestForZh: '',
     ),
   ];
 
@@ -408,387 +265,11 @@ class CuratedAppsUseCase {
     Set<int> usedPorts = const {},
     String? deterministicSecretOverride,
   }) {
-    final template = templateFor(req.templateId);
-    final appName = req.appName.trim().toLowerCase();
-    if (appName.isEmpty ||
-        appName.length > 40 ||
-        !_validAppNameRegex.hasMatch(appName)) {
-      return const CuratedAppBuildResult(
-        isValid: false,
-        errorReason:
-            'App name must be lowercase letters/numbers/hyphens, starting with a letter.',
-      );
-    }
-
-    if (template.needsMediaFolder) {
-      final path = (req.dataMountPath ?? '').trim();
-      if (path.isEmpty || !path.startsWith('/mnt/')) {
-        return const CuratedAppBuildResult(
-          isValid: false,
-          errorReason:
-              'Please choose a valid TrueNAS Shared Space folder (/mnt/...).',
-        );
-      }
-    }
-
-    if (template.defaultPort != null) {
-      final port = req.hostPort ?? template.defaultPort!;
-      if (port < 1024 || port > 65535) {
-        return const CuratedAppBuildResult(
-          isValid: false,
-          errorReason: 'Host port must be between 1024 and 65535.',
-        );
-      }
-      if (usedPorts.contains(port)) {
-        return CuratedAppBuildResult(
-          isValid: false,
-          errorReason: 'Port $port is already used by another TrueNAS app.',
-        );
-      }
-    }
-
-    if (template.needsAuthKey) {
-      final key = (req.tailscaleAuthKey ?? '').trim();
-      if (key.isEmpty || key.length < 10) {
-        return const CuratedAppBuildResult(
-          isValid: false,
-          errorReason: 'Please paste a valid Tailscale Auth Key (tskey-auth-...).',
-        );
-      }
-    }
-
-    if (template.needsZeroTierNetworkId) {
-      final netId = (req.zeroTierNetworkId ?? '').trim();
-      if (!_validZeroTierNetworkRegex.hasMatch(netId)) {
-        return const CuratedAppBuildResult(
-          isValid: false,
-          errorReason:
-              'ZeroTier Network ID must be a 16-character hex ID (e.g. 8056c2e21c000001).',
-        );
-      }
-    }
-
-    final tz = _sanitizeScalar(req.timezone, fallback: 'UTC');
-    final mountPath = _sanitizePath(req.dataMountPath ?? '');
-    final port = req.hostPort ?? template.defaultPort ?? 8085;
-
-    switch (req.templateId) {
-      case CuratedAppId.tailscale:
-        final realKey = _sanitizeScalar(req.tailscaleAuthKey ?? '');
-        final maskedKey = realKey.length > 14
-            ? '${realKey.substring(0, 10)}***REDACTED***'
-            : '***REDACTED***';
-        final hostname = _sanitizeScalar(
-          req.tailscaleHostname,
-          fallback: 'truenas-pooldeck',
-        );
-        final extraArgs = req.tailscaleAdvertiseExitNode
-            ? '--advertise-exit-node'
-            : '';
-        String renderTailscale(String keyVal) => '''
-# managed-by: pooldeck (audited template: tailscale)
-services:
-  tailscale:
-    image: ${template.pinnedImage}
-    hostname: "$hostname"
-    restart: unless-stopped
-    network_mode: host
-    cap_add:
-      - NET_ADMIN
-    devices:
-      - /dev/net/tun:/dev/net/tun
-    environment:
-      - TS_AUTHKEY=$keyVal
-      - TS_STATE_DIR=/var/lib/tailscale
-      - TS_USERSPACE=false
-${extraArgs.isNotEmpty ? '      - TS_EXTRA_ARGS=$extraArgs\n' : ''}    volumes:
-      - tailscale-state:/var/lib/tailscale
-volumes:
-  tailscale-state:
-''';
-        return CuratedAppBuildResult(
-          isValid: true,
-          sanitizedAppName: appName,
-          composeYaml: renderTailscale(realKey),
-          redactedPreviewYaml: renderTailscale(maskedKey),
-        );
-
-      case CuratedAppId.zerotier:
-        final netId = _sanitizeScalar(req.zeroTierNetworkId ?? '').toLowerCase();
-        final yaml = '''
-# managed-by: pooldeck (audited template: zerotier)
-services:
-  zerotier:
-    image: ${template.pinnedImage}
-    restart: unless-stopped
-    network_mode: host
-    cap_add:
-      - NET_ADMIN
-    devices:
-      - /dev/net/tun:/dev/net/tun
-    command: ["$netId"]
-    volumes:
-      - zerotier-state:/var/lib/zerotier-one
-volumes:
-  zerotier-state:
-''';
-        return CuratedAppBuildResult(
-          isValid: true,
-          sanitizedAppName: appName,
-          composeYaml: yaml,
-          redactedPreviewYaml: yaml,
-        );
-
-      case CuratedAppId.filebrowser:
-        final adminPass =
-            deterministicSecretOverride ?? _generateStrongSecret();
-        // Avoid placing plaintext password in Compose `environment:` (persists
-        // in `docker inspect` / `/proc/1/environ`). Initialize once in a subshell
-        // only when `/database/filebrowser.db` does not yet exist, then unset.
-        String renderFileBrowser(String passVal) => '''
-# managed-by: pooldeck (audited template: filebrowser)
-services:
-  filebrowser:
-    image: ${template.pinnedImage}
-    restart: unless-stopped
-    ports:
-      - "$port:80"
-    environment:
-      - TZ=$tz
-      - FB_DATABASE=/database/filebrowser.db
-      - FB_CONFIG=/config/settings.json
-      - FB_ROOT=/srv
-      - FB_ADDRESS=0.0.0.0
-      - FB_PORT=80
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        FB_BIN="\$\$(command -v filebrowser || echo /filebrowser)"
-        mkdir -p /database /config
-        if [ ! -f /config/settings.json ]; then
-          printf '{"port":80,"address":"0.0.0.0","database":"/database/filebrowser.db","root":"/srv"}\\n' > /config/settings.json
-        fi
-        if [ ! -f /database/filebrowser.db ]; then
-          _INIT_PW='$passVal'
-          "\$\$FB_BIN" config init -d /database/filebrowser.db -a 0.0.0.0 -p 80 -r /srv &&
-          "\$\$FB_BIN" users add admin "\$\$_INIT_PW" -d /database/filebrowser.db --perm.admin
-          unset _INIT_PW
-        fi
-        exec "\$\$FB_BIN" -c /config/settings.json -d /database/filebrowser.db
-    volumes:
-      - "$mountPath:/srv"
-      - filebrowser-db:/database
-      - filebrowser-config:/config
-volumes:
-  filebrowser-db:
-  filebrowser-config:
-''';
-        return CuratedAppBuildResult(
-          isValid: true,
-          sanitizedAppName: appName,
-          composeYaml: renderFileBrowser(adminPass),
-          redactedPreviewYaml: renderFileBrowser('***AUTO_GENERATED_SECRET***'),
-          generatedCredentials: {
-            'Username': 'admin',
-            'Password': adminPass,
-          },
-        );
-
-      case CuratedAppId.jellyfin:
-        final hwSection = req.enableHardwareTranscoding
-            ? '''
-    devices:
-      - /dev/dri:/dev/dri
-'''
-            : '';
-        final yaml = '''
-# managed-by: pooldeck (audited template: jellyfin)
-services:
-  jellyfin:
-    image: ${template.pinnedImage}
-    restart: unless-stopped
-    ports:
-      - "$port:8096"
-    environment:
-      - TZ=$tz
-$hwSection    volumes:
-      - "$mountPath:/media:ro"
-      - jellyfin-config:/config
-      - jellyfin-cache:/cache
-volumes:
-  jellyfin-config:
-  jellyfin-cache:
-''';
-        return CuratedAppBuildResult(
-          isValid: true,
-          sanitizedAppName: appName,
-          composeYaml: yaml,
-          redactedPreviewYaml: yaml,
-        );
-
-      case CuratedAppId.syncthing:
-        final apiKey = (req.syncthingApiKey != null &&
-                req.syncthingApiKey!.trim().isNotEmpty)
-            ? _sanitizeScalar(req.syncthingApiKey!)
-            : (deterministicSecretOverride ?? _generateStrongSecret());
-        String renderSyncthing(String keyVal) => '''
-# managed-by: pooldeck (audited template: syncthing)
-services:
-  syncthing:
-    image: ${template.pinnedImage}
-    restart: unless-stopped
-    ports:
-      - "$port:8384"
-      - "22000:22000/tcp"
-      - "22000:22000/udp"
-    environment:
-      - PUID=568
-      - PGID=568
-      - TZ=$tz
-      - STGUIADDRESS=0.0.0.0:8384
-      - STGUIAPIKEY=$keyVal
-      - STNOUPGRADE=1
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fkLsS -m 2 http://127.0.0.1:8384/rest/noauth/health | grep -q OK || exit 1"]
-      interval: 5s
-      timeout: 3s
-      retries: 6
-    volumes:
-      # Mount named volume at /var/syncthing (Syncthing's official HOME & VOLUME)
-      # BEFORE the data subpath so official entrypoint's chown PUID:PGID HOME
-      # grants non-root UID 568 (apps) write ownership over /var/syncthing/config
-      # and avoids leaking an anonymous Docker volume.
-      - syncthing-config:/var/syncthing
-      - "$mountPath:/var/syncthing/data"
-volumes:
-  syncthing-config:
-''';
-        return CuratedAppBuildResult(
-          isValid: true,
-          sanitizedAppName: appName,
-          composeYaml: renderSyncthing(apiKey),
-          redactedPreviewYaml: renderSyncthing('***REDACTED_API_KEY***'),
-          generatedApiKey: apiKey,
-          generatedCredentials: {
-            'REST API Key': apiKey,
-          },
-        );
-
-      case CuratedAppId.qbittorrent:
-        final yaml = '''
-# managed-by: pooldeck (offline fallback template: qbittorrent)
-services:
-  qbittorrent:
-    image: ${template.pinnedImage}
-    restart: unless-stopped
-    ports:
-      - "$port:8080"
-      - "6881:6881/tcp"
-      - "6881:6881/udp"
-    environment:
-      - PUID=568
-      - PGID=568
-      - TZ=$tz
-      - WEBUI_PORT=8080
-    volumes:
-      - qbittorrent-config:/config
-      - "$mountPath:/downloads"
-volumes:
-  qbittorrent-config:
-''';
-        return CuratedAppBuildResult(
-          isValid: true,
-          sanitizedAppName: appName,
-          composeYaml: yaml,
-          redactedPreviewYaml: yaml,
-        );
-
-      case CuratedAppId.openlist:
-        final yaml = '''
-# managed-by: pooldeck (audited template: openlist)
-services:
-  openlist:
-    image: ${template.pinnedImage}
-    restart: unless-stopped
-    ports:
-      - "$port:5244"
-    environment:
-      - PUID=568
-      - PGID=568
-      - UMASK=022
-      - TZ=$tz
-    volumes:
-      - openlist-data:/opt/openlist/data
-      - "$mountPath:/nas"
-volumes:
-  openlist-data:
-''';
-        return CuratedAppBuildResult(
-          isValid: true,
-          sanitizedAppName: appName,
-          composeYaml: yaml,
-          redactedPreviewYaml: yaml,
-        );
-
-      case CuratedAppId.immich:
-        final dbPass = deterministicSecretOverride ?? _generateStrongSecret();
-        final mlImage = req.enableHardwareTranscoding
-            ? 'ghcr.io/immich-app/immich-machine-learning:v1.132.3-openvino'
-            : 'ghcr.io/immich-app/immich-machine-learning:v1.132.3';
-        final driSection = req.enableHardwareTranscoding
-            ? '''
-    devices:
-      - /dev/dri:/dev/dri
-'''
-            : '';
-        String renderImmich(String passVal) => '''
-# managed-by: pooldeck (audited template: immich)
-services:
-  immich-server:
-    image: ${template.pinnedImage}
-    restart: unless-stopped
-    ports:
-      - "$port:2283"
-    environment:
-      - TZ=$tz
-      - DB_HOSTNAME=database
-      - DB_USERNAME=postgres
-      - DB_PASSWORD=$passVal
-      - DB_DATABASE_NAME=immich
-      - REDIS_HOSTNAME=redis
-$driSection    volumes:
-      - "$mountPath:/usr/src/app/upload"
-    depends_on:
-      - redis
-      - database
-  immich-machine-learning:
-    image: $mlImage
-    restart: unless-stopped
-$driSection    volumes:
-      - immich-model-cache:/cache
-  redis:
-    image: docker.io/valkey/valkey:8-alpine
-    restart: unless-stopped
-  database:
-    image: ghcr.io/immich-app/postgres:16-vectorchord0.3.0-pgvectors0.3.0
-    restart: unless-stopped
-    environment:
-      - POSTGRES_PASSWORD=$passVal
-      - POSTGRES_USER=postgres
-      - POSTGRES_DB=immich
-    volumes:
-      - immich-pgdata:/var/lib/postgresql/data
-volumes:
-  immich-model-cache:
-  immich-pgdata:
-''';
-        return CuratedAppBuildResult(
-          isValid: true,
-          sanitizedAppName: appName,
-          composeYaml: renderImmich(dbPass),
-          redactedPreviewYaml: renderImmich('***AUTO_GENERATED_SECRET***'),
-        );
-    }
+    return _buildComposeImpl(
+      req,
+      usedPorts: usedPorts,
+      deterministicSecretOverride: deterministicSecretOverride,
+    );
   }
 
   /// Normalizes a user-pasted Tailscale MagicDNS hostname, IPv4, IPv6, or URL
@@ -819,11 +300,22 @@ volumes:
   ExecutionPlan buildConfigureAppsPoolPlan(String poolName) {
     return ExecutionPlan(
       title: 'Initialize Docker Apps Engine on "$poolName"',
+      titleMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanInitDockerTitle,
+        {'p0': poolName},
+      ),
       summary:
           'Configures TrueNAS official Docker Apps storage on pool "$poolName" (creating hidden system dataset "$poolName/ix-apps").',
+      summaryMessage: const LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanInitDockerSummary,
+      ),
       steps: [
         ExecutionStep(
           plainTitle: 'Enable TrueNAS Docker Apps engine on pool "$poolName"',
+          plainTitleMessage: LocalizedMessage(
+            UseCasePlanL10nKey.ucPlanInitDockerStep,
+            {'p0': poolName},
+          ),
           rpcMethod: 'docker.update',
           rpcParamsPreview: [
             {'pool': poolName},
@@ -841,13 +333,26 @@ volumes:
     int? hostPort,
   }) {
     final notes = <String>[];
+    final noteMessages = <LocalizedMessage>[];
     if (dataMountPath != null && dataMountPath.isNotEmpty) {
       notes.add(
         'Mounted folder: $dataMountPath (your existing files remain safe in ZFS)',
       );
+      noteMessages.add(
+        LocalizedMessage(
+          UseCasePlanL10nKey.ucPlanMountedFolderWarn,
+          {'p0': dataMountPath},
+        ),
+      );
     }
     if (hostPort != null) {
       notes.add('Access port: $hostPort');
+      noteMessages.add(
+        LocalizedMessage(
+          UseCasePlanL10nKey.ucPlanAccessPortWarn,
+          {'p0': '$hostPort'},
+        ),
+      );
     }
     if (template.id == CuratedAppId.syncthing) {
       notes.add(
@@ -857,8 +362,15 @@ volumes:
 
     return ExecutionPlan(
       title: 'Install ${template.displayName} ("${built.sanitizedAppName}")',
+      titleMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanInstallCuratedTitle,
+        {'p0': template.displayName, 'p1': built.sanitizedAppName},
+      ),
       summary:
           'Deploys PoolDeck\'s audited, version-pinned Custom Docker Compose stack directly through TrueNAS middleware without third-party app catalogs.',
+      summaryMessage: const LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanInstallCuratedSummary,
+      ),
       steps: [
         if (template.serviceRunAsUid != null &&
             dataMountPath != null &&
@@ -866,6 +378,10 @@ volumes:
           ExecutionStep(
             plainTitle:
                 'Grant app service account (UID ${template.serviceRunAsUid}) access to $dataMountPath',
+            plainTitleMessage: LocalizedMessage(
+              UseCasePlanL10nKey.ucPlanGrantAppAclStep,
+              {'p0': dataMountPath},
+            ),
             rpcMethod: 'filesystem.setacl',
             rpcParamsPreview: [
               {
@@ -882,6 +398,10 @@ volumes:
         ExecutionStep(
           plainTitle:
               'Create Custom Compose app "${built.sanitizedAppName}" (${template.pinnedImage})',
+          plainTitleMessage: LocalizedMessage(
+            UseCasePlanL10nKey.ucPlanInstallCuratedStep,
+            {'p0': built.sanitizedAppName},
+          ),
           rpcMethod: 'app.create',
           rpcParamsPreview: [
             {
@@ -894,6 +414,7 @@ volumes:
         ),
       ],
       warnings: notes,
+      warningMessages: noteMessages,
     );
   }
 
@@ -903,12 +424,30 @@ volumes:
   }) {
     return ExecutionPlan(
       title: '${start ? 'Start' : 'Stop'} App "${app.name}"',
+      titleMessage: LocalizedMessage(
+        start
+            ? UseCasePlanL10nKey.ucPlanStartAppTitle
+            : UseCasePlanL10nKey.ucPlanStopAppTitle,
+        {'p0': app.name},
+      ),
       summary: start
           ? 'Starts the Docker containers for "${app.name}".'
           : 'Gracefully stops "${app.name}". All files and settings are preserved.',
+      summaryMessage: LocalizedMessage(
+        start
+            ? UseCasePlanL10nKey.ucPlanStartAppSummary
+            : UseCasePlanL10nKey.ucPlanStopAppSummary,
+        {'p0': app.name},
+      ),
       steps: [
         ExecutionStep(
           plainTitle: '${start ? 'Start' : 'Stop'} TrueNAS app "${app.name}"',
+          plainTitleMessage: LocalizedMessage(
+            start
+                ? UseCasePlanL10nKey.ucPlanStartAppStep
+                : UseCasePlanL10nKey.ucPlanStopAppStep,
+            {'p0': app.name},
+          ),
           rpcMethod: start ? 'app.start' : 'app.stop',
           rpcParamsPreview: [app.name],
           isDestructive: false,
@@ -920,11 +459,23 @@ volumes:
   ExecutionPlan buildRedeployAppPlan(InstalledAppDto app) {
     return ExecutionPlan(
       title: 'Restart / Redeploy App "${app.name}"',
+      titleMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanRestartAppTitle,
+        {'p0': app.name},
+      ),
       summary:
           'Gracefully restarts the Docker containers for "${app.name}" without deleting any stored data or configuration.',
+      summaryMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanRestartAppSummary,
+        {'p0': app.name},
+      ),
       steps: [
         ExecutionStep(
           plainTitle: 'Restart TrueNAS app "${app.name}"',
+          plainTitleMessage: LocalizedMessage(
+            UseCasePlanL10nKey.ucPlanRestartAppStep,
+            {'p0': app.name},
+          ),
           rpcMethod: 'app.redeploy',
           rpcParamsPreview: [app.name],
           isDestructive: false,
@@ -936,11 +487,23 @@ volumes:
   ExecutionPlan buildUpgradeAppPlan(InstalledAppDto app) {
     return ExecutionPlan(
       title: 'Upgrade App "${app.name}"',
+      titleMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanUpgradeAppTitle,
+        {'p0': app.name},
+      ),
       summary:
           'Pulls the latest official app image update for "${app.name}" and recreates its containers while keeping all data volumes intact.',
+      summaryMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanUpgradeAppSummary,
+        {'p0': app.name},
+      ),
       steps: [
         ExecutionStep(
           plainTitle: 'Upgrade TrueNAS app "${app.name}"',
+          plainTitleMessage: LocalizedMessage(
+            UseCasePlanL10nKey.ucPlanUpgradeAppStep,
+            {'p0': app.name},
+          ),
           rpcMethod: 'app.upgrade',
           rpcParamsPreview: [app.name],
           isDestructive: false,
@@ -955,11 +518,23 @@ volumes:
   }) {
     return ExecutionPlan(
       title: 'Remove App "${app.name}"',
+      titleMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanRemoveAppTitle,
+        {'p0': app.name},
+      ),
       summary:
           'Deletes the Docker app container stack "${app.name}" from TrueNAS.',
+      summaryMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanRemoveAppSummary,
+        {'p0': app.name},
+      ),
       steps: [
         ExecutionStep(
           plainTitle: 'Delete TrueNAS app "${app.name}"',
+          plainTitleMessage: LocalizedMessage(
+            UseCasePlanL10nKey.ucPlanRemoveAppStep,
+            {'p0': app.name},
+          ),
           rpcMethod: 'app.delete',
           rpcParamsPreview: [
             app.name,

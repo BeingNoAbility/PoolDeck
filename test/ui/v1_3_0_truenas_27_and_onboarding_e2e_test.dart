@@ -14,6 +14,7 @@ import '../fakes/strict_demo_server.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
+import 'package:pooldeck/data/services/os_bridge/ui_preferences_store.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/models/api_compatibility_models.dart';
@@ -242,11 +243,13 @@ void main() {
       addTearDown(tester.view.reset);
 
       final vault = InMemorySecureVaultService();
+      final prefsStore = InMemoryUiPreferencesStore();
       try {
         await tester.pumpWidget(
           PoolDeckApp(
             formFactorOverride: UiFormFactor.desktop,
             vaultServiceOverride: vault,
+            prefsStoreOverride: prefsStore,
             configVaultServiceOverride: InMemoryConfigVaultService(),
             discoveryServiceOverride: _IdleDiscoveryService(),
             initialLocale: const Locale('zh'),
@@ -300,7 +303,10 @@ void main() {
           find.byKey(const Key('first_launch_welcome_card')),
           findsNothing,
         );
-        expect(await vault.getPreference('welcome_guide_completed'), 'true');
+        expect(
+          await prefsStore.getString('welcome_guide_completed'),
+          'true',
+        );
       } finally {
         await _cleanupApp(tester);
       }
@@ -312,11 +318,13 @@ void main() {
       addTearDown(tester.view.reset);
 
       final vault = InMemorySecureVaultService();
+      final prefsStore = InMemoryUiPreferencesStore();
       try {
         await tester.pumpWidget(
           PoolDeckApp(
             formFactorOverride: UiFormFactor.mobile,
             vaultServiceOverride: vault,
+            prefsStoreOverride: prefsStore,
             configVaultServiceOverride: InMemoryConfigVaultService(),
             discoveryServiceOverride: _IdleDiscoveryService(),
             initialLocale: const Locale('zh'),
@@ -347,7 +355,10 @@ void main() {
           tester,
           find.byType(HealthStatusBanner),
         );
-        expect(await vault.getPreference('welcome_guide_completed'), 'true');
+        expect(
+          await prefsStore.getString('welcome_guide_completed'),
+          'true',
+        );
         // Demo mode must NEVER show Just-in-Time biometric prompt
         expect(
           find.byKey(const Key('jit_biometric_prompt_banner')),
@@ -364,6 +375,7 @@ void main() {
       addTearDown(tester.view.reset);
 
       final vault = InMemorySecureVaultService();
+      final prefsStore = InMemoryUiPreferencesStore();
       await vault.saveProfile(
         const NasServerProfile(
           id: 'existing-nas',
@@ -378,6 +390,7 @@ void main() {
           PoolDeckApp(
             formFactorOverride: UiFormFactor.desktop,
             vaultServiceOverride: vault,
+            prefsStoreOverride: prefsStore,
             configVaultServiceOverride: InMemoryConfigVaultService(),
             discoveryServiceOverride: _IdleDiscoveryService(),
             initialLocale: const Locale('zh'),
@@ -389,7 +402,10 @@ void main() {
           find.byKey(const Key('first_launch_welcome_card')),
           findsNothing,
         );
-        expect(await vault.getPreference('welcome_guide_completed'), 'true');
+        expect(
+          await prefsStore.getString('welcome_guide_completed'),
+          'true',
+        );
       } finally {
         await _cleanupApp(tester);
       }

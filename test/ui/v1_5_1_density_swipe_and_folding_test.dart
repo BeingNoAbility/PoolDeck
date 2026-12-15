@@ -10,6 +10,7 @@ import 'package:pooldeck/data/services/apps/scrutiny_rest_client.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
+import 'package:pooldeck/data/services/os_bridge/ui_preferences_store.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
@@ -133,7 +134,11 @@ void main() {
       (tester) async {
         final strict = createStrictDemoServer(versionString: 'TrueNAS-27.0.0');
         final vault = InMemorySecureVaultService();
-        final prefs = AppPreferencesViewModel(vaultService: vault);
+        final prefsStore = InMemoryUiPreferencesStore();
+        final prefs = AppPreferencesViewModel(
+          vaultService: vault,
+          prefsStore: prefsStore,
+        );
         final rpc = TrueNasRpcClient();
         final repo = NasRepository(
           rpcClient: rpc,
@@ -211,8 +216,11 @@ void main() {
             () => Future<void>.delayed(const Duration(milliseconds: 50)),
           );
 
-          // Reload fresh AppPreferencesViewModel from vault and rebuild full widget tree
-          reloadedPrefs = AppPreferencesViewModel(vaultService: vault);
+          // Reload fresh AppPreferencesViewModel from store and rebuild full widget tree
+          reloadedPrefs = AppPreferencesViewModel(
+            vaultService: vault,
+            prefsStore: prefsStore,
+          );
           await tester.runAsync(reloadedPrefs.initialize);
 
           await tester.pumpWidget(
@@ -447,7 +455,11 @@ void main() {
           scalePreset: DemoScalePreset.heavyPowerUser,
         );
         final vault = InMemorySecureVaultService();
-        final prefs = AppPreferencesViewModel(vaultService: vault);
+        final prefsStore = InMemoryUiPreferencesStore();
+        final prefs = AppPreferencesViewModel(
+          vaultService: vault,
+          prefsStore: prefsStore,
+        );
         final rpc = TrueNasRpcClient();
         final repo = NasRepository(
           rpcClient: rpc,
@@ -507,9 +519,10 @@ void main() {
             findsOneWidget,
           );
 
-          // Default collapsed: state & inline toggle visible, expanded logs hidden
+          // Default collapsed on mobile: state visible, dangerous Stop toggle hidden
+          // to prevent thumb mis-taps on running apps, expanded logs hidden
           expect(find.byKey(Key('app_state_${firstApp.name}')), findsOneWidget);
-          expect(find.byKey(Key('app_toggle_${firstApp.name}')), findsOneWidget);
+          expect(find.byKey(Key('app_toggle_${firstApp.name}')), findsNothing);
           expect(find.byKey(Key('app_logs_${firstApp.name}')), findsNothing);
 
           // Search narrows 40 apps cleanly
@@ -520,9 +533,13 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.byKey(Key('app_state_${targetApp.name}')), findsOneWidget);
 
-          // Tap header to expand -> reveals live logs button
+          // Tap header to expand -> reveals stop/start toggle & live logs button
           await tester.tap(find.byKey(Key('app_card_header_${targetApp.name}')));
           await tester.pumpAndSettle();
+          expect(
+            find.byKey(Key('app_toggle_${targetApp.name}')),
+            findsOneWidget,
+          );
           expect(find.byKey(Key('app_logs_${targetApp.name}')), findsOneWidget);
         } finally {
           FlutterError.onError = prevOnError;
@@ -561,7 +578,11 @@ void main() {
           scalePreset: DemoScalePreset.heavyPowerUser,
         );
         final vault = InMemorySecureVaultService();
-        final prefs = AppPreferencesViewModel(vaultService: vault);
+        final prefsStore = InMemoryUiPreferencesStore();
+        final prefs = AppPreferencesViewModel(
+          vaultService: vault,
+          prefsStore: prefsStore,
+        );
         final rpc = TrueNasRpcClient();
         final repo = NasRepository(
           rpcClient: rpc,

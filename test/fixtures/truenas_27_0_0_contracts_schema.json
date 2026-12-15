@@ -1,7 +1,7 @@
 {
   "truenas_version": "TrueNAS-27.0.0",
   "source": "official_api_truenas_com_v27_0_contract_subset",
-  "method_count": 306,
+  "method_count": 308,
   "methods": {
     "acme.dns.authenticator.authenticator_schemas": {
       "accepts": [],
@@ -39404,6 +39404,19 @@
       "roles": [
         "SHARING_WEBSHARE_WRITE"
       ],
+      "is_job": false
+    },
+    "core.job_abort": {
+      "accepts": [
+        {
+          "description": "ID of the job to abort.",
+          "title": "id",
+          "type": "integer",
+          "_name_": "id",
+          "_required_": true
+        }
+      ],
+      "roles": [],
       "is_job": false
     }
   }

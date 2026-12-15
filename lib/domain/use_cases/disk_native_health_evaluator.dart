@@ -1,5 +1,6 @@
 import 'package:pooldeck/data/models/scrutiny_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/domain/models/localized_message.dart';
 
 /// Aggregated Layer-1 native drive health tier derived strictly from official
 /// TrueNAS JSON-RPC telemetry (ZFS vdev errors, thermal sensors, and system
@@ -8,6 +9,65 @@ enum DiskNativeHealthTier {
   healthy,
   attention,
   critical,
+}
+
+/// Media-aware disk thermal thresholds (°C) reflecting real hardware physics
+/// and manufacturer operating envelopes:
+/// - Mechanical HDD: Warm >= 45°C, Critical >= 52°C, Gauge max 65°C
+/// - SATA/SAS SSD:   Warm >= 55°C, Critical >= 65°C, Gauge max 80°C
+/// - NVMe SSD:       Warm >= 65°C, Critical >= 75°C, Gauge max 90°C
+class DiskThermalThresholds {
+  const DiskThermalThresholds({
+    required this.warmC,
+    required this.criticalC,
+    required this.gaugeMaxC,
+  });
+
+  final int warmC;
+  final int criticalC;
+  final double gaugeMaxC;
+
+  static const hdd = DiskThermalThresholds(
+    warmC: 45,
+    criticalC: 52,
+    gaugeMaxC: 65.0,
+  );
+  static const sataSsd = DiskThermalThresholds(
+    warmC: 55,
+    criticalC: 65,
+    gaugeMaxC: 80.0,
+  );
+  static const nvme = DiskThermalThresholds(
+    warmC: 65,
+    criticalC: 75,
+    gaugeMaxC: 90.0,
+  );
+
+  static DiskThermalThresholds resolve({
+    String? deviceName,
+    DiskDto? disk,
+    ScrutinyDeviceSummaryDto? scrutinySummary,
+  }) {
+    final dev = (deviceName ?? disk?.name ?? '').trim().toLowerCase();
+    final bus = (disk?.bus ?? '').trim().toUpperCase();
+    final sub = (disk?.subsystem ?? '').trim().toLowerCase();
+    final type = (disk?.type ?? '').trim().toUpperCase();
+    final model = (disk?.model ?? '').trim().toLowerCase();
+
+    final isNvme = (scrutinySummary?.isNvme ?? false) ||
+        dev.startsWith('nvme') ||
+        bus == 'NVME' ||
+        sub == 'nvme' ||
+        model.contains('nvme');
+    if (isNvme) return nvme;
+
+    final isSsd = type == 'SSD' ||
+        (disk?.rotationRate != null && disk!.rotationRate == 0) ||
+        model.contains('ssd');
+    if (isSsd) return sataSsd;
+
+    return hdd;
+  }
 }
 
 /// Pure immutable summary of a physical drive's native TrueNAS health signals.
@@ -25,6 +85,7 @@ class DiskNativeHealthSummary {
     required this.matchedAlerts,
     required this.matchedAlertMessages,
     this.temperatureCelsius,
+    this.thermalThresholds = DiskThermalThresholds.hdd,
     this.scrutinySummary,
     this.scrutinyDetails,
   });
@@ -41,6 +102,7 @@ class DiskNativeHealthSummary {
   final List<AlertDto> matchedAlerts;
   final List<String> matchedAlertMessages;
   final int? temperatureCelsius;
+  final DiskThermalThresholds thermalThresholds;
   final ScrutinyDeviceSummaryDto? scrutinySummary;
   final ScrutinySmartDetailsDto? scrutinyDetails;
 
@@ -49,42 +111,46 @@ class DiskNativeHealthSummary {
   bool get hasAlerts => matchedAlertMessages.isNotEmpty;
   bool get hasScrutinyTelemetry => scrutinySummary != null;
 
-  String shortBadgeLabel({required bool isZh}) {
+  LocalizedMessage get shortBadgeMessage {
     if (isFaultedOrUnavailable) {
-      return isZh ? '盘位故障' : 'Faulted';
+      return const LocalizedMessage(DomainModelL10nKey.diskHealthBadgeFaulted);
     }
     if (hasSmartAlert) {
-      return isZh ? 'SMART 告警' : 'SMART Alert';
+      return const LocalizedMessage(
+        DomainModelL10nKey.diskHealthBadgeSmartAlert,
+      );
     }
     if (isThermalCritical) {
-      return isZh ? '高温过载' : 'Overheat';
+      return const LocalizedMessage(DomainModelL10nKey.diskHealthBadgeOverheat);
     }
     if (hasAlerts && tier == DiskNativeHealthTier.critical) {
-      return isZh ? '硬件告警' : 'Drive Alert';
+      return const LocalizedMessage(
+        DomainModelL10nKey.diskHealthBadgeDriveAlert,
+      );
     }
     if (hasZfsErrors) {
-      return isZh ? '校验异常' : 'I/O Errors';
+      return const LocalizedMessage(DomainModelL10nKey.diskHealthBadgeIoErrors);
     }
     if (hasAlerts) {
-      return isZh ? '系统关注' : 'Alert';
+      return const LocalizedMessage(DomainModelL10nKey.diskHealthBadgeAlert);
     }
     if (isThermalWarm) {
-      return isZh ? '温度偏高' : 'Warm';
+      return const LocalizedMessage(DomainModelL10nKey.diskHealthBadgeWarm);
     }
-    return isZh ? '原生健康' : 'Healthy';
+    return const LocalizedMessage(DomainModelL10nKey.diskHealthBadgeHealthy);
   }
 
-  String headline({required bool isZh}) {
+  LocalizedMessage get headlineMessage {
     return switch (tier) {
-      DiskNativeHealthTier.critical => isZh
-          ? '检测到严重磁盘异常（建议尽快核查并备份）'
-          : 'Critical drive anomaly detected — inspect and back up promptly',
-      DiskNativeHealthTier.attention => isZh
-          ? '存在需关注的硬盘遥测信号'
-          : 'Drive telemetry requires attention',
-      DiskNativeHealthTier.healthy => isZh
-          ? '原生健康遥测正常（无 ZFS 错误、过温或 SMART 系统告警）'
-          : 'Native health telemetry normal (no ZFS errors, overheat, or SMART alerts)',
+      DiskNativeHealthTier.critical => const LocalizedMessage(
+          DomainModelL10nKey.diskHealthHeadlineCritical,
+        ),
+      DiskNativeHealthTier.attention => const LocalizedMessage(
+          DomainModelL10nKey.diskHealthHeadlineAttention,
+        ),
+      DiskNativeHealthTier.healthy => const LocalizedMessage(
+          DomainModelL10nKey.diskHealthHeadlineHealthy,
+        ),
     };
   }
 }
@@ -161,10 +227,19 @@ class DiskNativeHealthEvaluator {
       }
     }
 
-    final temp = disk?.temperatureCelsius;
-    final isThermalCritical = temp != null && temp >= criticalTempThresholdC;
+    final thresholds = DiskThermalThresholds.resolve(
+      deviceName: deviceName,
+      disk: disk,
+      scrutinySummary: scrutinySummary,
+    );
+    final rawDiskTemp = disk?.temperatureCelsius;
+    final temp = (rawDiskTemp != null && rawDiskTemp > 0)
+        ? rawDiskTemp
+        : (scrutinyDetails?.temperatureCelsius ??
+            scrutinySummary?.temperatureCelsius);
+    final isThermalCritical = temp != null && temp >= thresholds.criticalC;
     final isThermalWarm =
-        temp != null && temp >= warmTempThresholdC && !isThermalCritical;
+        temp != null && temp >= thresholds.warmC && !isThermalCritical;
     final totalErrs = readErrors + writeErrors + checksumErrors;
 
     // Layer-2 Scrutiny escalation when linked.
@@ -203,6 +278,7 @@ class DiskNativeHealthEvaluator {
       matchedAlerts: matchedAlerts,
       matchedAlertMessages: messages,
       temperatureCelsius: temp,
+      thermalThresholds: thresholds,
       scrutinySummary: scrutinySummary,
       scrutinyDetails: scrutinyDetails,
     );

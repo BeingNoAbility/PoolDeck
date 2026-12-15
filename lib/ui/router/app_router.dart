@@ -15,6 +15,7 @@ import 'package:pooldeck/ui/mobile/mobile_storage_page.dart';
 import 'package:pooldeck/ui/ops/system_ops_hub_page.dart';
 import 'package:pooldeck/ui/protection/data_protection_hub_view.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/virtualization/virtual_machines_view.dart';
 
 /// Shared width breakpoint separating wide multi-column desktop/tablet shells
@@ -265,6 +266,7 @@ GoRouter createPoolDeckRouter({
                   path: '/spaces',
                   builder: (_, state) => DesktopSpacesPage(
                     initialTab: state.uri.queryParameters['tab'],
+                    focusShare: state.uri.queryParameters['share'],
                   ),
                 ),
               ],
@@ -275,6 +277,7 @@ GoRouter createPoolDeckRouter({
                   path: '/apps',
                   builder: (_, state) => DesktopAppsPage(
                     initialTab: state.uri.queryParameters['tab'],
+                    focusApp: state.uri.queryParameters['app'],
                   ),
                 ),
               ],
@@ -303,7 +306,10 @@ GoRouter createPoolDeckRouter({
                   path: '/virtualization',
                   builder: (_, _) => const SingleChildScrollView(
                     padding: EdgeInsets.all(24),
-                    child: VirtualMachinesView(),
+                    child: PoolDeckFormConstrainedBody(
+                      maxWidth: 1040,
+                      child: VirtualMachinesView(),
+                    ),
                   ),
                 ),
               ],

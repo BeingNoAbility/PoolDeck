@@ -1,6 +1,7 @@
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/models/domain_messages.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
+import 'package:pooldeck/domain/models/localized_message.dart';
 
 /// User-friendly automated snapshot protection presets ("Time Machine").
 enum TimeMachinePreset {
@@ -266,11 +267,23 @@ class SnapshotTimeMachineUseCase {
   ExecutionPlan buildDeleteSnapshotPlan(SnapshotDto snapshot) {
     return ExecutionPlan(
       title: 'Delete Snapshot "${snapshot.snapshotName}"',
+      titleMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanDeleteSnapTitle,
+        {'p0': snapshot.snapshotName},
+      ),
       summary:
           'Permanently deletes historical snapshot "${snapshot.id}". Current live files are unaffected.',
+      summaryMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanDeleteSnapSummary,
+        {'p0': snapshot.id},
+      ),
       steps: [
         ExecutionStep(
           plainTitle: 'Delete ZFS snapshot "${snapshot.id}"',
+          plainTitleMessage: LocalizedMessage(
+            UseCasePlanL10nKey.ucPlanDeleteSnapStep,
+            {'p0': snapshot.id},
+          ),
           rpcMethod: 'pool.snapshot.delete',
           rpcParamsPreview: [snapshot.id],
           isDestructive: true,
@@ -278,6 +291,9 @@ class SnapshotTimeMachineUseCase {
       ],
       warnings: const [
         'Deleting a historical snapshot cannot be undone. Current live files remain untouched.',
+      ],
+      warningMessages: const [
+        LocalizedMessage(UseCasePlanL10nKey.ucPlanDeleteSnapWarn),
       ],
     );
   }
@@ -288,11 +304,23 @@ class SnapshotTimeMachineUseCase {
   }) {
     return ExecutionPlan(
       title: 'Take Instant Snapshot ($dataset)',
+      titleMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanTakeSnapTitle,
+        {'p0': dataset},
+      ),
       summary:
           'Capture a zero-copy point-in-time safety snapshot right now. Instant and uses almost zero space until files change.',
+      summaryMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanTakeSnapSummary,
+        {'p0': dataset},
+      ),
       steps: [
         ExecutionStep(
           plainTitle: 'Create ZFS snapshot "$dataset@$snapshotName"',
+          plainTitleMessage: LocalizedMessage(
+            UseCasePlanL10nKey.ucPlanTakeSnapStep,
+            {'p0': '$dataset@$snapshotName'},
+          ),
           rpcMethod: 'pool.snapshot.create',
           rpcParamsPreview: [
             {
@@ -318,6 +346,10 @@ class SnapshotTimeMachineUseCase {
         ExecutionStep(
           plainTitle:
               'Remove previous schedule (#${existing.id}: ${existing.lifetimeValue} ${existing.lifetimeUnit})',
+          plainTitleMessage: LocalizedMessage(
+            UseCasePlanL10nKey.ucPlanTimeMachineOffStep,
+            {'p0': dataset},
+          ),
           rpcMethod: 'pool.snapshottask.delete',
           rpcParamsPreview: [existing.id],
           isDestructive: false,
@@ -330,6 +362,10 @@ class SnapshotTimeMachineUseCase {
       steps.add(
         ExecutionStep(
           plainTitle: 'Schedule Time Machine: ${spec.plainLabel}',
+          plainTitleMessage: LocalizedMessage(
+            UseCasePlanL10nKey.ucPlanTimeMachineOnStep,
+            {'p0': '$dataset (${spec.plainLabel})'},
+          ),
           rpcMethod: 'pool.snapshottask.create',
           rpcParamsPreview: [
             {
@@ -349,9 +385,19 @@ class SnapshotTimeMachineUseCase {
 
     return ExecutionPlan(
       title: 'Update Time Machine Policy ($dataset)',
+      titleMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanTimeMachinePolicyTitle,
+        {'p0': dataset},
+      ),
       summary: preset == TimeMachinePreset.off
           ? 'Turn off automatic snapshots for this space. Existing snapshots are kept untouched.'
           : 'Configure TrueNAS automatic ZFS snapshots so deleted or overwritten files can be recovered later.',
+      summaryMessage: LocalizedMessage(
+        preset == TimeMachinePreset.off
+            ? UseCasePlanL10nKey.ucPlanTimeMachineOffSummary
+            : UseCasePlanL10nKey.ucPlanTimeMachineOnSummary,
+        {'p0': dataset},
+      ),
       steps: steps,
       warnings: preset == TimeMachinePreset.off
           ? const [
@@ -372,6 +418,10 @@ class SnapshotTimeMachineUseCase {
       ExecutionStep(
         plainTitle:
             'Clone snapshot to isolated recovery folder "$targetDataset"',
+        plainTitleMessage: LocalizedMessage(
+          UseCasePlanL10nKey.ucPlanSafeCloneStep,
+          {'p0': snapshot.id, 'p1': targetDataset},
+        ),
         rpcMethod: 'pool.snapshot.clone',
         rpcParamsPreview: [
           {
@@ -388,6 +438,10 @@ class SnapshotTimeMachineUseCase {
         ExecutionStep(
           plainTitle:
               'Share recovery folder "$recoveryShareName" over SMB so you can browse & copy files back',
+          plainTitleMessage: LocalizedMessage(
+            UseCasePlanL10nKey.ucPlanCreateSpaceStepSmb,
+            {'p0': recoveryShareName.trim()},
+          ),
           rpcMethod: 'sharing.smb.create',
           rpcParamsPreview: [
             {
@@ -404,8 +458,16 @@ class SnapshotTimeMachineUseCase {
 
     return ExecutionPlan(
       title: 'Safe Clone Recovery (${snapshot.snapshotName})',
+      titleMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanSafeCloneTitle,
+        {'p0': snapshot.snapshotName},
+      ),
       summary:
           'Recommended & non-destructive: mounts this historical snapshot as a separate temporary folder so you can inspect and copy back only the files you need without overwriting current data.',
+      summaryMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanSafeCloneSummary,
+        {'p0': snapshot.snapshotName},
+      ),
       steps: steps,
     );
   }
@@ -416,11 +478,23 @@ class SnapshotTimeMachineUseCase {
   }) {
     return ExecutionPlan(
       title: 'In-Place Rollback to "${snapshot.snapshotName}"',
+      titleMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanRollbackSnapTitle,
+        {'p0': snapshot.snapshotName},
+      ),
       summary:
           'Rewinds the entire "${snapshot.dataset}" folder back to this exact moment in time.',
+      summaryMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanRollbackSnapSummary,
+        {'p0': snapshot.snapshotName},
+      ),
       steps: [
         ExecutionStep(
           plainTitle: 'Rollback dataset "${snapshot.dataset}" to ${snapshot.id}',
+          plainTitleMessage: LocalizedMessage(
+            UseCasePlanL10nKey.ucPlanRollbackSnapStep,
+            {'p0': snapshot.dataset, 'p1': snapshot.id},
+          ),
           rpcMethod: 'pool.snapshot.rollback',
           rpcParamsPreview: [
             snapshot.id,
@@ -437,6 +511,9 @@ class SnapshotTimeMachineUseCase {
         'DESTRUCTIVE ACTION: All files added or edited AFTER this snapshot will be permanently discarded.',
         'Any newer snapshots taken after this point may prevent rollback unless removed first.',
         'Safer alternative: Use "Safe Clone Recovery" to open this snapshot in a side-by-side folder instead.',
+      ],
+      warningMessages: const [
+        LocalizedMessage(UseCasePlanL10nKey.ucPlanRollbackSnapWarn),
       ],
     );
   }

@@ -1,3 +1,5 @@
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
+
 /// Safe cross-platform monospace fallback list preventing glyph missing-box
 /// artifacts (e.g. tofu squares) on Linux/headless renderers.
 const List<String> kPoolDeckMonoFontFallback = [
@@ -32,19 +34,14 @@ class PoolDeckFormatters {
     return '${gib.toStringAsFixed(places)} GiB';
   }
 
-  static String formatUptime(double seconds, {required bool isChinese}) {
+  static String formatUptime(double seconds, AppLocalizations l10n) {
     final totalMinutes = (seconds / 60).floor();
     final days = totalMinutes ~/ (60 * 24);
     final hours = (totalMinutes % (60 * 24)) ~/ 60;
     final minutes = totalMinutes % 60;
-    if (isChinese) {
-      if (days > 0) return '$days 天 $hours 小时';
-      if (hours > 0) return '$hours 小时 $minutes 分钟';
-      return '$minutes 分钟';
-    }
-    if (days > 0) return '${days}d ${hours}h';
-    if (hours > 0) return '${hours}h ${minutes}m';
-    return '${minutes}m';
+    if (days > 0) return l10n.uptimeDaysHours('$days', '$hours');
+    if (hours > 0) return l10n.uptimeHoursMinutes('$hours', '$minutes');
+    return l10n.uptimeMinutesOnly('$minutes');
   }
 
   static String shortSerial(String serial) {

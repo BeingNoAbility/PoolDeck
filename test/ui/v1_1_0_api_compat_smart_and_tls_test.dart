@@ -293,7 +293,7 @@ void main() {
         scope: SmartTestTargetScope.allHddOnly,
       );
       expect(convCmd, contains('smartctl -t conveyance'));
-      expect(convCmd, contains('lsblk -dnPo'));
+      expect(convCmd, contains('lsblk -dnPpo'));
       expect(convCmd, contains(r'ROTA=\"1\"'));
       expect(convCmd, contains(r'TRAN=\"nvme\"'));
 

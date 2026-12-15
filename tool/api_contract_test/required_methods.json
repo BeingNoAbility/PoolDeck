@@ -18,6 +18,10 @@
       "domain": "core"
     },
     {
+      "name": "core.job_abort",
+      "domain": "core"
+    },
+    {
       "name": "auth.login_ex",
       "domain": "security"
     },

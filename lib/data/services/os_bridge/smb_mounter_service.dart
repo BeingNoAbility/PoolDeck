@@ -1,3 +1,4 @@
+import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:url_launcher/url_launcher.dart';
@@ -16,7 +17,7 @@ class OsBridgeService {
 
   static final RegExp _safeHostRe =
       RegExp(r'^[a-zA-Z0-9._:\[\]-]{1,253}$');
-  // Permits Unicode/CJK share names (e.g. "家庭相册") while strictly blocking
+  // Permits Unicode/CJK share names while strictly blocking
   // path separators, control chars, shell/URL metachars, and leading hyphens.
   static final RegExp _forbiddenShareCharsRe =
       RegExp(r'''[\x00-\x1F\x7F/\\:*?"<>|;`$&'%]''');
@@ -85,7 +86,13 @@ class OsBridgeService {
       try {
         final openResult = await Process.run('xdg-open', [smbUrl]);
         if (openResult.exitCode == 0) return true;
-      } catch (_) {}
+      } catch (e) {
+        developer.log(
+          'xdg-open unavailable; falling back to gio open.',
+          name: 'pooldeck.smb_mounter',
+          error: e,
+        );
+      }
       try {
         final gioResult = await Process.run('gio', ['open', smbUrl]);
         return gioResult.exitCode == 0;

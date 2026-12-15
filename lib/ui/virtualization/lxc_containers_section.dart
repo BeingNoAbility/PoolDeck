@@ -7,6 +7,7 @@ import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/virtualization_view_model.dart';
 import 'package:provider/provider.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// TrueNAS 27.0+ production LXC System Containers management section
 /// (`container.*` / `lxc.*`) mounted inside [VirtualMachinesView].
@@ -32,9 +33,7 @@ class LxcContainersSection extends StatelessWidget {
           throw Exception(vm.lastActionError ?? 'Start container failed');
         }
       },
-      successMessage: isZh
-          ? '已启动 LXC 容器「${c.name}」'
-          : 'Started LXC container "${c.name}"',
+      successMessage: AppLocalizations.of(context).virtStartedLxcContainer((c.name).toString()),
     );
   }
 
@@ -55,9 +54,7 @@ class LxcContainersSection extends StatelessWidget {
           throw Exception(vm.lastActionError ?? 'Stop container failed');
         }
       },
-      successMessage: isZh
-          ? '已停止 LXC 容器「${c.name}」'
-          : 'Stopped LXC container "${c.name}"',
+      successMessage: AppLocalizations.of(context).virtStoppedLxcContainer((c.name).toString()),
     );
   }
 
@@ -76,16 +73,14 @@ class LxcContainersSection extends StatelessWidget {
         builder: (ctx, setDialogState) => AlertDialog(
           key: const Key('lxc_delete_options_dialog'),
           title: Text(
-            isZh ? '删除 LXC 容器「${c.name}」' : 'Delete LXC Container "${c.name}"',
+            AppLocalizations.of(context).virtDeleteLxcContainer((c.name).toString()),
           ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                isZh
-                    ? '安全默认关闭递归删除（recursive=false）：若容器根数据集下存在子数据集或快照，服务端将拒绝删除以防误毁数据。'
-                    : 'Safe default keeps recursive=false: deletion is refused if child datasets or snapshots exist.',
+                AppLocalizations.of(context).virtSafeDefaultKeepsRecursiveFalse,
               ),
               const SizedBox(height: 10),
               Material(
@@ -100,9 +95,7 @@ class LxcContainersSection extends StatelessWidget {
                       onChanged: (v) =>
                           setDialogState(() => force = v ?? false),
                       title: Text(
-                        isZh
-                            ? '若容器仍在运行则先强制停止（force）'
-                            : 'Force stop if still running (force)',
+                        AppLocalizations.of(context).virtForceStopIfStillRunning,
                       ),
                     ),
                     CheckboxListTile(
@@ -112,9 +105,7 @@ class LxcContainersSection extends StatelessWidget {
                       onChanged: (v) =>
                           setDialogState(() => recursive = v ?? false),
                       title: Text(
-                        isZh
-                            ? '同时永久销毁子数据集、快照与克隆（recursive，不可恢复）'
-                            : 'Also permanently destroy child datasets, snapshots & clones (recursive)',
+                        AppLocalizations.of(context).virtAlsoPermanentlyDestroyChildDatasets,
                         style: TextStyle(
                           color: Theme.of(ctx).colorScheme.error,
                           fontWeight: FontWeight.w600,
@@ -129,7 +120,7 @@ class LxcContainersSection extends StatelessWidget {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogCtx).pop(false),
-              child: Text(isZh ? '取消' : 'Cancel'),
+              child: Text(AppLocalizations.of(context).tofuCancel),
             ),
             FilledButton(
               key: const Key('lxc_delete_next_btn'),
@@ -137,7 +128,7 @@ class LxcContainersSection extends StatelessWidget {
                 backgroundColor: Theme.of(ctx).colorScheme.error,
               ),
               onPressed: () => Navigator.of(dialogCtx).pop(true),
-              child: Text(isZh ? '继续预览' : 'Continue'),
+              child: Text(AppLocalizations.of(context).virtContinue),
             ),
           ],
         ),
@@ -164,9 +155,7 @@ class LxcContainersSection extends StatelessWidget {
           throw Exception(vm.lastActionError ?? 'Delete container failed');
         }
       },
-      successMessage: isZh
-          ? '已删除 LXC 容器「${c.name}」'
-          : 'Deleted LXC container "${c.name}"',
+      successMessage: AppLocalizations.of(context).virtDeletedLxcContainer((c.name).toString()),
     );
   }
 
@@ -189,10 +178,17 @@ class LxcContainersSection extends StatelessWidget {
         headerKey: const Key('lxc_containers_header'),
         leadingIcon: Icons.widgets_rounded,
         accentColor: colors.neutralBadge,
-        title: isZh ? 'LXC 系统容器' : 'LXC System Containers',
-        summaryText: isZh
-            ? '共 ${containers.length} 个容器 • ${vm.runningContainerCount} 个运行中${cfg?.preferredPool != null ? " • 默认池 ${cfg!.preferredPool}" : ""}'
-            : '${containers.length} container(s) • ${vm.runningContainerCount} running${cfg?.preferredPool != null ? " • Pool ${cfg!.preferredPool}" : ""}',
+        title: AppLocalizations.of(context).virtLxcSystemContainers,
+        summaryText: cfg?.preferredPool != null
+            ? AppLocalizations.of(context).lxcSummaryWithPool(
+                '${containers.length}',
+                '${vm.runningContainerCount}',
+                cfg!.preferredPool!,
+              )
+            : AppLocalizations.of(context).lxcSummaryBasic(
+                '${containers.length}',
+                '${vm.runningContainerCount}',
+              ),
         trailingBadge: SoftBadgePill(
           label: '${vm.runningContainerCount}/${containers.length}',
           color: vm.runningContainerCount > 0
@@ -216,7 +212,7 @@ class LxcContainersSection extends StatelessWidget {
                             initial: cfg,
                           ),
                   icon: const Icon(Icons.tune_rounded, size: 16),
-                  label: Text(isZh ? '全局 LXC 存储池与网桥设置' : 'Global LXC Settings'),
+                  label: Text(AppLocalizations.of(context).virtGlobalLxcSettings),
                 ),
                 OutlinedButton.icon(
                   key: const Key('lxc_new_in_webui_btn'),
@@ -229,7 +225,7 @@ class LxcContainersSection extends StatelessWidget {
                   },
                   icon: const Icon(Icons.open_in_new_rounded, size: 16),
                   label: Text(
-                    isZh ? '前往 WebUI 拉镜像新建' : 'Deploy Image in WebUI',
+                    AppLocalizations.of(context).virtDeployImageInWebui,
                   ),
                 ),
               ],
@@ -237,9 +233,7 @@ class LxcContainersSection extends StatelessWidget {
             const SizedBox(height: 12),
             if (containers.isEmpty)
               Text(
-                isZh
-                    ? '当前尚未创建 LXC 系统容器。可点击上方前往原生 WebUI 从镜像库创建后回到此处统一运维。'
-                    : 'No LXC system containers on this TrueNAS host yet.',
+                AppLocalizations.of(context).virtNoLxcSystemContainersOn,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -269,7 +263,7 @@ class LxcContainersSection extends StatelessWidget {
         ? (c.memoryMiB! >= 1024
             ? '${(c.memoryMiB! / 1024).toStringAsFixed(1)} GiB'
             : '${c.memoryMiB} MiB')
-        : (isZh ? '不限内存' : 'Unlimited RAM');
+        : (AppLocalizations.of(context).virtUnlimitedRam);
 
     return Container(
       key: Key('lxc_container_card_${c.id}'),
@@ -297,8 +291,8 @@ class LxcContainersSection extends StatelessWidget {
               ),
               SoftBadgePill(
                 label: c.isRunning
-                    ? (isZh ? '运行中' : 'Running')
-                    : (isZh ? '已停止' : 'Stopped'),
+                    ? (AppLocalizations.of(context).auditCheckRunning)
+                    : (AppLocalizations.of(context).auditCheckStopped),
                 color: statusColor,
               ),
               SoftBadgePill(label: memLabel, color: theme.colorScheme.primary),
@@ -309,7 +303,7 @@ class LxcContainersSection extends StatelessWidget {
                 ),
               if (c.autostart)
                 SoftBadgePill(
-                  label: isZh ? '开机自启' : 'Autostart',
+                  label: AppLocalizations.of(context).opsAutostart,
                   color: colors.healthy,
                 ),
             ],
@@ -353,7 +347,7 @@ class LxcContainersSection extends StatelessWidget {
                     child: Text(
                       dev.summaryLabel(isZh: isZh),
                       style: theme.textTheme.labelSmall?.copyWith(
-                        fontSize: 10.5,
+                        fontSize: 11,
                         fontFamily: 'monospace',
                       ),
                     ),
@@ -373,7 +367,7 @@ class LxcContainersSection extends StatelessWidget {
                       ? null
                       : () => _startContainer(context, vm, c),
                   icon: const Icon(Icons.play_arrow_rounded, size: 17),
-                  label: Text(isZh ? '启动' : 'Start'),
+                  label: Text(AppLocalizations.of(context).appsStartAction),
                 )
               else ...[
                 OutlinedButton.icon(
@@ -382,7 +376,7 @@ class LxcContainersSection extends StatelessWidget {
                       ? null
                       : () => _stopContainer(context, vm, c, force: false),
                   icon: const Icon(Icons.stop_rounded, size: 17),
-                  label: Text(isZh ? '停止' : 'Stop'),
+                  label: Text(AppLocalizations.of(context).appsStopAction),
                 ),
                 OutlinedButton.icon(
                   key: Key('lxc_kill_btn_${c.id}'),
@@ -394,7 +388,7 @@ class LxcContainersSection extends StatelessWidget {
                     size: 16,
                     color: colors.critical,
                   ),
-                  label: Text(isZh ? '强杀' : 'Force Kill'),
+                  label: Text(AppLocalizations.of(context).virtForceKill),
                 ),
               ],
               OutlinedButton.icon(
@@ -406,7 +400,7 @@ class LxcContainersSection extends StatelessWidget {
                           container: c,
                         ),
                 icon: const Icon(Icons.edit_outlined, size: 16),
-                label: Text(isZh ? '编辑资源' : 'Edit'),
+                label: Text(AppLocalizations.of(context).virtEdit),
               ),
               OutlinedButton.icon(
                 key: Key('lxc_delete_btn_${c.id}'),
@@ -418,7 +412,7 @@ class LxcContainersSection extends StatelessWidget {
                   size: 16,
                   color: colors.critical,
                 ),
-                label: Text(isZh ? '删除' : 'Delete'),
+                label: Text(AppLocalizations.of(context).acctDeletef6fd),
               ),
             ],
           ),
@@ -488,9 +482,7 @@ class _LxcContainerEditorSheetState extends State<LxcContainerEditorSheet> {
       memVal = int.tryParse(memText);
       if (memVal == null || memVal < 20) {
         setState(
-          () => _error = isZh
-              ? '内存上限需为 ≥ 20 的整数（MiB），留空表示不限制'
-              : 'Memory cap must be an integer >= 20 MiB (or blank for unlimited)',
+          () => _error = AppLocalizations.of(context).virtMemoryCapMustBeAn,
         );
         return;
       }
@@ -498,9 +490,7 @@ class _LxcContainerEditorSheetState extends State<LxcContainerEditorSheet> {
     final timeoutVal = int.tryParse(_timeoutCtrl.text.trim());
     if (timeoutVal == null || timeoutVal < 5 || timeoutVal > 300) {
       setState(
-        () => _error = isZh
-            ? '关机超时需在 5 ~ 300 秒之间'
-            : 'Shutdown timeout must be between 5 and 300 seconds',
+        () => _error = AppLocalizations.of(context).virtShutdownTimeoutMustBeBetween,
       );
       return;
     }
@@ -530,31 +520,26 @@ class _LxcContainerEditorSheetState extends State<LxcContainerEditorSheet> {
           throw Exception(vm.lastActionError ?? 'Update container failed');
         }
       },
-      successMessage: isZh
-          ? '已更新容器「${widget.container.name}」配置'
-          : 'Updated container "${widget.container.name}"',
+      successMessage: AppLocalizations.of(context).virtUpdatedContainer((widget.container.name).toString()),
     );
     if (ok && mounted) Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     return PoolDeckSheetScaffold(
       key: const Key('lxc_editor_sheet'),
-      title: isZh
-          ? '编辑 LXC 容器 · ${widget.container.name}'
-          : 'Edit LXC Container · ${widget.container.name}',
+      title: AppLocalizations.of(context).virtEditLxcContainer((widget.container.name).toString()),
       icon: Icons.widgets_rounded,
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(isZh ? '取消' : 'Cancel'),
+          child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('lxc_editor_save_btn'),
           onPressed: _save,
-          child: Text(isZh ? '预览并保存' : 'Preview & Save'),
+          child: Text(AppLocalizations.of(context).bayPreviewSave),
         ),
       ],
       body: Column(
@@ -565,7 +550,7 @@ class _LxcContainerEditorSheetState extends State<LxcContainerEditorSheet> {
             key: const Key('lxc_desc_field'),
             controller: _descCtrl,
             decoration: InputDecoration(
-              labelText: isZh ? '容器描述' : 'Description',
+              labelText: AppLocalizations.of(context).virtDescription,
             ),
           ),
           const SizedBox(height: 10),
@@ -574,9 +559,7 @@ class _LxcContainerEditorSheetState extends State<LxcContainerEditorSheet> {
             controller: _memCtrl,
             keyboardType: TextInputType.number,
             decoration: InputDecoration(
-              labelText: isZh
-                  ? '内存硬上限（MiB，留空为不限）'
-                  : 'Memory Limit (MiB, blank = unlimited)',
+              labelText: AppLocalizations.of(context).virtMemoryLimitMibBlankUnlimited,
               hintText: '2048',
             ),
           ),
@@ -585,7 +568,7 @@ class _LxcContainerEditorSheetState extends State<LxcContainerEditorSheet> {
             key: const Key('lxc_cpuset_field'),
             controller: _cpuCtrl,
             decoration: InputDecoration(
-              labelText: isZh ? 'CPU 核心绑定（可选，如 0-3）' : 'CPU Set (optional, e.g. 0-3)',
+              labelText: AppLocalizations.of(context).virtCpuSetOptionalEG,
             ),
           ),
           const SizedBox(height: 10),
@@ -594,13 +577,13 @@ class _LxcContainerEditorSheetState extends State<LxcContainerEditorSheet> {
             controller: _timeoutCtrl,
             keyboardType: TextInputType.number,
             decoration: InputDecoration(
-              labelText: isZh ? '优雅关机超时（5–300 秒）' : 'Shutdown Timeout (5–300s)',
+              labelText: AppLocalizations.of(context).virtShutdownTimeout5300s,
             ),
           ),
           const SizedBox(height: 8),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: Text(isZh ? '随宿主机开机自动启动' : 'Autostart on Boot'),
+            title: Text(AppLocalizations.of(context).virtAutostartOnBoot),
             value: _autostart,
             onChanged: (v) => setState(() => _autostart = v),
           ),
@@ -681,14 +664,13 @@ class _LxcGlobalConfigSheetState extends State<LxcGlobalConfigSheet> {
           throw Exception(vm.lastActionError ?? 'Update LXC config failed');
         }
       },
-      successMessage: isZh ? '已更新全局 LXC 设置' : 'Updated global LXC settings',
+      successMessage: AppLocalizations.of(context).virtUpdatedGlobalLxcSettings,
     );
     if (ok && mounted) Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.watch<VirtualizationViewModel>();
     final pools = {
       if (_pool != null && _pool!.isNotEmpty) _pool!,
@@ -701,17 +683,17 @@ class _LxcGlobalConfigSheetState extends State<LxcGlobalConfigSheet> {
 
     return PoolDeckSheetScaffold(
       key: const Key('lxc_global_config_sheet'),
-      title: isZh ? '全局 LXC 容器设置' : 'Global LXC Settings',
+      title: AppLocalizations.of(context).virtGlobalLxcSettings5f3a,
       icon: Icons.tune_rounded,
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(isZh ? '取消' : 'Cancel'),
+          child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('lxc_global_config_save_btn'),
           onPressed: _save,
-          child: Text(isZh ? '预览并保存' : 'Preview & Save'),
+          child: Text(AppLocalizations.of(context).bayPreviewSave),
         ),
       ],
       body: Column(
@@ -723,12 +705,12 @@ class _LxcGlobalConfigSheetState extends State<LxcGlobalConfigSheet> {
             key: const Key('lxc_pool_dropdown'),
             initialValue: _pool,
             decoration: InputDecoration(
-              labelText: isZh ? '默认容器存储池' : 'Preferred Pool',
+              labelText: AppLocalizations.of(context).virtPreferredPool,
             ),
             items: [
               DropdownMenuItem<String?>(
                 value: null,
-                child: Text(isZh ? '未指定' : 'Unset'),
+                child: Text(AppLocalizations.of(context).virtUnset),
               ),
               for (final p in pools)
                 DropdownMenuItem<String?>(value: p, child: Text(p)),
@@ -741,12 +723,12 @@ class _LxcGlobalConfigSheetState extends State<LxcGlobalConfigSheet> {
             key: const Key('lxc_bridge_dropdown'),
             initialValue: _bridge,
             decoration: InputDecoration(
-              labelText: isZh ? '默认网络网桥' : 'Default Bridge',
+              labelText: AppLocalizations.of(context).virtDefaultBridge,
             ),
             items: [
               DropdownMenuItem<String?>(
                 value: null,
-                child: Text(isZh ? '自动 / 未指定' : 'Auto / Unset'),
+                child: Text(AppLocalizations.of(context).virtAutoUnset),
               ),
               for (final b in bridges)
                 DropdownMenuItem<String?>(value: b, child: Text(b)),
@@ -758,7 +740,7 @@ class _LxcGlobalConfigSheetState extends State<LxcGlobalConfigSheet> {
             key: const Key('lxc_v4_field'),
             controller: _v4Ctrl,
             decoration: InputDecoration(
-              labelText: isZh ? '默认 IPv4 网桥 CIDR' : 'IPv4 Bridge CIDR',
+              labelText: AppLocalizations.of(context).virtIpv4BridgeCidr,
               hintText: '10.66.0.1/24',
             ),
           ),
@@ -767,7 +749,7 @@ class _LxcGlobalConfigSheetState extends State<LxcGlobalConfigSheet> {
             key: const Key('lxc_v6_field'),
             controller: _v6Ctrl,
             decoration: InputDecoration(
-              labelText: isZh ? '默认 IPv6 网桥 CIDR' : 'IPv6 Bridge CIDR',
+              labelText: AppLocalizations.of(context).virtIpv6BridgeCidr,
               hintText: 'fd42:66::1/64',
             ),
           ),

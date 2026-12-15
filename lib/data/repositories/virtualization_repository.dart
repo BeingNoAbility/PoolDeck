@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'package:pooldeck/domain/models/localized_message.dart';
 
 import 'package:pooldeck/data/models/virtualization_dtos.dart';
 import 'package:pooldeck/data/repositories/nas_repository.dart';
@@ -191,12 +192,34 @@ class VirtualizationRepository {
   }) {
     final isPowerOff = action == 'poweroff' || (action == 'stop' && force);
     final label = switch (action) {
-      'start' => isZh ? '启动虚拟机' : 'Start VM',
-      'stop' => isZh ? '优雅关机 (ACPI)' : 'Graceful Shutdown (ACPI)',
-      'restart' => isZh ? '重启虚拟机' : 'Restart VM',
-      'poweroff' => isZh ? '强行断电 (Power Off)' : 'Force Power Off',
+      'start' => 'Start VM',
+      'stop' => 'Graceful Shutdown (ACPI)',
+      'restart' => 'Restart VM',
+      'poweroff' => 'Force Power Off',
       _ => action,
     };
+    final titleMsg = switch (action) {
+      'start' => LocalizedMessage(StoragePlanL10nKey.vmPlanActionStartTitle, {'p0': vm.name}),
+      'stop' => LocalizedMessage(StoragePlanL10nKey.vmPlanActionStopTitle, {'p0': vm.name}),
+      'restart' => LocalizedMessage(StoragePlanL10nKey.vmPlanActionRestartTitle, {'p0': vm.name}),
+      'poweroff' => LocalizedMessage(StoragePlanL10nKey.vmPlanActionPoweroffTitle, {'p0': vm.name}),
+      _ => LocalizedMessage(StoragePlanL10nKey.vmPlanActionGenericTitle, {'p0': action, 'p1': vm.name}),
+    };
+    final stepMsg = switch (action) {
+      'start' => LocalizedMessage(StoragePlanL10nKey.vmPlanActionStartStep, {'p0': vm.id.toString()}),
+      'stop' => LocalizedMessage(StoragePlanL10nKey.vmPlanActionStopStep, {'p0': vm.id.toString()}),
+      'restart' => LocalizedMessage(StoragePlanL10nKey.vmPlanActionRestartStep, {'p0': vm.id.toString()}),
+      'poweroff' => LocalizedMessage(StoragePlanL10nKey.vmPlanActionPoweroffStep, {'p0': vm.id.toString()}),
+      _ => LocalizedMessage(StoragePlanL10nKey.vmPlanActionGenericStep, {'p0': action, 'p1': vm.id.toString()}),
+    };
+    final summaryMsg = isPowerOff
+        ? LocalizedMessage(StoragePlanL10nKey.vmPlanImmediatelyCutsPowerToUnsaved, {'p0': vm.name})
+        : switch (action) {
+            'start' => LocalizedMessage(StoragePlanL10nKey.vmPlanActionStartSummary, {'p0': vm.name}),
+            'stop' => LocalizedMessage(StoragePlanL10nKey.vmPlanActionStopSummary, {'p0': vm.name}),
+            'restart' => LocalizedMessage(StoragePlanL10nKey.vmPlanActionRestartSummary, {'p0': vm.name}),
+            _ => LocalizedMessage(StoragePlanL10nKey.vmPlanSendsCommandTo, {'p0': label, 'p1': vm.name}),
+          };
     final params = action == 'stop'
         ? <dynamic>[
             vm.id,
@@ -205,23 +228,24 @@ class VirtualizationRepository {
         : <dynamic>[vm.id];
 
     return ExecutionPlan(
-      title: '$label「${vm.name}」',
-      summary: isZh
-          ? (isPowerOff
-              ? '强行切断虚拟机电源，相当于直接拔插头，可能导致客户机内未落盘数据损坏。'
-              : '向虚拟机「${vm.name}」发送 $label 指令。')
-          : (isPowerOff
-              ? 'Immediately cuts power to "${vm.name}" — unsaved guest data may be lost.'
-              : 'Sends $label command to "${vm.name}".'),
+      title: '$label "${vm.name}"',
+      titleMessage: titleMsg,
+      summary: isPowerOff
+          ? 'Immediately cuts power to "${vm.name}" — unsaved guest data may be lost.'
+          : 'Sends $label command to "${vm.name}".',
+      summaryMessage: summaryMsg,
       warnings: [
         if (isPowerOff)
-          isZh
-              ? '高危：优先建议使用「优雅关机 (ACPI)」，仅在系统卡死无响应时使用强行断电。'
-              : 'Warning: Prefer Graceful Shutdown (ACPI); use Force Power Off only when the guest is hung.',
+          'Warning: Prefer Graceful Shutdown (ACPI); use Force Power Off only when the guest is hung.',
+      ],
+      warningMessages: [
+        if (isPowerOff)
+          const LocalizedMessage(StoragePlanL10nKey.vmPlanWarningPreferGracefulShutdownAcpi),
       ],
       steps: [
         ExecutionStep(
           plainTitle: '$label #${vm.id}',
+          plainTitleMessage: stepMsg,
           rpcMethod: 'vm.$action',
           rpcParamsPreview: params,
           isDestructive: isPowerOff,
@@ -309,29 +333,27 @@ class VirtualizationRepository {
     final name = payload['name']?.toString() ?? 'VM';
     final normalizedDevs = initialDevices.map(normalizeVmDevicePayload).toList();
     return ExecutionPlan(
-      title: isZh
-          ? (isEdit ? '更新虚拟机「$name」配置' : '创建虚拟机「$name」')
-          : (isEdit ? 'Update VM "$name"' : 'Create VM "$name"'),
-      summary: isZh
-          ? (isEdit
-              ? '更新虚拟机 CPU、内存、引导模式与开机自启设置（部分硬件更改需重启生效）。'
-              : '创建 KVM 虚拟机「$name」${normalizedDevs.isNotEmpty ? " 并附加 ${normalizedDevs.length} 个虚拟设备" : ""}。')
-          : (isEdit
-              ? 'Updates VM CPU, memory, bootloader, and autostart settings.'
-              : 'Creates KVM VM "$name" with ${normalizedDevs.length} initial device(s).'),
+      title: (isEdit ? 'Update VM "$name"' : 'Create VM "$name"'),
+          titleMessage: (isEdit ? LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateVm, {'p0': (name).toString()}) : LocalizedMessage(StoragePlanL10nKey.vmPlanCreateVm, {'p0': (name).toString()})),
+      summary: isEdit
+          ? 'Updates VM CPU, memory, bootloader, and autostart settings.'
+          : 'Creates KVM VM "$name" with ${normalizedDevs.length} initial device(s).',
+      summaryMessage: isEdit
+          ? const LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateSummary)
+          : (normalizedDevs.isNotEmpty
+              ? LocalizedMessage(StoragePlanL10nKey.vmPlanCreateSummaryWithDevs, {'p0': name, 'p1': normalizedDevs.length.toString()})
+              : LocalizedMessage(StoragePlanL10nKey.vmPlanCreateSummaryNoDevs, {'p0': name})),
       steps: [
         ExecutionStep(
-          plainTitle: isZh
-              ? (isEdit ? '更新虚拟机 #$vmId' : '创建虚拟机「$name」')
-              : (isEdit ? 'Update VM #$vmId' : 'Create VM "$name"'),
+          plainTitle: (isEdit ? 'Update VM #$vmId' : 'Create VM "$name"'),
+          plainTitleMessage: (isEdit ? LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateVme11f, {'p0': (vmId).toString()}) : LocalizedMessage(StoragePlanL10nKey.vmPlanCreateVm, {'p0': (name).toString()})),
           rpcMethod: isEdit ? 'vm.update' : 'vm.create',
           rpcParamsPreview: isEdit ? [vmId, payload] : [payload],
         ),
         for (final dev in normalizedDevs)
           ExecutionStep(
-            plainTitle: isZh
-                ? '挂载虚拟设备 (${(dev['attributes'] as Map?)?['dtype'] ?? 'DEVICE'})'
-                : 'Attach virtual device (${(dev['attributes'] as Map?)?['dtype'] ?? 'DEVICE'})',
+            plainTitle: 'Attach virtual device (${(dev['attributes'] as Map?)?['dtype'] ?? 'DEVICE'})',
+          plainTitleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanAttachVirtualDevice, {'p0': ((dev['attributes'] as Map?)?['dtype'] ?? 'DEVICE').toString()}),
             rpcMethod: 'vm.device.create',
             rpcParamsPreview: [SystemOpsRepository.redactSensitivePreview(dev)],
           ),
@@ -371,13 +393,14 @@ class VirtualizationRepository {
     required bool isZh,
   }) {
     return ExecutionPlan(
-      title: isZh ? '克隆虚拟机「${vm.name}」' : 'Clone VM "${vm.name}"',
-      summary: isZh
-          ? '完整复制虚拟机配置与磁盘快照为新虚拟机「$newName」。'
-          : 'Clones "${vm.name}" into new VM "$newName".',
+      title: 'Clone VM "${vm.name}"',
+          titleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanCloneVm, {'p0': (vm.name).toString()}),
+      summary: 'Clones "${vm.name}" into new VM "$newName".',
+          summaryMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanClonesIntoNewVm, {'p0': (vm.name).toString(), 'p1': (newName).toString()}),
       steps: [
         ExecutionStep(
-          plainTitle: isZh ? '克隆虚拟机 #${vm.id} → $newName' : 'Clone VM #${vm.id} -> $newName',
+          plainTitle: 'Clone VM #${vm.id} -> $newName',
+          plainTitleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanCloneVm61f8, {'p0': (vm.id).toString(), 'p1': (newName).toString()}),
           rpcMethod: 'vm.clone',
           rpcParamsPreview: [vm.id, newName],
         ),
@@ -397,23 +420,22 @@ class VirtualizationRepository {
   }) {
     final opts = {'zvols': deleteZvols, 'force': false};
     return ExecutionPlan(
-      title: isZh ? '删除虚拟机「${vm.name}」' : 'Delete VM "${vm.name}"',
-      summary: isZh
-          ? (deleteZvols
-              ? '高危：删除虚拟机「${vm.name}」并永久销毁关联的 ZVOL 虚拟磁盘！'
-              : '删除虚拟机定义「${vm.name}」（安全默认：保留底层 ZVOL 虚拟磁盘以防误丢数据）。')
-          : (deleteZvols
-              ? 'DANGER: Deletes "${vm.name}" AND permanently destroys attached ZVOL disks!'
-              : 'Deletes VM definition "${vm.name}" (safe default: attached ZVOL disks are kept).'),
+      title: 'Delete VM "${vm.name}"',
+          titleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanDeleteVm, {'p0': (vm.name).toString()}),
+      summary: (deleteZvols ? 'DANGER: Deletes "${vm.name}" AND permanently destroys attached ZVOL disks!' : 'Deletes VM definition "${vm.name}" (safe default: attached ZVOL disks are kept).'),
+          summaryMessage: (deleteZvols ? LocalizedMessage(StoragePlanL10nKey.vmPlanDangerDeletesAndPermanentlyDestroys, {'p0': (vm.name).toString()}) : LocalizedMessage(StoragePlanL10nKey.vmPlanDeletesVmDefinitionSafeDefault, {'p0': (vm.name).toString()})),
       warnings: [
         if (deleteZvols)
-          isZh
-              ? '已勾选 zvols=true：关联的虚拟磁盘数据将被永久摧毁且无法找回！'
-              : 'zvols=true is enabled: all data on attached ZVOL disks will be permanently erased!',
+          'zvols=true is enabled: all data on attached ZVOL disks will be permanently erased!',
+      ],
+          warningMessages: [
+        if (deleteZvols)
+          const LocalizedMessage(StoragePlanL10nKey.vmPlanZvolsTrueIsEnabledAll),
       ],
       steps: [
         ExecutionStep(
-          plainTitle: isZh ? '删除虚拟机 #${vm.id}' : 'Delete VM #${vm.id}',
+          plainTitle: 'Delete VM #${vm.id}',
+          plainTitleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanDeleteVm76d7, {'p0': (vm.id).toString()}),
           rpcMethod: 'vm.delete',
           rpcParamsPreview: [vm.id, opts],
           isDestructive: true,
@@ -448,17 +470,14 @@ class VirtualizationRepository {
         (normalized['attributes'] as Map?)?['dtype']?.toString() ?? 'DEVICE';
     final preview = SystemOpsRepository.redactSensitivePreview(normalized);
     return ExecutionPlan(
-      title: isZh
-          ? (isEdit ? '更新虚拟设备 ($dtype)' : '挂载新虚拟设备 ($dtype)')
-          : (isEdit ? 'Update VM Device ($dtype)' : 'Add VM Device ($dtype)'),
-      summary: isZh
-          ? '配置虚拟机的硬件设备（更改通常在虚拟机下次启动后生效）。'
-          : 'Configures VM virtual hardware (takes effect on next VM boot).',
+      title: (isEdit ? 'Update VM Device ($dtype)' : 'Add VM Device ($dtype)'),
+          titleMessage: (isEdit ? LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateVmDevice, {'p0': (dtype).toString()}) : LocalizedMessage(StoragePlanL10nKey.vmPlanAddVmDevice, {'p0': (dtype).toString()})),
+      summary: 'Configures VM virtual hardware (takes effect on next VM boot).',
+          summaryMessage: const LocalizedMessage(StoragePlanL10nKey.vmPlanConfiguresVmVirtualHardwareTakes),
       steps: [
         ExecutionStep(
-          plainTitle: isZh
-              ? (isEdit ? '更新设备 #$deviceId' : '创建 $dtype 设备')
-              : (isEdit ? 'Update device #$deviceId' : 'Create $dtype device'),
+          plainTitle: (isEdit ? 'Update device #$deviceId' : 'Create $dtype device'),
+          plainTitleMessage: (isEdit ? LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateDevice, {'p0': (deviceId).toString()}) : LocalizedMessage(StoragePlanL10nKey.vmPlanCreateDevice, {'p0': (dtype).toString()})),
           rpcMethod: isEdit ? 'vm.device.update' : 'vm.device.create',
           rpcParamsPreview: isEdit ? [deviceId, preview] : [preview],
         ),
@@ -485,13 +504,14 @@ class VirtualizationRepository {
     required bool isZh,
   }) {
     return ExecutionPlan(
-      title: isZh ? '移除虚拟设备 (${device.dtype})' : 'Remove VM Device (${device.dtype})',
-      summary: isZh
-          ? '从虚拟机解除挂载 ${device.summaryLine()}（不销毁底层 ZVOL 数据）。'
-          : 'Detaches ${device.summaryLine()} from the VM (underlying ZVOL data stays intact).',
+      title: 'Remove VM Device (${device.dtype})',
+          titleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanRemoveVmDevice, {'p0': (device.dtype).toString()}),
+      summary: 'Detaches ${device.summaryLine()} from the VM (underlying ZVOL data stays intact).',
+          summaryMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanDetachesFromTheVmUnderlying, {'p0': (device.summaryLine()).toString()}),
       steps: [
         ExecutionStep(
-          plainTitle: isZh ? '移除设备 #${device.id}' : 'Delete device #${device.id}',
+          plainTitle: 'Delete device #${device.id}',
+          plainTitleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanDeleteDevice, {'p0': (device.id).toString()}),
           rpcMethod: 'vm.device.delete',
           rpcParamsPreview: [device.id],
           isDestructive: true,
@@ -560,15 +580,14 @@ class VirtualizationRepository {
     required bool isZh,
   }) {
     return ExecutionPlan(
-      title: isZh
-          ? '启动 LXC 容器「${container.name}」'
-          : 'Start LXC Container "${container.name}"',
-      summary: isZh
-          ? '启动生产级系统容器「${container.name}」（根数据集：${container.dataset}）。'
-          : 'Starts LXC system container "${container.name}" (root dataset: ${container.dataset}).',
+      title: 'Start LXC Container "${container.name}"',
+          titleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanStartLxcContainer, {'p0': (container.name).toString()}),
+      summary: 'Starts LXC system container "${container.name}" (root dataset: ${container.dataset}).',
+          summaryMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanStartsLxcSystemContainerRoot, {'p0': (container.name).toString(), 'p1': (container.dataset).toString()}),
       steps: [
         ExecutionStep(
-          plainTitle: isZh ? '启动容器 #${container.id}' : 'Start container #${container.id}',
+          plainTitle: 'Start container #${container.id}',
+          plainTitleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanStartContainer, {'p0': (container.id).toString()}),
           rpcMethod: 'container.start',
           rpcParamsPreview: [container.id],
         ),
@@ -591,31 +610,22 @@ class VirtualizationRepository {
       'force_after_timeout': !force,
     };
     return ExecutionPlan(
-      title: force
-          ? (isZh
-              ? '强制终止容器「${container.name}」'
-              : 'Force Kill Container "${container.name}"')
-          : (isZh
-              ? '优雅停止容器「${container.name}」'
-              : 'Gracefully Stop Container "${container.name}"'),
-      summary: force
-          ? (isZh
-              ? '立即强杀容器进程，可能导致容器内未落盘写入损坏。'
-              : 'Immediately kills container processes; unsaved guest writes may be lost.')
-          : (isZh
-              ? '向容器发送关机信号，等待最多 ${container.shutdownTimeout}s 后如未退出再强停。'
-              : 'Sends clean shutdown signal (falls back to force after ${container.shutdownTimeout}s).'),
+      title: (force ? 'Force Kill Container "${container.name}"' : 'Gracefully Stop Container "${container.name}"'),
+          titleMessage: (force ? LocalizedMessage(StoragePlanL10nKey.vmPlanForceKillContainer, {'p0': (container.name).toString()}) : LocalizedMessage(StoragePlanL10nKey.vmPlanGracefullyStopContainer, {'p0': (container.name).toString()})),
+      summary: (force ? 'Immediately kills container processes; unsaved guest writes may be lost.' : 'Sends clean shutdown signal (falls back to force after ${container.shutdownTimeout}s).'),
+          summaryMessage: (force ? const LocalizedMessage(StoragePlanL10nKey.vmPlanImmediatelyKillsContainerProcessesUnsave) : LocalizedMessage(StoragePlanL10nKey.vmPlanSendsCleanShutdownSignalFalls, {'p0': (container.shutdownTimeout).toString()})),
       warnings: [
         if (force)
-          isZh
-              ? '高危操作：强杀相当于直接断电，请仅在容器无响应时使用。'
-              : 'Caution: Force kill terminates immediately; use only when unresponsive.',
+          'Caution: Force kill terminates immediately; use only when unresponsive.',
+      ],
+          warningMessages: [
+        if (force)
+          const LocalizedMessage(StoragePlanL10nKey.vmPlanCautionForceKillTerminatesImmediately),
       ],
       steps: [
         ExecutionStep(
-          plainTitle: force
-              ? (isZh ? '强制终止容器' : 'Force kill container')
-              : (isZh ? '优雅停止容器' : 'Gracefully stop container'),
+          plainTitle: (force ? 'Force kill container' : 'Gracefully stop container'),
+          plainTitleMessage: (force ? const LocalizedMessage(StoragePlanL10nKey.vmPlanForceKillContainerd6d7) : const LocalizedMessage(StoragePlanL10nKey.vmPlanGracefullyStopContainer2776)),
           rpcMethod: 'container.stop',
           rpcParamsPreview: [container.id, opts],
           isDestructive: force,
@@ -645,15 +655,14 @@ class VirtualizationRepository {
     required bool isZh,
   }) {
     return ExecutionPlan(
-      title: isZh
-          ? '修改 LXC 容器配置「${container.name}」'
-          : 'Update LXC Container "${container.name}"',
-      summary: isZh
-          ? '更新容器的描述、内存上限、CPU 绑定、开机自启与关机超时（资源上限将在下次启动时生效）。'
-          : 'Updates description, memory cap, CPU pinning, autostart, and shutdown timeout (resource caps apply on next start).',
+      title: 'Update LXC Container "${container.name}"',
+          titleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateLxcContainer, {'p0': (container.name).toString()}),
+      summary: 'Updates description, memory cap, CPU pinning, autostart, and shutdown timeout (resource caps apply on next start).',
+          summaryMessage: const LocalizedMessage(StoragePlanL10nKey.vmPlanUpdatesDescriptionMemoryCapCpu),
       steps: [
         ExecutionStep(
-          plainTitle: isZh ? '更新容器参数' : 'Update container parameters',
+          plainTitle: 'Update container parameters',
+          plainTitleMessage: const LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateContainerParameters),
           rpcMethod: 'container.update',
           rpcParamsPreview: [container.id, payload],
         ),
@@ -680,29 +689,26 @@ class VirtualizationRepository {
       'recursive': recursive,
     };
     return ExecutionPlan(
-      title: isZh
-          ? '删除 LXC 容器「${container.name}」'
-          : 'Delete LXC Container "${container.name}"',
-      summary: recursive
-          ? (isZh
-              ? '警告：将永久销毁容器及其根数据集下的所有子数据集、快照与克隆！'
-              : 'WARNING: Permanently destroys the container AND all child datasets, snapshots, and clones!')
-          : (isZh
-              ? '删除容器「${container.name}」（安全默认 recursive=false：若存在子数据集或快照将拒绝销毁）。'
-              : 'Deletes container "${container.name}" (safe default recursive=false refuses deletion if child datasets or snapshots exist).'),
+      title: 'Delete LXC Container "${container.name}"',
+          titleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanDeleteLxcContainer, {'p0': (container.name).toString()}),
+      summary: (recursive ? 'WARNING: Permanently destroys the container AND all child datasets, snapshots, and clones!' : 'Deletes container "${container.name}" (safe default recursive=false refuses deletion if child datasets or snapshots exist).'),
+          summaryMessage: (recursive ? const LocalizedMessage(StoragePlanL10nKey.vmPlanWarningPermanentlyDestroysTheContainer) : LocalizedMessage(StoragePlanL10nKey.vmPlanDeletesContainerSafeDefaultRecursive, {'p0': (container.name).toString()})),
       warnings: [
         if (recursive)
-          isZh
-              ? '极高危：recursive=true 将不可逆地清除容器关联的子数据集与全部快照，且可能中断依赖这些快照的复制任务！'
-              : 'CRITICAL: recursive=true permanently destroys child datasets, snapshots, and clones — cannot be recovered!',
+          'CRITICAL: recursive=true permanently destroys child datasets, snapshots, and clones — cannot be recovered!',
         if (force)
-          isZh
-              ? '已开启 force=true：如容器仍在运行将被先强行停止。'
-              : 'force=true enabled: running container will be torn down first.',
+          'force=true enabled: running container will be torn down first.',
+      ],
+          warningMessages: [
+        if (recursive)
+          const LocalizedMessage(StoragePlanL10nKey.vmPlanCriticalRecursiveTruePermanentlyDestroys),
+        if (force)
+          const LocalizedMessage(StoragePlanL10nKey.vmPlanForceTrueEnabledRunningContainer),
       ],
       steps: [
         ExecutionStep(
-          plainTitle: isZh ? '销毁容器 #${container.id}' : 'Delete container #${container.id}',
+          plainTitle: 'Delete container #${container.id}',
+          plainTitleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanDeleteContainer, {'p0': (container.id).toString()}),
           rpcMethod: 'container.delete',
           rpcParamsPreview: [container.id, opts],
           isDestructive: true,
@@ -732,13 +738,14 @@ class VirtualizationRepository {
     required bool isZh,
   }) {
     return ExecutionPlan(
-      title: isZh ? '更新全局 LXC 容器环境设置' : 'Update Global LXC Settings',
-      summary: isZh
-          ? '配置 LXC 容器默认存储池、网络网桥及默认 IPv4/IPv6 子网。'
-          : 'Updates default LXC container pool, bridge interface, and IPv4/IPv6 bridge networks.',
+      title: 'Update Global LXC Settings',
+          titleMessage: const LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateGlobalLxcSettings),
+      summary: 'Updates default LXC container pool, bridge interface, and IPv4/IPv6 bridge networks.',
+          summaryMessage: const LocalizedMessage(StoragePlanL10nKey.vmPlanUpdatesDefaultLxcContainerPool),
       steps: [
         ExecutionStep(
-          plainTitle: isZh ? '保存全局 LXC 配置' : 'Update global LXC config',
+          plainTitle: 'Update global LXC config',
+          plainTitleMessage: const LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateGlobalLxcConfig),
           rpcMethod: 'lxc.update',
           rpcParamsPreview: [payload],
         ),

@@ -11,6 +11,7 @@ import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// System General Settings (Timezone / Force HTTPS / WebUI Ports),
 /// NTP Time Servers, and API Key Manager.
@@ -89,9 +90,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
       context,
       plan: plan,
       action: () => vm.executeUpdateSystemGeneral(payload),
-      successMessage: isZh
-          ? '系统常规设置已保存！'
-          : 'System general settings saved!',
+      successMessage: AppLocalizations.of(context).opsSystemGeneralSettingsSaved,
     );
     if (ok && mounted) {
       setState(() => _hydrated = false);
@@ -111,7 +110,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setModalState) => AlertDialog(
-          title: Text(isZh ? '添加 NTP 时间服务器' : 'Add NTP Time Server'),
+          title: Text(AppLocalizations.of(context).opsAddNtpTimeServer),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -138,7 +137,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                   key: const Key('ntp_address_input'),
                   controller: addrCtrl,
                   decoration: InputDecoration(
-                    labelText: isZh ? '服务器域名或 IP' : 'NTP Server Hostname / IP',
+                    labelText: AppLocalizations.of(context).opsNtpServerHostnameIp,
                     hintText: 'ntp.aliyun.com',
                   ),
                 ),
@@ -149,7 +148,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                     dense: true,
                     value: prefer,
                     onChanged: (v) => setModalState(() => prefer = v ?? false),
-                    title: Text(isZh ? '设为首选服务器 (Prefer)' : 'Prefer this server'),
+                    title: Text(AppLocalizations.of(context).opsPreferThisServer),
                   ),
                 ),
                 Material(
@@ -159,7 +158,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                     dense: true,
                     value: iburst,
                     onChanged: (v) => setModalState(() => iburst = v ?? true),
-                    title: Text(isZh ? '启用快速初始同步 (iBurst)' : 'Enable iBurst'),
+                    title: Text(AppLocalizations.of(context).opsEnableIburst),
                   ),
                 ),
               ],
@@ -168,12 +167,12 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: Text(isZh ? '取消' : 'Cancel'),
+              child: Text(AppLocalizations.of(context).tofuCancel),
             ),
             FilledButton(
               key: const Key('ntp_add_submit_btn'),
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: Text(isZh ? '预览并添加' : 'Preview & Add'),
+              child: Text(AppLocalizations.of(context).opsPreviewAdd),
             ),
           ],
         ),
@@ -197,7 +196,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
       context,
       plan: plan,
       action: () => vm.executeSaveNtpServer(payload: payload),
-      successMessage: isZh ? '已添加 NTP 服务器「$addr」。' : 'Added NTP server "$addr".',
+      successMessage: AppLocalizations.of(context).opsAddedNtpServer((addr).toString()),
     );
   }
 
@@ -213,24 +212,24 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(isZh ? '签发新的 TrueNAS API Key' : 'Create TrueNAS API Key'),
+        title: Text(AppLocalizations.of(context).opsCreateTruenasApiKey),
         content: TextField(
           key: const Key('apikey_name_input'),
           controller: nameCtrl,
           decoration: InputDecoration(
-            labelText: isZh ? '密钥用途名称' : 'API Key Name',
-            hintText: isZh ? '例如：Homepage 看板 / 备份脚本' : 'e.g. Homepage Dashboard / Backup Script',
+            labelText: AppLocalizations.of(context).opsApiKeyName,
+            hintText: AppLocalizations.of(context).opsEGHomepageDashboardBackup,
           ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(isZh ? '取消' : 'Cancel'),
+            child: Text(AppLocalizations.of(context).tofuCancel),
           ),
           FilledButton(
             key: const Key('apikey_create_submit_btn'),
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(isZh ? '预览并签发' : 'Preview & Issue'),
+            child: Text(AppLocalizations.of(context).opsPreviewIssue),
           ),
         ],
       ),
@@ -255,21 +254,19 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
           username: username,
         );
       },
-      successMessage: isZh ? '已签发 API Key「$keyName」！' : 'Issued API Key "$keyName"!',
+      successMessage: AppLocalizations.of(context).opsIssuedApiKey((keyName).toString()),
     );
     if (ok && created != null && context.mounted) {
       await showDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: Text(isZh ? '请立即复制并保存此 API Key' : 'Copy Your New API Key Now'),
+          title: Text(AppLocalizations.of(context).opsCopyYourNewApiKey),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                isZh
-                    ? '出于安全考虑，此明文密钥仅展示这一次，关闭弹窗后无法再次查看：'
-                    : 'For security, this secret key is shown ONLY ONCE and cannot be retrieved again:',
+                AppLocalizations.of(context).opsForSecurityThisSecretKey,
                 style: Theme.of(ctx).textTheme.bodySmall,
               ),
               const SizedBox(height: 10),
@@ -289,17 +286,17 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                 Clipboard.setData(ClipboardData(text: created!.keySecret));
                 ScaffoldMessenger.of(ctx).showSnackBar(
                   SnackBar(
-                    content: Text(isZh ? '已复制 API Key' : 'Copied API Key'),
+                    content: Text(AppLocalizations.of(context).opsCopiedApiKey),
                     behavior: SnackBarBehavior.floating,
                   ),
                 );
               },
               icon: const Icon(Icons.copy_rounded, size: 16),
-              label: Text(isZh ? '复制密钥' : 'Copy Key'),
+              label: Text(AppLocalizations.of(context).opsCopyKey),
             ),
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: Text(isZh ? '我已妥善保存' : 'Done'),
+              child: Text(AppLocalizations.of(context).opsDone),
             ),
           ],
         ),
@@ -345,7 +342,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: Text(
-              isZh ? '正在读取系统常规、NTP 与 API 密钥…' : 'Loading general settings, NTP & API keys…',
+              AppLocalizations.of(context).opsLoadingGeneralSettingsNtpApi,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -356,14 +353,17 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
         PoolDeckCollapsibleCard(
           key: const Key('general_settings_card'),
           leadingIcon: Icons.public_rounded,
-          title: isZh ? 'TrueNAS 系统常规与管理安全' : 'TrueNAS System General & HTTPS',
-          summaryText: isZh
-              ? '时区：$_timezone · 强制 HTTPS：${_httpsRedirect ? '已开启' : '未开启'}'
-              : 'Timezone: $_timezone • Force HTTPS: ${_httpsRedirect ? 'ON' : 'OFF'}',
+          title: AppLocalizations.of(context).opsTruenasSystemGeneralHttps,
+          summaryText: AppLocalizations.of(context).genTimezoneHttpsSummary(
+            _timezone,
+            _httpsRedirect
+                ? AppLocalizations.of(context).opsEnabled
+                : AppLocalizations.of(context).opsDisabled,
+          ),
           trailingBadge: SoftBadgePill(
             label: _httpsRedirect
-                ? (isZh ? 'HTTPS 已强制' : 'HTTPS Forced')
-                : (isZh ? '未强制 HTTPS' : 'HTTP Allowed'),
+                ? (AppLocalizations.of(context).opsHttpsForced)
+                : (AppLocalizations.of(context).opsHttpAllowed),
             color: _httpsRedirect ? colors.healthy : colors.attention,
           ),
           accentColor: _httpsRedirect ? colors.healthy : colors.attention,
@@ -393,7 +393,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                     : allTimezones.first,
                 isExpanded: true,
                 decoration: InputDecoration(
-                  labelText: isZh ? '系统时区 (Timezone)' : 'System Timezone',
+                  labelText: AppLocalizations.of(context).opsSystemTimezone,
                 ),
                 items: [
                   for (final tz in allTimezones)
@@ -412,14 +412,10 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                   key: const Key('general_https_redirect_switch'),
                   contentPadding: EdgeInsets.zero,
                   title: Text(
-                    isZh
-                        ? '管理后台强制 HTTP 自动跳转 HTTPS（推荐）'
-                        : 'Force WebUI HTTP -> HTTPS Redirect (Recommended)',
+                    AppLocalizations.of(context).opsForceWebuiHttpHttpsRedirect,
                   ),
                   subtitle: Text(
-                    isZh
-                        ? '防止局域网误用明文 HTTP 访问管理端暴露管理员凭据。'
-                        : 'Prevents accidental plaintext HTTP credential exposure on your LAN.',
+                    AppLocalizations.of(context).opsPreventsAccidentalPlaintextHttpCredential,
                   ),
                   value: _httpsRedirect,
                   onChanged: vm.isReadOnlySession
@@ -460,7 +456,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                       ? null
                       : () => _saveGeneral(context, vm),
                   icon: const Icon(Icons.save_rounded, size: 18),
-                  label: Text(isZh ? '预览并保存常规设置' : 'Preview & Save General'),
+                  label: Text(AppLocalizations.of(context).opsPreviewSaveGeneral),
                 ),
               ),
             ],
@@ -472,10 +468,8 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
         PoolDeckCollapsibleCard(
           key: const Key('general_ntp_card'),
           leadingIcon: Icons.schedule_rounded,
-          title: isZh ? 'NTP 网络时间同步服务器' : 'NTP Time Synchronization Servers',
-          summaryText: isZh
-              ? '已配置 ${vm.ntpServers.length} 个 NTP 服务器（保证 2FA 与证书时间精准）'
-              : '${vm.ntpServers.length} NTP server(s) configured (keeps 2FA & TLS clocks synced)',
+          title: AppLocalizations.of(context).opsNtpTimeSynchronizationServers,
+          summaryText: AppLocalizations.of(context).opsNtpServerSConfiguredKeeps((vm.ntpServers.length).toString()),
           trailingBadge: SoftBadgePill(
             label: '${vm.ntpServers.length}',
             color: theme.colorScheme.primary,
@@ -488,9 +482,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                 children: [
                   Expanded(
                     child: Text(
-                      isZh
-                          ? '时钟偏移超过 30 秒会导致 2FA 动态码失败，建议至少保留 2 个稳定 NTP 节点。'
-                          : 'Clock drift >30s breaks 2FA TOTP codes; keep at least 2 reliable NTP peers.',
+                      AppLocalizations.of(context).opsClockDrift30sBreaks2fa,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -503,7 +495,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                         ? null
                         : () => _openAddNtpDialog(context, vm),
                     icon: const Icon(Icons.add_rounded, size: 16),
-                    label: Text(isZh ? '添加' : 'Add'),
+                    label: Text(AppLocalizations.of(context).opsAdd),
                   ),
                 ],
               ),
@@ -527,7 +519,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                   ),
                   trailing: IconButton(
                     key: Key('ntp_delete_${ntp.id}'),
-                    tooltip: isZh ? '删除' : 'Delete',
+                    tooltip: AppLocalizations.of(context).acctDeletef6fd,
                     onPressed: (vm.isReadOnlySession || vm.isBusy)
                         ? null
                         : () async {
@@ -539,9 +531,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                               context,
                               plan: plan,
                               action: () => vm.executeDeleteNtpServer(ntp.id),
-                              successMessage: isZh
-                                  ? '已移除 NTP 服务器「${ntp.address}」。'
-                                  : 'Removed NTP server "${ntp.address}".',
+                              successMessage: AppLocalizations.of(context).opsRemovedNtpServer((ntp.address).toString()),
                             );
                           },
                     icon: const Icon(Icons.delete_outline_rounded, size: 18),
@@ -556,10 +546,8 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
         PoolDeckCollapsibleCard(
           key: const Key('general_apikeys_card'),
           leadingIcon: Icons.vpn_key_outlined,
-          title: isZh ? 'API 密钥管理中心 (API Keys)' : 'API Keys Manager',
-          summaryText: isZh
-              ? '共 ${vm.apiKeys.length} 把已签发密钥 · 支持撤销旧设备遗留密钥'
-              : '${vm.apiKeys.length} issued key(s) • Revoke unused device keys safely',
+          title: AppLocalizations.of(context).opsApiKeysManager,
+          summaryText: AppLocalizations.of(context).opsIssuedKeySRevokeUnused((vm.apiKeys.length).toString()),
           trailingBadge: SoftBadgePill(
             label: '${vm.apiKeys.length}',
             color: theme.colorScheme.primary,
@@ -572,9 +560,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                 children: [
                   Expanded(
                     child: Text(
-                      isZh
-                          ? '可在此清理卸载或更换手机后遗留的旧密钥，或为 Homepage / 自动化脚本签发独立密钥。'
-                          : 'Clean up old device keys or mint dedicated keys for integrations like Homepage.',
+                      AppLocalizations.of(context).opsCleanUpOldDeviceKeys,
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -587,14 +573,14 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                         ? null
                         : () => _openCreateApiKeyDialog(context, vm),
                     icon: const Icon(Icons.add_rounded, size: 16),
-                    label: Text(isZh ? '新建密钥' : 'New Key'),
+                    label: Text(AppLocalizations.of(context).opsNewKey),
                   ),
                 ],
               ),
               const SizedBox(height: 8),
               if (vm.apiKeys.isEmpty)
                 Text(
-                  isZh ? '暂无已签发的 API 密钥。' : 'No API keys issued yet.',
+                  AppLocalizations.of(context).opsNoApiKeysIssuedYet,
                   style: theme.textTheme.bodySmall,
                 )
               else
@@ -627,7 +613,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                             if (isCurrentSessionKey) ...[
                               const SizedBox(width: 6),
                               SoftBadgePill(
-                                label: isZh ? '当前会话' : 'Current',
+                                label: AppLocalizations.of(context).opsCurrent,
                                 color: colors.healthy,
                               ),
                             ],
@@ -640,8 +626,8 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                         trailing: IconButton(
                           key: Key('apikey_delete_${k.id}'),
                           tooltip: isCurrentSessionKey
-                              ? (isZh ? '当前正在使用此密钥，不可直接撤销' : 'Active session key cannot be revoked here')
-                              : (isZh ? '撤销此密钥' : 'Revoke key'),
+                              ? (AppLocalizations.of(context).opsActiveSessionKeyCannotBe)
+                              : (AppLocalizations.of(context).opsRevokeKey),
                           onPressed: (vm.isReadOnlySession ||
                                   vm.isBusy ||
                                   isCurrentSessionKey)
@@ -655,9 +641,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                                     context,
                                     plan: plan,
                                     action: () => vm.executeDeleteApiKey(k.id),
-                                    successMessage: isZh
-                                        ? '已撤销 API 密钥「${k.name}」。'
-                                        : 'Revoked API key "${k.name}".',
+                                    successMessage: AppLocalizations.of(context).opsRevokedApiKey((k.name).toString()),
                                   );
                                 },
                           icon: Icon(
@@ -684,16 +668,14 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    isZh ? '主机电源控制（安全刷盘）' : 'NAS Host Power Control',
+                    AppLocalizations.of(context).opsNasHostPowerControl,
                     style: theme.textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w800,
                     ),
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    isZh
-                        ? '通过 TrueNAS 官方中间件安全刷盘并重启或关闭服务器（需输入主机名二次确认）。'
-                        : 'Gracefully flush ZFS caches and reboot or shut down TrueNAS (requires hostname confirmation).',
+                    AppLocalizations.of(context).opsGracefullyFlushZfsCachesAnd,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -714,7 +696,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                                   showTech: prefs.isProMode,
                                 ),
                         icon: const Icon(Icons.restart_alt_rounded, size: 18),
-                        label: Text(isZh ? '重启 NAS' : 'Reboot NAS'),
+                        label: Text(AppLocalizations.of(context).uiRebootNas),
                       ),
                       OutlinedButton.icon(
                         key: const Key('device_shutdown_nas_btn'),
@@ -733,7 +715,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                           Icons.power_settings_new_rounded,
                           size: 18,
                         ),
-                        label: Text(isZh ? '安全关机' : 'Shut Down NAS'),
+                        label: Text(AppLocalizations.of(context).uiShutDownNas),
                       ),
                     ],
                   ),

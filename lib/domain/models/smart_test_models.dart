@@ -1,5 +1,6 @@
 import 'package:pooldeck/data/models/data_protection_dtos.dart';
 import 'package:pooldeck/data/models/network_and_automation_dtos.dart';
+import 'package:pooldeck/domain/models/localized_message.dart';
 
 /// Supported `smartctl -t <mode>` drive self-test types.
 enum SmartTestMode {
@@ -11,29 +12,31 @@ enum SmartTestMode {
   String get tagCode => name.toUpperCase(); // SHORT, LONG, CONVEYANCE
   bool get supportsNvme => this != SmartTestMode.conveyance;
 
-  String localizedTitle({required bool isZh}) => switch (this) {
-        SmartTestMode.short => isZh ? '短检 (Short)' : 'Short Self-Test',
-        SmartTestMode.long => isZh ? '长检 (Long)' : 'Long Self-Test',
+  LocalizedMessage get titleMessage => switch (this) {
+        SmartTestMode.short =>
+          const LocalizedMessage(DomainModelL10nKey.smartModeShortTitle),
+        SmartTestMode.long =>
+          const LocalizedMessage(DomainModelL10nKey.smartModeLongTitle),
         SmartTestMode.conveyance =>
-          isZh ? '运输检测 (Conveyance)' : 'Conveyance Test',
+          const LocalizedMessage(DomainModelL10nKey.smartModeConveyanceTitle),
       };
 
-  String localizedBadge({required bool isZh}) => switch (this) {
-        SmartTestMode.short => isZh ? '短检 SHORT' : 'SHORT',
-        SmartTestMode.long => isZh ? '长检 LONG' : 'LONG',
-        SmartTestMode.conveyance => isZh ? '运输 CONVEYANCE' : 'CONVEYANCE',
+  LocalizedMessage get badgeMessage => switch (this) {
+        SmartTestMode.short =>
+          const LocalizedMessage(DomainModelL10nKey.smartModeShortBadge),
+        SmartTestMode.long =>
+          const LocalizedMessage(DomainModelL10nKey.smartModeLongBadge),
+        SmartTestMode.conveyance =>
+          const LocalizedMessage(DomainModelL10nKey.smartModeConveyanceBadge),
       };
 
-  String localizedDescription({required bool isZh}) => switch (this) {
-        SmartTestMode.short => isZh
-            ? '耗时约 2~5 分钟，快速检测电路、磁头与关键扇区，推荐每周自动执行。'
-            : '2–5 minutes. Quick electrical & mechanical health check; recommended weekly.',
-        SmartTestMode.long => isZh
-            ? '耗时数小时，逐扇区全盘深度扫描潜伏坏道，推荐每月执行（建议错开 Scrub 日期）。'
-            : 'Hours-long full surface scan for latent bad sectors; recommended monthly offset from Scrub.',
-        SmartTestMode.conveyance => isZh
-            ? '耗时约 5~15 分钟，专用于新购或快递到手的 ATA/SATA 机械硬盘开箱验盘（自动跳过 NVMe/USB）。'
-            : '5–15 minutes. Detects shipping damage on new ATA/SATA HDDs (automatically skips NVMe/USB).',
+  LocalizedMessage get descriptionMessage => switch (this) {
+        SmartTestMode.short =>
+          const LocalizedMessage(DomainModelL10nKey.smartModeShortDesc),
+        SmartTestMode.long =>
+          const LocalizedMessage(DomainModelL10nKey.smartModeLongDesc),
+        SmartTestMode.conveyance =>
+          const LocalizedMessage(DomainModelL10nKey.smartModeConveyanceDesc),
       };
 }
 
@@ -43,13 +46,13 @@ enum SmartTestTargetScope {
   allHddOnly,
   selectedSerials;
 
-  String localizedLabel({required bool isZh}) => switch (this) {
+  LocalizedMessage get labelMessage => switch (this) {
         SmartTestTargetScope.allDisks =>
-          isZh ? '全部兼容硬盘（排除 USB）' : 'All compatible drives (excl. USB)',
+          const LocalizedMessage(DomainModelL10nKey.smartScopeAllDisks),
         SmartTestTargetScope.allHddOnly =>
-          isZh ? '仅机械硬盘 (HDD，自动跳过 SSD/NVMe)' : 'Mechanical HDDs only (skip SSD/NVMe)',
+          const LocalizedMessage(DomainModelL10nKey.smartScopeAllHddOnly),
         SmartTestTargetScope.selectedSerials =>
-          isZh ? '按序列号精准指定盘位（无视盘符漂移）' : 'Specific drives by serial (drift-proof)',
+          const LocalizedMessage(DomainModelL10nKey.smartScopeSelectedSerials),
       };
 }
 
@@ -78,25 +81,32 @@ class SmartTestTaskDto {
   CronScheduleDto get schedule => cronJob.schedule;
   String get command => cronJob.command;
 
-  String displayTitle({required bool isZh}) {
-    if (customLabel.trim().isNotEmpty) return customLabel.trim();
-    return mode.localizedTitle(isZh: isZh);
+  LocalizedMessage get displayTitleMessage {
+    if (customLabel.trim().isNotEmpty) {
+      return LocalizedMessage.literal(customLabel.trim());
+    }
+    return mode.titleMessage;
   }
 
-  String targetSummary({required bool isZh}) {
+  LocalizedMessage get targetSummaryMessage {
     switch (scope) {
       case SmartTestTargetScope.allDisks:
-        return isZh ? '全部兼容盘' : 'All compatible disks';
+        return const LocalizedMessage(DomainModelL10nKey.smartTargetAllShort);
       case SmartTestTargetScope.allHddOnly:
-        return isZh ? '仅机械硬盘 (HDD)' : 'HDDs only';
+        return const LocalizedMessage(DomainModelL10nKey.smartTargetHddShort);
       case SmartTestTargetScope.selectedSerials:
         if (selectedSerials.isEmpty) {
-          return isZh ? '指定盘位' : 'Selected disks';
+          return const LocalizedMessage(
+            DomainModelL10nKey.smartTargetSelectedEmpty,
+          );
         }
-        final tail = selectedSerials.map((s) => s.length > 6 ? '…${s.substring(s.length - 6)}' : s).join(', ');
-        return isZh
-            ? '${selectedSerials.length} 块盘 ($tail)'
-            : '${selectedSerials.length} drive(s) ($tail)';
+        final tail = selectedSerials
+            .map((s) => s.length > 6 ? '…${s.substring(s.length - 6)}' : s)
+            .join(', ');
+        return LocalizedMessage(
+          DomainModelL10nKey.smartTargetSelectedCount,
+          {'p0': '${selectedSerials.length}', 'p1': tail},
+        );
     }
   }
 }

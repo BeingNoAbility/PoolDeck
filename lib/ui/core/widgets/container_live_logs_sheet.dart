@@ -8,6 +8,7 @@ import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// Real-time TrueNAS container log viewer powered by `app.container_ids` and
 /// `core.subscribe('app.container_log_follow:...')`.
@@ -141,12 +142,11 @@ class _ContainerLiveLogsSheetState extends State<ContainerLiveLogsSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.read<DashboardViewModel>();
     final visible = _visibleLines;
 
     return PoolDeckSheetScaffold(
-      title: isZh ? '${widget.appName} 实时日志' : '${widget.appName} Live Logs',
+      title: AppLocalizations.of(context).uiLiveLogs((widget.appName).toString()),
       icon: Icons.terminal_rounded,
       body: Column(
         mainAxisSize: MainAxisSize.min,
@@ -162,9 +162,7 @@ class _ContainerLiveLogsSheetState extends State<ContainerLiveLogsSheet> {
               padding: const EdgeInsets.symmetric(vertical: 16),
               child: Text(
                 _error ??
-                    (isZh
-                        ? '当前未检测到正在运行的容器实例（请确认应用已启动）。'
-                        : 'No active container instances detected (ensure the app is running).'),
+                    (AppLocalizations.of(context).uiNoActiveContainerInstancesDetected),
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
             )
@@ -175,7 +173,7 @@ class _ContainerLiveLogsSheetState extends State<ContainerLiveLogsSheet> {
                 initialValue: _selectedContainerId,
                 isExpanded: true,
                 decoration: InputDecoration(
-                  labelText: isZh ? '选择容器实例' : 'Container Instance',
+                  labelText: AppLocalizations.of(context).uiContainerInstance,
                   border: const OutlineInputBorder(),
                   isDense: true,
                 ),
@@ -207,7 +205,7 @@ class _ContainerLiveLogsSheetState extends State<ContainerLiveLogsSheet> {
                     onChanged: (_) => setState(() {}),
                     decoration: InputDecoration(
                       prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                      hintText: isZh ? '按关键字筛选日志...' : 'Filter log lines...',
+                      hintText: AppLocalizations.of(context).uiFilterLogLines,
                       isDense: true,
                       border: const OutlineInputBorder(),
                     ),
@@ -217,8 +215,8 @@ class _ContainerLiveLogsSheetState extends State<ContainerLiveLogsSheet> {
                 IconButton(
                   key: const Key('live_logs_autoscroll_btn'),
                   tooltip: _autoScroll
-                      ? (isZh ? '暂停自动滚动' : 'Pause auto-scroll')
-                      : (isZh ? '恢复自动滚动' : 'Resume auto-scroll'),
+                      ? (AppLocalizations.of(context).uiPauseAutoScroll)
+                      : (AppLocalizations.of(context).uiResumeAutoScroll),
                   icon: Icon(
                     _autoScroll
                         ? Icons.pause_circle_outline_rounded
@@ -228,13 +226,13 @@ class _ContainerLiveLogsSheetState extends State<ContainerLiveLogsSheet> {
                 ),
                 IconButton(
                   key: const Key('live_logs_clear_btn'),
-                  tooltip: isZh ? '清空当前视图' : 'Clear view',
+                  tooltip: AppLocalizations.of(context).uiClearView,
                   icon: const Icon(Icons.cleaning_services_outlined),
                   onPressed: () => setState(() => _lines.clear()),
                 ),
                 IconButton(
                   key: const Key('live_logs_copy_btn'),
-                  tooltip: isZh ? '复制当前日志' : 'Copy visible logs',
+                  tooltip: AppLocalizations.of(context).uiCopyVisibleLogs,
                   icon: const Icon(Icons.copy_rounded),
                   onPressed: visible.isEmpty
                       ? null
@@ -244,7 +242,7 @@ class _ContainerLiveLogsSheetState extends State<ContainerLiveLogsSheet> {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
                               content: Text(
-                                isZh ? '已复制 ${visible.length} 行日志' : 'Copied ${visible.length} log lines',
+                                AppLocalizations.of(context).uiCopiedLogLines((visible.length).toString()),
                               ),
                             ),
                           );
@@ -278,9 +276,7 @@ class _ContainerLiveLogsSheetState extends State<ContainerLiveLogsSheet> {
               child: visible.isEmpty
                   ? Center(
                       child: Text(
-                        isZh
-                            ? '正在等待容器输出日志流...'
-                            : 'Waiting for container log stream...',
+                        AppLocalizations.of(context).uiWaitingForContainerLogStream,
                         style: const TextStyle(
                           color: Color(0xFF94A3B8),
                           fontFamily: 'monospace',
@@ -320,11 +316,11 @@ class _ContainerLiveLogsSheetState extends State<ContainerLiveLogsSheet> {
             }
           },
           icon: const Icon(Icons.open_in_new_rounded, size: 16),
-          label: Text(isZh ? '在 TrueNAS 打开' : 'Open in TrueNAS'),
+          label: Text(AppLocalizations.of(context).uiOpenInTruenas),
         ),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(isZh ? '关闭' : 'Close'),
+          child: Text(AppLocalizations.of(context).uiClose),
         ),
       ],
     );

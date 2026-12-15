@@ -9,6 +9,7 @@ import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
+import 'package:pooldeck/data/services/os_bridge/ui_preferences_store.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/models/config_backup_models.dart';
@@ -171,6 +172,7 @@ void main() {
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
+          configVaultService: InMemoryConfigVaultService(),
         );
         final connVm = ConnectionViewModel(
           repository: repo,
@@ -283,6 +285,7 @@ void main() {
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
+          configVaultService: InMemoryConfigVaultService(),
         );
         final connVm = ConnectionViewModel(
           repository: repo,
@@ -309,19 +312,20 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Both persistent modes must have onTap == null under volatile fallback
-        final issueTile = tester.widget<InkWell>(
-          find.byKey(const Key('cred_mode_issueDeviceApiKey')),
+        // Both persistent modes must be disabled under volatile fallback
+        bool isModeEnabled(Key key) {
+          final w = tester.widget(find.byKey(key));
+          if (w is ChoiceChip) return w.onSelected != null;
+          if (w is InkWell) return w.onTap != null;
+          fail('Unexpected credential mode widget type: ${w.runtimeType}');
+        }
+
+        expect(isModeEnabled(const Key('cred_mode_issueDeviceApiKey')), isFalse);
+        expect(
+          isModeEnabled(const Key('cred_mode_savePasswordInKeychain')),
+          isFalse,
         );
-        final savePwdTile = tester.widget<InkWell>(
-          find.byKey(const Key('cred_mode_savePasswordInKeychain')),
-        );
-        final sessionTile = tester.widget<InkWell>(
-          find.byKey(const Key('cred_mode_sessionOnly')),
-        );
-        expect(issueTile.onTap, isNull);
-        expect(savePwdTile.onTap, isNull);
-        expect(sessionTile.onTap, isNotNull);
+        expect(isModeEnabled(const Key('cred_mode_sessionOnly')), isTrue);
 
         // Switch to API Key tab -> remember switch is disabled & false
         await tester.tap(
@@ -368,9 +372,17 @@ void main() {
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
+          configVaultService: InMemoryConfigVaultService(),
         );
-        final prefsVm = AppPreferencesViewModel(vaultService: vault);
-        final dashVm = DashboardViewModel(repository: repo);
+        final prefsStore = InMemoryUiPreferencesStore();
+        final prefsVm = AppPreferencesViewModel(
+          vaultService: vault,
+          prefsStore: prefsStore,
+        );
+        final dashVm = DashboardViewModel(
+          repository: repo,
+          prefsStore: prefsStore,
+        );
         final connVm = ConnectionViewModel(
           repository: repo,
           vaultService: vault,
@@ -538,9 +550,17 @@ void main() {
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
+          configVaultService: InMemoryConfigVaultService(),
         );
-        final prefsVm = AppPreferencesViewModel(vaultService: vault);
-        final dashVm = DashboardViewModel(repository: repo);
+        final prefsStore = InMemoryUiPreferencesStore();
+        final prefsVm = AppPreferencesViewModel(
+          vaultService: vault,
+          prefsStore: prefsStore,
+        );
+        final dashVm = DashboardViewModel(
+          repository: repo,
+          prefsStore: prefsStore,
+        );
         addTearDown(() async {
           await tester.runAsync(() async {
             await repo.disconnect();
@@ -668,9 +688,17 @@ void main() {
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
+          configVaultService: InMemoryConfigVaultService(),
         );
-        final prefsVm = AppPreferencesViewModel(vaultService: vault);
-        final dashVm = DashboardViewModel(repository: repo);
+        final prefsStore = InMemoryUiPreferencesStore();
+        final prefsVm = AppPreferencesViewModel(
+          vaultService: vault,
+          prefsStore: prefsStore,
+        );
+        final dashVm = DashboardViewModel(
+          repository: repo,
+          prefsStore: prefsStore,
+        );
         addTearDown(() async {
           await tester.runAsync(() async {
             await repo.disconnect();
@@ -911,8 +939,15 @@ void main() {
           endpointResolver: EndpointResolver(),
           configVaultService: configVault,
         );
-        final prefsVm = AppPreferencesViewModel(vaultService: vault);
-        final dashVm = DashboardViewModel(repository: repo);
+        final prefsStore = InMemoryUiPreferencesStore();
+        final prefsVm = AppPreferencesViewModel(
+          vaultService: vault,
+          prefsStore: prefsStore,
+        );
+        final dashVm = DashboardViewModel(
+          repository: repo,
+          prefsStore: prefsStore,
+        );
         addTearDown(() async {
           await tester.runAsync(() async {
             await repo.disconnect();
@@ -992,8 +1027,11 @@ void main() {
         expect(find.byKey(const Key('audit_show_ignored_chip')), findsOneWidget);
         expect(dashVm.ignoredAuditKeys, contains('baseline:ups'));
 
-        // Simulate app restart with a fresh DashboardViewModel reading same SecureVaultService
-        final reloadedDashVm = DashboardViewModel(repository: repo);
+        // Simulate app restart with a fresh DashboardViewModel reading same UiPreferencesStore
+        final reloadedDashVm = DashboardViewModel(
+          repository: repo,
+          prefsStore: prefsStore,
+        );
         await tester.runAsync(() => reloadedDashVm.reloadConfigVault());
         expect(reloadedDashVm.ignoredAuditKeys, contains('baseline:ups'));
       },

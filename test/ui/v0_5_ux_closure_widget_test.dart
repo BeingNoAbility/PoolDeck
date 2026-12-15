@@ -11,6 +11,7 @@ import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/domain/guardrails/guardrail_evaluator.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
+import 'package:pooldeck/domain/models/localized_message.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
@@ -161,14 +162,32 @@ void main() {
     bool? dialogResult;
     const plan = ExecutionPlan(
       title: 'Delete Shared Space "Photos"',
+      titleMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanDeleteSpaceTitle,
+        {'p0': 'Photos'},
+      ),
       summary:
           'Unpublishes attached SMB share(s) and permanently deletes ZFS dataset "tank/photos" and all files inside it.',
+      summaryMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanDeleteSpaceSummary,
+        {'p0': 'tank/photos'},
+      ),
       warnings: [
         'This permanently erases all data inside tank/photos.',
+      ],
+      warningMessages: [
+        LocalizedMessage(
+          UseCasePlanL10nKey.ucPlanDeleteSpaceWarn,
+          {'p0': 'tank/photos'},
+        ),
       ],
       steps: [
         ExecutionStep(
           plainTitle: 'Permanently delete ZFS dataset tank/photos',
+          plainTitleMessage: LocalizedMessage(
+            UseCasePlanL10nKey.ucPlanDeleteSpaceStepDs,
+            {'p0': 'tank/photos'},
+          ),
           rpcMethod: 'pool.dataset.delete',
           rpcParamsPreview: ['tank/photos'],
           isDestructive: true,
@@ -210,7 +229,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('dry_run_destructive_banner')), findsOneWidget);
-    expect(find.textContaining('永久删除共享空间'), findsOneWidget);
+    expect(find.textContaining('永久删除共享空间'), findsWidgets);
 
     // Confirm button starts disabled until exact target name is typed
     final confirmBtn = find.byKey(const Key('dry_run_confirm_btn'));

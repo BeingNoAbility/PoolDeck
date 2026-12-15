@@ -17,6 +17,7 @@ import 'package:pooldeck/data/services/apps/external_app_store_service.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
+import 'package:pooldeck/data/services/os_bridge/ui_preferences_store.dart';
 import 'package:pooldeck/data/services/os_bridge/smb_mounter_service.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
@@ -237,13 +238,28 @@ void main() {
     });
 
     test('11. v0.6.1 all 3 app deployment wizards enforce DatasetWritePolicy & PoolDeckStorageMountPicker', () {
+      String readLibraryWithParts(String libraryPath) {
+        final mainFile = File(libraryPath);
+        final mainSrc = mainFile.readAsStringSync();
+        final buf = StringBuffer(mainSrc);
+        final partRegex = RegExp(r"^part\s+'([^']+)';", multiLine: true);
+        for (final match in partRegex.allMatches(mainSrc)) {
+          final rel = match.group(1)!;
+          final partFile = File('${mainFile.parent.path}/$rel');
+          if (partFile.existsSync()) {
+            buf.writeln(partFile.readAsStringSync());
+          }
+        }
+        return buf.toString();
+      }
+
       const wizardPaths = [
         'lib/ui/core/widgets/official_catalog_install_sheet.dart',
         'lib/ui/core/widgets/app_deployment_wizards.dart',
         'lib/ui/core/widgets/compose_import_and_adapt_sheet.dart',
       ];
       for (final path in wizardPaths) {
-        final src = File(path).readAsStringSync();
+        final src = readLibraryWithParts(path);
         expect(
           src,
           contains('DatasetWritePolicy'),
@@ -256,7 +272,7 @@ void main() {
         );
       }
       final repoSrc =
-          File('lib/data/repositories/nas_repository.dart').readAsStringSync();
+          readLibraryWithParts('lib/data/repositories/nas_repository.dart');
       expect(
         repoSrc,
         contains('DatasetWritePolicy.assertAclPathsAllowed'),
@@ -1054,14 +1070,21 @@ void main() {
     test(
         '19. v1.2.0 WorkspaceMode defaults to Simple with workspace_mode persistence, Care Pack emits zero destructive steps & verified 274 contracts, and canonical audit route mapping stays intact',
         () async {
-      // 1. Default Simple Mode + workspace_mode persistence
+      // 1. Default Simple Mode + workspace_mode persistence (in UiPreferencesStore, NOT Keychain)
       final vault = InMemorySecureVaultService();
-      final prefs = AppPreferencesViewModel(vaultService: vault);
+      final prefsStore = InMemoryUiPreferencesStore();
+      final prefs = AppPreferencesViewModel(
+        vaultService: vault,
+        prefsStore: prefsStore,
+      );
       expect(prefs.workspaceMode, WorkspaceMode.simple);
       expect(prefs.isProMode, isFalse);
 
-      await vault.setPreference('workspace_mode', 'pro');
-      final restored = AppPreferencesViewModel(vaultService: vault);
+      await prefsStore.setString('workspace_mode', 'pro', immediate: true);
+      final restored = AppPreferencesViewModel(
+        vaultService: vault,
+        prefsStore: prefsStore,
+      );
       await restored.initialize();
       expect(restored.workspaceMode, WorkspaceMode.pro);
       expect(restored.isProMode, isTrue);

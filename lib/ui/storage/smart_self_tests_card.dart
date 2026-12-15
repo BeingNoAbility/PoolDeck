@@ -4,7 +4,9 @@ import 'package:pooldeck/data/models/data_protection_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/models/smart_test_models.dart';
 import 'package:pooldeck/domain/use_cases/smart_test_schedule_use_case.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
+import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
@@ -59,9 +61,7 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
           throw Exception(vm.lastActionError ?? 'SMART test trigger failed');
         }
       },
-      successMessage: isZh
-          ? '已立即触发「${task.displayTitle(isZh: true)}」自检'
-          : 'Triggered "${task.displayTitle(isZh: false)}" now',
+      successMessage: AppLocalizations.of(context).stgTriggeredNow((AppLocalizations.of(context).resolveMessage(task.displayTitleMessage)).toString()),
     );
   }
 
@@ -80,9 +80,7 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
           throw Exception(vm.lastActionError ?? 'Delete SMART task failed');
         }
       },
-      successMessage: isZh
-          ? '已删除 S.M.A.R.T. 自检计划「${task.displayTitle(isZh: true)}」'
-          : 'Deleted S.M.A.R.T. schedule "${task.displayTitle(isZh: false)}"',
+      successMessage: AppLocalizations.of(context).stgDeletedSMAR((AppLocalizations.of(context).resolveMessage(task.displayTitleMessage)).toString()),
     );
   }
 
@@ -93,7 +91,6 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
     if (netAuto == null) return const SizedBox.shrink();
 
     final compat = Provider.of<ApiCompatibilityViewModel?>(context);
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
     final colors = context.semanticColors;
 
@@ -106,26 +103,20 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
         lockedCreate || lockedUpdate || lockedDelete || lockedRun;
 
     final summaryText = tasks.isEmpty
-        ? (isZh
-            ? '暂未配置定时硬盘自检 · 支持短检 / 长检 / 运输模式'
-            : 'No schedules yet · Short / Long / Conveyance via official Cron + smartctl')
-        : (isZh
-            ? '已配置 ${tasks.length} 项 S.M.A.R.T. 自检 · 序列号锁定防盘符漂移，NVMe 自动避让'
-            : '${tasks.length} S.M.A.R.T. schedule(s) · Serial-pinned, NVMe-safe');
+        ? (AppLocalizations.of(context).stgNoSchedulesYetShortLong)
+        : (AppLocalizations.of(context).stgSMART((tasks.length).toString()));
 
     return PoolDeckCollapsibleCard(
       headerKey: const Key('smart_self_tests_card_header'),
-      title: isZh
-          ? '定时 S.M.A.R.T. 硬盘自检（短 / 长 / 运输）'
-          : 'Scheduled S.M.A.R.T. Disk Self-Tests',
+      title: AppLocalizations.of(context).stgScheduledSMAR,
       summaryText: summaryText,
       leadingIcon: Icons.monitor_heart_outlined,
       accentColor: colors.healthy,
       initiallyExpanded: false,
       trailingBadge: SoftBadgePill(
         label: tasks.isEmpty
-            ? (isZh ? '未设置' : 'None')
-            : (isZh ? '${tasks.length} 项' : '${tasks.length} active'),
+            ? (AppLocalizations.of(context).stgNone)
+            : (AppLocalizations.of(context).stgActive((tasks.length).toString())),
         color: tasks.isEmpty ? colors.attention : colors.healthy,
       ),
       child: Column(
@@ -143,9 +134,7 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  isZh
-                      ? '通过 TrueNAS 官方定时任务（cronjob.*）按硬盘序列号调度 smartctl 自检，支持短检、长检与运输模式。'
-                      : 'Schedules Short, Long, and Conveyance smartctl self-tests pinned by drive serial via official TrueNAS Cron Jobs.',
+                  AppLocalizations.of(context).stgSchedulesShortLongAndConveyance,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -168,8 +157,8 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
                       ),
                       label: Text(
                         lockedCreate
-                            ? (isZh ? '接口变动已锁定' : 'Locked (API Drift)')
-                            : (isZh ? '新建 S.M.A.R.T. 自检计划' : 'Add S.M.A.R.T. Test'),
+                            ? (AppLocalizations.of(context).stgLockedApiDrift)
+                            : (AppLocalizations.of(context).stgAddSMAR),
                       ),
                     ),
                     OutlinedButton.icon(
@@ -177,9 +166,7 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
                       onPressed: () => context.go('/apps?tab=marketplace'),
                       icon: const Icon(Icons.insights_rounded, size: 16),
                       label: Text(
-                        isZh
-                            ? '去应用市场装 Scrutiny 看历史曲线'
-                            : 'Install Scrutiny for History',
+                        AppLocalizations.of(context).stgInstallScrutinyForHistory,
                       ),
                     ),
                     if (Provider.of<ScrutinyViewModel?>(context) != null)
@@ -190,10 +177,8 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
                         icon: const Icon(Icons.link_rounded, size: 16),
                         label: Text(
                           Provider.of<ScrutinyViewModel>(context).isReachable
-                              ? (isZh
-                                  ? 'Scrutiny 已融合 (${Provider.of<ScrutinyViewModel>(context).trackedDriveCount} 盘)'
-                                  : 'Scrutiny Linked (${Provider.of<ScrutinyViewModel>(context).trackedDriveCount})')
-                              : (isZh ? '关联 Scrutiny 地址' : 'Link Scrutiny URL'),
+                              ? (AppLocalizations.of(context).stgScrutinyLinked((Provider.of<ScrutinyViewModel>(context).trackedDriveCount).toString()))
+                              : (AppLocalizations.of(context).stgLinkScrutinyUrl),
                         ),
                       ),
                   ],
@@ -205,9 +190,7 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: Text(
-                isZh
-                    ? '提示：检测到当前 TrueNAS 版本的 cronjob.* 写接口存在破坏性参数变动，相关写按钮已自动置灰加锁保护。'
-                    : 'Notice: Breaking cronjob.* schema drift detected on this TrueNAS version; write buttons are automatically locked.',
+                AppLocalizations.of(context).stgNoticeBreakingCronjobSchemaDrift,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.error,
                   fontWeight: FontWeight.w600,
@@ -221,9 +204,7 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
             )
           else if (tasks.isEmpty)
             Text(
-              isZh
-                  ? '建议至少配置一条「每周短检」与一条「每月长检（避开 Scrub 日）」，新买机械硬盘到货后可运行一次「运输检测 (Conveyance)」。'
-                  : 'Recommended: schedule a weekly Short test and a monthly Long test (offset from ZFS Scrub), plus Conveyance for newly shipped HDDs.',
+              AppLocalizations.of(context).stgRecommendedScheduleAWeeklyShort,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -237,10 +218,12 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
               };
               return PoolDeckCollapsibleRow(
                 rowKey: Key('smart_task_row_${task.id}'),
-                title: task.displayTitle(isZh: isZh),
+                title: AppLocalizations.of(context)
+                    .resolveMessage(task.displayTitleMessage),
                 summaryHint:
-                    '${task.schedule.summaryLabel(isZh: isZh)} · ${task.targetSummary(isZh: isZh)}',
-                statusLabel: task.mode.localizedBadge(isZh: isZh),
+                    '${AppLocalizations.of(context).resolveMessage(task.schedule.summaryMessage)} · ${AppLocalizations.of(context).resolveMessage(task.targetSummaryMessage)}',
+                statusLabel: AppLocalizations.of(context)
+                    .resolveMessage(task.mode.badgeMessage),
                 icon: Icons.health_and_safety_outlined,
                 accentColor: modeColor,
                 dimmed: !task.enabled,
@@ -253,17 +236,15 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
                       children: [
                         SoftBadgePill(
                           label: task.enabled
-                              ? (isZh ? '已启用' : 'Enabled')
-                              : (isZh ? '已暂停' : 'Paused'),
+                              ? (AppLocalizations.of(context).opsEnabled2df)
+                              : (AppLocalizations.of(context).protPaused),
                           color: task.enabled
                               ? colors.healthy
                               : theme.colorScheme.onSurfaceVariant,
                         ),
                         if (task.isLegacyMigrated)
                           SoftBadgePill(
-                            label: isZh
-                                ? '系统定时任务'
-                                : 'System Cron Task',
+                            label: AppLocalizations.of(context).stgSystemCronTask,
                             color: colors.neutralBadge,
                           ),
                       ],
@@ -296,7 +277,7 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
                               ? null
                               : () => _runNow(netAuto, task),
                           icon: const Icon(Icons.play_arrow_rounded, size: 17),
-                          label: Text(isZh ? '立即自检一次' : 'Run Now'),
+                          label: Text(AppLocalizations.of(context).stgRunNow),
                         ),
                         OutlinedButton.icon(
                           key: Key('smart_task_edit_${task.id}'),
@@ -307,7 +288,7 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
                                     existing: task,
                                   ),
                           icon: const Icon(Icons.edit_outlined, size: 16),
-                          label: Text(isZh ? '编辑' : 'Edit'),
+                          label: Text(AppLocalizations.of(context).acctEdit),
                         ),
                         TextButton.icon(
                           key: Key('smart_task_delete_${task.id}'),
@@ -323,7 +304,7 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
                             Icons.delete_outline_rounded,
                             size: 16,
                           ),
-                          label: Text(isZh ? '删除' : 'Delete'),
+                          label: Text(AppLocalizations.of(context).acctDeletef6fd),
                         ),
                       ],
                     ),
@@ -451,7 +432,7 @@ class _SmartSelfTestWizardSheetState extends State<SmartSelfTestWizardSheet> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            isZh ? '请至少勾选 1 块目标硬盘。' : 'Please select at least 1 target drive.',
+            AppLocalizations.of(context).stgPleaseSelectAtLeast1,
           ),
           behavior: SnackBarBehavior.floating,
         ),
@@ -493,16 +474,13 @@ class _SmartSelfTestWizardSheetState extends State<SmartSelfTestWizardSheet> {
           throw Exception(vm.lastActionError ?? 'Save SMART test failed');
         }
       },
-      successMessage: isZh
-          ? 'S.M.A.R.T. 自检计划（${_mode.localizedTitle(isZh: true)}）已保存'
-          : 'Saved S.M.A.R.T. schedule (${_mode.localizedTitle(isZh: false)})',
+      successMessage: AppLocalizations.of(context).stgSavedSMAR((AppLocalizations.of(context).resolveMessage(_mode.titleMessage)).toString()),
     );
     if (ok && mounted) Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final vm = context.watch<NetworkAndAutomationViewModel>();
@@ -512,11 +490,9 @@ class _SmartSelfTestWizardSheetState extends State<SmartSelfTestWizardSheet> {
 
     return PoolDeckSheetScaffold(
       title: widget.existing == null
-          ? (isZh ? '新建定时 S.M.A.R.T. 硬盘自检' : 'Schedule S.M.A.R.T. Disk Test')
-          : (isZh ? '编辑 S.M.A.R.T. 硬盘自检' : 'Edit S.M.A.R.T. Disk Test'),
-      subtitle: isZh
-          ? '基于 TrueNAS 官方定时任务与内置 smartctl，盘符变动不跑偏'
-          : 'Powered by official TrueNAS Cron Jobs + smartctl with serial pinning',
+          ? (AppLocalizations.of(context).stgScheduleSMAR)
+          : (AppLocalizations.of(context).stgEditSMAR),
+      subtitle: AppLocalizations.of(context).stgPoweredByOfficialTruenasCron,
       icon: Icons.monitor_heart_outlined,
       iconColor: colors.healthy,
       body: Form(
@@ -525,7 +501,7 @@ class _SmartSelfTestWizardSheetState extends State<SmartSelfTestWizardSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              isZh ? '选择自检模式' : 'Self-Test Mode',
+              AppLocalizations.of(context).stgSelfTestMode,
               style: theme.textTheme.labelLarge?.copyWith(
                 fontWeight: FontWeight.w700,
               ),
@@ -538,7 +514,10 @@ class _SmartSelfTestWizardSheetState extends State<SmartSelfTestWizardSheet> {
                   .map(
                     (m) => ChoiceChip(
                       key: Key('smart_mode_${m.name}'),
-                      label: Text(m.localizedTitle(isZh: isZh)),
+                      label: Text(
+                        AppLocalizations.of(context)
+                            .resolveMessage(m.titleMessage),
+                      ),
                       selected: _mode == m,
                       onSelected: (_) => _selectMode(m),
                     ),
@@ -556,7 +535,8 @@ class _SmartSelfTestWizardSheetState extends State<SmartSelfTestWizardSheet> {
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Text(
-                _mode.localizedDescription(isZh: isZh),
+                AppLocalizations.of(context)
+                    .resolveMessage(_mode.descriptionMessage),
                 style: theme.textTheme.bodySmall,
               ),
             ),
@@ -566,7 +546,7 @@ class _SmartSelfTestWizardSheetState extends State<SmartSelfTestWizardSheet> {
               initialValue: _scope,
               isExpanded: true,
               decoration: InputDecoration(
-                labelText: isZh ? '检测目标盘位' : 'Target Drives',
+                labelText: AppLocalizations.of(context).stgTargetDrives,
               ),
               items: SmartTestTargetScope.values
                   .where(
@@ -578,7 +558,8 @@ class _SmartSelfTestWizardSheetState extends State<SmartSelfTestWizardSheet> {
                     (s) => DropdownMenuItem<SmartTestTargetScope>(
                       value: s,
                       child: Text(
-                        s.localizedLabel(isZh: isZh),
+                        AppLocalizations.of(context)
+                            .resolveMessage(s.labelMessage),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -592,7 +573,7 @@ class _SmartSelfTestWizardSheetState extends State<SmartSelfTestWizardSheet> {
               const SizedBox(height: 10),
               if (disks.isEmpty)
                 Text(
-                  isZh ? '未获取到物理硬盘列表。' : 'No physical disks available.',
+                  AppLocalizations.of(context).stgNoPhysicalDisksAvailable,
                   style: theme.textTheme.bodySmall,
                 )
               else
@@ -628,9 +609,7 @@ class _SmartSelfTestWizardSheetState extends State<SmartSelfTestWizardSheet> {
                       ),
                       subtitle: Text(
                         nvmeBlocked
-                            ? (isZh
-                                ? 'NVMe 不支持运输检测，已自动跳过'
-                                : 'NVMe does not support Conveyance (auto-skipped)')
+                            ? (AppLocalizations.of(context).stgNvmeDoesNotSupportConveyance)
                             : 'SN …$tail · ${d.type}${d.pool != null ? " · ${d.pool}" : ""}',
                       ),
                     ),
@@ -642,8 +621,8 @@ class _SmartSelfTestWizardSheetState extends State<SmartSelfTestWizardSheet> {
               key: const Key('smart_label_field'),
               controller: _labelCtrl,
               decoration: InputDecoration(
-                labelText: isZh ? '自定义备注（可选）' : 'Custom Label (optional)',
-                hintText: isZh ? '例如：主力数据池每周短检' : 'e.g. Weekly data pool check',
+                labelText: AppLocalizations.of(context).stgCustomLabelOptional,
+                hintText: AppLocalizations.of(context).stgEGWeeklyDataPool,
               ),
             ),
             const SizedBox(height: 12),
@@ -652,7 +631,7 @@ class _SmartSelfTestWizardSheetState extends State<SmartSelfTestWizardSheet> {
               runSpacing: 8,
               children: [
                 ActionChip(
-                  label: Text(isZh ? '每周日 02:00' : 'Weekly Sun 02:00'),
+                  label: Text(AppLocalizations.of(context).stgWeeklySun0200),
                   onPressed: () => setState(() {
                     _minCtrl.text = '00';
                     _hourCtrl.text = '02';
@@ -662,7 +641,7 @@ class _SmartSelfTestWizardSheetState extends State<SmartSelfTestWizardSheet> {
                   }),
                 ),
                 ActionChip(
-                  label: Text(isZh ? '每月 15 日 03:00（错峰）' : 'Monthly 15th 03:00'),
+                  label: Text(AppLocalizations.of(context).stgMonthly15th0300),
                   onPressed: () => setState(() {
                     _minCtrl.text = '00';
                     _hourCtrl.text = '03';
@@ -679,35 +658,35 @@ class _SmartSelfTestWizardSheetState extends State<SmartSelfTestWizardSheet> {
                 Expanded(
                   child: TextFormField(
                     controller: _minCtrl,
-                    decoration: InputDecoration(labelText: isZh ? '分' : 'Min'),
+                    decoration: InputDecoration(labelText: AppLocalizations.of(context).opsMin),
                   ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: TextFormField(
                     controller: _hourCtrl,
-                    decoration: InputDecoration(labelText: isZh ? '时' : 'Hr'),
+                    decoration: InputDecoration(labelText: AppLocalizations.of(context).opsHr),
                   ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: TextFormField(
                     controller: _domCtrl,
-                    decoration: InputDecoration(labelText: isZh ? '日' : 'DoM'),
+                    decoration: InputDecoration(labelText: AppLocalizations.of(context).opsDom),
                   ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: TextFormField(
                     controller: _monthCtrl,
-                    decoration: InputDecoration(labelText: isZh ? '月' : 'Mon'),
+                    decoration: InputDecoration(labelText: AppLocalizations.of(context).opsMon),
                   ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: TextFormField(
                     controller: _dowCtrl,
-                    decoration: InputDecoration(labelText: isZh ? '周' : 'DoW'),
+                    decoration: InputDecoration(labelText: AppLocalizations.of(context).opsDow),
                   ),
                 ),
               ],
@@ -717,7 +696,7 @@ class _SmartSelfTestWizardSheetState extends State<SmartSelfTestWizardSheet> {
               type: MaterialType.transparency,
               child: SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text(isZh ? '启用此定时自检' : 'Enabled'),
+                title: Text(AppLocalizations.of(context).stgEnabled),
                 value: _enabled,
                 onChanged: (v) => setState(() => _enabled = v),
               ),
@@ -727,7 +706,7 @@ class _SmartSelfTestWizardSheetState extends State<SmartSelfTestWizardSheet> {
               child: SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(
-                  isZh ? '静默标准输出（避免成功日志刷屏邮件）' : 'Hide stdout (avoid mail noise)',
+                  AppLocalizations.of(context).stgHideStdoutAvoidMailNoise,
                 ),
                 value: _hideStdout,
                 onChanged: (v) => setState(() => _hideStdout = v),
@@ -735,7 +714,7 @@ class _SmartSelfTestWizardSheetState extends State<SmartSelfTestWizardSheet> {
             ),
             const SizedBox(height: 8),
             Text(
-              isZh ? '将写入 TrueNAS 的透明命令预览' : 'Transparent Command Preview',
+              AppLocalizations.of(context).stgTransparentCommandPreview,
               style: theme.textTheme.labelSmall?.copyWith(
                 fontWeight: FontWeight.w700,
                 color: theme.colorScheme.onSurfaceVariant,
@@ -763,13 +742,13 @@ class _SmartSelfTestWizardSheetState extends State<SmartSelfTestWizardSheet> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(isZh ? '取消' : 'Cancel'),
+          child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton.icon(
           key: const Key('smart_wizard_save_btn'),
           onPressed: (vm.isReadOnlySession || vm.isBusy) ? null : _submit,
           icon: const Icon(Icons.check_rounded, size: 18),
-          label: Text(isZh ? '预览并保存自检计划' : 'Preview & Save Schedule'),
+          label: Text(AppLocalizations.of(context).stgPreviewSaveSchedule),
         ),
       ],
     );

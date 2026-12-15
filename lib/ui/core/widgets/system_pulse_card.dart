@@ -153,7 +153,7 @@ class SystemPulseCard extends StatelessWidget {
               children: [
                 PopupMenuButton<String>(
                   key: const Key('pulse_refresh_preset_btn'),
-                  tooltip: isZh ? '调整自动刷新频率' : 'Configure auto-refresh rate',
+                  tooltip: AppLocalizations.of(context).plsConfigureAutoRefreshRate,
                   padding: EdgeInsets.zero,
                   onSelected: (value) {
                     if (value == '__refresh_now__') {
@@ -182,7 +182,7 @@ class SystemPulseCard extends StatelessWidget {
                             const SizedBox(width: 8),
                             Flexible(
                               child: Text(
-                                p.localizedTitle(isZh: isZh),
+                                p.localizedTitle(l10n),
                                 style: const TextStyle(fontSize: 13),
                               ),
                             ),
@@ -199,7 +199,7 @@ class SystemPulseCard extends StatelessWidget {
                             const Icon(Icons.refresh_rounded, size: 16),
                             const SizedBox(width: 8),
                             Text(
-                              isZh ? '立即刷新全部状态' : 'Refresh All Now',
+                              AppLocalizations.of(context).plsRefreshAllNow,
                               style: const TextStyle(fontSize: 13),
                             ),
                           ],
@@ -230,9 +230,9 @@ class SystemPulseCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 3),
                         Text(
-                          refreshPreset!.shortBadge(isZh: isZh),
+                          refreshPreset!.shortBadge(l10n),
                           style: theme.textTheme.labelSmall?.copyWith(
-                            fontSize: 10.5,
+                            fontSize: 11,
                             fontWeight: FontWeight.w700,
                             color: refreshPreset!.isAutomatic
                                 ? colors.healthy
@@ -247,7 +247,7 @@ class SystemPulseCard extends StatelessWidget {
                   Text(
                     _fmtClock(lastUpdatedAt!),
                     style: theme.textTheme.labelSmall?.copyWith(
-                      fontSize: 10.5,
+                      fontSize: 11,
                       color: theme.colorScheme.onSurfaceVariant,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
@@ -273,7 +273,7 @@ class SystemPulseCard extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          isZh ? 'CPU 实时负载' : 'CPU Activity',
+                          AppLocalizations.of(context).plsCpuActivity,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelSmall?.copyWith(
@@ -286,7 +286,7 @@ class SystemPulseCard extends StatelessWidget {
                         const SizedBox(width: 8),
                         Flexible(
                           child: Text(
-                            isZh ? '负载 $loadText' : 'Load $loadText',
+                            AppLocalizations.of(context).plsLoad((loadText).toString()),
                             key: const Key('system_pulse_loadavg_text'),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -323,7 +323,7 @@ class SystemPulseCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    isZh ? '内存分布 (系统/应用 · ZFS ARC · 空闲)' : 'Memory (Apps · ZFS ARC · Free)',
+                    AppLocalizations.of(context).plsMemoryAppsZfsArcFree,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelSmall?.copyWith(
@@ -386,9 +386,7 @@ class SystemPulseCard extends StatelessWidget {
                 _LegendDot(
                   key: const Key('system_pulse_mem_services_legend'),
                   color: theme.colorScheme.primary,
-                  label: isZh
-                      ? '系统/应用 ${PoolDeckFormatters.formatGiB(memServices, decimals: 1)}'
-                      : 'System/Apps ${PoolDeckFormatters.formatGiB(memServices, decimals: 1)}',
+                  label: AppLocalizations.of(context).plsSystemApps((PoolDeckFormatters.formatGiB(memServices, decimals: 1)).toString()),
                 ),
                 if (memArc > 0 || pulse.memArcBytes != null)
                   _LegendDot(
@@ -400,9 +398,7 @@ class SystemPulseCard extends StatelessWidget {
                 _LegendDot(
                   key: const Key('system_pulse_mem_free_legend'),
                   color: theme.colorScheme.outlineVariant,
-                  label: isZh
-                      ? '空闲 ${PoolDeckFormatters.formatGiB(memFree, decimals: 1)}'
-                      : 'Free ${PoolDeckFormatters.formatGiB(memFree, decimals: 1)}',
+                  label: AppLocalizations.of(context).plsFree((PoolDeckFormatters.formatGiB(memFree, decimals: 1)).toString()),
                 ),
               ],
             ),
@@ -437,10 +433,8 @@ class SystemPulseCard extends StatelessWidget {
                       const SizedBox(width: 6),
                       Text(
                         pulse?.interfaceName != null
-                            ? (isZh
-                                ? '网卡 ${pulse!.interfaceName}'
-                                : 'NIC ${pulse!.interfaceName}')
-                            : (isZh ? '实时网络' : 'Network'),
+                            ? (AppLocalizations.of(context).plsNic((pulse!.interfaceName).toString()))
+                            : (AppLocalizations.of(context).plsNetwork),
                         style: theme.textTheme.labelSmall?.copyWith(
                           fontWeight: FontWeight.w700,
                         ),
@@ -477,28 +471,23 @@ class SystemPulseCard extends StatelessWidget {
           const SizedBox(height: 9),
           const Divider(height: 1),
           const SizedBox(height: 6),
-          _PulseStatLine(l10n.dashboardVersionLabel, info.version),
           _PulseStatLine(
             l10n.dashboardUptimeLabel,
             PoolDeckFormatters.formatUptime(
               info.uptimeSeconds,
-              isChinese: isZh,
+              l10n,
             ),
-          ),
-          _PulseStatLine(
-            l10n.dashboardMemoryLabel,
-            PoolDeckFormatters.formatGiB(info.physMemBytes),
           ),
           if (!compact)
             _PulseStatLine(
               'CPU',
-              '${info.cores} ${isZh ? '核' : 'cores'} • ${info.cpuModel}',
+              '${info.cores} ${AppLocalizations.of(context).plsCores} • ${info.cpuModel}',
             ),
           if (isProMode)
             _PulseStatLine(l10n.dashboardAdapterLabel, snapshot.adapterName),
           if (lastUpdatedAt != null && refreshPreset == null)
             _PulseStatLine(
-              isZh ? '最近更新' : 'Last updated',
+              AppLocalizations.of(context).plsLastUpdated,
               _fmtClock(lastUpdatedAt!),
             ),
         ],
@@ -665,7 +654,7 @@ class _InteractiveCpuSparklineState extends State<_InteractiveCpuSparkline> {
                             child: Text(
                               '${hoverVal.toStringAsFixed(1)}%',
                               style: theme.textTheme.labelSmall?.copyWith(
-                                fontSize: 10,
+                                fontSize: 11,
                                 fontWeight: FontWeight.w700,
                                 color: widget.lineColor,
                                 fontFeatures: const [
@@ -690,7 +679,7 @@ class _InteractiveCpuSparklineState extends State<_InteractiveCpuSparkline> {
                 '${axisMax.round()}%',
                 key: const Key('system_pulse_sparkline_axis_max'),
                 style: theme.textTheme.labelSmall?.copyWith(
-                  fontSize: 9.5,
+                  fontSize: 11,
                   color: theme.colorScheme.onSurfaceVariant,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
@@ -698,7 +687,7 @@ class _InteractiveCpuSparklineState extends State<_InteractiveCpuSparkline> {
               Text(
                 '0%',
                 style: theme.textTheme.labelSmall?.copyWith(
-                  fontSize: 9.5,
+                  fontSize: 11,
                   color: theme.colorScheme.onSurfaceVariant,
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),

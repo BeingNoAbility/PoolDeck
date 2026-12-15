@@ -2,65 +2,13 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
-import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
+import 'package:pooldeck/domain/models/transport_models.dart';
 
-/// Metadata describing an unverified or changed X.509 TLS certificate
-/// encountered during a TrueNAS WebSocket handshake.
-class TofuCertificateInfo {
-  const TofuCertificateInfo({
-    required this.host,
-    required this.port,
-    required this.sha256Fingerprint,
-    required this.subject,
-    required this.issuer,
-    required this.startValidity,
-    required this.endValidity,
-  });
-
-  final String host;
-  final int port;
-  final String sha256Fingerprint;
-  final String subject;
-  final String issuer;
-  final DateTime startValidity;
-  final DateTime endValidity;
-}
-
-/// Thrown when connecting to a TrueNAS server with a self-signed certificate
-/// whose fingerprint has not yet been trusted by the user.
-class UntrustedCertificateException extends PoolDeckException {
-  UntrustedCertificateException(
-    this.certificate, {
-    this.wsUri,
-  }) : super(
-          'Untrusted TLS certificate for ${certificate.host}:${certificate.port} '
-          '(${certificate.sha256Fingerprint})',
-        );
-
-  final TofuCertificateInfo certificate;
-
-  /// Exact WebSocket/HTTPS URI that triggered this certificate challenge
-  /// (critical so remote failover endpoints pin under the remote host:port
-  /// rather than corrupting the LAN pin).
-  final Uri? wsUri;
-}
-
-/// Thrown when a previously trusted TrueNAS server presents a different
-/// TLS certificate fingerprint (possible MITM or intentional reinstall).
-class CertificateMismatchException extends PoolDeckException {
-  CertificateMismatchException({
-    required this.certificate,
-    required this.expectedFingerprint,
-    this.wsUri,
-  }) : super(
-          'Certificate fingerprint mismatch for ${certificate.host}:${certificate.port}: '
-          'expected $expectedFingerprint, got ${certificate.sha256Fingerprint}',
-        );
-
-  final TofuCertificateInfo certificate;
-  final String expectedFingerprint;
-  final Uri? wsUri;
-}
+export 'package:pooldeck/domain/models/transport_models.dart'
+    show
+        CertificateMismatchException,
+        TofuCertificateInfo,
+        UntrustedCertificateException;
 
 /// Persistence contract for TOFU pinned SHA-256 certificate fingerprints.
 abstract interface class CertPinStore {

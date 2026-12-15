@@ -1,290 +1,118 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
-/// Pure-local visual identity & bilingual taxonomy for TrueNAS Official Catalog
+/// Pure-local visual identity & ARB-backed taxonomy for TrueNAS Official Catalog
 /// and subscribed community store categories.
-///
-/// Architectural guarantee:
-/// - Zero silent third-party CDN image fetches (preserves PoolDeck's 100% local
-///   offline privacy promise and prevents 570 SVG/PNG network & RAM bloat).
-/// - Replaces the wall of identical green shields with distinct, scannable
-///   category-colored squircle badges and clean Chinese/English category names.
 class CatalogCategoryVisual {
   const CatalogCategoryVisual({
-    required this.zhLabel,
-    required this.enLabel,
     required this.icon,
     required this.color,
+    this.labelKey,
+    this.rawFallback,
   });
 
-  final String zhLabel;
-  final String enLabel;
   final IconData icon;
   final Color color;
+  final String? labelKey;
+  final String? rawFallback;
 
-  String label({required bool isZh}) => isZh ? zhLabel : enLabel;
+  String label(AppLocalizations l10n) {
+    if (labelKey == null) return rawFallback ?? l10n.catLabelFallback;
+    return switch (labelKey!) {
+      'media' => l10n.catLabelMedia,
+      'photos' => l10n.catLabelPhotos,
+      'photography' => l10n.catLabelPhotography,
+      'storage' => l10n.catLabelStorage,
+      'backup' => l10n.catLabelBackup,
+      'downloads' => l10n.catLabelDownloads,
+      'networking' => l10n.catLabelNetworking,
+      'network' => l10n.catLabelNetwork,
+      'security' => l10n.catLabelSecurity,
+      'authentication' => l10n.catLabelAuth,
+      'home-automation' => l10n.catLabelHomeAuto,
+      'home' => l10n.catLabelHome,
+      'productivity' => l10n.catLabelProductivity,
+      'ai' => l10n.catLabelAi,
+      'databases' => l10n.catLabelDatabases,
+      'database' => l10n.catLabelDatabase,
+      'monitoring' => l10n.catLabelMonitoring,
+      'cameras' => l10n.catLabelCameras,
+      'financial' => l10n.catLabelFinancial,
+      'finance' => l10n.catLabelFinance,
+      'developer' => l10n.catLabelDeveloper,
+      'development' => l10n.catLabelDevelopment,
+      'games' => l10n.catLabelGames,
+      'gaming' => l10n.catLabelGaming,
+      'books' => l10n.catLabelBooks,
+      'music' => l10n.catLabelMusic,
+      'communication' => l10n.catLabelCommunication,
+      'tools' => l10n.catLabelTools,
+      'utilities' => l10n.catLabelUtilities,
+      'web' => l10n.catLabelWeb,
+      'cloud' => l10n.catLabelCloud,
+      'analytics' => l10n.catLabelAnalytics,
+      'education' => l10n.catLabelEducation,
+      'custom' => l10n.catLabelCustom,
+      'fitness' => l10n.catLabelFitness,
+      'health' => l10n.catLabelHealth,
+      'management' => l10n.catLabelManagement,
+      'social' => l10n.catLabelSocial,
+      'others' => l10n.catLabelOthers,
+      _ => l10n.catLabelFallback,
+    };
+  }
 }
 
 class CatalogCategoryPresenter {
   const CatalogCategoryPresenter._();
 
   static const Map<String, CatalogCategoryVisual> _catalog = {
-    'media': CatalogCategoryVisual(
-      zhLabel: '影音娱乐',
-      enLabel: 'Media',
-      icon: Icons.movie_creation_rounded,
-      color: Color(0xFF0EA5E9),
-    ),
-    'photos': CatalogCategoryVisual(
-      zhLabel: '相册影像',
-      enLabel: 'Photos',
-      icon: Icons.photo_library_rounded,
-      color: Color(0xFFEC4899),
-    ),
-    'photography': CatalogCategoryVisual(
-      zhLabel: '相册影像',
-      enLabel: 'Photography',
-      icon: Icons.photo_library_rounded,
-      color: Color(0xFFEC4899),
-    ),
-    'storage': CatalogCategoryVisual(
-      zhLabel: '文件与存储',
-      enLabel: 'Storage',
-      icon: Icons.folder_shared_rounded,
-      color: Color(0xFF14B8A6),
-    ),
-    'backup': CatalogCategoryVisual(
-      zhLabel: '备份同步',
-      enLabel: 'Backup',
-      icon: Icons.cloud_sync_rounded,
-      color: Color(0xFF10B981),
-    ),
-    'download': CatalogCategoryVisual(
-      zhLabel: '下载工具',
-      enLabel: 'Downloads',
-      icon: Icons.downloading_rounded,
-      color: Color(0xFF3B82F6),
-    ),
-    'downloads': CatalogCategoryVisual(
-      zhLabel: '下载工具',
-      enLabel: 'Downloads',
-      icon: Icons.downloading_rounded,
-      color: Color(0xFF3B82F6),
-    ),
-    'downloader': CatalogCategoryVisual(
-      zhLabel: '下载工具',
-      enLabel: 'Downloads',
-      icon: Icons.downloading_rounded,
-      color: Color(0xFF3B82F6),
-    ),
-    'networking': CatalogCategoryVisual(
-      zhLabel: '网络与穿透',
-      enLabel: 'Networking',
-      icon: Icons.hub_rounded,
-      color: Color(0xFF6366F1),
-    ),
-    'network': CatalogCategoryVisual(
-      zhLabel: '网络与穿透',
-      enLabel: 'Network',
-      icon: Icons.hub_rounded,
-      color: Color(0xFF6366F1),
-    ),
-    'security': CatalogCategoryVisual(
-      zhLabel: '安全与密钥',
-      enLabel: 'Security',
-      icon: Icons.shield_rounded,
-      color: Color(0xFF8B5CF6),
-    ),
-    'authentication': CatalogCategoryVisual(
-      zhLabel: '身份认证',
-      enLabel: 'Authentication',
-      icon: Icons.verified_user_rounded,
-      color: Color(0xFF8B5CF6),
-    ),
-    'home-automation': CatalogCategoryVisual(
-      zhLabel: '智能家居',
-      enLabel: 'Home Automation',
-      icon: Icons.home_max_rounded,
-      color: Color(0xFFF59E0B),
-    ),
-    'home': CatalogCategoryVisual(
-      zhLabel: '家庭生活',
-      enLabel: 'Home',
-      icon: Icons.home_rounded,
-      color: Color(0xFFF59E0B),
-    ),
-    'productivity': CatalogCategoryVisual(
-      zhLabel: '效率笔记',
-      enLabel: 'Productivity',
-      icon: Icons.edit_note_rounded,
-      color: Color(0xFF06B6D4),
-    ),
-    'ai': CatalogCategoryVisual(
-      zhLabel: 'AI 与智能',
-      enLabel: 'AI & ML',
-      icon: Icons.auto_awesome_rounded,
-      color: Color(0xFFA855F7),
-    ),
-    'databases': CatalogCategoryVisual(
-      zhLabel: '数据库',
-      enLabel: 'Databases',
-      icon: Icons.storage_rounded,
-      color: Color(0xFF64748B),
-    ),
-    'database': CatalogCategoryVisual(
-      zhLabel: '数据库',
-      enLabel: 'Database',
-      icon: Icons.storage_rounded,
-      color: Color(0xFF64748B),
-    ),
-    'monitoring': CatalogCategoryVisual(
-      zhLabel: '监控与日志',
-      enLabel: 'Monitoring',
-      icon: Icons.monitor_heart_rounded,
-      color: Color(0xFF22C55E),
-    ),
-    'cameras': CatalogCategoryVisual(
-      zhLabel: '安防监控',
-      enLabel: 'Cameras',
-      icon: Icons.videocam_rounded,
-      color: Color(0xFFEF4444),
-    ),
-    'financial': CatalogCategoryVisual(
-      zhLabel: '记账财务',
-      enLabel: 'Financial',
-      icon: Icons.account_balance_wallet_rounded,
-      color: Color(0xFF10B981),
-    ),
-    'finance': CatalogCategoryVisual(
-      zhLabel: '记账财务',
-      enLabel: 'Finance',
-      icon: Icons.account_balance_wallet_rounded,
-      color: Color(0xFF10B981),
-    ),
-    'developer': CatalogCategoryVisual(
-      zhLabel: '开发工具',
-      enLabel: 'Developer',
-      icon: Icons.code_rounded,
-      color: Color(0xFF0284C7),
-    ),
-    'development': CatalogCategoryVisual(
-      zhLabel: '开发工具',
-      enLabel: 'Development',
-      icon: Icons.code_rounded,
-      color: Color(0xFF0284C7),
-    ),
-    'games': CatalogCategoryVisual(
-      zhLabel: '游戏服务',
-      enLabel: 'Games',
-      icon: Icons.sports_esports_rounded,
-      color: Color(0xFFF97316),
-    ),
-    'gaming': CatalogCategoryVisual(
-      zhLabel: '游戏服务',
-      enLabel: 'Gaming',
-      icon: Icons.sports_esports_rounded,
-      color: Color(0xFFF97316),
-    ),
-    'books': CatalogCategoryVisual(
-      zhLabel: '电子书库',
-      enLabel: 'Books',
-      icon: Icons.menu_book_rounded,
-      color: Color(0xFFD97706),
-    ),
-    'music': CatalogCategoryVisual(
-      zhLabel: '音乐库',
-      enLabel: 'Music',
-      icon: Icons.music_note_rounded,
-      color: Color(0xFFEC4899),
-    ),
-    'communication': CatalogCategoryVisual(
-      zhLabel: '即时通讯',
-      enLabel: 'Communication',
-      icon: Icons.forum_rounded,
-      color: Color(0xFF3B82F6),
-    ),
-    'tools': CatalogCategoryVisual(
-      zhLabel: '实用工具',
-      enLabel: 'Tools',
-      icon: Icons.build_rounded,
-      color: Color(0xFF475569),
-    ),
-    'utilities': CatalogCategoryVisual(
-      zhLabel: '实用工具',
-      enLabel: 'Utilities',
-      icon: Icons.widgets_rounded,
-      color: Color(0xFF475569),
-    ),
-    'web': CatalogCategoryVisual(
-      zhLabel: '网页服务',
-      enLabel: 'Web',
-      icon: Icons.language_rounded,
-      color: Color(0xFF0EA5E9),
-    ),
-    'cloud': CatalogCategoryVisual(
-      zhLabel: '私有云盘',
-      enLabel: 'Cloud',
-      icon: Icons.cloud_rounded,
-      color: Color(0xFF0284C7),
-    ),
-    'analytics': CatalogCategoryVisual(
-      zhLabel: '数据分析',
-      enLabel: 'Analytics',
-      icon: Icons.analytics_rounded,
-      color: Color(0xFF6366F1),
-    ),
-    'education': CatalogCategoryVisual(
-      zhLabel: '学习知识',
-      enLabel: 'Education',
-      icon: Icons.school_rounded,
-      color: Color(0xFF0D9488),
-    ),
-    'custom': CatalogCategoryVisual(
-      zhLabel: '自定义应用',
-      enLabel: 'Custom',
-      icon: Icons.tune_rounded,
-      color: Color(0xFF6366F1),
-    ),
-    'fitness': CatalogCategoryVisual(
-      zhLabel: '运动健身',
-      enLabel: 'Fitness',
-      icon: Icons.fitness_center_rounded,
-      color: Color(0xFF10B981),
-    ),
-    'health': CatalogCategoryVisual(
-      zhLabel: '健康医疗',
-      enLabel: 'Health',
-      icon: Icons.favorite_rounded,
-      color: Color(0xFFF43F5E),
-    ),
-    'management': CatalogCategoryVisual(
-      zhLabel: '运维管理',
-      enLabel: 'Management',
-      icon: Icons.admin_panel_settings_rounded,
-      color: Color(0xFF0284C7),
-    ),
-    'social': CatalogCategoryVisual(
-      zhLabel: '社交与社区',
-      enLabel: 'Social',
-      icon: Icons.groups_rounded,
-      color: Color(0xFFEC4899),
-    ),
-    'others': CatalogCategoryVisual(
-      zhLabel: '其他应用',
-      enLabel: 'Others',
-      icon: Icons.more_horiz_rounded,
-      color: Color(0xFF64748B),
-    ),
-    'other': CatalogCategoryVisual(
-      zhLabel: '其他应用',
-      enLabel: 'Others',
-      icon: Icons.more_horiz_rounded,
-      color: Color(0xFF64748B),
-    ),
+    'media': CatalogCategoryVisual(labelKey: 'media', icon: Icons.movie_creation_rounded, color: Color(0xFF0EA5E9)),
+    'photos': CatalogCategoryVisual(labelKey: 'photos', icon: Icons.photo_library_rounded, color: Color(0xFFEC4899)),
+    'photography': CatalogCategoryVisual(labelKey: 'photography', icon: Icons.photo_library_rounded, color: Color(0xFFEC4899)),
+    'storage': CatalogCategoryVisual(labelKey: 'storage', icon: Icons.folder_shared_rounded, color: Color(0xFF14B8A6)),
+    'backup': CatalogCategoryVisual(labelKey: 'backup', icon: Icons.cloud_sync_rounded, color: Color(0xFF10B981)),
+    'download': CatalogCategoryVisual(labelKey: 'downloads', icon: Icons.downloading_rounded, color: Color(0xFF3B82F6)),
+    'downloads': CatalogCategoryVisual(labelKey: 'downloads', icon: Icons.downloading_rounded, color: Color(0xFF3B82F6)),
+    'downloader': CatalogCategoryVisual(labelKey: 'downloads', icon: Icons.downloading_rounded, color: Color(0xFF3B82F6)),
+    'networking': CatalogCategoryVisual(labelKey: 'networking', icon: Icons.hub_rounded, color: Color(0xFF6366F1)),
+    'network': CatalogCategoryVisual(labelKey: 'network', icon: Icons.hub_rounded, color: Color(0xFF6366F1)),
+    'security': CatalogCategoryVisual(labelKey: 'security', icon: Icons.shield_rounded, color: Color(0xFF8B5CF6)),
+    'authentication': CatalogCategoryVisual(labelKey: 'authentication', icon: Icons.verified_user_rounded, color: Color(0xFF8B5CF6)),
+    'home-automation': CatalogCategoryVisual(labelKey: 'home-automation', icon: Icons.home_max_rounded, color: Color(0xFFF59E0B)),
+    'home': CatalogCategoryVisual(labelKey: 'home', icon: Icons.home_rounded, color: Color(0xFFF59E0B)),
+    'productivity': CatalogCategoryVisual(labelKey: 'productivity', icon: Icons.edit_note_rounded, color: Color(0xFF06B6D4)),
+    'ai': CatalogCategoryVisual(labelKey: 'ai', icon: Icons.auto_awesome_rounded, color: Color(0xFFA855F7)),
+    'databases': CatalogCategoryVisual(labelKey: 'databases', icon: Icons.storage_rounded, color: Color(0xFF64748B)),
+    'database': CatalogCategoryVisual(labelKey: 'database', icon: Icons.storage_rounded, color: Color(0xFF64748B)),
+    'monitoring': CatalogCategoryVisual(labelKey: 'monitoring', icon: Icons.monitor_heart_rounded, color: Color(0xFF22C55E)),
+    'cameras': CatalogCategoryVisual(labelKey: 'cameras', icon: Icons.videocam_rounded, color: Color(0xFFEF4444)),
+    'financial': CatalogCategoryVisual(labelKey: 'financial', icon: Icons.account_balance_wallet_rounded, color: Color(0xFF10B981)),
+    'finance': CatalogCategoryVisual(labelKey: 'finance', icon: Icons.account_balance_wallet_rounded, color: Color(0xFF10B981)),
+    'developer': CatalogCategoryVisual(labelKey: 'developer', icon: Icons.code_rounded, color: Color(0xFF0284C7)),
+    'development': CatalogCategoryVisual(labelKey: 'development', icon: Icons.code_rounded, color: Color(0xFF0284C7)),
+    'games': CatalogCategoryVisual(labelKey: 'games', icon: Icons.sports_esports_rounded, color: Color(0xFFF97316)),
+    'gaming': CatalogCategoryVisual(labelKey: 'gaming', icon: Icons.sports_esports_rounded, color: Color(0xFFF97316)),
+    'books': CatalogCategoryVisual(labelKey: 'books', icon: Icons.menu_book_rounded, color: Color(0xFFD97706)),
+    'music': CatalogCategoryVisual(labelKey: 'music', icon: Icons.music_note_rounded, color: Color(0xFFEC4899)),
+    'communication': CatalogCategoryVisual(labelKey: 'communication', icon: Icons.forum_rounded, color: Color(0xFF3B82F6)),
+    'tools': CatalogCategoryVisual(labelKey: 'tools', icon: Icons.build_rounded, color: Color(0xFF475569)),
+    'utilities': CatalogCategoryVisual(labelKey: 'utilities', icon: Icons.widgets_rounded, color: Color(0xFF475569)),
+    'web': CatalogCategoryVisual(labelKey: 'web', icon: Icons.language_rounded, color: Color(0xFF0EA5E9)),
+    'cloud': CatalogCategoryVisual(labelKey: 'cloud', icon: Icons.cloud_rounded, color: Color(0xFF0284C7)),
+    'analytics': CatalogCategoryVisual(labelKey: 'analytics', icon: Icons.analytics_rounded, color: Color(0xFF6366F1)),
+    'education': CatalogCategoryVisual(labelKey: 'education', icon: Icons.school_rounded, color: Color(0xFF0D9488)),
+    'custom': CatalogCategoryVisual(labelKey: 'custom', icon: Icons.tune_rounded, color: Color(0xFF6366F1)),
+    'fitness': CatalogCategoryVisual(labelKey: 'fitness', icon: Icons.fitness_center_rounded, color: Color(0xFF10B981)),
+    'health': CatalogCategoryVisual(labelKey: 'health', icon: Icons.favorite_rounded, color: Color(0xFFF43F5E)),
+    'management': CatalogCategoryVisual(labelKey: 'management', icon: Icons.admin_panel_settings_rounded, color: Color(0xFF0284C7)),
+    'social': CatalogCategoryVisual(labelKey: 'social', icon: Icons.groups_rounded, color: Color(0xFFEC4899)),
+    'others': CatalogCategoryVisual(labelKey: 'others', icon: Icons.more_horiz_rounded, color: Color(0xFF64748B)),
+    'other': CatalogCategoryVisual(labelKey: 'others', icon: Icons.more_horiz_rounded, color: Color(0xFF64748B)),
   };
 
   static const CatalogCategoryVisual _fallback = CatalogCategoryVisual(
-    zhLabel: '社区工具',
-    enLabel: 'Utilities',
+    labelKey: 'fallback',
     icon: Icons.apps_rounded,
     color: Color(0xFF0284C7),
   );
@@ -300,23 +128,22 @@ class CatalogCategoryPresenter {
       }
     }
     return CatalogCategoryVisual(
-      zhLabel: rawCategory.trim(),
-      enLabel: rawCategory.trim(),
+      rawFallback: rawCategory.trim(),
       icon: _fallback.icon,
       color: _fallback.color,
     );
   }
 
-  static String localizedLabel(String rawCategory, {required bool isZh}) {
+  static String localizedLabel(String rawCategory, AppLocalizations l10n) {
     final key = rawCategory.trim().toLowerCase().replaceAll('_', '-');
     final exact = _catalog[key];
-    if (exact != null) return exact.label(isZh: isZh);
+    if (exact != null) return exact.label(l10n);
     for (final entry in _catalog.entries) {
       if (key.contains(entry.key)) {
-        return entry.value.label(isZh: isZh);
+        return entry.value.label(l10n);
       }
     }
-    if (rawCategory.trim().isEmpty) return _fallback.label(isZh: isZh);
+    if (rawCategory.trim().isEmpty) return _fallback.label(l10n);
     final raw = rawCategory.trim();
     return raw[0].toUpperCase() + raw.substring(1);
   }

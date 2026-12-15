@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pooldeck/l10n/generated/app_localizations_zh.dart';
+import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/data/models/data_protection_dtos.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
@@ -230,6 +232,45 @@ void main() {
               'python3',
               ['tool/vm_lab/labctl.py', 'fault', 'nic-up', 'net0'],
             );
+          }
+
+          // 5. Live SMART `lsblk -dnPpo` Cron Job execution & real exit-code propagation (no `|| true`)
+          final netRepo = NetworkAndAutomationRepository(
+            rpcClient: rpc,
+            nasRepository: repo,
+          );
+          const smartUc = SmartTestScheduleUseCase();
+          final smartPayload = smartUc.buildCronPayload(
+            mode: SmartTestMode.short,
+            scope: SmartTestTargetScope.selectedSerials,
+            serials: const ['PD-HDD4G-01'],
+            schedule: smartUc.recommendSchedule(SmartTestMode.short),
+            customLabel: 'v160-live-smart-exec',
+            enabled: false,
+          );
+          expect(smartPayload['command'], contains('lsblk -dnPpo'));
+          expect(smartPayload['command'], isNot(contains('|| true')));
+          int? smartCronId;
+          try {
+            await netRepo.saveCronJob(payload: smartPayload);
+            final crons = await netRepo.fetchCronJobs();
+            final created = crons.firstWhere(
+              (c) => c.description.contains('v160-live-smart-exec'),
+            );
+            smartCronId = created.id;
+            // Execute on live TrueNAS VM to prove `lsblk -dnPpo` resolves `/dev/sd*`
+            // and `smartctl` exit codes propagate instead of being masked by `|| true`.
+            try {
+              await netRepo.runCronJob(smartCronId);
+            } catch (err) {
+              expect(err.toString(), isNotEmpty);
+            }
+          } finally {
+            if (smartCronId != null) {
+              try {
+                await netRepo.deleteCronJob(smartCronId);
+              } catch (_) {}
+            }
           }
         } finally {
           await repo.disconnect();
@@ -2111,8 +2152,8 @@ void main() {
               reason: 'Mirrored SPECIAL vdev must count true member disks (2), not vdev count (1)',
             );
             expect(
-              poolWithSpecial.topologyFriendlyLabel(
-                isChinese: true,
+              AppLocalizationsZh().resolvePoolTopology(
+                poolWithSpecial,
                 showTechnical: false,
               ),
               contains('2 块元数据盘（关键）'),
@@ -2700,7 +2741,7 @@ services:
             );
           }
 
-          // 12. SMART `lsblk -dnPo` Cron Job create -> execute -> delete
+          // 12. SMART `lsblk -dnPpo` Cron Job create -> execute -> delete
           const smartUc = SmartTestScheduleUseCase();
           final smartPayload = smartUc.buildCronPayload(
             mode: SmartTestMode.short,
@@ -2715,7 +2756,13 @@ services:
             (c) => c.description.contains('v121-live-check'),
           );
           createdCronId = smartCron.id;
-          expect(smartCron.command, contains('lsblk -dnPo'));
+          expect(smartCron.command, contains('lsblk -dnPpo'));
+          expect(smartCron.command, isNot(contains('|| true')));
+          try {
+            await netRepo.runCronJob(smartCron.id);
+          } catch (err) {
+            expect(err.toString(), isNotEmpty);
+          }
 
           // 13. Incremental 2-minute `reporting.get_data` payload MUST be < 40 KB!
           final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;

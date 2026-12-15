@@ -4,7 +4,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/use_cases/catalog_schema_extractor.dart';
-import 'package:pooldeck/ui/core/zh_plan_localizer.dart';
+import 'package:pooldeck/l10n/generated/app_localizations_zh.dart';
+import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 
 void main() {
   const extractor = CatalogSchemaExtractor();
@@ -207,36 +208,33 @@ void main() {
         storageHostPaths: const {'downloads': '/mnt/tank/downloads'},
       );
 
-      final installZh = PoolDeckZhLocalizer.localizePlan(
+      final l10nZh = AppLocalizationsZh();
+      final installZh = l10nZh.resolvePlan(
         extractor.buildInstallPlan(
           summary: details.summary,
           built: built,
           webPort: 30024,
         ),
-        isZh: true,
       );
       expect(installZh.title, contains('安装 TrueNAS 官方应用'));
       expect(installZh.summary, contains('TrueNAS 官方应用商店'));
 
-      final rbZh = PoolDeckZhLocalizer.localizePlan(
+      final rbZh = l10nZh.resolvePlan(
         extractor.buildRollbackPlan(appName: 'qb-home', targetVersion: '1.4.20'),
-        isZh: true,
       );
       expect(rbZh.title, contains('回滚官方应用'));
 
-      final convZh = PoolDeckZhLocalizer.localizePlan(
+      final convZh = l10nZh.resolvePlan(
         extractor.buildConvertToCustomPlan('qb-home'),
-        isZh: true,
       );
       expect(convZh.title, contains('转为自定义 Compose'));
       expect(convZh.warnings.first, contains('不可逆'));
 
-      final pullZh = PoolDeckZhLocalizer.localizePlan(
+      final pullZh = l10nZh.resolvePlan(
         extractor.buildPullImagesPlan(
           appName: 'jellyfin',
           outdatedImages: const [OutdatedAppImageDto(imageName: 'jellyfin/jellyfin:10.10.7')],
         ),
-        isZh: true,
       );
       expect(pullZh.title, contains('拉取最新镜像并重部署'));
     });

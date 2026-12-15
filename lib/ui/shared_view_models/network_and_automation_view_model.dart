@@ -101,6 +101,7 @@ class NetworkAndAutomationViewModel extends ChangeNotifier {
 
   bool get loadingAutomation => _loadingAutomation;
   bool get automationLoaded => _automationLoaded;
+  bool get hasLoadedAutomation => _automationLoaded;
   String? get automationError => _automationError;
   List<CronJobFullDto> get cronJobs => _cronJobs;
   List<InitShutdownScriptFullDto> get initScripts => _initScripts;
@@ -184,10 +185,16 @@ class NetworkAndAutomationViewModel extends ChangeNotifier {
     _safeNotify();
     try {
       final results = await Future.wait<dynamic>([
-        repository.fetchCronJobs(),
-        repository.fetchInitShutdownScripts(),
-        repository.fetchBootEnvironments(),
-        repository.fetchBootPoolState(),
+        repository.fetchCronJobs().catchError((_) => const <CronJobFullDto>[]),
+        repository
+            .fetchInitShutdownScripts()
+            .catchError((_) => const <InitShutdownScriptFullDto>[]),
+        repository
+            .fetchBootEnvironments()
+            .catchError((_) => const <BootEnvironmentDto>[]),
+        repository
+            .fetchBootPoolState()
+            .catchError((_) => const BootPoolStateDto()),
       ]);
       if (gen != _sessionGeneration) return;
       _cronJobs = results[0] as List<CronJobFullDto>;

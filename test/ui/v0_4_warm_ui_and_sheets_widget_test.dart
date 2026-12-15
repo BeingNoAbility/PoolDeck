@@ -85,9 +85,9 @@ void main() {
     expect(find.byKey(const Key('pool_summary_tile_tank')), findsOneWidget);
     expect(find.byKey(const Key('pool_summary_tile_pro-vault')), findsOneWidget);
 
-    // 3. Collapsible Soft Sidebar (232px <-> 76px icon rail)
+    // 3. Collapsible Soft Sidebar (204px <-> 76px icon rail)
     final sidebarFinder = find.byKey(const Key('desktop_sidebar'));
-    expect(tester.getSize(sidebarFinder).width, closeTo(232, 1));
+    expect(tester.getSize(sidebarFinder).width, closeTo(204, 1));
 
     await tester.tap(find.byKey(const Key('desktop_sidebar_toggle_btn')));
     await tester.pumpAndSettle();
@@ -95,7 +95,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('desktop_sidebar_toggle_btn')));
     await tester.pumpAndSettle();
-    expect(tester.getSize(sidebarFinder).width, closeTo(232, 1));
+    expect(tester.getSize(sidebarFinder).width, closeTo(204, 1));
 
     // 4. Desktop Keyboard Shortcut Ctrl+2 switches to Storage branch (full Bays & Tray)
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);

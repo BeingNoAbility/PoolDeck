@@ -5,6 +5,7 @@ import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
 import 'package:pooldeck/ui/core/widgets/pool_and_space_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pool_capacity_bays_card.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_swipe_tab_bar.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_swipeable_tabs.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
@@ -40,6 +41,7 @@ class MobileStoragePage extends StatefulWidget {
 
 class _MobileStoragePageState extends State<MobileStoragePage> {
   late String _activeTab;
+  late final PageController _pageController;
 
   String _normalizeTab(String? raw) => switch (raw?.trim().toLowerCase()) {
         'datasets' || 'tree' || 'zvols' => 'datasets',
@@ -51,6 +53,15 @@ class _MobileStoragePageState extends State<MobileStoragePage> {
   void initState() {
     super.initState();
     _activeTab = _normalizeTab(widget.initialTab);
+    _pageController = PageController(
+      initialPage: _activeTab == 'pools' ? 0 : 1,
+    );
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
   }
 
   @override
@@ -97,50 +108,40 @@ class _MobileStoragePageState extends State<MobileStoragePage> {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: SegmentedButton<String>(
-              key: const Key('mobile_storage_tab_selector'),
-              segments: [
-                ButtonSegment(
-                  value: 'pools',
-                  icon: const Icon(Icons.storage_rounded, size: 15),
-                  label: Text(
-                    isPro
-                        ? (isZh ? '池与盘位' : 'Pools')
-                        : (isZh ? '硬盘与空间' : 'Pools'),
-                    key: const Key('mobile_storage_tab_pools'),
-                  ),
+          child: PoolDeckSwipeTabBar<String>(
+            key: const Key('mobile_storage_tab_selector'),
+            pageController: _pageController,
+            selectedValue: _activeTab,
+            onSelected: (next) => setState(() => _activeTab = next),
+            items: [
+              PoolDeckSwipeTabItem(
+                value: 'pools',
+                key: const Key('mobile_storage_tab_pools'),
+                label: isPro
+                    ? (AppLocalizations.of(context).bayBays)
+                    : (AppLocalizations.of(context).mobPools),
+              ),
+              if (showDatasetsTab)
+                PoolDeckSwipeTabItem(
+                  value: 'datasets',
+                  key: const Key('mobile_storage_tab_datasets'),
+                  label: AppLocalizations.of(context).mobDatasets,
                 ),
-                if (showDatasetsTab)
-                  ButtonSegment(
-                    value: 'datasets',
-                    icon: const Icon(Icons.account_tree_outlined, size: 15),
-                    label: Text(
-                      isZh ? '数据集' : 'Datasets',
-                      key: const Key('mobile_storage_tab_datasets'),
-                    ),
-                  ),
-                ButtonSegment(
-                  value: 'protection',
-                  icon: const Icon(Icons.verified_user_outlined, size: 15),
-                  label: Text(
-                    isPro
-                        ? (isZh ? '数据保护' : 'Protection')
-                        : (isZh ? '备份与同步' : 'Backup'),
-                    key: const Key('mobile_storage_tab_protection'),
-                  ),
-                ),
-              ],
-              selected: {_activeTab},
-              onSelectionChanged: (s) => setState(() => _activeTab = s.first),
-            ),
+              PoolDeckSwipeTabItem(
+                value: 'protection',
+                key: const Key('mobile_storage_tab_protection'),
+                label: isPro
+                    ? (AppLocalizations.of(context).mobProtection)
+                    : (AppLocalizations.of(context).mobBackup),
+              ),
+            ],
           ),
         ),
         Divider(height: 1, color: colors.cardBorder),
         Expanded(
           child: PoolDeckSwipeableTabs<String>(
             pageViewKey: const Key('mobile_storage_swipe_pages'),
+            controller: _pageController,
             values: [
               'pools',
               if (showDatasetsTab) 'datasets',
@@ -181,9 +182,7 @@ class _MobileStoragePageState extends State<MobileStoragePage> {
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
-                                isZh
-                                    ? '检测到 ${exportedZpoolDisks.length} 块硬盘带有离线 ZFS 存储池，可直接无损导入上线。'
-                                    : '${exportedZpoolDisks.length} drive(s) contain an existing exported ZFS pool ready to import.',
+                                AppLocalizations.of(context).mobDriveSContainAnExisting((exportedZpoolDisks.length).toString()),
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -192,7 +191,7 @@ class _MobileStoragePageState extends State<MobileStoragePage> {
                             const SizedBox(width: 8),
                             FilledButton.tonal(
                               onPressed: () => PoolImportWizardSheet.show(context),
-                              child: Text(isZh ? '立即导入' : 'Import'),
+                              child: Text(AppLocalizations.of(context).mobImport),
                             ),
                           ],
                         ),
@@ -224,7 +223,7 @@ class _MobileStoragePageState extends State<MobileStoragePage> {
                                   Icons.drive_folder_upload_rounded,
                                   size: 16,
                                 ),
-                                label: Text(isZh ? '导入旧池' : 'Import'),
+                                label: Text(AppLocalizations.of(context).mobImportd6fb),
                               ),
                             if (snapshot.unusedDisks.isNotEmpty)
                               FilledButton.icon(
@@ -320,13 +319,9 @@ class _MobileStoragePageState extends State<MobileStoragePage> {
                         isHealthyAndConfigured:
                             careAssessment?.isFullyCovered ?? false,
                         summaryText: (careAssessment?.isFullyCovered ?? false)
-                            ? (isZh
-                                ? '存储自动养护运行中：月度数据校验、固态盘优化与定时硬盘体检均已就绪'
-                                : 'Storage Auto-Care active: Scrub, Auto-TRIM & SMART self-tests ready')
-                            : (isZh
-                                ? '存储自动养护与硬盘定期体检（还有 ${careAssessment?.pendingCount ?? 1} 项推荐开启）'
-                                : 'Storage Auto-Care & Scheduled Disk Self-Tests (${careAssessment?.pendingCount ?? 1} pending)'),
-                        actionLabel: isZh ? '查看 / 配置' : 'Manage',
+                            ? (AppLocalizations.of(context).deskStorageAutoCareActiveScrub)
+                            : (AppLocalizations.of(context).deskStorageAutoCareScheduledDisk((careAssessment?.pendingCount ?? 1).toString())),
+                        actionLabel: AppLocalizations.of(context).mobManage,
                         onTap: () => RecommendedCarePackSheet.show(context),
                       ),
                       const SizedBox(height: 14),

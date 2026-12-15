@@ -11,7 +11,8 @@ import 'package:pooldeck/domain/use_cases/curated_apps_use_case.dart';
 import 'package:pooldeck/domain/use_cases/pool_wizard_use_case.dart';
 import 'package:pooldeck/domain/use_cases/share_space_use_case.dart';
 import 'package:pooldeck/domain/use_cases/snapshot_time_machine_use_case.dart';
-import 'package:pooldeck/ui/core/zh_plan_localizer.dart';
+import 'package:pooldeck/l10n/generated/app_localizations_zh.dart';
+import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 
 /// Permanent zero-English-leak & naming-contract gate (Root Cause #2 immunity).
 ///
@@ -54,45 +55,46 @@ void main() {
     );
   }
 
+  final l10nZh = AppLocalizationsZh();
+
   test('All AuthFailureCode & ValidationFailureCode enum values localize cleanly to ZH', () {
     for (final code in AuthFailureCode.values) {
-      final zh = DomainMessageLocalizer.formatAuthFailure(
-        code,
-        isZh: true,
-        version: 'TrueNAS-24.10.2',
+      final zh = l10nZh.resolveMessage(
+        DomainMessageLocalizer.authFailureMessage(
+          code,
+          version: 'TrueNAS-24.10.2',
+        ),
       );
       assertNoZhLeak(zh, context: 'AuthFailureCode.$code');
     }
 
     for (final code in ValidationFailureCode.values) {
-      final zh = DomainMessageLocalizer.formatValidationFailure(
-        code,
-        isZh: true,
-        detail: 'FamilyPhotos',
+      final zh = l10nZh.resolveMessage(
+        DomainMessageLocalizer.validationFailureMessage(
+          code,
+          detail: 'FamilyPhotos',
+        ),
       );
       assertNoZhLeak(zh, context: 'ValidationFailureCode.$code');
     }
   });
 
   test('Connection error classifier maps invalid creds & TrueNAS 24.10 unsupported version', () {
-    final wrongPass = PoolDeckZhLocalizer.localizeConnectionError(
+    final wrongPass = l10nZh.localizeConnectionError(
       'TrueNasAuthException: Invalid administrator credentials.',
-      isZh: true,
     );
     assertNoZhLeak(wrongPass, context: 'wrongPass');
     expect(wrongPass, contains('账号或密码不正确'));
 
-    final oldVersion = PoolDeckZhLocalizer.localizeConnectionError(
+    final oldVersion = l10nZh.localizeConnectionError(
       'TrueNasUnsupportedVersionException: TrueNAS version 24.10.2 does not expose a compatible 25.10+ JSON-RPC interface',
-      isZh: true,
     );
     assertNoZhLeak(oldVersion, context: 'oldVersion');
     expect(oldVersion, contains('24.10.2'));
     expect(oldVersion, contains('25.10'));
 
-    final oldEndpoint = PoolDeckZhLocalizer.localizeConnectionError(
+    final oldEndpoint = l10nZh.localizeConnectionError(
       'WebSocket handshake to wss://nas/api/current failed with HTTP 404',
-      isZh: true,
     );
     assertNoZhLeak(oldEndpoint, context: 'oldEndpoint');
     expect(oldEndpoint, contains('25.10'));
@@ -117,7 +119,7 @@ void main() {
     ];
 
     for (final code in allCodes) {
-      final zh = code.toLocalized(isZh: true);
+      final zh = l10nZh.resolveMessage(code.toMessage());
       assertNoZhLeak(zh, context: '${code.runtimeType}');
     }
   });
@@ -154,13 +156,12 @@ void main() {
       ),
     ];
 
-    final poolPlan = PoolDeckZhLocalizer.localizePlan(
+    final poolPlan = l10nZh.resolvePlan(
       poolWizard.buildExecutionPlan(
         poolName: 'family-pool',
         selectedDisks: disks,
         profile: PoolRedundancyProfile.raidz1,
       ),
-      isZh: true,
     );
     assertNoZhLeak(poolPlan.title, context: 'poolPlan.title');
     assertNoZhLeak(poolPlan.summary, context: 'poolPlan.summary');
@@ -179,16 +180,15 @@ void main() {
     );
     expect(poolChineseEst.validationError, isNotNull);
     assertNoZhLeak(
-      PoolDeckZhLocalizer.localizeValidationError(
+      l10nZh.localizeValidationError(
         poolChineseEst.validationError!,
-        isZh: true,
       ),
       context: 'poolChineseValidation',
     );
 
     // 4-in-1 Space creation plan
     const shareUseCase = ShareSpaceUseCase();
-    final spacePlan = PoolDeckZhLocalizer.localizePlan(
+    final spacePlan = l10nZh.resolvePlan(
       shareUseCase.buildCreatePlan(
         const ShareSpaceRequest(
           poolName: 'family-pool',
@@ -199,7 +199,6 @@ void main() {
           snapshotRetentionDays: 14,
         ),
       ),
-      isZh: true,
     );
     assertNoZhLeak(spacePlan.title, context: 'spacePlan.title');
     assertNoZhLeak(spacePlan.summary, context: 'spacePlan.summary');
@@ -218,27 +217,26 @@ void main() {
     );
     expect(spaceErr, isNotNull);
     assertNoZhLeak(
-      PoolDeckZhLocalizer.localizeValidationError(spaceErr!, isZh: true),
+      l10nZh.localizeValidationError(spaceErr!),
       context: 'spaceChineseValidation',
     );
 
     // Curated App client hints all localize cleanly
     for (final tmpl in CuratedAppsUseCase.catalog) {
-      final hint = PoolDeckZhLocalizer.localizeCuratedClientHint(
+      final hint = l10nZh.localizeCuratedClientHint(
         tmpl.id.name,
         tmpl.officialClientHint,
-        isZh: true,
       );
       assertNoZhLeak(hint, context: 'curatedClientHint.${tmpl.id}');
     }
 
     // Scrub schedules localize cleanly
     assertNoZhLeak(
-      DomainMessageLocalizer.formatScrubSchedule('Day 15 at 02:00', isZh: true),
+      l10nZh.formatScrubSchedule('Day 15 at 02:00'),
       context: 'scrub.day15',
     );
     assertNoZhLeak(
-      DomainMessageLocalizer.formatScrubSchedule('Weekday 7 at 00:00', isZh: true),
+      l10nZh.formatScrubSchedule('Weekday 7 at 00:00'),
       context: 'scrub.weekday7',
     );
   });
@@ -291,11 +289,11 @@ void main() {
         detail: '/etc',
       );
       assertNoZhLeak(
-        finding.localizedTitle(isZh: true),
+        l10nZh.resolveMessage(finding.titleMessage),
         context: 'ComposeRiskCode.$code.title',
       );
       assertNoZhLeak(
-        finding.localizedDescription(isZh: true),
+        l10nZh.resolveMessage(finding.descriptionMessage),
         context: 'ComposeRiskCode.$code.desc',
       );
     }
@@ -333,7 +331,7 @@ void main() {
     ];
 
     for (final rawPlan in plans) {
-      final zh = PoolDeckZhLocalizer.localizePlan(rawPlan, isZh: true);
+      final zh = l10nZh.resolvePlan(rawPlan);
       assertNoZhLeak(zh.title, context: 'v06Plan.title:${rawPlan.title}');
       assertNoZhLeak(zh.summary, context: 'v06Plan.summary:${rawPlan.title}');
       for (final w in zh.warnings) {
@@ -381,17 +379,15 @@ void main() {
     });
 
     test('All v0.6.1 job descriptions, update warnings & curated warnings localize to ZH', () {
-      final jobZh = PoolDeckZhLocalizer.localizeJobDescription(
+      final jobZh = l10nZh.localizeJobDescription(
         'Shared space "FamilyPhotos" is ready to use!',
-        isZh: true,
       );
       assertNoZhLeak(jobZh, context: 'job.readySpace');
       expect(jobZh, contains('FamilyPhotos'));
 
-      final fbHint = PoolDeckZhLocalizer.localizeCuratedClientHint(
+      final fbHint = l10nZh.localizeCuratedClientHint(
         'filebrowser',
         'fallback',
-        isZh: true,
       );
       expect(fbHint, isNot(contains('下方')));
 
@@ -410,7 +406,7 @@ void main() {
         dataMountPath: '/mnt/tank/photos',
         hostPort: 8085,
       );
-      final zhPlan = PoolDeckZhLocalizer.localizePlan(plan, isZh: true);
+      final zhPlan = l10nZh.resolvePlan(plan);
       for (final w in zhPlan.warnings) {
         assertNoZhLeak(w, context: 'filebrowser.warning');
         expect(w, isNot(contains('Mounted folder:')));

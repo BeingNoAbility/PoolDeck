@@ -2,7 +2,9 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
+import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/connection_form_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
@@ -32,7 +34,7 @@ Future<void> runPoolScrubFlow(
     context: context,
     barrierDismissible: false,
     builder: (_) => JobProgressDialog(
-      title: plan.title,
+      title: AppLocalizations.of(context).resolvePlan(plan).title,
       progressStream: vm.startPoolScrub(pool.id),
     ),
   );
@@ -63,7 +65,7 @@ Future<void> runWipeUnusedDiskFlow(
     context: context,
     barrierDismissible: false,
     builder: (_) => JobProgressDialog(
-      title: plan.title,
+      title: AppLocalizations.of(context).resolvePlan(plan).title,
       progressStream: vm.wipeDisk(disk.name),
     ),
   );
@@ -125,17 +127,14 @@ class _DisconnectConfirmDialogState extends State<_DisconnectConfirmDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     return AlertDialog(
-      title: Text(isZh ? '断开 NAS 连接' : 'Disconnect from NAS'),
+      title: Text(AppLocalizations.of(context).devOpsDisconnectFromNas),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            isZh
-                ? '确定要断开与「${widget.serverName}」的当前连接吗？'
-                : 'Disconnect from "${widget.serverName}"?',
+            AppLocalizations.of(context).devOpsDisconnectFrom((widget.serverName).toString()),
           ),
           if (widget.canRevokeKey) ...[
             const SizedBox(height: 12),
@@ -146,17 +145,13 @@ class _DisconnectConfirmDialogState extends State<_DisconnectConfirmDialog> {
               value: _revokeKey,
               onChanged: (v) => setState(() => _revokeKey = v ?? false),
               title: Text(
-                isZh
-                    ? '同时在 TrueNAS 吊销本机设备 API Key'
-                    : 'Also revoke this device API key on TrueNAS',
+                AppLocalizations.of(context).devOpsAlsoRevokeThisDeviceApi,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                     ),
               ),
               subtitle: Text(
-                isZh
-                    ? '勾选后下次需重新输入密码或 API Key 登录，适合公用设备或不再使用本机管理时。'
-                    : 'You will need to re-enter your password or API key next time.',
+                AppLocalizations.of(context).devOpsYouWillNeedToRe,
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
@@ -166,14 +161,14 @@ class _DisconnectConfirmDialogState extends State<_DisconnectConfirmDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(isZh ? '取消' : 'Cancel'),
+          child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('disconnect_confirm_btn'),
           onPressed: () => Navigator.of(context).pop(
             _DisconnectDecision(revokeApiKey: _revokeKey),
           ),
-          child: Text(isZh ? '确认断开' : 'Disconnect'),
+          child: Text(AppLocalizations.of(context).devOpsDisconnect),
         ),
       ],
     );
@@ -201,15 +196,13 @@ Future<void> runSystemPowerFlow(
     ),
   );
   if (confirmed != true || !context.mounted) return;
-  final isZh = Localizations.localeOf(context).languageCode == 'zh';
+  final l10n = AppLocalizations.of(context);
   final vault = vm.repository.vaultService;
   if (await vault.isBiometricLockEnabled()) {
     final authed = await vault.authenticateBiometric(
-      isZh
-          ? (isShutdown ? '请验证身份以安全关闭 TrueNAS' : '请验证身份以重启 TrueNAS')
-          : (isShutdown
-              ? 'Authenticate to shut down TrueNAS'
-              : 'Authenticate to reboot TrueNAS'),
+      isShutdown
+          ? l10n.devOpsAuthenticateToShutDownTruenas
+          : l10n.devOpsAuthenticateToRebootTruenas,
     );
     if (!authed) return;
   }
@@ -225,12 +218,8 @@ Future<void> runSystemPowerFlow(
       SnackBar(
         content: Text(
           isShutdown
-              ? (isZh
-                  ? '已向 $hostname 发送安全关机指令。'
-                  : 'Graceful shutdown command sent to $hostname.')
-              : (isZh
-                  ? '已向 $hostname 发送安全重启指令，约 1–3 分钟后恢复连接。'
-                  : 'Graceful reboot command sent to $hostname. Reconnect in 1–3 minutes.'),
+              ? (AppLocalizations.of(context).devOpsGracefulShutdownCommandSentTo((hostname).toString()))
+              : (AppLocalizations.of(context).devOpsGracefulRebootCommandSentTo((hostname).toString())),
         ),
       ),
     );
@@ -248,13 +237,11 @@ Future<void> openSavedServersAndTofuSheet(
   BuildContext context, {
   double desktopWidth = 580,
 }) async {
+  final l10n = AppLocalizations.of(context);
   final conn = context.read<ConnectionViewModel>();
-  final isZh = Localizations.localeOf(context).languageCode == 'zh';
   if (await conn.vaultService.isBiometricLockEnabled()) {
     final ok = await conn.vaultService.authenticateBiometric(
-      isZh
-          ? '请验证身份以管理已保存的服务器与受信任证书'
-          : 'Authenticate to manage saved servers and trusted certificates',
+      l10n.devOpsAuthenticateToManageSavedServers,
     );
     if (!ok) return;
   }
@@ -300,7 +287,6 @@ class _SavedServersAndTofuSheetState extends State<SavedServersAndTofuSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final conn = context.watch<ConnectionViewModel>();
     bool showTech = false;
     try {
@@ -312,20 +298,14 @@ class _SavedServersAndTofuSheetState extends State<SavedServersAndTofuSheet> {
 
     return PoolDeckSheetScaffold(
       title: showTech
-          ? (isZh
-              ? '已保存的服务器与受信任证书 (TOFU)'
-              : 'Saved Servers & Trusted TLS Certificates (TOFU)')
-          : (isZh
-              ? '已保存的服务器与受信任证书'
-              : 'Saved Servers & Trusted Certificates'),
-      subtitle: isZh
-          ? '管理本机钥匙串中保存的 NAS 档案与自签名证书指纹锁定记录'
-          : 'Manage locally saved NAS profiles and pinned SHA-256 certificate fingerprints',
+          ? (AppLocalizations.of(context).devOpsSavedServersTrustedTlsCertificates)
+          : (AppLocalizations.of(context).devOpsSavedServersTrustedCertificates),
+      subtitle: AppLocalizations.of(context).devOpsManageLocallySavedNasProfiles,
       icon: Icons.verified_user_outlined,
       actions: [
         FilledButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(isZh ? '关闭' : 'Close'),
+          child: Text(AppLocalizations.of(context).uiClose),
         ),
       ],
       body: Column(
@@ -334,9 +314,7 @@ class _SavedServersAndTofuSheetState extends State<SavedServersAndTofuSheet> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            isZh
-                ? '已保存的 NAS 服务器档案（${profiles.length}）'
-                : 'Saved NAS Server Profiles (${profiles.length})',
+            AppLocalizations.of(context).devOpsSavedNasServerProfiles((profiles.length).toString()),
             style: theme.textTheme.titleSmall?.copyWith(
               fontWeight: FontWeight.w800,
             ),
@@ -344,9 +322,7 @@ class _SavedServersAndTofuSheetState extends State<SavedServersAndTofuSheet> {
           const SizedBox(height: 8),
           if (profiles.isEmpty)
             Text(
-              isZh
-                  ? '暂无已保存的服务器档案。'
-                  : 'No saved server profiles yet.',
+              AppLocalizations.of(context).devOpsNoSavedServerProfilesYet,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -370,7 +346,7 @@ class _SavedServersAndTofuSheetState extends State<SavedServersAndTofuSheet> {
                     [
                       p.lanDisplayAddress,
                       if (p.remoteDisplayAddress != null)
-                        '${isZh ? '远程' : 'Remote'}: ${p.remoteDisplayAddress}',
+                        '${AppLocalizations.of(context).devOpsRemote}: ${p.remoteDisplayAddress}',
                       if (p.apiKeyId != null) 'API Key #${p.apiKeyId}',
                     ].join(' • '),
                   ),
@@ -379,7 +355,7 @@ class _SavedServersAndTofuSheetState extends State<SavedServersAndTofuSheet> {
                     children: [
                       IconButton(
                         key: Key('manage_edit_profile_${p.id}'),
-                        tooltip: isZh ? '编辑连接信息' : 'Edit server profile',
+                        tooltip: AppLocalizations.of(context).devOpsEditServerProfile,
                         icon: const Icon(Icons.edit_outlined, size: 19),
                         onPressed: () async {
                           final updated = await EditServerProfileSheet.show(
@@ -393,7 +369,7 @@ class _SavedServersAndTofuSheetState extends State<SavedServersAndTofuSheet> {
                       ),
                       IconButton(
                         key: Key('manage_delete_profile_${p.id}'),
-                        tooltip: isZh ? '删除档案并清理密钥' : 'Delete profile & keys',
+                        tooltip: AppLocalizations.of(context).devOpsDeleteProfileKeys,
                         icon: Icon(
                           Icons.delete_outline_rounded,
                           color: colors.critical,
@@ -410,12 +386,8 @@ class _SavedServersAndTofuSheetState extends State<SavedServersAndTofuSheet> {
           const SizedBox(height: 16),
           Text(
             showTech
-                ? (isZh
-                    ? '已锁定的自签名 TLS 证书指纹（TOFU：${_pins.length}）'
-                    : 'Pinned TLS Certificate Fingerprints (TOFU: ${_pins.length})')
-                : (isZh
-                    ? '已信任的服务器证书指纹（${_pins.length}）'
-                    : 'Trusted Server Certificate Fingerprints (${_pins.length})'),
+                ? (AppLocalizations.of(context).devOpsPinnedTlsCertificateFingerprintsTofu((_pins.length).toString()))
+                : (AppLocalizations.of(context).devOpsTrustedServerCertificateFingerprints((_pins.length).toString())),
             style: theme.textTheme.titleSmall?.copyWith(
               fontWeight: FontWeight.w800,
             ),
@@ -425,9 +397,7 @@ class _SavedServersAndTofuSheetState extends State<SavedServersAndTofuSheet> {
             const Center(child: CircularProgressIndicator())
           else if (_pins.isEmpty)
             Text(
-              isZh
-                  ? '当前未保存任何受信任的服务器证书指纹。'
-                  : 'No trusted server certificate fingerprints stored.',
+              AppLocalizations.of(context).devOpsNoTrustedServerCertificateFingerprints,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -459,7 +429,7 @@ class _SavedServersAndTofuSheetState extends State<SavedServersAndTofuSheet> {
                     spacing: 2,
                     children: [
                       IconButton(
-                        tooltip: isZh ? '复制指纹' : 'Copy fingerprint',
+                        tooltip: AppLocalizations.of(context).devOpsCopyFingerprint,
                         icon: const Icon(Icons.copy_rounded, size: 18),
                         onPressed: () {
                           Clipboard.setData(ClipboardData(text: entry.value));
@@ -467,7 +437,7 @@ class _SavedServersAndTofuSheetState extends State<SavedServersAndTofuSheet> {
                       ),
                       IconButton(
                         key: Key('tofu_forget_pin_${entry.key}'),
-                        tooltip: isZh ? '忘记此证书指纹' : 'Forget certificate pin',
+                        tooltip: AppLocalizations.of(context).devOpsForgetCertificatePin,
                         icon: Icon(
                           Icons.link_off_rounded,
                           size: 18,

@@ -8,6 +8,7 @@ import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
 import 'package:provider/provider.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// 1. Import Existing ZFS Pool Wizard (`pool.import_find` + `pool.import_pool`).
 class PoolImportWizardSheet extends StatefulWidget {
@@ -46,34 +47,27 @@ class _PoolImportWizardSheetState extends State<PoolImportWizardSheet> {
         final imported = await vm.importPool(pool.guid);
         if (!imported) throw Exception(vm.lastActionError ?? 'Import failed');
       },
-      successMessage: isZh
-          ? '存储池「${pool.name}」已成功导入上线'
-          : 'Pool "${pool.name}" imported online',
+      successMessage: AppLocalizations.of(context).stgPoolImportedOnline((pool.name).toString()),
     );
     if (ok && mounted) Navigator.of(context).pop(true);
   }
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.watch<SharingAndPoolViewModel>();
     final colors = context.semanticColors;
     final ro = vm.isReadOnlySession;
 
     return PoolDeckSheetScaffold(
       icon: Icons.drive_folder_upload_rounded,
-      title: isZh ? '导入已有 ZFS 存储池' : 'Import Existing ZFS Pool',
-      subtitle: isZh
-          ? '扫描并上线存量 ZFS 池，保留原有数据'
-          : 'Scan and import unmounted ZFS pools without erasing data',
+      title: AppLocalizations.of(context).stgImportExistingZfsPool,
+      subtitle: AppLocalizations.of(context).stgScanAndImportUnmountedZfs,
       body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
               Text(
-                isZh
-                    ? '自动扫描本机硬盘中尚未挂载的存量 ZFS 池，按原有结构直接挂载上线，保留已有数据。'
-                    : 'Scans attached drives for exported/existing ZFS pools and imports them without erasing data.',
+                AppLocalizations.of(context).stgScansAttachedDrivesForExported,
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: 14),
@@ -91,9 +85,7 @@ class _PoolImportWizardSheetState extends State<PoolImportWizardSheet> {
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Text(
-                    isZh
-                        ? '未扫描到可导入的离线 ZFS 存储池。'
-                        : 'No unimported ZFS pools detected on attached drives.',
+                    AppLocalizations.of(context).stgNoUnimportedZfsPoolsDetected,
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
                 )
@@ -144,7 +136,7 @@ class _PoolImportWizardSheetState extends State<PoolImportWizardSheet> {
                           FilledButton(
                             key: Key('pool_import_confirm_btn_${pool.name}'),
                             onPressed: ro ? null : () => _importPool(pool),
-                            child: Text(isZh ? '导入池' : 'Import'),
+                            child: Text(AppLocalizations.of(context).stgImport),
                           ),
                         ],
                       ),
@@ -156,11 +148,11 @@ class _PoolImportWizardSheetState extends State<PoolImportWizardSheet> {
         TextButton.icon(
           onPressed: vm.loadingImportablePools ? null : () => vm.scanImportablePools(),
           icon: const Icon(Icons.refresh_rounded, size: 16),
-          label: Text(isZh ? '重新扫描' : 'Rescan'),
+          label: Text(AppLocalizations.of(context).stgRescan),
         ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: Text(isZh ? '关闭' : 'Close'),
+          child: Text(AppLocalizations.of(context).uiClose),
         ),
       ],
     );
@@ -238,16 +230,13 @@ class _PoolAttachMirrorSheetState extends State<PoolAttachMirrorSheet> {
         );
         if (!attached) throw Exception(vm.lastActionError ?? 'Attach failed');
       },
-      successMessage: isZh
-          ? '已将 ${disk.name} 附加至存储池「${widget.pool.name}」镜像'
-          : 'Attached ${disk.name} to pool "${widget.pool.name}" mirror',
+      successMessage: AppLocalizations.of(context).stgAttachedToPoolMirror((disk.name).toString(), (widget.pool.name).toString()),
     );
     if (ok && mounted) Navigator.of(context).pop(true);
   }
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final colors = context.semanticColors;
     final vdevs = _eligibleVdevs;
     final unusedDisks = widget.allDisks
@@ -265,9 +254,7 @@ class _PoolAttachMirrorSheetState extends State<PoolAttachMirrorSheet> {
 
     return AlertDialog(
       title: Text(
-        isZh
-            ? '加盘构建 / 扩展镜像 (${widget.pool.name})'
-            : 'Attach Mirror Disk (${widget.pool.name})',
+        AppLocalizations.of(context).stgAttachMirrorDisk((widget.pool.name).toString()),
       ),
       content: SizedBox(
         width: 480,
@@ -278,9 +265,7 @@ class _PoolAttachMirrorSheetState extends State<PoolAttachMirrorSheet> {
             children: [
               if (vdevs.isEmpty)
                 Text(
-                  isZh
-                      ? '当前池的数据 Vdev 为 RAIDZ 架构，不支持通过 pool.attach 转镜像（仅支持单盘 Stripe 或 Mirror 扩展）。'
-                      : 'This pool uses RAIDZ vdevs; pool.attach only applies to single-disk Stripe or Mirror vdevs.',
+                  AppLocalizations.of(context).stgThisPoolUsesRaidzVdevs,
                   style: TextStyle(color: colors.attention, fontSize: 13),
                 )
               else ...[
@@ -288,7 +273,7 @@ class _PoolAttachMirrorSheetState extends State<PoolAttachMirrorSheet> {
                   isExpanded: true,
                   initialValue: _selectedVdev?.guid,
                   decoration: InputDecoration(
-                    labelText: isZh ? '目标数据 Vdev' : 'Target Data Vdev',
+                    labelText: AppLocalizations.of(context).stgTargetDataVdev,
                   ),
                   items: vdevs
                       .map(
@@ -310,9 +295,7 @@ class _PoolAttachMirrorSheetState extends State<PoolAttachMirrorSheet> {
                 const SizedBox(height: 12),
                 if (eligibleDisks.isEmpty)
                   Text(
-                    isZh
-                        ? '没有找到容量 >= ${PoolDeckFormatters.formatBytes(minRequired)} 的空闲硬盘。'
-                        : 'No unused disk with capacity >= ${PoolDeckFormatters.formatBytes(minRequired)} available.',
+                    AppLocalizations.of(context).stgNoUnusedDiskWithCapacity((PoolDeckFormatters.formatBytes(minRequired)).toString()),
                     style: TextStyle(color: colors.critical, fontSize: 13),
                   )
                 else
@@ -321,7 +304,7 @@ class _PoolAttachMirrorSheetState extends State<PoolAttachMirrorSheet> {
                     isExpanded: true,
                     initialValue: _selectedDisk?.name,
                     decoration: InputDecoration(
-                      labelText: isZh ? '选择空闲硬盘 (容量已校验达标)' : 'Unused Disk (Capacity Verified)',
+                      labelText: AppLocalizations.of(context).stgUnusedDiskCapacityVerified,
                     ),
                     items: eligibleDisks
                         .map(
@@ -350,9 +333,7 @@ class _PoolAttachMirrorSheetState extends State<PoolAttachMirrorSheet> {
                     border: Border.all(color: colors.critical.withValues(alpha: 0.35)),
                   ),
                   child: Text(
-                    isZh
-                        ? '高危提醒：新选中的空闲盘将被彻底格式化清空并同步镜像数据，请确认盘内无未备份文件。'
-                        : 'Warning: all existing data on the selected disk will be permanently wiped during mirror attach.',
+                    AppLocalizations.of(context).stgWarningAllExistingDataOn,
                     style: TextStyle(color: colors.critical, fontSize: 12),
                   ),
                 ),
@@ -364,14 +345,14 @@ class _PoolAttachMirrorSheetState extends State<PoolAttachMirrorSheet> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: Text(isZh ? '取消' : 'Cancel'),
+          child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('pool_attach_confirm_btn'),
           onPressed: (_selectedVdev != null && _selectedDisk != null)
               ? _submit
               : null,
-          child: Text(isZh ? '预览并加盘镜像' : 'Review & Attach'),
+          child: Text(AppLocalizations.of(context).stgReviewAttach),
         ),
       ],
     );
@@ -402,23 +383,18 @@ class _PoolUpgradeDialogState extends State<PoolUpgradeDialog> {
         final upgraded = await vm.upgradePool(widget.pool.id);
         if (!upgraded) throw Exception(vm.lastActionError ?? 'Upgrade failed');
       },
-      successMessage: isZh
-          ? '存储池「${widget.pool.name}」ZFS 特性已升级至最新版'
-          : 'ZFS feature flags upgraded on "${widget.pool.name}"',
+      successMessage: AppLocalizations.of(context).stgZfsFeatureFlagsUpgradedOn((widget.pool.name).toString()),
     );
     if (ok && mounted) Navigator.of(context).pop(true);
   }
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final colors = context.semanticColors;
 
     return AlertDialog(
       title: Text(
-        isZh
-            ? '升级 ZFS 特性版本 (${widget.pool.name})'
-            : 'Upgrade ZFS Feature Flags (${widget.pool.name})',
+        AppLocalizations.of(context).stgUpgradeZfsFeatureFlags((widget.pool.name).toString()),
       ),
       content: SizedBox(
         width: 460,
@@ -434,9 +410,7 @@ class _PoolUpgradeDialogState extends State<PoolUpgradeDialog> {
                 border: Border.all(color: colors.critical.withValues(alpha: 0.4)),
               ),
               child: Text(
-                isZh
-                    ? '单向不可逆警示：升级 ZFS 特性标志后，此存储池将无法再被旧版本 TrueNAS、FreeNAS 或较旧的 OpenZFS 系统导入。如近期不打算回滚系统版本，可安全升级。'
-                    : 'IRREVERSIBLE ONE-WAY UPGRADE: Once upgraded, older TrueNAS or OpenZFS versions will NOT be able to import this pool.',
+                AppLocalizations.of(context).stgIrreversibleOneWayUpgradeOnce,
                 style: TextStyle(
                   color: colors.critical,
                   fontSize: 12.5,
@@ -452,9 +426,7 @@ class _PoolUpgradeDialogState extends State<PoolUpgradeDialog> {
                 contentPadding: EdgeInsets.zero,
                 controlAffinity: ListTileControlAffinity.leading,
                 title: Text(
-                  isZh
-                      ? '我已了解此操作单向不可逆，且不需要退回旧版 TrueNAS'
-                      : 'I understand this upgrade is permanent and one-way',
+                  AppLocalizations.of(context).stgIUnderstandThisUpgradeIs,
                   style: const TextStyle(fontSize: 13),
                 ),
                 value: _ackIrreversible,
@@ -467,12 +439,12 @@ class _PoolUpgradeDialogState extends State<PoolUpgradeDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: Text(isZh ? '取消' : 'Cancel'),
+          child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('pool_upgrade_proceed_btn'),
           onPressed: _ackIrreversible ? _submit : null,
-          child: Text(isZh ? '预览并升级' : 'Review & Upgrade'),
+          child: Text(AppLocalizations.of(context).stgReviewUpgrade),
         ),
       ],
     );
@@ -517,27 +489,18 @@ class _PoolExportDialogState extends State<PoolExportDialog> {
         );
         if (!exported) throw Exception(vm.lastActionError ?? 'Export failed');
       },
-      successMessage: isZh
-          ? (_destroy
-              ? '存储池「${widget.pool.name}」已销毁并移除'
-              : '存储池「${widget.pool.name}」已安全导出（盘上数据已保留）')
-          : (_destroy
-              ? 'Pool "${widget.pool.name}" destroyed'
-              : 'Pool "${widget.pool.name}" exported safely'),
+      successMessage: (_destroy ? (AppLocalizations.of(context).stgPoolDestroyed((widget.pool.name).toString())) : (AppLocalizations.of(context).stgPoolExportedSafely((widget.pool.name).toString()))),
     );
     if (ok && mounted) Navigator.of(context).pop(true);
   }
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final colors = context.semanticColors;
 
     return AlertDialog(
       title: Text(
-        isZh
-            ? '安全导出 / 断开存储池「${widget.pool.name}」'
-            : 'Export / Disconnect Pool "${widget.pool.name}"',
+        AppLocalizations.of(context).stgExportDisconnectPool((widget.pool.name).toString()),
       ),
       content: SizedBox(
         width: 480,
@@ -547,9 +510,7 @@ class _PoolExportDialogState extends State<PoolExportDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                isZh
-                    ? '默认安全模式（destroy=false）仅将存储池干净卸载并保留盘上所有数据，方便搬迁硬盘或维护机箱；下一步需输入池名二次确认。'
-                    : 'Default safe mode (destroy=false) unmounts the pool cleanly while keeping all data on disk. Pool name confirmation is required in the next step.',
+                AppLocalizations.of(context).stgDefaultSafeModeDestroyFalse,
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: 12),
@@ -557,7 +518,7 @@ class _PoolExportDialogState extends State<PoolExportDialog> {
                 type: MaterialType.transparency,
                 child: SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text(isZh ? '同时清理关联的 SMB/NFS 共享配置 (cascade)' : 'Delete share configs on this pool (cascade)'),
+                  title: Text(AppLocalizations.of(context).stgDeleteShareConfigsOnThis),
                   value: _cascade,
                   onChanged: (v) => setState(() => _cascade = v),
                 ),
@@ -566,7 +527,7 @@ class _PoolExportDialogState extends State<PoolExportDialog> {
                 type: MaterialType.transparency,
                 child: SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text(isZh ? '自动重启占用池的后台服务 (restart_services)' : 'Restart services using this pool'),
+                  title: Text(AppLocalizations.of(context).stgRestartServicesUsingThisPool),
                   value: _restartServices,
                   onChanged: (v) => setState(() => _restartServices = v),
                 ),
@@ -578,14 +539,14 @@ class _PoolExportDialogState extends State<PoolExportDialog> {
                   key: const Key('pool_export_destroy_switch'),
                   contentPadding: EdgeInsets.zero,
                   title: Text(
-                    isZh ? '同时永久销毁盘上全部数据 (destroy=true)' : 'Destroy all data on drives (destroy=true)',
+                    AppLocalizations.of(context).stgDestroyAllDataOnDrives,
                     style: TextStyle(
                       color: colors.critical,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                   subtitle: Text(
-                    isZh ? '高危：默认保持关闭！开启后所有数据将无法找回。' : 'DANGER: Keep OFF unless wiping drives permanently.',
+                    AppLocalizations.of(context).stgDangerKeepOffUnlessWiping,
                     style: TextStyle(color: colors.critical, fontSize: 11.5),
                   ),
                   value: _destroy,
@@ -599,7 +560,7 @@ class _PoolExportDialogState extends State<PoolExportDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: Text(isZh ? '取消' : 'Cancel'),
+          child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('pool_export_proceed_btn'),
@@ -607,7 +568,7 @@ class _PoolExportDialogState extends State<PoolExportDialog> {
               ? FilledButton.styleFrom(backgroundColor: colors.critical)
               : null,
           onPressed: _submit,
-          child: Text(isZh ? '下一步输入池名确认' : 'Next: Confirm Pool Name'),
+          child: Text(AppLocalizations.of(context).stgNextConfirmPoolName),
         ),
       ],
     );
@@ -653,13 +614,11 @@ class _PoolLifecycleSectionCardState extends State<PoolLifecycleSectionCard> {
     return PoolDeckCollapsibleCard(
       key: const Key('pool_maint_lifecycle_card'),
       leadingIcon: Icons.published_with_changes_rounded,
-      title: isZh ? '存储池生命周期管理' : 'Pool Lifecycle Operations',
-      summaryText: isZh
-          ? '在线扩容 • 加盘镜像 • ZFS 特性升级 • 安全导出'
-          : 'Expand • Attach Mirror • ZFS Upgrade • Safe Export',
+      title: AppLocalizations.of(context).stgPoolLifecycleOperations,
+      summaryText: AppLocalizations.of(context).stgExpandAttachMirrorZfsUpgrade,
       trailingBadge: upgraded == false
           ? SoftBadgePill(
-              label: isZh ? '有 ZFS 升级' : 'ZFS Upgrade',
+              label: AppLocalizations.of(context).stgZfsUpgrade,
               color: colors.attention,
             )
           : null,
@@ -680,9 +639,7 @@ class _PoolLifecycleSectionCardState extends State<PoolLifecycleSectionCard> {
                 border: Border.all(color: colors.attention.withValues(alpha: 0.35)),
               ),
               child: Text(
-                isZh
-                    ? '检测到当前存储池支持新的 OpenZFS 特性标志（升级为单向不可逆操作，非必须）。'
-                    : 'New OpenZFS feature flags are available for this pool (optional, one-way upgrade).',
+                AppLocalizations.of(context).stgNewOpenzfsFeatureFlagsAre,
                 style: const TextStyle(fontSize: 12),
               ),
             ),
@@ -706,12 +663,10 @@ class _PoolLifecycleSectionCardState extends State<PoolLifecycleSectionCard> {
                               );
                             }
                           },
-                          successMessage: isZh
-                              ? '存储池「${widget.pool.name}」在线扩容已完成'
-                              : 'Pool "${widget.pool.name}" expanded',
+                          successMessage: AppLocalizations.of(context).stgPoolExpanded((widget.pool.name).toString()),
                         ),
                 icon: const Icon(Icons.open_in_full_rounded, size: 16),
-                label: Text(isZh ? '在线扩容 (Expand)' : 'Expand Pool'),
+                label: Text(AppLocalizations.of(context).stgExpandPool),
               ),
               OutlinedButton.icon(
                 key: const Key('pool_lifecycle_attach_btn'),
@@ -725,7 +680,7 @@ class _PoolLifecycleSectionCardState extends State<PoolLifecycleSectionCard> {
                           ),
                         ),
                 icon: const Icon(Icons.add_link_rounded, size: 16),
-                label: Text(isZh ? '加盘转镜像 (Attach)' : 'Attach Mirror'),
+                label: Text(AppLocalizations.of(context).stgAttachMirror),
               ),
               if (upgraded == false)
                 OutlinedButton.icon(
@@ -737,7 +692,7 @@ class _PoolLifecycleSectionCardState extends State<PoolLifecycleSectionCard> {
                             builder: (_) => PoolUpgradeDialog(pool: widget.pool),
                           ),
                   icon: const Icon(Icons.system_update_alt_rounded, size: 16),
-                  label: Text(isZh ? '升级 ZFS 特性' : 'Upgrade ZFS'),
+                  label: Text(AppLocalizations.of(context).stgUpgradeZfs),
                 ),
               OutlinedButton.icon(
                 key: const Key('pool_lifecycle_export_btn'),
@@ -756,7 +711,7 @@ class _PoolLifecycleSectionCardState extends State<PoolLifecycleSectionCard> {
                         }
                       },
                 icon: const Icon(Icons.eject_rounded, size: 16),
-                label: Text(isZh ? '安全导出 / 断开池' : 'Export Pool'),
+                label: Text(AppLocalizations.of(context).stgExportPool),
               ),
             ],
           ),

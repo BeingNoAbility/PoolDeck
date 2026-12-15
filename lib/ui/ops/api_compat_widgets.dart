@@ -6,6 +6,7 @@ import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
 import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// Displays an automatic high-contrast lock notice whenever runtime
 /// `core.get_methods` schema introspection detected breaking API changes
@@ -35,7 +36,6 @@ class ApiCompatLockBanner extends StatelessWidget {
             : const <ApiMethodCompatReport>[]);
     if (locked.isEmpty) return const SizedBox.shrink();
 
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final dash = Provider.of<DashboardViewModel?>(context, listen: false);
@@ -63,9 +63,7 @@ class ApiCompatLockBanner extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  isZh
-                      ? 'API 版本变动防误写保护（已自动置灰加锁 ${locked.length} 个接口）'
-                      : 'API Schema Drift Guard (${locked.length} write RPC(s) auto-locked)',
+                  AppLocalizations.of(context).opsApiSchemaDriftGuardWrite((locked.length).toString()),
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontWeight: FontWeight.w800,
                     color: colors.critical,
@@ -76,9 +74,7 @@ class ApiCompatLockBanner extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            isZh
-                ? '本机运行的 $ver 与当前 PoolDeck 客户端存在破坏性接口参数变动，为防止向 NAS 发送异常参数，对应写入操作已自动置灰加锁：'
-                : 'Breaking schema differences were detected on $ver; affected write actions are locked to prevent malformed requests:',
+            AppLocalizations.of(context).opsBreakingSchemaDifferencesWereDetected((ver).toString()),
             style: theme.textTheme.bodySmall,
           ),
           const SizedBox(height: 6),
@@ -109,7 +105,7 @@ class ApiCompatLockBanner extends StatelessWidget {
                 },
                 icon: const Icon(Icons.open_in_new_rounded, size: 15),
                 label: Text(
-                  isZh ? '前往原版 TrueNAS WebUI 操作' : 'Open Native TrueNAS WebUI',
+                  AppLocalizations.of(context).opsOpenNativeTruenasWebui,
                 ),
               ),
             ),
@@ -154,7 +150,6 @@ class _ApiCompatibilityMatrixCardState
     final compat = Provider.of<ApiCompatibilityViewModel?>(context);
     if (compat == null) return const SizedBox.shrink();
 
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final summary = compat.summary;
@@ -166,16 +161,14 @@ class _ApiCompatibilityMatrixCardState
             : (summary.noticeCount > 0 ? colors.attention : colors.healthy));
 
     final badgeText = compat.inspecting
-        ? (isZh ? '检测中…' : 'Scanning…')
+        ? (AppLocalizations.of(context).opsScanning)
         : (!summary.isInspected
-            ? (isZh ? '未核验' : 'Pending')
+            ? (AppLocalizations.of(context).opsPending)
             : (summary.incompatibleCount > 0
-                ? (isZh
-                    ? '已锁定 ${summary.incompatibleCount} 项'
-                    : '${summary.incompatibleCount} Locked')
+                ? (AppLocalizations.of(context).opsLocked((summary.incompatibleCount).toString()))
                 : (summary.isRbacFiltered && summary.rbacRestrictedCount > 0
-                    ? (isZh ? '可读接口兼容' : 'RO Scope OK')
-                    : (isZh ? '全部兼容' : 'Compatible'))));
+                    ? (AppLocalizations.of(context).opsRoScopeOk)
+                    : (AppLocalizations.of(context).opsCompatible))));
 
     final filtered = summary.reports.where((r) {
       switch (_filter) {
@@ -194,22 +187,14 @@ class _ApiCompatibilityMatrixCardState
 
     final summaryLine = summary.isInspected
         ? (summary.isRbacFiltered && summary.rbacRestrictedCount > 0
-            ? (isZh
-                ? '${summary.serverVersion} · 可读接口兼容 ${summary.compatibleCount} / 权限未开放 ${summary.rbacRestrictedCount} / 不兼容 ${summary.incompatibleCount}（受只读账号权限限制，非 API 不兼容）'
-                : '${summary.serverVersion} · ${summary.compatibleCount} OK / ${summary.rbacRestrictedCount} RBAC-hidden / ${summary.incompatibleCount} Locked (read-only account scope)')
-            : (isZh
-                ? '${summary.serverVersion} · 兼容 ${summary.compatibleCount} / 提醒 ${summary.noticeCount} / 已加锁 ${summary.incompatibleCount}'
-                : '${summary.serverVersion} · ${summary.compatibleCount} OK / ${summary.noticeCount} Notice / ${summary.incompatibleCount} Locked'))
-        : (isZh
-            ? '连接后自动对比本机实时 JSON Schema，遇破坏性变更自动置灰加锁防误写'
-            : 'Introspects your connected TrueNAS JSON Schema locally and auto-locks breaking write RPCs');
+            ? (AppLocalizations.of(context).opsOkRbacHiddenLockedRead((summary.serverVersion).toString(), (summary.compatibleCount).toString(), (summary.rbacRestrictedCount).toString(), (summary.incompatibleCount).toString()))
+            : (AppLocalizations.of(context).opsOkNoticeLocked((summary.serverVersion).toString(), (summary.compatibleCount).toString(), (summary.noticeCount).toString(), (summary.incompatibleCount).toString())))
+        : (AppLocalizations.of(context).opsIntrospectsYourConnectedTruenasJson);
 
     return PoolDeckCollapsibleCard(
       headerKey: const Key('api_compat_matrix_card_header'),
       leadingIcon: Icons.rule_folder_outlined,
-      title: isZh
-          ? '本机 API 版本兼容性自检 (core.get_methods)'
-          : 'Live TrueNAS API Compatibility Matrix',
+      title: AppLocalizations.of(context).opsLiveTruenasApiCompatibilityMatrix,
       summaryText: summaryLine,
       accentColor: badgeColor,
       initiallyExpanded: summary.incompatibleCount > 0,
@@ -242,9 +227,7 @@ class _ApiCompatibilityMatrixCardState
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      isZh
-                          ? '当前使用的是只读/受限权限账号，TrueNAS 的 core.get_methods 会按权限隐藏写接口。下方标为「权限未开放」的接口并非与 ${summary.serverVersion} 不兼容，仅受当前账号只读权限限制；切换完整管理员登录即可校验全部写接口。'
-                          : 'Connected with a read-only / restricted TrueNAS account: core.get_methods omits write RPCs by RBAC policy. Items marked "RBAC" are NOT incompatible with ${summary.serverVersion}; sign in as Full Admin to audit write schemas.',
+                      AppLocalizations.of(context).opsConnectedWithAReadOnly((summary.serverVersion).toString()),
                       style: theme.textTheme.bodySmall,
                     ),
                   ),
@@ -265,9 +248,7 @@ class _ApiCompatibilityMatrixCardState
                   ChoiceChip(
                     key: const Key('api_compat_filter_all'),
                     label: Text(
-                      isZh
-                          ? '全部 (${summary.totalTracked})'
-                          : 'All (${summary.totalTracked})',
+                      AppLocalizations.of(context).appHubAll((summary.totalTracked).toString()),
                     ),
                     selected: _filter == 'all',
                     onSelected: (_) => setState(() => _filter = 'all'),
@@ -275,9 +256,7 @@ class _ApiCompatibilityMatrixCardState
                   ChoiceChip(
                     key: const Key('api_compat_filter_locked'),
                     label: Text(
-                      isZh
-                          ? '不兼容已锁 (${summary.incompatibleCount})'
-                          : 'Locked (${summary.incompatibleCount})',
+                      AppLocalizations.of(context).opsLocked7b43((summary.incompatibleCount).toString()),
                     ),
                     selected: _filter == 'locked',
                     onSelected: (_) => setState(() => _filter = 'locked'),
@@ -286,27 +265,21 @@ class _ApiCompatibilityMatrixCardState
                     ChoiceChip(
                       key: const Key('api_compat_filter_rbac'),
                       label: Text(
-                        isZh
-                            ? '权限未开放 (${summary.rbacRestrictedCount})'
-                            : 'RBAC (${summary.rbacRestrictedCount})',
+                        AppLocalizations.of(context).opsRbac((summary.rbacRestrictedCount).toString()),
                       ),
                       selected: _filter == 'rbac',
                       onSelected: (_) => setState(() => _filter = 'rbac'),
                     ),
                   ChoiceChip(
                     label: Text(
-                      isZh
-                          ? '提醒 (${summary.noticeCount})'
-                          : 'Notice (${summary.noticeCount})',
+                      AppLocalizations.of(context).actNotice((summary.noticeCount).toString()),
                     ),
                     selected: _filter == 'notice',
                     onSelected: (_) => setState(() => _filter = 'notice'),
                   ),
                   ChoiceChip(
                     label: Text(
-                      isZh
-                          ? '兼容 (${summary.compatibleCount})'
-                          : 'Compatible (${summary.compatibleCount})',
+                      AppLocalizations.of(context).opsCompatible6c96((summary.compatibleCount).toString()),
                     ),
                     selected: _filter == 'compatible',
                     onSelected: (_) => setState(() => _filter = 'compatible'),
@@ -319,16 +292,14 @@ class _ApiCompatibilityMatrixCardState
                     ? null
                     : () => compat.inspectConnectedServer(force: true),
                 icon: const Icon(Icons.refresh_rounded, size: 16),
-                label: Text(isZh ? '重新核验本机 Schema' : 'Re-scan Schema'),
+                label: Text(AppLocalizations.of(context).opsReScanSchema),
               ),
             ],
           ),
           if (summary.inspectionError != null) ...[
             const SizedBox(height: 10),
             Text(
-              isZh
-                  ? '最近一次核验未完成：${summary.inspectionError}'
-                  : 'Last scan error: ${summary.inspectionError}',
+              AppLocalizations.of(context).opsLastScanError((summary.inspectionError).toString()),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.error,
               ),
@@ -337,7 +308,7 @@ class _ApiCompatibilityMatrixCardState
           const SizedBox(height: 10),
           if (filtered.isEmpty)
             Text(
-              isZh ? '当前筛选条件下无记录。' : 'No methods match the selected filter.',
+              AppLocalizations.of(context).opsNoMethodsMatchTheSelected,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -394,8 +365,11 @@ class _ApiCompatibilityMatrixCardState
                     if (r.reasons.isNotEmpty) ...[
                       const SizedBox(height: 4),
                       Text(
-                        (r.severity == ApiCompatSeverity.rbacRestricted && isZh)
-                            ? '受当前只读/受限账号权限隐藏（非 ${summary.serverVersion} 版本 API 不兼容）'
+                        r.severity == ApiCompatSeverity.rbacRestricted
+                            ? AppLocalizations.of(context)
+                                .apiCompatRbacHiddenReason(
+                                summary.serverVersion,
+                              )
                             : r.reasons.join(' · '),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: c,

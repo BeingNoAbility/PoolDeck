@@ -10,6 +10,7 @@ import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// Unified top-bar / sidebar server switcher & disconnect sheet shared by
 /// MobileShell and DesktopShell.
@@ -45,7 +46,6 @@ class ServerSwitcherSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final conn = context.watch<ConnectionViewModel>();
@@ -57,7 +57,7 @@ class ServerSwitcherSheet extends StatelessWidget {
         .toList(growable: false);
 
     return PoolDeckSheetScaffold(
-      title: isZh ? '切换或管理服务器' : 'Switch or Disconnect Server',
+      title: AppLocalizations.of(context).uiSwitchOrDisconnectServer,
       subtitle: active != null
           ? '${active.name} • ${active.lanDisplayAddress}'
           : null,
@@ -70,7 +70,7 @@ class ServerSwitcherSheet extends StatelessWidget {
             ConnectionFormSheet.show(context);
           },
           icon: const Icon(Icons.add_rounded, size: 17),
-          label: Text(isZh ? '新建连接' : 'Add Server'),
+          label: Text(AppLocalizations.of(context).uiAddServer),
         ),
         FilledButton.tonalIcon(
           key: const Key('server_switcher_disconnect_btn'),
@@ -84,7 +84,7 @@ class ServerSwitcherSheet extends StatelessWidget {
             if (context.mounted) context.go('/onboarding');
           },
           icon: const Icon(Icons.logout_rounded, size: 17),
-          label: Text(isZh ? '断开连接' : 'Disconnect'),
+          label: Text(AppLocalizations.of(context).uiDisconnect),
         ),
       ],
       body: Column(
@@ -94,7 +94,7 @@ class ServerSwitcherSheet extends StatelessWidget {
         children: [
           if (active != null) ...[
             Text(
-              isZh ? '当前已连接' : 'Currently Connected',
+              AppLocalizations.of(context).uiCurrentlyConnected,
               style: theme.textTheme.labelMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
                 fontWeight: FontWeight.w700,
@@ -135,8 +135,8 @@ class ServerSwitcherSheet extends StatelessWidget {
                         const SizedBox(height: 2),
                         Text(
                           active.isDemo
-                              ? (isZh ? '本地内置模拟环境' : 'Local Demo Sandbox')
-                              : '${active.lanDisplayAddress} • ${credentialBadgeLabel(conn, active, isZh: isZh)}',
+                              ? (AppLocalizations.of(context).uiLocalDemoSandbox)
+                              : '${active.lanDisplayAddress} • ${credentialBadgeLabel(conn, active, l10n: AppLocalizations.of(context))}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodySmall?.copyWith(
@@ -155,7 +155,7 @@ class ServerSwitcherSheet extends StatelessWidget {
                     IconButton(
                       key: const Key('server_switcher_edit_active_btn'),
                       visualDensity: VisualDensity.compact,
-                      tooltip: isZh ? '编辑当前服务器连接信息' : 'Edit connection',
+                      tooltip: AppLocalizations.of(context).uiEditConnection,
                       icon: const Icon(Icons.edit_outlined, size: 18),
                       onPressed: () => EditServerProfileSheet.show(
                         context,
@@ -168,7 +168,7 @@ class ServerSwitcherSheet extends StatelessWidget {
             const SizedBox(height: 16),
             if (dash.snapshot != null) ...[
               Text(
-                isZh ? '当前主机电源控制' : 'Host Power Control',
+                AppLocalizations.of(context).uiHostPowerControl,
                 style: theme.textTheme.labelMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                   fontWeight: FontWeight.w700,
@@ -190,7 +190,7 @@ class ServerSwitcherSheet extends StatelessWidget {
                               showTech: prefs?.isProMode ?? false,
                             ),
                     icon: const Icon(Icons.restart_alt_rounded, size: 17),
-                    label: Text(isZh ? '重启 NAS' : 'Reboot NAS'),
+                    label: Text(AppLocalizations.of(context).uiRebootNas),
                   ),
                   OutlinedButton.icon(
                     key: const Key('server_switcher_shutdown_btn'),
@@ -206,7 +206,7 @@ class ServerSwitcherSheet extends StatelessWidget {
                               showTech: prefs?.isProMode ?? false,
                             ),
                     icon: const Icon(Icons.power_settings_new_rounded, size: 17),
-                    label: Text(isZh ? '安全关机' : 'Shut Down NAS'),
+                    label: Text(AppLocalizations.of(context).uiShutDownNas),
                   ),
                 ],
               ),
@@ -214,9 +214,7 @@ class ServerSwitcherSheet extends StatelessWidget {
             ],
           ],
           Text(
-            isZh
-                ? '其他已保存的服务器 (${others.length})'
-                : 'Other Saved Servers (${others.length})',
+            AppLocalizations.of(context).uiOtherSavedServers((others.length).toString()),
             style: theme.textTheme.labelMedium?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
               fontWeight: FontWeight.w700,
@@ -232,9 +230,7 @@ class ServerSwitcherSheet extends StatelessWidget {
                 border: Border.all(color: colors.cardBorder),
               ),
               child: Text(
-                isZh
-                    ? '暂无其他已保存的服务器，可点击下方「新建连接」添加更多 TrueNAS。'
-                    : 'No other saved servers yet. Tap "Add Server" below to add another TrueNAS.',
+                AppLocalizations.of(context).uiNoOtherSavedServersYet,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -254,7 +250,7 @@ class ServerSwitcherSheet extends StatelessWidget {
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                   subtitle: Text(
-                    '${profile.lanDisplayAddress} • ${credentialBadgeLabel(conn, profile, isZh: isZh)}',
+                    '${profile.lanDisplayAddress} • ${credentialBadgeLabel(conn, profile, l10n: AppLocalizations.of(context))}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -264,7 +260,7 @@ class ServerSwitcherSheet extends StatelessWidget {
                       IconButton(
                         key: Key('server_switcher_edit_${profile.id}'),
                         visualDensity: VisualDensity.compact,
-                        tooltip: isZh ? '编辑连接信息' : 'Edit server',
+                        tooltip: AppLocalizations.of(context).uiEditServer,
                         icon: const Icon(Icons.edit_outlined, size: 18),
                         onPressed: conn.isConnecting
                             ? null

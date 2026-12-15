@@ -434,8 +434,13 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.textContaining('Family Photos'), findsWidgets);
+        // Collapsed card deduplicates identical 'Family Photos' under 'FamilyPhotos'
+        expect(find.text('FamilyPhotos'), findsOneWidget);
         expect(find.textContaining('[PoolDeck]'), findsNothing);
+        // Expanding card reveals full plainDescription cleanly
+        await tester.tap(find.text('FamilyPhotos'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Family Photos'), findsWidgets);
         expect(tester.takeException(), isNull);
 
         await tester.pumpWidget(

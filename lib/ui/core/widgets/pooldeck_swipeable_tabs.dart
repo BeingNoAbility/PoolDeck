@@ -15,6 +15,7 @@ class PoolDeckSwipeableTabs<T> extends StatefulWidget {
     required this.onChanged,
     required this.itemBuilder,
     this.pageViewKey,
+    this.controller,
   });
 
   final List<T> values;
@@ -22,6 +23,7 @@ class PoolDeckSwipeableTabs<T> extends StatefulWidget {
   final ValueChanged<T> onChanged;
   final Widget Function(BuildContext context, T value) itemBuilder;
   final Key? pageViewKey;
+  final PageController? controller;
 
   @override
   State<PoolDeckSwipeableTabs<T>> createState() =>
@@ -30,6 +32,7 @@ class PoolDeckSwipeableTabs<T> extends StatefulWidget {
 
 class _PoolDeckSwipeableTabsState<T> extends State<PoolDeckSwipeableTabs<T>> {
   late PageController _controller;
+  late bool _ownsController;
   int? _programmaticTarget;
 
   int _resolveIndex(List<T> values, T target) {
@@ -40,9 +43,15 @@ class _PoolDeckSwipeableTabsState<T> extends State<PoolDeckSwipeableTabs<T>> {
   @override
   void initState() {
     super.initState();
-    _controller = PageController(
-      initialPage: _resolveIndex(widget.values, widget.activeValue),
-    );
+    if (widget.controller != null) {
+      _controller = widget.controller!;
+      _ownsController = false;
+    } else {
+      _controller = PageController(
+        initialPage: _resolveIndex(widget.values, widget.activeValue),
+      );
+      _ownsController = true;
+    }
   }
 
   @override
@@ -90,7 +99,9 @@ class _PoolDeckSwipeableTabsState<T> extends State<PoolDeckSwipeableTabs<T>> {
 
   @override
   void dispose() {
-    _controller.dispose();
+    if (_ownsController) {
+      _controller.dispose();
+    }
     super.dispose();
   }
 

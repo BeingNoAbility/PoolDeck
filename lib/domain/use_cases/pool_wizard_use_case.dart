@@ -1,5 +1,6 @@
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
+import 'package:pooldeck/domain/models/localized_message.dart';
 
 /// Plain-language ZFS pool redundancy profiles exposed by PoolDeck.
 enum PoolRedundancyProfile {
@@ -169,11 +170,23 @@ class PoolWizardUseCase {
   ExecutionPlan buildWipeDiskPlan(DiskDto disk) {
     return ExecutionPlan(
       title: 'Quick-Wipe Unused Drive "${disk.name}"',
+      titleMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanWipeTitle,
+        {'p0': disk.name},
+      ),
       summary:
           'Clears old partition tables and stale ZFS metadata on ${disk.name} (${disk.model}, S/N ${disk.serial}) so it can be cleanly added to a new pool.',
+      summaryMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanWipeSummary,
+        {'p0': disk.name},
+      ),
       steps: [
         ExecutionStep(
           plainTitle: 'Quick-wipe drive ${disk.name} (QUICK mode)',
+          plainTitleMessage: LocalizedMessage(
+            UseCasePlanL10nKey.ucPlanWipeStep,
+            {'p0': disk.name},
+          ),
           rpcMethod: 'disk.wipe',
           rpcParamsPreview: [disk.name, 'QUICK', true],
           isDestructive: true,
@@ -181,6 +194,12 @@ class PoolWizardUseCase {
       ],
       warnings: [
         'ALL residual partitions and data on ${disk.name} (${disk.model}) will be permanently destroyed!',
+      ],
+      warningMessages: [
+        LocalizedMessage(
+          UseCasePlanL10nKey.ucPlanWipeWarn,
+          {'p0': disk.name},
+        ),
       ],
     );
   }
@@ -308,19 +327,53 @@ class PoolWizardUseCase {
       if (profile.isDangerous)
         'WARNING: Zero-redundancy STRIPE has NO drive failure protection. Losing any single drive loses the entire pool!',
     ];
+    final warningMessages = <LocalizedMessage>[
+      const LocalizedMessage(UseCasePlanL10nKey.ucPlanCreatePoolWarnErase),
+      if (estimate.hasMixedSizes && profile != PoolRedundancyProfile.stripe)
+        const LocalizedMessage(
+          UseCasePlanL10nKey.ucPlanCreatePoolWarnMixedSize,
+        ),
+      if (profile == PoolRedundancyProfile.mirror && selectedDisks.length >= 3)
+        const LocalizedMessage(
+          UseCasePlanL10nKey.ucPlanCreatePoolWarnNwayMirror,
+        ),
+      if (profile.isDangerous)
+        const LocalizedMessage(UseCasePlanL10nKey.ucPlanCreatePoolWarnStripe),
+    ];
 
+    final trimmedPool = poolName.trim();
     return ExecutionPlan(
-      title: 'Create Storage Pool "${poolName.trim()}"',
+      title: 'Create Storage Pool "$trimmedPool"',
+      titleMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanCreatePoolTitle,
+        {'p0': trimmedPool},
+      ),
       summary:
-          'Format ${selectedDisks.length} drive(s) as ${profile.rpcVdevType} and bring ZFS pool "${poolName.trim()}" online.',
+          'Format ${selectedDisks.length} drive(s) as ${profile.rpcVdevType} and bring ZFS pool "$trimmedPool" online.',
+      summaryMessage: LocalizedMessage(
+        UseCasePlanL10nKey.ucPlanCreatePoolSummary,
+        {
+          'p0': '${selectedDisks.length}',
+          'p1': profile.rpcVdevType,
+          'p2': trimmedPool,
+        },
+      ),
       steps: [
         ExecutionStep(
           plainTitle:
-              'Create ${profile.rpcVdevType} storage pool "${poolName.trim()}" on ${diskNames.join(', ')}',
+              'Create ${profile.rpcVdevType} storage pool "$trimmedPool" on ${diskNames.join(', ')}',
+          plainTitleMessage: LocalizedMessage(
+            UseCasePlanL10nKey.ucPlanCreatePoolStep,
+            {
+              'p0': profile.rpcVdevType,
+              'p1': trimmedPool,
+              'p2': diskNames.join(', '),
+            },
+          ),
           rpcMethod: 'pool.create',
           rpcParamsPreview: [
             {
-              'name': poolName.trim(),
+              'name': trimmedPool,
               'encryption': false,
               'topology': {
                 'data': [
@@ -336,6 +389,7 @@ class PoolWizardUseCase {
         ),
       ],
       warnings: warnings,
+      warningMessages: warningMessages,
     );
   }
 }
