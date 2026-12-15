@@ -83,17 +83,17 @@ class SystemPulseCard extends StatelessWidget {
 
     return PoolDeckHoverCard(
       key: const Key('system_pulse_card'),
-      padding: EdgeInsets.all(compact ? 14 : 18),
+      padding: EdgeInsets.all(compact ? 12 : 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               SquircleIconBadge(
                 icon: Icons.memory_rounded,
                 color: theme.colorScheme.primary,
-                size: compact ? 34 : 36,
+                size: compact ? 32 : 34,
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -108,29 +108,49 @@ class SystemPulseCard extends StatelessWidget {
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 1),
                     Text(
                       info.version,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 11.5,
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ],
                 ),
               ),
+              if (currentCpu != null) ...[
+                const SizedBox(width: 6),
+                Container(
+                  key: const Key('system_pulse_cpu_badge'),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primaryContainer
+                        .withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    'CPU ${currentCpu.round()}%',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: theme.colorScheme.primary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
-          if ((refreshPreset != null && onRefreshPresetChanged != null) ||
-              currentCpu != null) ...[
-            const SizedBox(height: 10),
+          if (refreshPreset != null && onRefreshPresetChanged != null) ...[
+            const SizedBox(height: 6),
             Wrap(
               spacing: 6,
-              runSpacing: 6,
+              runSpacing: 4,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-              if (refreshPreset != null && onRefreshPresetChanged != null)
                 PopupMenuButton<String>(
                   key: const Key('pulse_refresh_preset_btn'),
                   tooltip: isZh ? '调整自动刷新频率' : 'Configure auto-refresh rate',
@@ -189,7 +209,7 @@ class SystemPulseCard extends StatelessWidget {
                   ],
                   child: Container(
                     padding:
-                        const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                     decoration: BoxDecoration(
                       color: refreshPreset!.isAutomatic
                           ? colors.healthyContainer.withValues(alpha: 0.75)
@@ -223,34 +243,24 @@ class SystemPulseCard extends StatelessWidget {
                     ),
                   ),
                 ),
-              if (currentCpu != null)
-                Container(
-                  key: const Key('system_pulse_cpu_badge'),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primaryContainer
-                        .withValues(alpha: 0.65),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    'CPU ${currentCpu.round()}%',
+                if (lastUpdatedAt != null)
+                  Text(
+                    _fmtClock(lastUpdatedAt!),
                     style: theme.textTheme.labelSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: theme.colorScheme.primary,
+                      fontSize: 10.5,
+                      color: theme.colorScheme.onSurfaceVariant,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
-                ),
               ],
             ),
           ],
 
           // Live CPU Sparkline + Load Avg
           if (cpuHistory.length >= 2 || loadText != null) ...[
-            const SizedBox(height: 14),
+            const SizedBox(height: 9),
             Container(
-              padding: const EdgeInsets.all(10),
+              padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
                 color: theme.colorScheme.surfaceContainerLow,
                 borderRadius: BorderRadius.circular(12),
@@ -308,7 +318,7 @@ class SystemPulseCard extends StatelessWidget {
 
           // Memory + ZFS ARC + Free 3-Way Stacked Breakdown Bar
           if (hasMemoryMetrics) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 9),
             Row(
               children: [
                 Expanded(
@@ -401,11 +411,11 @@ class SystemPulseCard extends StatelessWidget {
           // Real-Time Network Throughput
           if (pulse?.netRxBytesPerSec != null ||
               pulse?.netTxBytesPerSec != null) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: 9),
             Container(
               key: const Key('system_pulse_net_strip'),
               width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
                 color: theme.colorScheme.surfaceContainerLow,
                 borderRadius: BorderRadius.circular(10),
@@ -464,9 +474,9 @@ class SystemPulseCard extends StatelessWidget {
             ),
           ],
 
-          const SizedBox(height: 12),
+          const SizedBox(height: 9),
           const Divider(height: 1),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           _PulseStatLine(l10n.dashboardVersionLabel, info.version),
           _PulseStatLine(
             l10n.dashboardUptimeLabel,
@@ -486,7 +496,7 @@ class SystemPulseCard extends StatelessWidget {
             ),
           if (isProMode)
             _PulseStatLine(l10n.dashboardAdapterLabel, snapshot.adapterName),
-          if (lastUpdatedAt != null)
+          if (lastUpdatedAt != null && refreshPreset == null)
             _PulseStatLine(
               isZh ? '最近更新' : 'Last updated',
               _fmtClock(lastUpdatedAt!),

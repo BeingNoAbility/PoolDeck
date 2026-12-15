@@ -920,11 +920,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get unusedBaysSubtitle => '未分配的空盘，可用于新建存储池或坏盘热更换。';
 
   @override
-  String poolBaysSectionLabel(int count) {
-    return '归属硬盘盘位（$count）';
-  }
-
-  @override
   String get bayRoleData => '数据盘';
 
   @override

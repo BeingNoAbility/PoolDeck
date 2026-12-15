@@ -316,6 +316,11 @@ void main() {
 
         await tester.tap(find.text('共享'));
         await tester.pumpAndSettle();
+        final spaceHeader =
+            find.byKey(const Key('mobile_space_header_tank/photos'));
+        await tester.ensureVisible(spaceHeader);
+        await tester.tap(spaceHeader);
+        await tester.pumpAndSettle();
         final browseBtn =
             find.byKey(const Key('mobile_browse_files_btn_tank/photos'));
         await tester.ensureVisible(browseBtn);

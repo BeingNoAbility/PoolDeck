@@ -585,10 +585,13 @@ void main() {
       // 3. System -> General & Diagnostics -> Live API Compatibility Matrix (no longer leaks in Client Preferences!)
       await tester.tap(find.byKey(const Key('system_nav_general')));
       await _pumpUntilFound(tester, find.byKey(const Key('general_settings_card')));
-      await tester.drag(find.byType(ListView).last, const Offset(0, -450));
-      await _pumpUntilFound(tester, find.byKey(const Key('api_compat_matrix_card_header')));
-      await tester.ensureVisible(find.byKey(const Key('api_compat_matrix_card_header')));
-      await _pumpBrief(tester, ticks: 4);
+      await _pumpBrief(tester, ticks: 8);
+      final headerEl =
+          tester.element(find.byKey(const Key('api_compat_matrix_card_header')));
+      ScaffoldMessenger.of(headerEl).clearSnackBars();
+      final scrollableState = Scrollable.of(headerEl);
+      scrollableState.position.jumpTo(scrollableState.position.maxScrollExtent);
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('api_compat_matrix_card_header')));
       await _pumpUntilFound(tester, find.byKey(const Key('api_compat_rescan_btn')));
 

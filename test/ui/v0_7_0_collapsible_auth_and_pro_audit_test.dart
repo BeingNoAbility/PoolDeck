@@ -615,6 +615,11 @@ void main() {
         await tester.tap(find.byKey(const Key('spaces_tree_expand_all_btn')));
         await tester.pumpAndSettle();
         expect(find.text('全部折叠'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.text('2026-trips'),
+          250,
+          scrollable: find.byType(Scrollable).first,
+        );
         expect(find.text('2026-trips'), findsOneWidget);
         expect(tester.takeException(), isNull);
 

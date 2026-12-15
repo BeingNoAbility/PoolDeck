@@ -19,6 +19,7 @@ import 'package:pooldeck/ui/core/zh_plan_localizer.dart';
 import 'package:pooldeck/ui/core/widgets/container_live_logs_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/installed_app_edit_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/storage_mount_picker.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -649,9 +650,13 @@ class InstalledAppCard extends StatelessWidget {
   const InstalledAppCard({
     super.key,
     required this.app,
+    this.expanded,
+    this.onExpansionChanged,
   });
 
   final InstalledAppDto app;
+  final bool? expanded;
+  final ValueChanged<bool>? onExpansionChanged;
 
   Future<void> _toggle(
     BuildContext context,
@@ -952,6 +957,7 @@ class InstalledAppCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.watch<DashboardViewModel>();
     final readOnly = vm.isReadOnlySession;
     final stateColor = switch (app.state) {
@@ -964,248 +970,222 @@ class InstalledAppCard extends StatelessWidget {
     final portalUrl = vm.effectivePortalUrlFor(app);
     final hasCustomUrl = (vm.customAppUrls[app.name] ?? '').isNotEmpty;
     final detectedServices = vm.detectedMatchesForApp(app);
+    final stateLabel = PoolDeckZhLocalizer.localizeAppState(
+      app.state,
+      isZh: isZh,
+    );
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.apps_rounded, color: stateColor, size: 20),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    app.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                ),
-                Chip(
-                  visualDensity: VisualDensity.compact,
-                  label: Text(
-                    PoolDeckZhLocalizer.localizeAppState(
-                      app.state,
-                      isZh: Localizations.localeOf(context).languageCode == 'zh',
-                    ),
-                    key: Key('app_state_${app.name}'),
-                    style: TextStyle(
-                      color: stateColor,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 11,
-                    ),
-                  ),
-                ),
-              ],
+    final summaryParts = <String>[
+      if (app.upgradeAvailable)
+        (isZh ? '有更新' : 'Update ready'),
+      if (app.usedPorts.isNotEmpty)
+        (isZh
+            ? '端口 ${app.usedPorts.take(2).join(', ')}'
+            : 'Port ${app.usedPorts.take(2).join(', ')}'),
+      if (app.version.isNotEmpty) app.version,
+      if (app.customApp)
+        (isZh ? 'Compose' : 'Compose')
+      else
+        (isZh ? '官方目录' : 'Official'),
+    ];
+
+    return PoolDeckCollapsibleCard(
+      headerKey: Key('app_card_header_${app.name}'),
+      persistKey: 'app_card_${app.name}',
+      initiallyExpanded: false,
+      expanded: expanded,
+      onExpansionChanged: onExpansionChanged,
+      title: app.name,
+      summaryText: summaryParts.join(' · '),
+      leadingIcon: Icons.apps_rounded,
+      accentColor: stateColor,
+      headerPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      contentPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      trailingBadge: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+        decoration: BoxDecoration(
+          color: stateColor.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(
+          stateLabel,
+          key: Key('app_state_${app.name}'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: stateColor,
+            fontWeight: FontWeight.w700,
+            fontSize: 10.5,
+          ),
+        ),
+      ),
+      inlineHeaderActions: [
+        if (app.isRunning && portalUrl != null)
+          IconButton(
+            key: Key('app_open_url_${app.name}'),
+            tooltip: l10n.appsOpenWebUiAction,
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+            onPressed: () {
+              final uri = Uri.tryParse(portalUrl);
+              if (uri != null) vm.openNativeWebUi(uri);
+            },
+            icon: Icon(
+              Icons.open_in_new_rounded,
+              size: 17,
+              color: Theme.of(context).colorScheme.primary,
             ),
-            if (app.version.isNotEmpty || app.usedPorts.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(
-                [
-                  if (app.version.isNotEmpty) app.version,
-                  if (app.usedPorts.isNotEmpty)
-                    (Localizations.localeOf(context).languageCode == 'zh'
-                        ? '端口 ${app.usedPorts.join(', ')}'
-                        : 'Port ${app.usedPorts.join(', ')}'),
-                  if (app.customApp)
-                    (Localizations.localeOf(context).languageCode == 'zh'
-                        ? '自定义 Compose'
-                        : 'Custom Compose')
-                  else
-                    (Localizations.localeOf(context).languageCode == 'zh'
-                        ? 'TrueNAS 官方'
-                        : 'TrueNAS Official'),
-                ].join(' • '),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        IconButton(
+          key: Key('app_toggle_${app.name}'),
+          tooltip: app.isRunning ? l10n.appsStopAction : l10n.appsStartAction,
+          visualDensity: VisualDensity.compact,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+          onPressed: (app.isDeploying || readOnly)
+              ? null
+              : () => _toggle(context, vm, !app.isRunning),
+          icon: Icon(
+            app.isRunning
+                ? Icons.stop_circle_outlined
+                : Icons.play_arrow_rounded,
+            size: 18,
+            color: (app.isDeploying || readOnly)
+                ? Theme.of(context).disabledColor
+                : (app.isRunning
+                    ? context.semanticColors.attention
+                    : context.semanticColors.healthy),
+          ),
+        ),
+      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (detectedServices.isNotEmpty || app.upgradeAvailable) ...[
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                if (app.upgradeAvailable)
+                  Chip(
+                    key: Key('app_upgrade_badge_${app.name}'),
+                    visualDensity: VisualDensity.compact,
+                    avatar: Icon(
+                      Icons.system_update_alt_rounded,
+                      size: 14,
+                      color: context.semanticColors.attention,
                     ),
-              ),
-            ],
-            if (detectedServices.isNotEmpty || app.upgradeAvailable) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  if (app.upgradeAvailable)
-                    Chip(
-                      key: Key('app_upgrade_badge_${app.name}'),
-                      visualDensity: VisualDensity.compact,
-                      avatar: Icon(
-                        Icons.system_update_alt_rounded,
-                        size: 14,
+                    label: Text(
+                      l10n.appUpdateAvailableBadge,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
                         color: context.semanticColors.attention,
                       ),
-                      label: Text(
-                        l10n.appUpdateAvailableBadge,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: context.semanticColors.attention,
-                        ),
-                      ),
                     ),
-                  for (final match in detectedServices.take(5))
-                    Chip(
-                      visualDensity: VisualDensity.compact,
-                      label: Text(
-                        match.displayLabel,
-                        style: const TextStyle(fontSize: 11),
-                      ),
-                    ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (app.isRunning && portalUrl != null)
-                  FilledButton.tonalIcon(
-                    key: Key('app_open_url_${app.name}'),
-                    onPressed: () {
-                      final uri = Uri.tryParse(portalUrl);
-                      if (uri != null) vm.openNativeWebUi(uri);
-                    },
-                    icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                    label: Text(l10n.appsOpenWebUiAction),
                   ),
-                OutlinedButton.icon(
-                  key: Key('app_bind_url_${app.name}'),
-                  onPressed: () => _editCustomUrl(context, vm),
-                  icon: Icon(
-                    hasCustomUrl ? Icons.link_rounded : Icons.add_link_rounded,
-                    size: 16,
-                  ),
-                  label: Text(l10n.appBindCustomUrlAction),
-                ),
-                OutlinedButton.icon(
-                  key: Key('app_toggle_${app.name}'),
-                  onPressed: (app.isDeploying || readOnly)
-                      ? null
-                      : () => _toggle(context, vm, !app.isRunning),
-                  icon: Icon(
-                    app.isRunning
-                        ? Icons.stop_circle_outlined
-                        : Icons.play_arrow_rounded,
-                    size: 16,
-                  ),
-                  label: Text(
-                    app.isRunning ? l10n.appsStopAction : l10n.appsStartAction,
-                  ),
-                ),
-                OutlinedButton.icon(
-                  key: Key('app_restart_${app.name}'),
-                  onPressed: (app.isDeploying || readOnly)
-                      ? null
-                      : () => _redeploy(context, vm),
-                  icon: const Icon(Icons.restart_alt_rounded, size: 16),
-                  label: Text(
-                    Localizations.localeOf(context).languageCode == 'zh'
-                        ? '重启'
-                        : 'Restart',
-                  ),
-                ),
-                if (app.upgradeAvailable)
-                  FilledButton.icon(
-                    key: Key('app_upgrade_${app.name}'),
-                    onPressed: (app.isDeploying || readOnly)
-                        ? null
-                        : () => _upgrade(context, vm),
-                    icon: const Icon(Icons.system_update_alt_rounded, size: 16),
+                for (final match in detectedServices.take(5))
+                  Chip(
+                    visualDensity: VisualDensity.compact,
                     label: Text(
-                      Localizations.localeOf(context).languageCode == 'zh'
-                          ? '升级'
-                          : 'Upgrade',
+                      match.displayLabel,
+                      style: const TextStyle(fontSize: 11),
                     ),
                   ),
-                TextButton.icon(
-                  key: Key('app_logs_${app.name}'),
-                  onPressed: () => _showLogsSheet(context, vm),
-                  icon: const Icon(Icons.terminal_rounded, size: 16),
-                  label: Text(
-                    Localizations.localeOf(context).languageCode == 'zh'
-                        ? '实时日志'
-                        : 'Live Logs',
-                  ),
-                ),
-                TextButton.icon(
-                  key: Key('app_edit_${app.name}'),
-                  onPressed: () =>
-                      InstalledAppEditSheet.show(context, app: app),
-                  icon: Icon(
-                    app.customApp ? Icons.edit_note_rounded : Icons.tune_rounded,
-                    size: 16,
-                  ),
-                  label: Text(
-                    Localizations.localeOf(context).languageCode == 'zh'
-                        ? (readOnly || !app.customApp ? '查看配置' : '编辑 YAML')
-                        : (readOnly || !app.customApp
-                            ? 'Config'
-                            : 'Edit YAML'),
-                  ),
-                ),
-                if (!app.customApp) ...[
-                  TextButton.icon(
-                    key: Key('app_rollback_${app.name}'),
-                    onPressed: (app.isDeploying || readOnly)
-                        ? null
-                        : () => _rollback(context, vm),
-                    icon: const Icon(Icons.history_rounded, size: 16),
-                    label: Text(
-                      Localizations.localeOf(context).languageCode == 'zh'
-                          ? '回滚'
-                          : 'Rollback',
-                    ),
-                  ),
-                  TextButton.icon(
-                    key: Key('app_convert_custom_${app.name}'),
-                    onPressed: (app.isDeploying || readOnly)
-                        ? null
-                        : () => _convertToCustom(context, vm),
-                    icon: const Icon(Icons.code_rounded, size: 16),
-                    label: Text(
-                      Localizations.localeOf(context).languageCode == 'zh'
-                          ? '转 Compose'
-                          : 'To Custom',
-                    ),
-                  ),
-                ] else
-                  TextButton.icon(
-                    key: Key('app_pull_images_${app.name}'),
-                    onPressed: (app.isDeploying || readOnly)
-                        ? null
-                        : () => _checkOrPullImages(context, vm),
-                    icon: const Icon(Icons.cloud_download_outlined, size: 16),
-                    label: Text(
-                      Localizations.localeOf(context).languageCode == 'zh'
-                          ? '检查镜像更新'
-                          : 'Check Images',
-                    ),
-                  ),
-                TextButton.icon(
-                  key: Key('app_delete_${app.name}'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: context.semanticColors.critical,
-                  ),
-                  onPressed: (app.isDeploying || readOnly)
-                      ? null
-                      : () => _delete(context, vm),
-                  icon: const Icon(Icons.delete_outline_rounded, size: 16),
-                  label: Text(l10n.appsRemoveAction),
-                ),
               ],
             ),
+            const SizedBox(height: 10),
           ],
-        ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                key: Key('app_bind_url_${app.name}'),
+                onPressed: () => _editCustomUrl(context, vm),
+                icon: Icon(
+                  hasCustomUrl ? Icons.link_rounded : Icons.add_link_rounded,
+                  size: 16,
+                ),
+                label: Text(l10n.appBindCustomUrlAction),
+              ),
+              OutlinedButton.icon(
+                key: Key('app_restart_${app.name}'),
+                onPressed: (app.isDeploying || readOnly)
+                    ? null
+                    : () => _redeploy(context, vm),
+                icon: const Icon(Icons.restart_alt_rounded, size: 16),
+                label: Text(isZh ? '重启' : 'Restart'),
+              ),
+              if (app.upgradeAvailable)
+                FilledButton.icon(
+                  key: Key('app_upgrade_${app.name}'),
+                  onPressed: (app.isDeploying || readOnly)
+                      ? null
+                      : () => _upgrade(context, vm),
+                  icon: const Icon(Icons.system_update_alt_rounded, size: 16),
+                  label: Text(isZh ? '升级' : 'Upgrade'),
+                ),
+              TextButton.icon(
+                key: Key('app_logs_${app.name}'),
+                onPressed: () => _showLogsSheet(context, vm),
+                icon: const Icon(Icons.terminal_rounded, size: 16),
+                label: Text(isZh ? '实时日志' : 'Live Logs'),
+              ),
+              TextButton.icon(
+                key: Key('app_edit_${app.name}'),
+                onPressed: () => InstalledAppEditSheet.show(context, app: app),
+                icon: Icon(
+                  app.customApp ? Icons.edit_note_rounded : Icons.tune_rounded,
+                  size: 16,
+                ),
+                label: Text(
+                  isZh
+                      ? (readOnly || !app.customApp ? '查看配置' : '编辑 YAML')
+                      : (readOnly || !app.customApp ? 'Config' : 'Edit YAML'),
+                ),
+              ),
+              if (!app.customApp) ...[
+                TextButton.icon(
+                  key: Key('app_rollback_${app.name}'),
+                  onPressed: (app.isDeploying || readOnly)
+                      ? null
+                      : () => _rollback(context, vm),
+                  icon: const Icon(Icons.history_rounded, size: 16),
+                  label: Text(isZh ? '回滚' : 'Rollback'),
+                ),
+                TextButton.icon(
+                  key: Key('app_convert_custom_${app.name}'),
+                  onPressed: (app.isDeploying || readOnly)
+                      ? null
+                      : () => _convertToCustom(context, vm),
+                  icon: const Icon(Icons.code_rounded, size: 16),
+                  label: Text(isZh ? '转 Compose' : 'To Custom'),
+                ),
+              ] else
+                TextButton.icon(
+                  key: Key('app_pull_images_${app.name}'),
+                  onPressed: (app.isDeploying || readOnly)
+                      ? null
+                      : () => _checkOrPullImages(context, vm),
+                  icon: const Icon(Icons.cloud_download_outlined, size: 16),
+                  label: Text(isZh ? '检查镜像更新' : 'Check Images'),
+                ),
+              TextButton.icon(
+                key: Key('app_delete_${app.name}'),
+                style: TextButton.styleFrom(
+                  foregroundColor: context.semanticColors.critical,
+                ),
+                onPressed: (app.isDeploying || readOnly)
+                    ? null
+                    : () => _delete(context, vm),
+                icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                label: Text(l10n.appsRemoveAction),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

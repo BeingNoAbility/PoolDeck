@@ -544,14 +544,6 @@
     }
   },
   "unusedBaysSubtitle": "Unassigned drives ready for a new storage pool or hot replacement.",
-  "poolBaysSectionLabel": "Pool Drive Bays ({count})",
-  "@poolBaysSectionLabel": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "bayRoleData": "Data",
   "bayRoleCache": "L2ARC",
   "bayRoleLog": "SLOG",

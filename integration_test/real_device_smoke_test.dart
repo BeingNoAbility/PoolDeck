@@ -19,12 +19,14 @@ import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
 import 'package:pooldeck/data/services/transport/tofu_cert_verifier.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
+import 'package:pooldeck/domain/use_cases/disk_native_health_evaluator.dart';
 import 'package:pooldeck/ui/core/widgets/app_deployment_wizards.dart';
 import 'package:pooldeck/ui/router/app_router.dart';
 import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/scrutiny_view_model.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -40,6 +42,7 @@ const String _livePass = String.fromEnvironment('LIVE_TRUENAS_PASS');
 const bool _liveReadOnly = bool.fromEnvironment('LIVE_TRUENAS_READONLY');
 const bool _liveRunUi = bool.fromEnvironment('LIVE_RUN_UI_WALKTHROUGH');
 const bool _liveBgResume = bool.fromEnvironment('LIVE_TEST_BG_RESUME');
+const String _liveScrutinyUrl = String.fromEnvironment('LIVE_SCRUTINY_URL');
 const bool _forceMobileViewport =
     bool.fromEnvironment('FORCE_MOBILE_VIEWPORT');
 
@@ -942,6 +945,7 @@ void main() {
         final dashVm = rootCtx.read<DashboardViewModel>();
         final prefsVm = rootCtx.read<AppPreferencesViewModel>();
         final apiCompatVm = rootCtx.read<ApiCompatibilityViewModel>();
+        final scrutinyVm = rootCtx.read<ScrutinyViewModel>();
 
         final profile = NasServerProfile(
           id: profileId,
@@ -988,9 +992,100 @@ void main() {
           '[REAL_DEVICE][LIVE_UI] Hydrated live UI (isDesktop=$isDesktop, '
           'version=${dashVm.snapshot!.systemInfo.version}, '
           'pools=${dashVm.snapshot!.pools.length}, '
+          'disks=${dashVm.snapshot!.physicalDisks.length}, '
+          'apps=${dashVm.snapshot!.installedApps.length}, '
           'shares=${dashVm.snapshot!.allSmbShares.length}, '
           'vms=${dashVm.snapshot!.vms.length})',
         );
+
+        // Live Scrutiny Layer-2 verification (opt-in via --dart-define=LIVE_SCRUTINY_URL)
+        if (_liveScrutinyUrl.isNotEmpty) {
+          final linked = await scrutinyVm.saveCustomEndpoint(
+            _liveScrutinyUrl,
+            installedApps: dashVm.snapshot!.installedApps,
+          );
+          expect(
+            linked.ok,
+            isTrue,
+            reason: 'Live Scrutiny link failed: ${linked.error ?? scrutinyVm.lastError}',
+          );
+          // Wait up to 8s for bounded background per-drive detail prefetch to hydrate
+          final prefetchDeadline = DateTime.now().add(const Duration(seconds: 8));
+          final physDisks = dashVm.snapshot!.physicalDisks;
+          while (DateTime.now().isBefore(prefetchDeadline)) {
+            await tester.pump(const Duration(milliseconds: 200));
+            var matched = 0;
+            var hydrated = 0;
+            for (final d in physDisks) {
+              final s = scrutinyVm.matchSummaryForDisk(deviceName: d.name, disk: d);
+              if (s != null) {
+                matched++;
+                if (scrutinyVm.cachedDetailsFor(s) != null) hydrated++;
+              }
+            }
+            if (matched > 0 && hydrated == matched) break;
+          }
+
+          var nvmeChecked = 0;
+          var ataAnomalousCount = 0;
+          var attentionOrCritCount = 0;
+          const evaluator = DiskNativeHealthEvaluator();
+          for (final d in physDisks) {
+            final s = scrutinyVm.matchSummaryForDisk(deviceName: d.name, disk: d);
+            if (s == null) continue;
+            final details = scrutinyVm.cachedDetailsFor(s);
+            expect(
+              details,
+              isNotNull,
+              reason: 'Background prefetch must hydrate details without manual tap',
+            );
+            if (s.isNvme) {
+              nvmeChecked++;
+              expect(
+                details!.nvmeAvailableSpare,
+                isNot(equals(0)),
+                reason:
+                    'Healthy NVMe available_spare must not misread transformed_value=0',
+              );
+            }
+            if (details!.anomalousAttributes.isNotEmpty) {
+              ataAnomalousCount++;
+            }
+            final eval = evaluator.evaluate(
+              deviceName: d.name,
+              disk: d,
+              activeAlerts: dashVm.snapshot!.activeAlerts,
+              scrutinySummary: s,
+              scrutinyDetails: details,
+            );
+            if (eval.tier != DiskNativeHealthTier.healthy) {
+              attentionOrCritCount++;
+            }
+          }
+          expect(scrutinyVm.trackedDriveCount, greaterThan(0));
+          expect(
+            connVm.activeProfile?.scrutinyBaseUrl,
+            isNotNull,
+            reason: 'Active profile must retain saved Scrutiny URL immediately',
+          );
+          debugPrint(
+            '[REAL_DEVICE][LIVE_SCRUTINY] Linked & prefetched '
+            'tracked=${scrutinyVm.trackedDriveCount}, nvmeChecked=$nvmeChecked, '
+            'anomalousDrives=$ataAnomalousCount, nonHealthyBays=$attentionOrCritCount',
+          );
+        }
+
+        // Verify Desktop Bento Overview cards right on initial overview
+        if (isDesktop && dashVm.snapshot!.pools.isNotEmpty) {
+          expect(
+            find.byKey(const Key('overview_drive_matrix_card')),
+            findsOneWidget,
+          );
+          expect(
+            find.byKey(const Key('overview_workloads_card')),
+            findsOneWidget,
+          );
+        }
 
         // Traverse both Simple Mode and Pro Mode across all primary tabs
         for (final proMode in const [false, true]) {
@@ -1161,6 +1256,56 @@ void main() {
               await _safePumpSettle(tester, steps: 8);
             }
             if (proMode) {
+              // Verify Mobile swipeable sub-tabs across Storage, Spaces & Apps
+              await tester.tap(navDestinations.at(1));
+              await _safePumpSettle(tester, steps: 6);
+              if (find.byKey(const Key('mobile_storage_swipe_pages')).evaluate().isNotEmpty) {
+                await tester.drag(
+                  find.byKey(const Key('mobile_storage_swipe_pages')),
+                  const Offset(-280, 0),
+                );
+                await _safePumpSettle(tester, steps: 6);
+                await tester.drag(
+                  find.byKey(const Key('mobile_storage_swipe_pages')),
+                  const Offset(280, 0),
+                );
+                await _safePumpSettle(tester, steps: 6);
+              }
+              await tester.tap(navDestinations.at(2));
+              await _safePumpSettle(tester, steps: 6);
+              if (find.byKey(const Key('mobile_spaces_swipe_pages')).evaluate().isNotEmpty) {
+                await tester.drag(
+                  find.byKey(const Key('mobile_spaces_swipe_pages')),
+                  const Offset(-280, 0),
+                );
+                await _safePumpSettle(tester, steps: 6);
+                await tester.drag(
+                  find.byKey(const Key('mobile_spaces_swipe_pages')),
+                  const Offset(280, 0),
+                );
+                await _safePumpSettle(tester, steps: 6);
+              }
+              await tester.tap(navDestinations.at(3));
+              await _safePumpSettle(tester, steps: 6);
+              if (dashVm.snapshot!.installedApps.length >= 4) {
+                expect(
+                  find.byKey(const Key('installed_apps_search_field')),
+                  findsOneWidget,
+                );
+              }
+              if (find.byKey(const Key('mobile_apps_swipe_pages')).evaluate().isNotEmpty) {
+                await tester.drag(
+                  find.byKey(const Key('mobile_apps_swipe_pages')),
+                  const Offset(-280, 0),
+                );
+                await _safePumpSettle(tester, steps: 6);
+                await tester.drag(
+                  find.byKey(const Key('mobile_apps_swipe_pages')),
+                  const Offset(280, 0),
+                );
+                await _safePumpSettle(tester, steps: 6);
+              }
+
               // Verify Mobile Global Jobs/Alerts drawers on live TrueNAS
               final jobsBtn = find.byKey(const Key('global_jobs_drawer_btn'));
               if (jobsBtn.evaluate().isNotEmpty) {
@@ -1296,8 +1441,43 @@ void main() {
                 'Session must stay connected or recover cleanly after pause -> resume (phase=${connVm.sessionPhase}, err=${connVm.errorMessage})',
           );
           expect(dashVm.snapshot, isNotNull);
+          if (_liveScrutinyUrl.isNotEmpty) {
+            expect(
+              connVm.activeProfile?.scrutinyBaseUrl,
+              isNotNull,
+              reason:
+                  'Background pause -> resume reconnect must preserve persisted Scrutiny URL',
+            );
+          }
           debugPrint(
-            '[REAL_DEVICE][LIVE_UI] Background resume OK (phase=${connVm.sessionPhase}, connected=${connVm.isConnected})',
+            '[REAL_DEVICE][LIVE_UI] Background resume OK (phase=${connVm.sessionPhase}, connected=${connVm.isConnected}, scrutinyRetained=${connVm.activeProfile?.scrutinyBaseUrl != null})',
+          );
+        }
+
+        // Verify disconnect -> reconnect with stale profile still retains saved Scrutiny URL
+        if (_liveScrutinyUrl.isNotEmpty) {
+          await connVm.disconnect();
+          await _safePumpSettle(tester, steps: 5);
+          var reOk = await connVm.connectServer(
+            profile: profile, // stale profile without scrutinyBaseUrl!
+            username: _liveUser,
+            password: _livePass,
+            readOnlyMode: _liveReadOnly,
+            credentialMode: CredentialPersistenceMode.sessionOnly,
+          );
+          if (!reOk && connVm.pendingCertChallenge != null) {
+            reOk = await connVm.acceptPendingCertificateAndRetry();
+          }
+          expect(reOk, isTrue, reason: 'Reconnect failed: ${connVm.errorMessage}');
+          await _safePumpSettle(tester, steps: 8);
+          expect(
+            connVm.activeProfile?.scrutinyBaseUrl,
+            isNotNull,
+            reason:
+                'Reconnect passing stale profile must merge persisted Scrutiny URL from vault',
+          );
+          debugPrint(
+            '[REAL_DEVICE][LIVE_SCRUTINY] Disconnect -> stale-profile reconnect retained Scrutiny URL OK!',
           );
         }
 

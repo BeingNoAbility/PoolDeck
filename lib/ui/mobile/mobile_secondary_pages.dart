@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
+import 'package:pooldeck/domain/guardrails/guardrail_evaluator.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/domain/models/domain_messages.dart';
 import 'package:pooldeck/domain/use_cases/share_space_use_case.dart';
@@ -18,6 +19,7 @@ import 'package:pooldeck/ui/core/widgets/time_machine_and_replace_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_swipeable_tabs.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/space_file_browser_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
@@ -496,11 +498,11 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
     final hasSharingPoolVm =
         Provider.of<SharingAndPoolViewModel?>(context, listen: false) != null;
 
-    Widget buildMobileSpacesContent() {
-      if (_activeTab == 'nfs' && hasSharingPoolVm) {
+    Widget buildMobileSpacesContent(String tab) {
+      if (tab == 'nfs' && hasSharingPoolVm) {
         return const NfsAndBlockSharesView();
       }
-      if (_activeTab == 'accounts' && hasSharingPoolVm) {
+      if (tab == 'accounts' && hasSharingPoolVm) {
         return const UsersAndGroupsView();
       }
       return ListView(
@@ -629,117 +631,168 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
               final tmKey = isSubdir
                   ? Key('mobile_time_machine_btn_smb_${item.focusedShare!.id}')
                   : Key('mobile_time_machine_btn_${space.dataset.name}');
-              return Card(
+              final canBrowse = !space.dataset.locked &&
+                  item.browsePath.startsWith('/mnt/');
+              final spaceAccent = space.dataset.locked
+                  ? context.semanticColors.attention
+                  : (space.guardrail.isReadOnly
+                      ? context.semanticColors.guardrail
+                      : Theme.of(context).colorScheme.primary);
+              final baseSummary = isSubdir
+                  ? (isZh
+                      ? '子目录 · ${item.browsePath}'
+                      : 'Subfolder · ${item.browsePath}')
+                  : (space.dataset.locked
+                      ? (isZh ? '已加密锁定 · 点击展开解锁' : 'Encrypted & locked')
+                      : (isZh
+                          ? '已用 ${PoolDeckFormatters.formatBytes(space.dataset.usedBytes)} · ${space.dataset.mountpoint}'
+                          : '${PoolDeckFormatters.formatBytes(space.dataset.usedBytes)} used · ${space.dataset.mountpoint}'));
+              final compactSummary = item.plainDescription.isNotEmpty
+                  ? '${item.plainDescription} · $baseSummary'
+                  : baseSummary;
+
+              return PoolDeckCollapsibleCard(
                 key: isSubdir
                     ? Key('mobile_subdir_space_card_${item.focusedShare!.name}')
-                    : null,
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+                    : Key('mobile_space_card_${item.itemKey}'),
+                headerKey: isSubdir
+                    ? Key('mobile_space_header_smb_${item.focusedShare!.id}')
+                    : Key('mobile_space_header_${space.dataset.name}'),
+                persistKey: 'mobile_space_${item.itemKey}',
+                initiallyExpanded: false,
+                title: item.displayName,
+                summaryText: compactSummary,
+                leadingIcon: space.dataset.locked
+                    ? Icons.lock_rounded
+                    : (isSubdir
+                        ? Icons.subdirectory_arrow_right_rounded
+                        : Icons.folder_shared_outlined),
+                accentColor: spaceAccent,
+                headerPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 9,
+                ),
+                contentPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                trailingBadge: (!prefs.isProMode &&
+                        space.guardrail.status ==
+                            GuardrailStatus.standardEditable)
+                    ? null
+                    : GuardrailBadge(
+                        assessment: space.guardrail,
+                        hideStandardEditable: !prefs.isProMode,
+                      ),
+                inlineHeaderActions: [
+                  if (canBrowse)
+                    IconButton(
+                      key: Key('mobile_quick_browse_${item.itemKey}'),
+                      tooltip: isZh ? '浏览文件' : 'Browse Files',
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints:
+                          const BoxConstraints.tightFor(width: 32, height: 32),
+                      onPressed: () => showPoolDeckActionSheet<void>(
+                        context: context,
+                        builder: (_) => SpaceFileBrowserSheet(
+                          space: space,
+                          initialRootPath: item.browsePath,
+                          titleOverride: item.displayName,
+                          smbShareNameOverride: share?.name,
+                        ),
+                      ),
+                      icon: Icon(
+                        Icons.folder_open_rounded,
+                        size: 17,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
+                ],
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (isSubdir || (share != null && !share.browsable)) ...[
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
                         children: [
-                          Expanded(
-                            child: Text(
-                              item.displayName,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .titleMedium
-                                  ?.copyWith(fontWeight: FontWeight.w700),
+                          if (isSubdir)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .secondaryContainer
+                                    .withValues(alpha: 0.75),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.subdirectory_arrow_right_rounded,
+                                    size: 13,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSecondaryContainer,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    isZh
+                                        ? '子目录共享 · 归属 ${item.backingDatasetTitle}'
+                                        : 'Subfolder share · in ${item.backingDatasetTitle}',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelSmall
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w600,
+                                          color: Theme.of(context)
+                                              .colorScheme
+                                              .onSecondaryContainer,
+                                        ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                          GuardrailBadge(
-                            assessment: space.guardrail,
-                            hideStandardEditable: !prefs.isProMode,
-                          ),
+                          if (share != null && !share.browsable)
+                            Chip(
+                              visualDensity: VisualDensity.compact,
+                              label: Text(
+                                l10n.spacesHiddenShareBadge,
+                                style: const TextStyle(fontSize: 10.5),
+                              ),
+                            ),
                         ],
                       ),
-                      if (isSubdir || (share != null && !share.browsable)) ...[
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          children: [
-                            if (isSubdir)
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .secondaryContainer
-                                      .withValues(alpha: 0.75),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.subdirectory_arrow_right_rounded,
-                                      size: 13,
-                                      color: Theme.of(context)
-                                          .colorScheme
-                                          .onSecondaryContainer,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      isZh
-                                          ? '子目录共享 · 归属 ${item.backingDatasetTitle}'
-                                          : 'Subfolder share · in ${item.backingDatasetTitle}',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .labelSmall
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w600,
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .onSecondaryContainer,
-                                          ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            if (share != null && !share.browsable)
-                              Chip(
-                                visualDensity: VisualDensity.compact,
-                                label: Text(
-                                  l10n.spacesHiddenShareBadge,
-                                  style: const TextStyle(fontSize: 10.5),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ],
-                      if (item.plainDescription.isNotEmpty) ...[
-                        const SizedBox(height: 4),
-                        Text(
-                          item.plainDescription,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
-                              ?.copyWith(fontWeight: FontWeight.w600),
-                        ),
-                      ],
                       const SizedBox(height: 6),
+                    ],
+                    if (item.plainDescription.isNotEmpty) ...[
                       Text(
-                        isSubdir
-                            ? (isZh
-                                ? '${item.browsePath} • 所属数据集已用 ${PoolDeckFormatters.formatBytes(space.dataset.usedBytes)}'
-                                : '${item.browsePath} • Parent used ${PoolDeckFormatters.formatBytes(space.dataset.usedBytes)}')
-                            : (isZh
-                                ? '已用 ${PoolDeckFormatters.formatBytes(space.dataset.usedBytes)} • ${space.dataset.mountpoint}'
-                                : '${PoolDeckFormatters.formatBytes(space.dataset.usedBytes)} used • ${space.dataset.mountpoint}'),
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
-                            ),
+                        item.plainDescription,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(fontWeight: FontWeight.w600),
                       ),
+                      const SizedBox(height: 6),
+                    ],
+                    Text(
+                      isSubdir
+                          ? (isZh
+                              ? '${item.browsePath} • 所属数据集已用 ${PoolDeckFormatters.formatBytes(space.dataset.usedBytes)}'
+                              : '${item.browsePath} • Parent used ${PoolDeckFormatters.formatBytes(space.dataset.usedBytes)}')
+                          : (isZh
+                              ? '已用 ${PoolDeckFormatters.formatBytes(space.dataset.usedBytes)} • ${space.dataset.mountpoint}'
+                              : '${PoolDeckFormatters.formatBytes(space.dataset.usedBytes)} used • ${space.dataset.mountpoint}'),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
+                    ),
                       if (_showAllTree &&
                           !isSubdir &&
                           space.effectiveSmbShares.length > 1) ...[
@@ -1089,11 +1142,10 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
                       ),
                     ],
                   ),
-                ),
               );
             },
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
         ],
       ],
     );
@@ -1160,7 +1212,21 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
               ),
             ),
           ),
-        Expanded(child: buildMobileSpacesContent()),
+        Expanded(
+          child: hasSharingPoolVm
+              ? PoolDeckSwipeableTabs<String>(
+                  pageViewKey: const Key('mobile_spaces_swipe_pages'),
+                  values: [
+                    'smb',
+                    if (showNfsChip) 'nfs',
+                    'accounts',
+                  ],
+                  activeValue: _activeTab == 'tree' ? 'smb' : _activeTab,
+                  onChanged: (next) => setState(() => _activeTab = next),
+                  itemBuilder: (_, tab) => buildMobileSpacesContent(tab),
+                )
+              : buildMobileSpacesContent(_activeTab),
+        ),
       ],
     );
   }

@@ -119,8 +119,12 @@ void main() {
     expect(find.text('tank/vm-haos-disk'), findsNothing);
     expect(find.text('tank/app-configs'), findsNothing);
 
-    // 6. Apps binds a local custom reverse-proxy URL on installed Jellyfin
+    // 6. Apps expands default-collapsed Jellyfin card and binds a local custom reverse-proxy URL
     await tester.tap(find.byKey(const Key('desktop_nav_item_3')));
+    await tester.pumpAndSettle();
+    final jellyHeader = find.byKey(const Key('app_card_header_jellyfin'));
+    await tester.ensureVisible(jellyHeader);
+    await tester.tap(jellyHeader);
     await tester.pumpAndSettle();
     final bindBtn = find.byKey(const Key('app_bind_url_jellyfin'));
     await tester.ensureVisible(bindBtn);

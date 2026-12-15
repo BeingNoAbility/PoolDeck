@@ -418,6 +418,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
           const SizedBox(height: 4),
           PoolDeckCollapsibleCard(
           headerKey: const Key('incus_ro_card_header'),
+          persistKey: 'incus_ro_instances',
           title: isZh
               ? 'Incus 实例（只读）'
               : 'Incus Instances (Read-Only)',
@@ -535,16 +536,54 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
     };
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 10),
       child: PoolDeckCollapsibleCard(
         headerKey: Key('vm_card_header_${item.id}'),
+        persistKey: 'vm_card_${item.id}',
         title: item.name,
         summaryText:
             '${item.totalLogicalCpus} vCPU · $memGiB GiB · ${item.bootloader}${item.autostart ? (isZh ? " · 开机自启" : " · Autostart") : ""}',
         leadingIcon: Icons.computer_rounded,
         accentColor: statusColor,
-        initiallyExpanded: item.isRunning,
+        initiallyExpanded: false,
         trailingBadge: SoftBadgePill(label: statusLabel, color: statusColor),
+        inlineHeaderActions: [
+          if (item.isRunning && item.hasDisplayDevice)
+            IconButton(
+              key: Key('vm_quick_console_btn_${item.id}'),
+              tooltip: isZh ? '网页控制台 (noVNC)' : 'Web Console (noVNC)',
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+              onPressed: () => _openWebConsole(item),
+              icon: Icon(
+                Icons.desktop_windows_rounded,
+                size: 17,
+                color: theme.colorScheme.primary,
+              ),
+            ),
+          IconButton(
+            key: Key('vm_quick_power_btn_${item.id}'),
+            tooltip: item.isRunning
+                ? (isZh ? '优雅关机' : 'Shutdown')
+                : (isZh ? '开机' : 'Start'),
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+            onPressed: (virtVm.isReadOnlySession || virtVm.isBusy)
+                ? null
+                : () => _runPowerAction(item, item.isRunning ? 'stop' : 'start'),
+            icon: Icon(
+              item.isRunning
+                  ? Icons.power_settings_new_rounded
+                  : Icons.play_arrow_rounded,
+              size: 18,
+              color: (virtVm.isReadOnlySession || virtVm.isBusy)
+                  ? theme.disabledColor
+                  : (item.isRunning ? colors.attention : colors.healthy),
+            ),
+          ),
+        ],
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

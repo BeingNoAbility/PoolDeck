@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/services/os_bridge/android_saf_export_bridge.dart';
@@ -114,6 +115,8 @@ class AppPreferencesViewModel extends ChangeNotifier {
   static const _prefOnboardingChecklistDismissed =
       'onboarding_checklist_dismissed';
   static const _prefAlwaysPreviewLowRiskRpc = 'always_preview_low_risk_rpc';
+  static const _prefCardExpansionStates = 'card_expansion_states';
+  static const int _maxPersistedCardStates = 256;
 
   final SecureVaultService vaultService;
   final bool _hasExplicitInitialLocale;
@@ -163,6 +166,38 @@ class AppPreferencesViewModel extends ChangeNotifier {
   /// with a SnackBar RPC summary; Pro users may opt in to force Dry-Run previews.
   bool _alwaysPreviewLowRiskRpc = false;
   bool get alwaysPreviewLowRiskRpc => _alwaysPreviewLowRiskRpc;
+
+  /// Per-card persisted expansion states (keyed by `<serverId>::<persistKey>`),
+  /// capped to [_maxPersistedCardStates] most-recent entries.
+  final Map<String, bool> _cardExpansionStates = <String, bool>{};
+  int get persistedCardStateCount => _cardExpansionStates.length;
+
+  bool? getCardExpanded(String scopedKey) => _cardExpansionStates[scopedKey];
+
+  /// Persists a user's explicit expand/collapse choice without rebuilding the
+  /// entire MaterialApp tree (individual collapsible widgets hold local state).
+  void setCardExpanded(String scopedKey, bool expanded) {
+    final trimmed = scopedKey.trim();
+    if (trimmed.isEmpty) return;
+    _cardExpansionStates.remove(trimmed);
+    _cardExpansionStates[trimmed] = expanded;
+    while (_cardExpansionStates.length > _maxPersistedCardStates) {
+      _cardExpansionStates.remove(_cardExpansionStates.keys.first);
+    }
+    unawaited(
+      vaultService.setPreference(
+        _prefCardExpansionStates,
+        jsonEncode(_cardExpansionStates),
+      ),
+    );
+  }
+
+  void clearCardExpansionStates() {
+    if (_cardExpansionStates.isEmpty) return;
+    _cardExpansionStates.clear();
+    unawaited(vaultService.setPreference(_prefCardExpansionStates, ''));
+    notifyListeners();
+  }
 
   bool _initialized = false;
   bool get isInitialized => _initialized;
@@ -229,6 +264,21 @@ class AppPreferencesViewModel extends ChangeNotifier {
     final savedLowRiskPreview =
         await vaultService.getPreference(_prefAlwaysPreviewLowRiskRpc);
     _alwaysPreviewLowRiskRpc = savedLowRiskPreview == 'true';
+    final savedCardStates =
+        await vaultService.getPreference(_prefCardExpansionStates);
+    if (savedCardStates != null && savedCardStates.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(savedCardStates);
+        if (decoded is Map) {
+          _cardExpansionStates.clear();
+          for (final entry in decoded.entries) {
+            if (entry.value is bool) {
+              _cardExpansionStates[entry.key.toString()] = entry.value as bool;
+            }
+          }
+        }
+      } catch (_) {}
+    }
     await AndroidPlatformSecurityBridge.setFlagSecure(
       _screenCaptureProtectionEnabled,
     );

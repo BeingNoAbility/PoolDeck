@@ -1742,12 +1742,6 @@ abstract class AppLocalizations {
   /// **'Unassigned drives ready for a new storage pool or hot replacement.'**
   String get unusedBaysSubtitle;
 
-  /// No description provided for @poolBaysSectionLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Pool Drive Bays ({count})'**
-  String poolBaysSectionLabel(int count);
-
   /// No description provided for @bayRoleData.
   ///
   /// In en, this message translates to:

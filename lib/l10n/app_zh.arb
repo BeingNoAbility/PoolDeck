@@ -274,7 +274,6 @@
   "sidebarExpandTooltip": "展开侧边栏",
   "unusedBaysTitle": "可用空闲盘位（{count}）",
   "unusedBaysSubtitle": "未分配的空盘，可用于新建存储池或坏盘热更换。",
-  "poolBaysSectionLabel": "归属硬盘盘位（{count}）",
   "bayRoleData": "数据盘",
   "bayRoleCache": "L2ARC 缓存",
   "bayRoleLog": "SLOG 日志",

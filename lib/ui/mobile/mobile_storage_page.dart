@@ -5,6 +5,7 @@ import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
 import 'package:pooldeck/ui/core/widgets/pool_and_space_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pool_capacity_bays_card.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_swipeable_tabs.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
 import 'package:pooldeck/ui/ops/recommended_care_pack_sheet.dart';
@@ -138,10 +139,19 @@ class _MobileStoragePageState extends State<MobileStoragePage> {
         ),
         Divider(height: 1, color: colors.cardBorder),
         Expanded(
-          child: switch (_activeTab) {
-            'datasets' => const StorageDatasetsAndZvolsView(compact: true),
-            'protection' => const DataProtectionHubView(),
-            _ => RefreshIndicator(
+          child: PoolDeckSwipeableTabs<String>(
+            pageViewKey: const Key('mobile_storage_swipe_pages'),
+            values: [
+              'pools',
+              if (showDatasetsTab) 'datasets',
+              'protection',
+            ],
+            activeValue: _activeTab,
+            onChanged: (next) => setState(() => _activeTab = next),
+            itemBuilder: (context, tab) => switch (tab) {
+              'datasets' => const StorageDatasetsAndZvolsView(compact: true),
+              'protection' => const DataProtectionHubView(),
+              _ => RefreshIndicator(
                 onRefresh: vm.refresh,
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
@@ -325,6 +335,7 @@ class _MobileStoragePageState extends State<MobileStoragePage> {
                 ),
               ),
           },
+          ),
         ),
       ],
     );

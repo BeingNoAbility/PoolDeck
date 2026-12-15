@@ -63,11 +63,13 @@ void main() {
     }
     await tester.pumpAndSettle();
 
-    // Verify Desktop Sidebar (no Mobile NavigationBar) + Bento pools & drives
+    // Verify Desktop Sidebar (no Mobile NavigationBar) + Bento pools & drive matrix
     expect(find.byType(NavigationBar), findsNothing);
     expect(find.text('Demo Sandbox'), findsOneWidget);
-    expect(find.text('tank'), findsOneWidget);
-    expect(find.text('pro-vault'), findsOneWidget);
+    expect(find.text('tank'), findsAtLeastNWidgets(1));
+    expect(find.text('pro-vault'), findsAtLeastNWidgets(1));
+    expect(find.byKey(const Key('overview_drive_matrix_card')), findsOneWidget);
+    expect(find.byKey(const Key('overview_workloads_card')), findsOneWidget);
     expect(find.text('Read-Only Protected'), findsWidgets);
 
     // Toggle Workspace Mode ("Simple" -> "Pro") and verify Pro nav expansion

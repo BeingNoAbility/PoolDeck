@@ -972,11 +972,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Unassigned drives ready for a new storage pool or hot replacement.';
 
   @override
-  String poolBaysSectionLabel(int count) {
-    return 'Pool Drive Bays ($count)';
-  }
-
-  @override
   String get bayRoleData => 'Data';
 
   @override

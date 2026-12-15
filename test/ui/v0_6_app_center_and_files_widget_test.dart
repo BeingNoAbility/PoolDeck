@@ -123,7 +123,9 @@ void main() {
         // 1. Pre-installed jellyfin exists -> smart default lands on "我的应用"
         expect(find.byKey(const Key('app_state_jellyfin')), findsOneWidget);
 
-        // 2. Open Live Container Logs stream for jellyfin -> verify live lines stream in!
+        // 2. Expand jellyfin card -> open Live Container Logs stream -> verify live lines stream in!
+        await tester.tap(find.byKey(const Key('app_card_header_jellyfin')));
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('app_logs_jellyfin')));
         await pumpAcrossLoopback(
           tester,
@@ -171,12 +173,16 @@ void main() {
           () => find.byKey(const Key('official_app_install_submit_btn')).evaluate().isEmpty,
         );
 
-        // 4. Switch back to My Apps -> rollback qbittorrent -> convert to Custom Compose
+        // 4. Switch back to My Apps -> expand qbittorrent -> rollback -> convert to Custom Compose
         await tester.tap(find.byKey(const Key('app_center_tab_installed')));
         await pumpAcrossLoopback(
           tester,
-          () => find.byKey(const Key('app_rollback_qbittorrent')).evaluate().isNotEmpty,
+          () => find.byKey(const Key('app_card_header_qbittorrent')).evaluate().isNotEmpty,
         );
+        final qbitHeader = find.byKey(const Key('app_card_header_qbittorrent'));
+        await tester.ensureVisible(qbitHeader);
+        await tester.tap(qbitHeader);
+        await tester.pumpAndSettle();
         final rbBtn = find.byKey(const Key('app_rollback_qbittorrent'));
         await tester.ensureVisible(rbBtn);
         await tester.tap(rbBtn);

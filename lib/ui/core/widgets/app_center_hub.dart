@@ -12,6 +12,7 @@ import 'package:pooldeck/ui/core/widgets/external_store_manager_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/app_deployment_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/official_catalog_install_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_swipeable_tabs.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
 import 'package:pooldeck/ui/core/zh_plan_localizer.dart';
@@ -64,6 +65,11 @@ class _AppCenterHubState extends State<AppCenterHub> {
   bool _userChoseTab = false;
   CloudServiceCategory? _selectedScenarioCategory;
 
+  // Installed tab quick search, status filter & bulk fold override
+  final _installedSearchCtrl = TextEditingController();
+  String _installedFilter = 'all'; // 'all', 'running', 'stopped', 'upgradable'
+  bool? _installedBulkExpanded;
+
   // Marketplace tab filters
   final _searchCtrl = TextEditingController();
   String _selectedSourceFilter = 'all'; // 'all', 'official', or external sourceId
@@ -100,6 +106,7 @@ class _AppCenterHubState extends State<AppCenterHub> {
   @override
   void dispose() {
     _scrollCtrl.dispose();
+    _installedSearchCtrl.dispose();
     _searchCtrl.dispose();
     super.dispose();
   }
@@ -364,95 +371,144 @@ class _AppCenterHubState extends State<AppCenterHub> {
         ),
         const Divider(height: 1),
         Expanded(
-          child: CustomScrollView(
-            controller: _scrollCtrl,
-            slivers: [
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(
-                  bodyPad.left,
-                  bodyPad.top,
-                  bodyPad.right,
-                  0,
-                ),
-                sliver: SliverToBoxAdapter(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // 0. Post-Install Connection & Credentials Card (scoped off Marketplace & VMs)
-                      if (_activeTab != AppCenterTab.marketplace &&
-                          _activeTab != AppCenterTab.vms)
-                        const AppInstallSuccessBanner(),
-
-                      // 1. Docker Engine 1-Click Setup Banner when not yet initialized
-                      if (_activeTab != AppCenterTab.vms && !dockerReady) ...[
-                        const AppsPoolSetupBanner(),
-                        const SizedBox(height: 14),
-                      ],
-                    ],
+          child: widget.isCompactMobile
+              ? PoolDeckSwipeableTabs<AppCenterTab>(
+                  pageViewKey: const Key('mobile_apps_swipe_pages'),
+                  values: [
+                    AppCenterTab.installed,
+                    AppCenterTab.scenarios,
+                    AppCenterTab.marketplace,
+                    if (showVmsTab) AppCenterTab.vms,
+                  ],
+                  activeValue: _activeTab,
+                  onChanged: _selectTab,
+                  itemBuilder: (ctx, tab) => _buildTabBody(
+                    ctx,
+                    tab: tab,
+                    l10n: l10n,
+                    isZh: isZh,
+                    vm: vm,
+                    installedApps: installedApps,
+                    dockerReady: dockerReady,
+                    hasVirtVm: hasVirtVm,
+                    bodyPad: bodyPad,
+                    controller: null,
                   ),
-                ),
-              ),
-
-              // 2. Active Tab Content (Marketplace uses lazy SliverGrid/SliverList)
-              if (_activeTab == AppCenterTab.marketplace)
-                ..._buildMarketplaceSlivers(
+                )
+              : _buildTabBody(
                   context,
+                  tab: _activeTab,
+                  l10n: l10n,
                   isZh: isZh,
                   vm: vm,
+                  installedApps: installedApps,
                   dockerReady: dockerReady,
+                  hasVirtVm: hasVirtVm,
                   bodyPad: bodyPad,
-                )
-              else
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    bodyPad.left,
-                    0,
-                    bodyPad.right,
-                    bodyPad.bottom,
-                  ),
-                  sliver: SliverToBoxAdapter(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (_activeTab == AppCenterTab.vms && hasVirtVm)
-                          const VirtualMachinesView()
-                        else if (_activeTab == AppCenterTab.installed)
-                          _buildInstalledTab(
-                            context,
-                            l10n: l10n,
-                            isZh: isZh,
-                            vm: vm,
-                            installedApps: installedApps,
-                          )
-                        else
-                          _buildScenariosTab(
-                            context,
-                            l10n: l10n,
-                            isZh: isZh,
-                            vm: vm,
-                            dockerReady: dockerReady,
-                          ),
-                        if (_activeTab != AppCenterTab.vms)
-                          const ProModeSignpostBanner(
-                            signpostId: 'apps_pro',
-                            messageZh: '需要运行独立虚拟机（软路由 / Home Assistant OS）、手动导入 Docker Compose 或管理第三方社区源？',
-                            messageEn: 'Need KVM Virtual Machines, custom Docker Compose import, or 3rd-party community stores?',
-                          ),
-                        if (widget.isCompactMobile) ...[
-                          const SizedBox(height: 16),
-                          OutlinedButton.icon(
-                            onPressed: vm.openNativeWebUi,
-                            icon: const Icon(Icons.open_in_new_rounded),
-                            label: Text(l10n.dashboardOpenNativeUi),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
+                  controller: _scrollCtrl,
                 ),
-            ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTabBody(
+    BuildContext context, {
+    required AppCenterTab tab,
+    required AppLocalizations l10n,
+    required bool isZh,
+    required DashboardViewModel vm,
+    required List<InstalledAppDto> installedApps,
+    required bool dockerReady,
+    required bool hasVirtVm,
+    required EdgeInsets bodyPad,
+    required ScrollController? controller,
+  }) {
+    return CustomScrollView(
+      controller: controller,
+      slivers: [
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            bodyPad.left,
+            bodyPad.top,
+            bodyPad.right,
+            0,
+          ),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // 0. Post-Install Connection & Credentials Card (scoped off Marketplace & VMs)
+                if (tab != AppCenterTab.marketplace && tab != AppCenterTab.vms)
+                  const AppInstallSuccessBanner(),
+
+                // 1. Docker Engine 1-Click Setup Banner when not yet initialized
+                if (tab != AppCenterTab.vms && !dockerReady) ...[
+                  const AppsPoolSetupBanner(),
+                  const SizedBox(height: 14),
+                ],
+              ],
+            ),
           ),
         ),
+
+        // 2. Active Tab Content (Marketplace uses lazy SliverGrid/SliverList)
+        if (tab == AppCenterTab.marketplace)
+          ..._buildMarketplaceSlivers(
+            context,
+            isZh: isZh,
+            vm: vm,
+            dockerReady: dockerReady,
+            bodyPad: bodyPad,
+          )
+        else
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              bodyPad.left,
+              0,
+              bodyPad.right,
+              bodyPad.bottom,
+            ),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (tab == AppCenterTab.vms && hasVirtVm)
+                    const VirtualMachinesView()
+                  else if (tab == AppCenterTab.installed)
+                    _buildInstalledTab(
+                      context,
+                      l10n: l10n,
+                      isZh: isZh,
+                      vm: vm,
+                      installedApps: installedApps,
+                    )
+                  else
+                    _buildScenariosTab(
+                      context,
+                      l10n: l10n,
+                      isZh: isZh,
+                      vm: vm,
+                      dockerReady: dockerReady,
+                    ),
+                  if (tab != AppCenterTab.vms)
+                    const ProModeSignpostBanner(
+                      signpostId: 'apps_pro',
+                      messageZh: '需要运行独立虚拟机（软路由 / Home Assistant OS）、手动导入 Docker Compose 或管理第三方社区源？',
+                      messageEn: 'Need KVM Virtual Machines, custom Docker Compose import, or 3rd-party community stores?',
+                    ),
+                  if (widget.isCompactMobile) ...[
+                    const SizedBox(height: 16),
+                    OutlinedButton.icon(
+                      onPressed: vm.openNativeWebUi,
+                      icon: const Icon(Icons.open_in_new_rounded),
+                      label: Text(l10n.dashboardOpenNativeUi),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -594,14 +650,169 @@ class _AppCenterHubState extends State<AppCenterHub> {
           )
         : null;
 
+    final query = _installedSearchCtrl.text.trim().toLowerCase();
+    final runningCount = installedApps.where((a) => a.isRunning).length;
+    final stoppedCount = installedApps.where((a) => !a.isRunning).length;
+    final filteredApps = installedApps.where((app) {
+      if (_installedFilter == 'running' && !app.isRunning) return false;
+      if (_installedFilter == 'stopped' && app.isRunning) return false;
+      if (_installedFilter == 'upgradable' && !app.upgradeAvailable) {
+        return false;
+      }
+      if (query.isNotEmpty) {
+        final portHit = app.usedPorts.any((p) => '$p'.contains(query));
+        if (!app.name.toLowerCase().contains(query) &&
+            !app.version.toLowerCase().contains(query) &&
+            !portHit) {
+          return false;
+        }
+      }
+      return true;
+    }).toList(growable: false);
+
+    final showDenseToolbar =
+        installedApps.length >= 4 ||
+        query.isNotEmpty ||
+        _installedFilter != 'all';
+
+    final denseToolbar = showDenseToolbar
+        ? Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 36,
+                        child: TextField(
+                          key: const Key('installed_apps_search_field'),
+                          controller: _installedSearchCtrl,
+                          onChanged: (_) => setState(() {}),
+                          style: Theme.of(context).textTheme.bodySmall,
+                          decoration: InputDecoration(
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            prefixIcon: const Icon(
+                              Icons.search_rounded,
+                              size: 16,
+                            ),
+                            suffixIcon: query.isNotEmpty
+                                ? IconButton(
+                                    icon: const Icon(
+                                      Icons.close_rounded,
+                                      size: 15,
+                                    ),
+                                    onPressed: () {
+                                      _installedSearchCtrl.clear();
+                                      setState(() {});
+                                    },
+                                  )
+                                : null,
+                            hintText: isZh
+                                ? '搜索已装应用或端口 (${installedApps.length})…'
+                                : 'Search apps or ports (${installedApps.length})…',
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton.icon(
+                      key: const Key('installed_apps_expand_toggle_btn'),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      onPressed: () => setState(() {
+                        _installedBulkExpanded =
+                            !(_installedBulkExpanded ?? false);
+                      }),
+                      icon: Icon(
+                        (_installedBulkExpanded ?? false)
+                            ? Icons.unfold_less_rounded
+                            : Icons.unfold_more_rounded,
+                        size: 16,
+                      ),
+                      label: Text(
+                        (_installedBulkExpanded ?? false)
+                            ? (isZh ? '收起' : 'Collapse')
+                            : (isZh ? '展开' : 'Expand'),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final chip in [
+                        ('all', isZh ? '全部 (${installedApps.length})' : 'All (${installedApps.length})'),
+                        ('running', isZh ? '运行中 ($runningCount)' : 'Running ($runningCount)'),
+                        ('stopped', isZh ? '已停止 ($stoppedCount)' : 'Stopped ($stoppedCount)'),
+                        if (upgradableApps.isNotEmpty)
+                          ('upgradable', isZh ? '可更新 (${upgradableApps.length})' : 'Updates (${upgradableApps.length})'),
+                      ]) ...[
+                        ChoiceChip(
+                          key: Key('installed_apps_filter_${chip.$1}'),
+                          visualDensity: VisualDensity.compact,
+                          selected: _installedFilter == chip.$1,
+                          label: Text(
+                            chip.$2,
+                            style: const TextStyle(fontSize: 11.5),
+                          ),
+                          onSelected: (_) =>
+                              setState(() => _installedFilter = chip.$1),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          )
+        : null;
+
+    Widget buildAppCard(InstalledAppDto app) => InstalledAppCard(
+          app: app,
+          expanded: _installedBulkExpanded,
+          onExpansionChanged: (_) {
+            if (_installedBulkExpanded != null) {
+              setState(() => _installedBulkExpanded = null);
+            }
+          },
+        );
+
+    final emptyFilterHint = filteredApps.isEmpty
+        ? Padding(
+            padding: const EdgeInsets.symmetric(vertical: 20),
+            child: Center(
+              child: Text(
+                isZh ? '没有匹配筛选条件的应用' : 'No installed apps match the filter',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+              ),
+            ),
+          )
+        : null;
+
     if (widget.isCompactMobile) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ?bulkUpgradeBanner,
-          for (final app in installedApps) ...[
-            InstalledAppCard(app: app),
-            const SizedBox(height: 10),
+          ?denseToolbar,
+          ?emptyFilterHint,
+          for (final app in filteredApps) ...[
+            buildAppCard(app),
+            const SizedBox(height: 8),
           ],
         ],
       );
@@ -611,57 +822,51 @@ class _AppCenterHubState extends State<AppCenterHub> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ?bulkUpgradeBanner,
-        LayoutBuilder(
-          builder: (ctx, constraints) {
-            final cols = constraints.maxWidth >= 1060
-                ? 3
-                : (constraints.maxWidth >= 660 ? 2 : 1);
-            if (cols == 1) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+        ?denseToolbar,
+        ?emptyFilterHint,
+        if (filteredApps.isNotEmpty)
+          LayoutBuilder(
+            builder: (ctx, constraints) {
+              final cols = constraints.maxWidth >= 1060
+                  ? 3
+                  : (constraints.maxWidth >= 660 ? 2 : 1);
+              if (cols == 1) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final app in filteredApps) ...[
+                      buildAppCard(app),
+                      const SizedBox(height: 8),
+                    ],
+                  ],
+                );
+              }
+              // Independent masonry columns so expanding one collapsible app card
+              // never stretches adjacent collapsed cards to match its height.
+              final columns = List.generate(cols, (_) => <Widget>[]);
+              for (var i = 0; i < filteredApps.length; i++) {
+                final col = i % cols;
+                if (columns[col].isNotEmpty) {
+                  columns[col].add(const SizedBox(height: 10));
+                }
+                columns[col].add(buildAppCard(filteredApps[i]));
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final app in installedApps) ...[
-                    InstalledAppCard(app: app),
-                    const SizedBox(height: 12),
+                  for (var c = 0; c < cols; c++) ...[
+                    if (c > 0) const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: columns[c],
+                      ),
+                    ),
                   ],
                 ],
               );
-            }
-            final rows = <Widget>[];
-            for (var i = 0; i < installedApps.length; i += cols) {
-              final slice = installedApps.sublist(
-                i,
-                (i + cols).clamp(0, installedApps.length),
-              );
-              rows.add(
-                Padding(
-                  padding: EdgeInsets.only(
-                    bottom: i + cols < installedApps.length ? 14 : 0,
-                  ),
-                  child: IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var c = 0; c < cols; c++) ...[
-                          if (c > 0) const SizedBox(width: 14),
-                          Expanded(
-                            child: c < slice.length
-                                ? InstalledAppCard(app: slice[c])
-                                : const SizedBox.shrink(),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            }
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: rows,
-            );
-          },
-        ),
+            },
+          ),
       ],
     );
   }
@@ -727,15 +932,66 @@ class _AppCenterHubState extends State<AppCenterHub> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        template.displayName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context)
-                            .textTheme
-                            .titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w700),
-                      ),
+                      if (widget.isCompactMobile && existing != null)
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              template.displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                            Container(
+                              key: Key(
+                                'detected_badge_${template.defaultAppName}',
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: context.semanticColors.healthy
+                                    .withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                isPro
+                                    ? l10n.appsDetectedExistingBadge(
+                                        existing.isCatalogInstall
+                                            ? 'Catalog'
+                                            : 'Compose',
+                                      )
+                                    : (isZh ? '已安装' : 'Installed'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .labelSmall
+                                    ?.copyWith(
+                                      fontSize: 10.5,
+                                      color: context.semanticColors.healthy,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                              ),
+                            ),
+                          ],
+                        )
+                      else
+                        Text(
+                          template.displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleMedium
+                              ?.copyWith(fontWeight: FontWeight.w700),
+                        ),
                       if (isPro) ...[
                         const SizedBox(height: 2),
                         Text(
@@ -744,6 +1000,8 @@ class _AppCenterHubState extends State<AppCenterHub> {
                                   ? 'TrueNAS 官方目录底座'
                                   : 'Official TrueNAS Catalog')
                               : (isZh ? '精选声明式 Compose' : 'Curated Compose'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style:
                               Theme.of(context).textTheme.labelSmall?.copyWith(
                                     color: template.prefersOfficialCatalog
@@ -756,31 +1014,44 @@ class _AppCenterHubState extends State<AppCenterHub> {
                     ],
                   ),
                 ),
-                if (existing != null)
-                  Container(
-                    key: Key('detected_badge_${template.defaultAppName}'),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: context.semanticColors.healthy
-                          .withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      isPro
-                          ? l10n.appsDetectedExistingBadge(
-                              existing.isCatalogInstall ? 'Catalog' : 'Compose',
-                            )
-                          : (isZh ? '已安装' : 'Installed'),
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                            fontSize: 10.5,
-                            color: context.semanticColors.healthy,
-                            fontWeight: FontWeight.w700,
-                          ),
+                if (!widget.isCompactMobile && existing != null) ...[
+                  const SizedBox(width: 8),
+                  Flexible(
+                    flex: 0,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 185),
+                      child: Container(
+                        key: Key('detected_badge_${template.defaultAppName}'),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: context.semanticColors.healthy
+                              .withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          isPro
+                              ? l10n.appsDetectedExistingBadge(
+                                  existing.isCatalogInstall
+                                      ? 'Catalog'
+                                      : 'Compose',
+                                )
+                              : (isZh ? '已安装' : 'Installed'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style:
+                              Theme.of(context).textTheme.labelSmall?.copyWith(
+                                    fontSize: 10.5,
+                                    color: context.semanticColors.healthy,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                        ),
+                      ),
                     ),
                   ),
+                ],
               ],
             ),
             const SizedBox(height: 10),
