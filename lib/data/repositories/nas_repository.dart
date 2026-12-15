@@ -74,6 +74,10 @@ class NasRepository {
   String? _cachedOfficialUpdateServerId;
   List<DatasetSpaceSummary> _lastDatasetSummaries = const [];
 
+  /// Optional listener invoked whenever client-side server profile metadata
+  /// (e.g. remote failover host or Scrutiny endpoint) is persisted locally.
+  Future<void> Function(NasServerProfile updated)? onProfileMetadataUpdated;
+
   TrueNasAdapter? get _adapter => _session?.adapter;
   NasServerProfile? get _activeProfile => _session?.profile;
   ResolvedEndpoint? get _activeEndpoint => _session?.endpoint;
@@ -379,6 +383,33 @@ class NasRepository {
       }
     }
 
+    NasServerProfile? persistedProfile;
+    if (!profile.isDemo) {
+      try {
+        final savedProfiles = await vaultService.loadProfiles();
+        for (final p in savedProfiles) {
+          if (p.id == profile.id) {
+            persistedProfile = p;
+            break;
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Preserve persisted client-side metadata (Scrutiny URL, remote failover
+    // endpoint) when an in-memory reconnect/re-login passes an older profile copy.
+    final incomingScrutiny = profile.scrutinyBaseUrl?.trim() ?? '';
+    final mergedScrutiny = incomingScrutiny.isNotEmpty
+        ? incomingScrutiny
+        : persistedProfile?.scrutinyBaseUrl;
+    final incomingRemote = profile.remoteHost?.trim() ?? '';
+    final mergedRemoteHost = incomingRemote.isNotEmpty
+        ? incomingRemote
+        : persistedProfile?.remoteHost;
+    final mergedRemotePort = incomingRemote.isNotEmpty
+        ? profile.remotePort
+        : (persistedProfile?.remotePort ?? profile.remotePort);
+
     final updatedProfile = profile.copyWith(
       username: user.username,
       apiKeyId: provisionedApiKeyId ?? profile.apiKeyId,
@@ -386,6 +417,9 @@ class NasRepository {
       credentialMode: effectiveCredentialMode,
       lastConnectedAt: DateTime.now(),
       lastKnownServerVersion: adapter.capabilities.version.raw,
+      scrutinyBaseUrl: mergedScrutiny,
+      remoteHost: mergedRemoteHost,
+      remotePort: mergedRemotePort,
     );
 
     if (!profile.isDemo) {
@@ -1696,6 +1730,7 @@ class NasRepository {
     _session = _session?.copyWith(profile: updated);
     if (!updated.isDemo) {
       await vaultService.saveProfile(updated);
+      await onProfileMetadataUpdated?.call(updated);
     }
     return updated;
   }

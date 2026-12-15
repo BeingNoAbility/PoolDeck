@@ -1,10 +1,53 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pooldeck/data/models/scrutiny_dtos.dart';
+import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/sharing_and_accounts_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/data/models/virtualization_dtos.dart';
+import 'package:pooldeck/data/repositories/nas_repository.dart';
 import 'package:pooldeck/data/services/apps/scrutiny_rest_client.dart';
+import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
+import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
+import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
+import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/use_cases/disk_native_health_evaluator.dart';
+import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/scrutiny_view_model.dart';
+
+import '../../fakes/strict_demo_server.dart';
+
+class _TestLoopbackHttpOverrides extends HttpOverrides {}
+
+class _TestIdleDiscoveryService implements LanDiscoveryService {
+  @override
+  Stream<List<DiscoveredNas>> scan({Duration duration = Duration.zero}) =>
+      const Stream.empty();
+}
+
+class _FakePrefetchScrutinyClient implements ScrutinyRestClient {
+  _FakePrefetchScrutinyClient({
+    required this.summaries,
+    required this.detailsByKey,
+  });
+
+  final List<ScrutinyDeviceSummaryDto> summaries;
+  final Map<String, ScrutinySmartDetailsDto> detailsByKey;
+  final List<String> fetchedDetailKeys = [];
+
+  @override
+  Future<List<ScrutinyDeviceSummaryDto>> fetchSummary() async => summaries;
+
+  @override
+  Future<ScrutinySmartDetailsDto?> fetchDeviceDetails(
+    ScrutinyDeviceSummaryDto summary, {
+    String durationKey = 'forever',
+  }) async {
+    fetchedDetailKeys.add(summary.detailKey);
+    return detailsByKey[summary.detailKey];
+  }
+}
 
 void main() {
   group('1. Scrutiny Layer-2 DTO Parsing (v0.8 wwn & v1.x scrutiny_uuid)', () {
@@ -323,6 +366,353 @@ void main() {
       });
       expect(lostKey.isUsable, isFalse);
       expect(lostKey.status, 'SECRET_LOST');
+    });
+  });
+
+  group('5. v1.5.1 Scrutiny NVMe Zero-Value Guard, Dynamic Anomalous Attrs, Prefetch & RO Persistence', () {
+    test('NVMe parser reads value (never transformed_value: 0) and respects manufacturer thresh', () {
+      final summary = ScrutinyDeviceSummaryDto.fromSummaryEntry(
+        'nvme-uuid-1',
+        const {
+          'device': {
+            'scrutiny_uuid': 'nvme-uuid-1',
+            'wwn': 'eui.0000000000000001',
+            'device_name': 'nvme0',
+            'serial_number': 'MOCK-NVME-001',
+            'model_name': 'Mock NVMe 1TB',
+            'firmware': '1.0',
+            'device_protocol': 'NVMe',
+            'device_status': 0,
+          },
+          'smart': {
+            'power_on_hours': 4200,
+            'temp': 39,
+          },
+        },
+      );
+
+      // Mirrors real Scrutiny Go JSON where NVMe transformed_value is 0 & raw_value is null.
+      final healthyDetails = ScrutinySmartDetailsDto.fromDetailsResponse(
+        fallbackSummary: summary,
+        json: const {
+          'success': true,
+          'data': {
+            'smart_results': [
+              {
+                'date': '2026-12-15T00:00:00Z',
+                'temp': 39,
+                'power_on_hours': 4200,
+                'attrs': {
+                  'available_spare': {
+                    'attribute_id': 'available_spare',
+                    'value': 100,
+                    'raw_value': null,
+                    'transformed_value': 0,
+                    'thresh': 5,
+                    'status': 0,
+                  },
+                  'percentage_used': {
+                    'attribute_id': 'percentage_used',
+                    'value': 15,
+                    'raw_value': null,
+                    'transformed_value': 0,
+                    'status': 0,
+                  },
+                  'media_errors': {
+                    'attribute_id': 'media_errors',
+                    'value': 0,
+                    'raw_value': null,
+                    'transformed_value': 0,
+                    'status': 0,
+                  },
+                  'critical_warning': {
+                    'attribute_id': 'critical_warning',
+                    'value': 0,
+                    'raw_value': null,
+                    'transformed_value': 0,
+                    'status': 0,
+                  },
+                },
+              },
+            ],
+          },
+        },
+      );
+
+      expect(healthyDetails.nvmeAvailableSpare, 100);
+      expect(healthyDetails.nvmeAvailableSpareThreshold, 5);
+      expect(healthyDetails.effectiveAvailableSpareThreshold, 5);
+      expect(healthyDetails.nvmePercentageUsed, 15);
+      expect(healthyDetails.nvmeRemainingLifePercent, 85);
+      expect(healthyDetails.hasCriticalNvmeAlert, isFalse);
+      expect(healthyDetails.hasAttentionSignal, isFalse);
+      expect(healthyDetails.hasCriticalSignal, isFalse);
+
+      // Verify low spare below manufacturer threshold DOES alert critical.
+      final degradedDetails = ScrutinySmartDetailsDto.fromDetailsResponse(
+        fallbackSummary: summary,
+        json: const {
+          'success': true,
+          'data': {
+            'smart_results': [
+              {
+                'date': '2026-12-15T00:00:00Z',
+                'temp': 41,
+                'attrs': {
+                  'available_spare': {
+                    'attribute_id': 'available_spare',
+                    'value': 4,
+                    'raw_value': null,
+                    'transformed_value': 0,
+                    'thresh': 5,
+                    'status': 1,
+                  },
+                },
+              },
+            ],
+          },
+        },
+      );
+      expect(degradedDetails.nvmeAvailableSpare, 4);
+      expect(degradedDetails.effectiveAvailableSpareThreshold, 5);
+      expect(degradedDetails.hasCriticalNvmeAlert, isTrue);
+      expect(degradedDetails.hasCriticalSignal, isTrue);
+    });
+
+    test('ATA temp=0 falls back to attrs[194] and SMART 199 status=4 surfaces anomalousAttributes & attention tier', () {
+      final summary = ScrutinyDeviceSummaryDto.fromSummaryEntry(
+        'ata-uuid-crc',
+        const {
+          'device': {
+            'scrutiny_uuid': 'ata-uuid-crc',
+            'wwn': '0x5000c50000000199',
+            'device_name': '/dev/sdh',
+            'serial_number': 'MOCK-ATA-199',
+            'model_name': 'Mock HDD 8TB',
+            'firmware': 'SC60',
+            'device_protocol': 'ATA',
+            'device_status': 2,
+          },
+          'smart': {
+            'power_on_hours': 18500,
+            'temp': 0,
+          },
+        },
+      );
+      expect(summary.temperatureCelsius, isNull);
+      expect(summary.isScrutinyFailed, isTrue);
+
+      final details = ScrutinySmartDetailsDto.fromDetailsResponse(
+        fallbackSummary: summary,
+        json: const {
+          'success': true,
+          'data': {
+            'smart_results': [
+              {
+                'date': '2026-12-15T00:00:00Z',
+                'temp': 0,
+                'power_on_hours': 18500,
+                'attrs': {
+                  '5': {'attribute_id': 5, 'raw_value': 0, 'value': 100, 'status': 0},
+                  '194': {'attribute_id': 194, 'raw_value': 31, 'transformed_value': 31, 'status': 0},
+                  '199': {
+                    'attribute_id': 199,
+                    'raw_value': 35,
+                    'value': 200,
+                    'status': 4,
+                    'status_reason':
+                        'Observed Failure Rate for Non-Critical Attribute is greater than 20%',
+                  },
+                },
+              },
+            ],
+          },
+        },
+      );
+
+      expect(details.temperatureCelsius, 31);
+      expect(details.hasCriticalAtaDefects, isFalse);
+      expect(details.anomalousAttributes.length, 1);
+      expect(details.anomalousAttributes.first.id, '199');
+      expect(details.anomalousAttributes.first.displayValue, '35');
+      expect(details.anomalousAttributes.first.statusReason, contains('20%'));
+      expect(details.hasAttentionSignal, isTrue);
+
+      const evaluator = DiskNativeHealthEvaluator();
+      final eval = evaluator.evaluate(
+        deviceName: 'sdh',
+        disk: const DiskDto(
+          name: 'sdh',
+          serial: 'MOCK-ATA-199',
+          model: 'Mock HDD 8TB',
+          sizeBytes: 8000000000000,
+        ),
+        scrutinySummary: summary,
+        scrutinyDetails: details,
+      );
+      expect(eval.tier, DiskNativeHealthTier.attention);
+      expect(eval.hasSmartAlert, isTrue);
+    });
+
+    test('ScrutinyViewModel eagerly prefetches per-drive details in background so hidden SMART 05 updates bay tier immediately', () async {
+      final vault = InMemorySecureVaultService();
+      final repo = NasRepository(
+        rpcClient: TrueNasRpcClient(),
+        vaultService: vault,
+        endpointResolver: EndpointResolver(),
+      );
+
+      final summaries = List.generate(6, (i) {
+        return ScrutinyDeviceSummaryDto(
+          detailKey: 'drv-$i',
+          wwn: '0x000$i',
+          deviceName: 'sd${String.fromCharCode(97 + i)}',
+          serialNumber: 'MOCK-SN-00$i',
+          modelName: 'Mock Disk',
+          firmware: '1.0',
+          protocol: 'ATA',
+          deviceStatusBitmask: 0, // Summary reports 0 (passed) even for drive #3!
+          powerOnHours: 10000 + i * 100,
+          temperatureCelsius: 35 + i,
+        );
+      });
+      final detailsMap = {
+        for (final s in summaries)
+          s.detailKey: ScrutinySmartDetailsDto(
+            summary: s,
+            reallocatedSectors: s.detailKey == 'drv-3' ? 9 : 0,
+          ),
+      };
+
+      final fakeClient = _FakePrefetchScrutinyClient(
+        summaries: summaries,
+        detailsByKey: detailsMap,
+      );
+      final vm = ScrutinyViewModel(
+        nasRepository: repo,
+        clientOverride: fakeClient,
+      );
+      addTearDown(vm.dispose);
+
+      final ok = await vm.refreshSummary();
+      expect(ok, isTrue);
+      // Allow bounded background prefetch microtasks to finish without calling loadDetails().
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      expect(fakeClient.fetchedDetailKeys.toSet(), hasLength(6));
+      final hiddenDefectSummary = summaries[3];
+      final cached = vm.cachedDetailsFor(hiddenDefectSummary);
+      expect(cached, isNotNull);
+      expect(cached!.reallocatedSectors, 9);
+
+      const evaluator = DiskNativeHealthEvaluator();
+      final health = evaluator.evaluate(
+        deviceName: 'sdd',
+        disk: const DiskDto(
+          name: 'sdd',
+          serial: 'MOCK-SN-003',
+          model: 'Mock Disk',
+          sizeBytes: 8000000000000,
+          temperatureCelsius: 38,
+        ),
+        scrutinySummary: hiddenDefectSummary,
+        scrutinyDetails: cached,
+      );
+      expect(health.tier, DiskNativeHealthTier.critical);
+    });
+
+    test('READONLY_ADMIN reconnect preserves persisted scrutinyBaseUrl & remoteHost even when stale profile is passed', () async {
+      HttpOverrides.global = _TestLoopbackHttpOverrides();
+      final strict = createStrictDemoServer(
+        versionString: 'TrueNAS-27.0.0',
+        simulateReadOnlyUser: true,
+      );
+      await strict.server.start();
+      final vault = InMemorySecureVaultService();
+      final rpc = TrueNasRpcClient();
+      final nasRepo = NasRepository(
+        rpcClient: rpc,
+        vaultService: vault,
+        endpointResolver: EndpointResolver(),
+      );
+      final connVm = ConnectionViewModel(
+        repository: nasRepo,
+        vaultService: vault,
+        discoveryService: _TestIdleDiscoveryService(),
+      );
+      final scrutinyVm = ScrutinyViewModel(
+        nasRepository: nasRepo,
+        clientOverride: _FakePrefetchScrutinyClient(
+          summaries: const [],
+          detailsByKey: const {},
+        ),
+        onProfilePersisted: connVm.syncPersistedProfileMeta,
+      );
+      nasRepo.onProfileMetadataUpdated = connVm.syncPersistedProfileMeta;
+
+      addTearDown(() async {
+        scrutinyVm.dispose();
+        connVm.dispose();
+        await nasRepo.disconnect();
+        await strict.server.stop();
+      });
+
+      final initialProfile = NasServerProfile(
+        id: 'ro-server-1',
+        name: 'RO Production Mock',
+        lanHost: '127.0.0.1',
+        lanPort: strict.server.port,
+        useTls: false,
+        username: 'truenas_admin',
+      );
+
+      await connVm.connectServer(
+        profile: initialProfile,
+        username: 'truenas_admin',
+        password: 'demo-password',
+        readOnlyMode: true,
+        credentialMode: CredentialPersistenceMode.savePasswordInKeychain,
+      );
+      expect(nasRepo.isReadOnlySession, isTrue);
+
+      // Save Scrutiny endpoint & remote endpoint while in READONLY_ADMIN session.
+      await scrutinyVm.saveCustomEndpoint(
+        'https://scrutiny.example.test/scrutiny',
+        installedApps: const [],
+      );
+      await nasRepo.updateActiveRemoteEndpoint(
+        remoteHost: 'remote.example.test',
+        remotePort: 443,
+      );
+
+      expect(
+        nasRepo.activeProfile?.scrutinyBaseUrl,
+        'https://scrutiny.example.test/scrutiny',
+      );
+      expect(nasRepo.activeProfile?.remoteHost, 'remote.example.test');
+
+      // Simulate reconnect passing the OLD stale in-memory profile (missing scrutiny & remote).
+      await nasRepo.disconnect();
+      await nasRepo.connect(
+        profile: initialProfile,
+        username: 'truenas_admin',
+        password: 'demo-password',
+        readOnlyMode: true,
+        credentialMode: CredentialPersistenceMode.savePasswordInKeychain,
+      );
+
+      expect(
+        nasRepo.activeProfile?.scrutinyBaseUrl,
+        'https://scrutiny.example.test/scrutiny',
+      );
+      expect(nasRepo.activeProfile?.remoteHost, 'remote.example.test');
+      expect(nasRepo.activeProfile?.remotePort, 443);
+
+      final savedProfiles = await vault.loadProfiles();
+      final saved = savedProfiles.firstWhere((p) => p.id == 'ro-server-1');
+      expect(saved.scrutinyBaseUrl, 'https://scrutiny.example.test/scrutiny');
+      expect(saved.remoteHost, 'remote.example.test');
+      expect(saved.remotePort, 443);
     });
   });
 }

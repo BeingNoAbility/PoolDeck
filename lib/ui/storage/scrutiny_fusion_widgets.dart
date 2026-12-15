@@ -278,7 +278,8 @@ class _ScrutinyDriveTelemetryCardState
                   metricChip(
                     isZh ? '可用冗余块' : 'Available Spare',
                     '${details.nvmeAvailableSpare}%',
-                    color: details.nvmeAvailableSpare! <= 10
+                    color: details.nvmeAvailableSpare! <=
+                            details.effectiveAvailableSpareThreshold
                         ? colors.critical
                         : null,
                   ),
@@ -347,6 +348,53 @@ class _ScrutinyDriveTelemetryCardState
                         : null,
                   ),
               ],
+            ),
+          ],
+          if (details != null && details.anomalousAttributes.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Container(
+              key: const Key('scrutiny_anomalous_attrs_box'),
+              width: double.infinity,
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surface.withValues(alpha: 0.78),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: accent.withValues(alpha: 0.4)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isZh
+                        ? 'Scrutiny 标记的异常属性 (${details.anomalousAttributes.length})'
+                        : 'Flagged Scrutiny Attributes (${details.anomalousAttributes.length})',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: accent,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  for (final attr in details.anomalousAttributes) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        [
+                          '• ${attr.friendlyLabel(isZh: isZh)}: ${attr.displayValue}',
+                          if (attr.statusReason != null &&
+                              attr.statusReason!.isNotEmpty)
+                            attr.statusReason!,
+                        ].join(' — '),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontSize: 11,
+                          color: attr.isSmartFailed
+                              ? colors.critical
+                              : theme.colorScheme.onSurface,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ],
           const SizedBox(height: 6),

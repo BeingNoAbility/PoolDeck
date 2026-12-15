@@ -339,6 +339,8 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     _scrutinyVm = ScrutinyViewModel(
       nasRepository: _repository,
       clientOverride: widget.scrutinyClientOverride,
+      onProfilePersisted: (updated) =>
+          _connectionVm.syncPersistedProfileMeta(updated),
     );
     _initBiometricGate();
     _connectionVm = ConnectionViewModel(
@@ -347,6 +349,8 @@ class _PoolDeckAppState extends State<PoolDeckApp>
       discoveryService:
           widget.discoveryServiceOverride ?? MdnsDiscoveryService(),
     )..addListener(_onConnectionChanged);
+    _repository.onProfileMetadataUpdated =
+        _connectionVm.syncPersistedProfileMeta;
     _activeFormFactor =
         widget.formFactorOverride ?? detectDefaultFormFactor();
     _router = createPoolDeckRouter(

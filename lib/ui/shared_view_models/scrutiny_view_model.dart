@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:pooldeck/data/models/scrutiny_dtos.dart';
+import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/data/repositories/nas_repository.dart';
 import 'package:pooldeck/data/services/apps/scrutiny_rest_client.dart';
@@ -14,17 +15,20 @@ import 'package:pooldeck/ui/shared_view_models/session_scoped_notifier_mixin.dar
 /// - Completely optional & non-blocking: if Scrutiny is not installed or is
 ///   unreachable, PoolDeck continues smoothly on Layer-1 native TrueNAS health.
 /// - Serial-first matching prevents `/dev/sdX` letter-drift misattribution.
-/// - Per-drive deep SMART/NVMe details (`/api/device/<id>/details`) are fetched
-///   lazily only when the user opens a drive's detail modal.
+/// - After `/api/summary` hydrates, per-drive deep SMART/NVMe details are
+///   prefetched in bounded background concurrency so drive bay cards reflect
+///   real SMART 05/C5/C6/199 & NVMe wear immediately without waiting for tap.
 class ScrutinyViewModel extends ChangeNotifier
     with SessionScopedNotifierMixin {
   ScrutinyViewModel({
     required this.nasRepository,
     this.clientOverride,
+    this.onProfilePersisted,
   });
 
   final NasRepository nasRepository;
   final ScrutinyRestClient? clientOverride;
+  final Future<void> Function(NasServerProfile updated)? onProfilePersisted;
 
   Uri? _activeEndpoint;
   bool _isAutoDetected = false;
@@ -135,6 +139,7 @@ class ScrutinyViewModel extends ChangeNotifier
     safeNotifyListeners();
 
     var ok = false;
+    List<ScrutinyDeviceSummaryDto> fetchedItems = const [];
     await runSessionScoped<List<ScrutinyDeviceSummaryDto>>(
       client.fetchSummary,
       onData: (items) {
@@ -151,6 +156,7 @@ class ScrutinyViewModel extends ChangeNotifier
         _reachable = true;
         _lastError = null;
         _lastSyncedAt = DateTime.now();
+        fetchedItems = items;
         ok = true;
       },
       onError: (e) {
@@ -162,7 +168,62 @@ class ScrutinyViewModel extends ChangeNotifier
         safeNotifyListeners();
       },
     );
+    if (ok && fetchedItems.isNotEmpty) {
+      unawaited(_prefetchAllDetails(client, fetchedItems));
+    }
     return ok;
+  }
+
+  /// Prefetches per-drive SMART/NVMe details in bounded concurrency (max 4)
+  /// without blocking initial summary rendering so bay colors update immediately.
+  Future<void> _prefetchAllDetails(
+    ScrutinyRestClient client,
+    List<ScrutinyDeviceSummaryDto> items,
+  ) async {
+    final pending = items
+        .where(
+          (item) =>
+              item.detailKey.trim().isNotEmpty &&
+              !_detailsCache.containsKey(item.detailKey) &&
+              !_loadingDetailsKeys.contains(item.detailKey),
+        )
+        .toList(growable: false);
+    if (pending.isEmpty) return;
+
+    const batchSize = 4;
+    for (var i = 0; i < pending.length; i += batchSize) {
+      if (isDisposed) return;
+      final batch = pending.sublist(
+        i,
+        (i + batchSize).clamp(0, pending.length),
+      );
+      var anyUpdated = false;
+      await Future.wait(
+        batch.map((summary) async {
+          if (_detailsCache.containsKey(summary.detailKey) ||
+              _loadingDetailsKeys.contains(summary.detailKey)) {
+            return;
+          }
+          _loadingDetailsKeys.add(summary.detailKey);
+          await runSessionScoped<ScrutinySmartDetailsDto?>(
+            () => client.fetchDeviceDetails(summary),
+            onData: (details) {
+              if (details != null) {
+                _detailsCache[summary.detailKey] = details;
+                anyUpdated = true;
+              }
+            },
+            onError: (_) {},
+            onFinally: () {
+              _loadingDetailsKeys.remove(summary.detailKey);
+            },
+          );
+        }),
+      );
+      if (anyUpdated) {
+        safeNotifyListeners();
+      }
+    }
   }
 
   /// Matches a TrueNAS physical drive against Scrutiny summaries using strict
@@ -240,6 +301,7 @@ class ScrutinyViewModel extends ChangeNotifier
       final updated = profile.copyWith(clearScrutinyBaseUrl: true);
       nasRepository.syncActiveProfile(updated);
       await nasRepository.vaultService.saveProfile(updated);
+      await onProfilePersisted?.call(updated);
       _activeEndpoint = null;
       _reachable = false;
       _detailsCache.clear();
@@ -259,6 +321,7 @@ class ScrutinyViewModel extends ChangeNotifier
       final updated = profile.copyWith(scrutinyBaseUrl: validated.toString());
       nasRepository.syncActiveProfile(updated);
       await nasRepository.vaultService.saveProfile(updated);
+      await onProfilePersisted?.call(updated);
       _activeEndpoint = validated;
       _isAutoDetected = false;
       _detailsCache.clear();

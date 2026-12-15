@@ -965,6 +965,22 @@ class ConnectionViewModel extends ChangeNotifier {
     return updated;
   }
 
+  /// Synchronizes client-side profile metadata updates (such as custom
+  /// Scrutiny URL or bound remote failover address) into both the active
+  /// auto-reconnect snapshot and cached saved profiles list so subsequent
+  /// background resumes or server switches never overwrite them with stale data.
+  Future<void> syncPersistedProfileMeta(NasServerProfile updated) async {
+    repository.syncActiveProfile(updated);
+    if (_lastAutoReconnectProfile?.id == updated.id) {
+      _lastAutoReconnectProfile = updated;
+    }
+    if (_retryProfile?.id == updated.id) {
+      _retryProfile = updated;
+    }
+    await _reloadSavedProfiles();
+    notifyListeners();
+  }
+
   Future<void> deleteSavedProfile(String profileId) async {
     if (repository.activeProfile?.id == profileId && repository.isConnected) {
       await repository.revokeActiveDeviceApiKey();
