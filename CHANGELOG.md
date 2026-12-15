@@ -5,6 +5,20 @@ Every GitHub Release automatically extracts its corresponding version section fr
 
 ---
 
+## [v1.5.1] - 2026-12-15
+
+### English
+- Fixed Scrutiny drive health integration so NVMe drives show accurate spare capacity without false red alerts, SMART warning details and card colors refresh automatically on connect, and saved Scrutiny endpoints persist reliably across reconnects and read-only accounts ([`b6a471d`](https://github.com/BeingNoAbility/PoolDeck/commit/b6a471d8a6d776ff2e397fcf0438da7954a5fffd)).
+- Added horizontal swipe switching for mobile sub-tabs (Storage, Shares, Apps), compact 2-column drive bay grids, default-collapsed high-density cards with per-server fold memory and app search/filter bars, plus a richer Desktop Overview with a Drive Health Matrix and Active Workloads & 3-2-1 Protection card ([`329d81f`](https://github.com/BeingNoAbility/PoolDeck/commit/329d81fa8f9048d22f1da3b8bddf7dd0bed0c046)).
+- Upgraded underlying operation previews and official app config viewers with `jq`-style 2-space indentation, light/dark syntax highlighting, and one-click JSON copy ([`af26997`](https://github.com/BeingNoAbility/PoolDeck/commit/af2699766586d8a2eea28cc59b5771db312734c4)).
+
+### 简体中文
+- 修复 Scrutiny 硬盘体检集成：消除 NVMe 可用冗余块 0% 误报红警，关联后后台自动刷新全部异常属性与盘位卡片配色，并彻底解决只读账号下断线/切后台重连丢失已保存 Scrutiny 地址的问题（[`b6a471d`](https://github.com/BeingNoAbility/PoolDeck/commit/b6a471d8a6d776ff2e397fcf0438da7954a5fffd)）。
+- 新增移动端存储/共享/应用 Tab 内左右滑动切栏、2 列紧凑盘位网格（一屏总览 6–8 盘）、全仓默认折叠高密度卡片与按服务器记忆折叠状态、多应用搜索/状态筛选栏，并在桌面总览左栏补齐「全机硬盘健康点阵」与「活跃工作负载与 3-2-1 保护」卡片（[`329d81f`](https://github.com/BeingNoAbility/PoolDeck/commit/329d81fa8f9048d22f1da3b8bddf7dd0bed0c046)）。
+- 底层操作预览与官方应用只读配置升级为类似 `jq` 的 2 空格缩进与浅/深色语法高亮代码块，支持单步与整批一键复制标准 JSON（[`af26997`](https://github.com/BeingNoAbility/PoolDeck/commit/af2699766586d8a2eea28cc59b5771db312734c4)）。
+
+---
+
 ## [v1.5.0] - 2026-12-15
 
 ### English
