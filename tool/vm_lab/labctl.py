@@ -667,22 +667,65 @@ def _resolve_verify_snapshot(explicit_snapshot: str | None) -> str:
     )
 
 
+def _default_scenario_for_snapshot(snap_name: str) -> str:
+    if ACTIVE_VERSION.startswith("27."):
+        return "v27_0"
+    mapping = {
+        "snap-00-fresh": "fresh",
+        "snap-01-mixed": "mixed",
+        "snap-01-configured": "mixed",
+        "snap-02-degraded": "degraded",
+        "snap-03-cert-rotated": "cert_rotated",
+    }
+    return mapping.get(snap_name, "mixed")
+
+
 def cmd_verify(
     *,
     snapshot: str | None = None,
     scenario: str | None = None,
     keep_running: bool = False,
+    full_matrix: bool = False,
 ) -> int:
     """One-command pre-release verification pipeline:
-    1. Restore immutable multi-disk CoW snapshot for the active TrueNAS version slot.
+    1. Restore immutable multi-disk CoW snapshot for the active TrueNAS version slot
+       (or iterate all available snapshots when `--full-matrix` is set).
     2. Boot headless KVM VM and wait until TrueNAS WSS API is ready.
     3. Run `flutter test test/integration/truenas_vm_e2e_test.dart` with
        `POOLDECK_LIVE_VM=1` (Write -> Independent Query Verify -> Rollback).
     4. Shut down cleanly and restore the clean CoW overlay (unless --keep-running).
     """
     ensure_dirs()
+    if full_matrix:
+        if ACTIVE_VERSION.startswith("27."):
+            matrix = [("snap-01-configured", "v27_0")]
+        else:
+            matrix = [
+                ("snap-00-fresh", "fresh"),
+                ("snap-01-mixed", "mixed"),
+                ("snap-02-degraded", "degraded"),
+                ("snap-03-cert-rotated", "cert_rotated"),
+            ]
+        available = [
+            (sn, sc) for sn, sc in matrix if (SNAPS_DIR / sn).exists()
+        ]
+        if not available:
+            print(f"ERROR: No snapshots found in {SNAPS_DIR} for --full-matrix.")
+            return 2
+        for sn, sc in available:
+            rc = cmd_verify(
+                snapshot=sn,
+                scenario=sc,
+                keep_running=False,
+                full_matrix=False,
+            )
+            if rc != 0:
+                return rc
+        print(f"==> [Verify --full-matrix] ALL {len(available)} snapshot scenarios PASSED!")
+        return 0
+
     snap_name = _resolve_verify_snapshot(snapshot)
-    target_scenario = scenario or ("v27_0" if ACTIVE_VERSION.startswith("27.") else "all")
+    target_scenario = scenario or _default_scenario_for_snapshot(snap_name)
     print(
         f"==> [Verify] Slot=TrueNAS-{ACTIVE_VERSION} Snapshot={snap_name} "
         f"Scenario={target_scenario} LAN=127.0.0.1:{LAN_HTTPS_PORT}"
@@ -772,8 +815,9 @@ def main() -> None:
         help="Restore snapshot, boot VM, run live Write-Verify-Rollback E2E, and rollback cleanly",
     )
     p_verify.add_argument("--snapshot", default=None, help="Snapshot name (default: snap-01-configured or snap-01-mixed)")
-    p_verify.add_argument("--scenario", default=None, help="POOLDECK_SCENARIO value (default: v27_0 for 27.x, all for 25.10)")
+    p_verify.add_argument("--scenario", default=None, help="POOLDECK_SCENARIO value (default: matched to snapshot)")
     p_verify.add_argument("--keep-running", action="store_true", help="Leave VM running after tests finish")
+    p_verify.add_argument("--full-matrix", action="store_true", help="Run all available snapshots in sequence and roll back each cleanly")
 
     args = parser.parse_args()
     configure_version_slot(
@@ -810,6 +854,7 @@ def main() -> None:
                 snapshot=args.snapshot,
                 scenario=args.scenario,
                 keep_running=args.keep_running,
+                full_matrix=args.full_matrix,
             )
         )
 
