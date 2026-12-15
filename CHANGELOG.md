@@ -10,14 +10,14 @@ Every GitHub Release automatically extracts its corresponding version section fr
 ### English
 - Hardened local security with a root-level biometric lock barrier, fail-closed OS keychain handling, stricter Docker Compose host-path & external app store ZIP/SSRF protection, accurate scheduled S.M.A.R.T. self-test reporting, and full IPv6 endpoint handling ([`019e6a8`](https://github.com/BeingNoAbility/PoolDeck/commit/019e6a8ae3976cc207e99d79b16c6716d7904c36)).
 - Unified whole-NAS health alerts across Overview, Storage Pools, and Drive Bays with media-aware HDD/SSD/NVMe thermal thresholds, automatic Scrutiny background hydration without manual taps, and a unified Activity Center plus persistent 60-second anti-lockout network bar ([`019e6a8`](https://github.com/BeingNoAbility/PoolDeck/commit/019e6a8ae3976cc207e99d79b16c6716d7904c36)).
-- Refined mobile and desktop ergonomics with single-line swipeable tabs, WCAG AA light/dark contrast, zero truncation across narrow viewports and sidebars, and unified bilingual localization ([`019e6a8`](https://github.com/BeingNoAbility/PoolDeck/commit/019e6a8ae3976cc207e99d79b16c6716d7904c36)).
-- Added permanent CI architecture guardrails (`AG-01..AG-10`), expanded security mutation testing to 53 checks (100% kill rate), and refreshed the bilingual READMEs and Demo screenshots ([`274b5b4`](https://github.com/BeingNoAbility/PoolDeck/commit/274b5b4ac5530dc0d7389ba3318cb5c41e2617b1)).
+- Refined mobile and desktop ergonomics with single-line swipeable tabs, WCAG AA light/dark contrast, zero truncation across narrow viewports and sidebars, and unified bilingual localization ([`019e6a8`](https://github.com/BeingNoAbility/PoolDeck/commit/019e6a8ae3976cc207e99d79b16c6716d7904c36), [`8da3b20`](https://github.com/BeingNoAbility/PoolDeck/commit/8da3b20a8593fb0bfaee6e7b6ee37fe5290ca782)).
+- Added permanent CI architecture & localization guardrails (`AG-01..AG-11`), expanded security mutation testing to 53 checks (100% kill rate), and refreshed the bilingual READMEs and Demo screenshots ([`274b5b4`](https://github.com/BeingNoAbility/PoolDeck/commit/274b5b4ac5530dc0d7389ba3318cb5c41e2617b1), [`8da3b20`](https://github.com/BeingNoAbility/PoolDeck/commit/8da3b20a8593fb0bfaee6e7b6ee37fe5290ca782)).
 
 ### 简体中文
 - 全面升级本地零信任安全防护：生物识别锁定在根路由层彻底隔绝业务与凭据读取，系统钥匙串异常严格保守降级，强化 Docker Compose 主机路径与外部商店 ZIP 炸弹/SSRF 防护、定时 S.M.A.R.T. 真实路径与退出码回传，并修复 IPv6 地址解析（[`019e6a8`](https://github.com/BeingNoAbility/PoolDeck/commit/019e6a8ae3976cc207e99d79b16c6716d7904c36)）。
 - 统一总览、存储池与盘位间的整机健康状态源，支持机械盘/固态/NVMe 分介质温控阈值与 Scrutiny 后台自动全量拉齐（无需手动点入），并新增「统一活动中心（告警 + 后台任务）」与全局置顶 60 秒网络防失联确认条（[`019e6a8`](https://github.com/BeingNoAbility/PoolDeck/commit/019e6a8ae3976cc207e99d79b16c6716d7904c36)）。
-- 细化桌面与移动端界面体验：单行手势切栏、明暗双色 WCAG AA 对比度达标、消除桌面侧栏与移动端窄屏截断溢出，并完成全应用标准 ARB 双语国际化（[`019e6a8`](https://github.com/BeingNoAbility/PoolDeck/commit/019e6a8ae3976cc207e99d79b16c6716d7904c36)）。
-- 引入零例外 CI 架构门禁（`AG-01..AG-10`）与 53 项安全变异测试（100% 击杀率），并精简重写双语 README 与刷新全套演示截图（[`274b5b4`](https://github.com/BeingNoAbility/PoolDeck/commit/274b5b4ac5530dc0d7389ba3318cb5c41e2617b1)）。
+- 细化桌面与移动端界面体验：单行手势切栏、明暗双色 WCAG AA 对比度达标、消除桌面侧栏与移动端窄屏截断溢出，并完成全应用标准 ARB 双语国际化与语义复用校验（[`019e6a8`](https://github.com/BeingNoAbility/PoolDeck/commit/019e6a8ae3976cc207e99d79b16c6716d7904c36)、[`8da3b20`](https://github.com/BeingNoAbility/PoolDeck/commit/8da3b20a8593fb0bfaee6e7b6ee37fe5290ca782)）。
+- 引入零例外 CI 架构与翻译门禁（`AG-01..AG-11`）与 53 项安全变异测试（100% 击杀率），并精简重写双语 README 与刷新全套演示截图（[`274b5b4`](https://github.com/BeingNoAbility/PoolDeck/commit/274b5b4ac5530dc0d7389ba3318cb5c41e2617b1)、[`8da3b20`](https://github.com/BeingNoAbility/PoolDeck/commit/8da3b20a8593fb0bfaee6e7b6ee37fe5290ca782)）。
 
 ---
 
