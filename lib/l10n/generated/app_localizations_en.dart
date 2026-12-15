@@ -5425,7 +5425,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String appWizSelectRollbackVersion(String p0) {
-    return 'Select Rollback Version';
+    return 'Select Rollback Version ($p0)';
   }
 
   @override
@@ -8780,7 +8780,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get opsDow => 'DoW';
 
   @override
-  String get opsEnabled => 'Enabled';
+  String get opsCronJobEnabled => 'Enable this cron job';
 
   @override
   String get opsHideStdoutAvoidAlertMail =>
@@ -9553,7 +9553,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get opsNoScheduleConfiguredYet => 'No schedule configured yet';
 
   @override
-  String get opsOff => 'Off';
+  String get opsScrubNotConfigured => 'Off';
 
   @override
   String get opsEnableScheduledScrub => 'Enable Scheduled Scrub';
@@ -13018,6 +13018,21 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get acctGroupBuiltinTag => ' • Built-in';
+
+  @override
+  String get acctGroupMembersNone => 'None';
+
+  @override
+  String get statusEnabled => 'Enabled';
+
+  @override
+  String get statusClosed => 'Off';
+
+  @override
+  String get statusOff => 'Off';
+
+  @override
+  String get statusDefault => 'Default';
 
   @override
   String acctGroupMembersList(String p0) {

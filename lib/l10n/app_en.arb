@@ -5250,7 +5250,7 @@
     }
   },
   "appWizNoRollbackVersionsAvailableFor": "No rollback versions available for this app.",
-  "appWizSelectRollbackVersion": "Select Rollback Version",
+  "appWizSelectRollbackVersion": "Select Rollback Version ({p0})",
   "@appWizSelectRollbackVersion": {
     "placeholders": {
       "p0": {
@@ -7714,7 +7714,7 @@
   "opsDom": "DoM",
   "opsMon": "Mon",
   "opsDow": "DoW",
-  "opsEnabled": "Enabled",
+  "opsCronJobEnabled": "Enable this cron job",
   "opsHideStdoutAvoidAlertMail": "Hide stdout (avoid alert mail spam)",
   "opsHideStderr": "Hide stderr",
   "opsInitShutdownScriptSaved": "Init/Shutdown script saved",
@@ -8159,7 +8159,7 @@
   "opsScheduledScrubChecksSsdAuto": "Scheduled Scrub checks, SSD Auto-TRIM & pool lifecycle",
   "opsScheduledIntegrityCheckZfsScrub": "Scheduled Integrity Check (ZFS Scrub)",
   "opsNoScheduleConfiguredYet": "No schedule configured yet",
-  "opsOff": "Off",
+  "opsScrubNotConfigured": "Off",
   "opsEnableScheduledScrub": "Enable Scheduled Scrub",
   "opsAutomaticallyVerifiesChecksumsAndRepairs": "Automatically verifies checksums and repairs silent bit-rot using ZFS redundancy.",
   "opsMonthly1st0300Rec": "Monthly 1st 03:00 (Rec.)",
@@ -10328,6 +10328,11 @@
   },
   "acctGroupSmbTag": " • SMB",
   "acctGroupBuiltinTag": " • Built-in",
+  "acctGroupMembersNone": "None",
+  "statusEnabled": "Enabled",
+  "statusClosed": "Off",
+  "statusOff": "Off",
+  "statusDefault": "Default",
   "acctGroupMembersList": "Members: {p0}",
   "@acctGroupMembersList": {
     "placeholders": {

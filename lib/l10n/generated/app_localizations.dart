@@ -8188,7 +8188,7 @@ abstract class AppLocalizations {
   /// No description provided for @appWizSelectRollbackVersion.
   ///
   /// In en, this message translates to:
-  /// **'Select Rollback Version'**
+  /// **'Select Rollback Version ({p0})'**
   String appWizSelectRollbackVersion(String p0);
 
   /// No description provided for @appWizImagesAreAlreadyUpTo.
@@ -13701,11 +13701,11 @@ abstract class AppLocalizations {
   /// **'DoW'**
   String get opsDow;
 
-  /// No description provided for @opsEnabled.
+  /// No description provided for @opsCronJobEnabled.
   ///
   /// In en, this message translates to:
-  /// **'Enabled'**
-  String get opsEnabled;
+  /// **'Enable this cron job'**
+  String get opsCronJobEnabled;
 
   /// No description provided for @opsHideStdoutAvoidAlertMail.
   ///
@@ -15033,11 +15033,11 @@ abstract class AppLocalizations {
   /// **'No schedule configured yet'**
   String get opsNoScheduleConfiguredYet;
 
-  /// No description provided for @opsOff.
+  /// No description provided for @opsScrubNotConfigured.
   ///
   /// In en, this message translates to:
   /// **'Off'**
-  String get opsOff;
+  String get opsScrubNotConfigured;
 
   /// No description provided for @opsEnableScheduledScrub.
   ///
@@ -20996,6 +20996,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **' • Built-in'**
   String get acctGroupBuiltinTag;
+
+  /// No description provided for @acctGroupMembersNone.
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get acctGroupMembersNone;
+
+  /// No description provided for @statusEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Enabled'**
+  String get statusEnabled;
+
+  /// No description provided for @statusClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get statusClosed;
+
+  /// No description provided for @statusOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get statusOff;
+
+  /// No description provided for @statusDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Default'**
+  String get statusDefault;
 
   /// No description provided for @acctGroupMembersList.
   ///

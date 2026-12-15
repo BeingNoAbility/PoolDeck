@@ -270,10 +270,10 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
           Text(
             AppLocalizations.of(context).nfsNetworksHostsMeta(
               share.networks.isEmpty
-                  ? AppLocalizations.of(context).acctUserSshNone
+                  ? AppLocalizations.of(context).auditCheckNone
                   : share.networks.join(', '),
               share.hosts.isEmpty
-                  ? AppLocalizations.of(context).acctUserSshNone
+                  ? AppLocalizations.of(context).auditCheckNone
                   : share.hosts.join(', '),
             ),
             style: Theme.of(context).textTheme.bodySmall,

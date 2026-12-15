@@ -8518,7 +8518,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get opsDow => '周';
 
   @override
-  String get opsEnabled => '启用此定时任务';
+  String get opsCronJobEnabled => '启用此定时任务';
 
   @override
   String get opsHideStdoutAvoidAlertMail => '隐藏标准输出（避免邮件刷屏）';
@@ -9261,7 +9261,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get opsNoScheduleConfiguredYet => '尚未配置自动计划';
 
   @override
-  String get opsOff => '未配置';
+  String get opsScrubNotConfigured => '未配置';
 
   @override
   String get opsEnableScheduledScrub => '启用定时自动体检';
@@ -12617,6 +12617,21 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get acctGroupBuiltinTag => ' • 系统内置';
+
+  @override
+  String get acctGroupMembersNone => '暂无';
+
+  @override
+  String get statusEnabled => '已开启';
+
+  @override
+  String get statusClosed => '已关闭';
+
+  @override
+  String get statusOff => '关闭';
+
+  @override
+  String get statusDefault => '默认';
 
   @override
   String acctGroupMembersList(String p0) {

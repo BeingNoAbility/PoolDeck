@@ -117,8 +117,8 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
         final l10n = AppLocalizations.of(context);
         return l10n.svcSshConfigBrief(
           '${vm.sshConfig.tcpPort}',
-          vm.sshConfig.passwordAuth ? l10n.opsOn : l10n.opsOff,
-          vm.sshConfig.rootLogin ? l10n.opsOn : l10n.opsOff,
+          vm.sshConfig.passwordAuth ? l10n.opsOn : l10n.statusOff,
+          vm.sshConfig.rootLogin ? l10n.opsOn : l10n.statusOff,
         );
       case 'cifs':
         return '${vm.smbConfig.workgroup} • Apple:${vm.smbConfig.appleExtensions ? 'ON' : 'OFF'} • Multi:${vm.smbConfig.multichannel ? 'ON' : 'OFF'}';

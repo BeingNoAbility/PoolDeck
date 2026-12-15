@@ -303,15 +303,15 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
                     user.shell,
                     user.smb
                         ? AppLocalizations.of(context).opsOn
-                        : AppLocalizations.of(context).opsOff,
+                        : AppLocalizations.of(context).statusOff,
                     user.hasSshPubKey
                         ? AppLocalizations.of(context).acctUserSshSet
                         : AppLocalizations.of(context).acctUserSshNone,
                   )
                 : AppLocalizations.of(context).acctUserSimpleMeta(
                     user.smb
-                        ? AppLocalizations.of(context).opsEnabled
-                        : AppLocalizations.of(context).opsOff,
+                        ? AppLocalizations.of(context).statusEnabled
+                        : AppLocalizations.of(context).statusClosed,
                     user.locked
                         ? AppLocalizations.of(context).acctUserLocked
                         : AppLocalizations.of(context).acctUserActive,
@@ -409,7 +409,7 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
           Text(
             AppLocalizations.of(context).acctGroupMembersList(
               memberNames.isEmpty
-                  ? AppLocalizations.of(context).acctUserSshNone
+                  ? AppLocalizations.of(context).acctGroupMembersNone
                   : memberNames.join(', '),
             ),
             style: Theme.of(context).textTheme.bodySmall,

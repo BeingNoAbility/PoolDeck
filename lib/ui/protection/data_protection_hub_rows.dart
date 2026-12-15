@@ -104,9 +104,9 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
             AppLocalizations.of(context).protSnapTaskMeta(
               task.recursive
                   ? AppLocalizations.of(context).opsOn
-                  : AppLocalizations.of(context).opsOff,
+                  : AppLocalizations.of(context).statusOff,
               task.namingSchema.isEmpty
-                  ? AppLocalizations.of(context).secTimezoneAuto
+                  ? AppLocalizations.of(context).statusDefault
                   : task.namingSchema,
             ),
             style: Theme.of(context).textTheme.bodySmall,

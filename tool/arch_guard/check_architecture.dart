@@ -1,10 +1,11 @@
 #!/usr/bin/env dart
 // Permanent zero-allowlist, zero-ratchet CI Architecture, Security & Design-System
-// Guardrail Gate (AG-01 .. AG-10) for PoolDeck v1.6.0+.
+// Guardrail Gate (AG-01 .. AG-11) for PoolDeck v1.6.0+.
 //
 // Usage:
 //   dart run tool/arch_guard/check_architecture.dart
 
+import 'dart:convert';
 import 'dart:io';
 
 class GuardViolation {
@@ -408,10 +409,13 @@ void main() {
     }
   }
 
+  // AG-11: ARB Semantic Integrity & Cross-Domain Reuse Collision Guard
+  _checkArbIntegrityAndReuse(libFiles, violations);
+
   final checkedCount = libFiles.where((f) => !normalizePath(f.path).startsWith('lib/l10n/generated/')).length;
   if (violations.isEmpty) {
     stdout.writeln(
-      'PASS: PoolDeck Architecture Guardrail Gate (AG-01..AG-10) — '
+      'PASS: PoolDeck Architecture Guardrail Gate (AG-01..AG-11) — '
       '$checkedCount hand-written lib/*.dart files + ${testFiles.length} test files verified, 0 violations, 0 allowlists.',
     );
     exit(0);
@@ -424,4 +428,150 @@ void main() {
     stderr.writeln('  $v');
   }
   exit(1);
+}
+
+void _checkArbIntegrityAndReuse(
+  List<File> libFiles,
+  List<GuardViolation> violations,
+) {
+  final enFile = File('lib/l10n/app_en.arb');
+  final zhFile = File('lib/l10n/app_zh.arb');
+  if (!enFile.existsSync() || !zhFile.existsSync()) {
+    violations.add(
+      const GuardViolation(
+        ruleId: 'AG-11',
+        filePath: 'lib/l10n/',
+        line: 1,
+        message: 'Missing lib/l10n/app_en.arb or lib/l10n/app_zh.arb.',
+      ),
+    );
+    return;
+  }
+
+  final enMap = jsonDecode(enFile.readAsStringSync()) as Map<String, dynamic>;
+  final zhMap = jsonDecode(zhFile.readAsStringSync()) as Map<String, dynamic>;
+  final enKeys = enMap.keys.where((k) => !k.startsWith('@')).toSet();
+  final zhKeys = zhMap.keys.where((k) => !k.startsWith('@')).toSet();
+
+  for (final k in enKeys.difference(zhKeys)) {
+    violations.add(
+      GuardViolation(
+        ruleId: 'AG-11',
+        filePath: 'lib/l10n/app_zh.arb',
+        line: 1,
+        message: 'Missing Chinese translation for key "$k".',
+      ),
+    );
+  }
+  for (final k in zhKeys.difference(enKeys)) {
+    violations.add(
+      GuardViolation(
+        ruleId: 'AG-11',
+        filePath: 'lib/l10n/app_en.arb',
+        line: 1,
+        message: 'Orphan Chinese key "$k" missing from app_en.arb.',
+      ),
+    );
+  }
+
+  final cjkRegex = RegExp(r'[\u4e00-\u9fff]');
+  final rawDollarRegex = RegExp(r'\$[a-zA-Z_{]');
+  const genericStatusWords = <String>{
+    'enabled',
+    'disabled',
+    'off',
+    'on',
+    'active',
+    'none',
+    'locked',
+    'paused',
+    'default',
+    'auto',
+  };
+  const domainSpecificZhMarkers = <String>[
+    '定时任务',
+    '存储桶',
+    '自检',
+    '匿名',
+    '脚本',
+    '复制任务',
+    '启动环境',
+    '认证器',
+    '成员',
+    '快照',
+    '接口',
+    '容器',
+    '未配置',
+    '暂无',
+  ];
+
+  // Collect keys with generic English status words paired with domain-specific ZH
+  final guardedKeys = <String>{};
+  for (final k in enKeys.intersection(zhKeys)) {
+    final ev = enMap[k].toString();
+    final zv = zhMap[k].toString();
+    if (k != 'langOptionChinese' && cjkRegex.hasMatch(ev)) {
+      violations.add(
+        GuardViolation(
+          ruleId: 'AG-11',
+          filePath: 'lib/l10n/app_en.arb',
+          line: 1,
+          message: 'English ARB key "$k" contains CJK characters: "$ev".',
+        ),
+      );
+    }
+    if (rawDollarRegex.hasMatch(ev) || rawDollarRegex.hasMatch(zv)) {
+      violations.add(
+        GuardViolation(
+          ruleId: 'AG-11',
+          filePath: 'lib/l10n/',
+          line: 1,
+          message: 'ARB key "$k" contains unescaped Dart \$var interpolation.',
+        ),
+      );
+    }
+    if (genericStatusWords.contains(ev.trim().toLowerCase()) &&
+        domainSpecificZhMarkers.any(zv.contains)) {
+      guardedKeys.add(k);
+    }
+  }
+
+  if (guardedKeys.isEmpty) return;
+
+  final dotRegex = RegExp(r'\.([a-z][a-zA-Z0-9_]*)\b');
+  final keyFiles = <String, Set<String>>{
+    for (final k in guardedKeys) k: <String>{},
+  };
+  for (final file in libFiles) {
+    final path = normalizePath(file.path);
+    if (path.startsWith('lib/l10n/generated/') ||
+        path.startsWith('lib/ui/core/l10n/') ||
+        path.startsWith('lib/domain/models/l10n_keys/')) {
+      continue;
+    }
+    final code = stripDartCommentsPreservingLines(file.readAsStringSync());
+    for (final m in dotRegex.allMatches(code)) {
+      final k = m.group(1)!;
+      if (keyFiles.containsKey(k)) {
+        keyFiles[k]!.add(path);
+      }
+    }
+  }
+
+  for (final entry in keyFiles.entries) {
+    if (entry.value.length > 1) {
+      final k = entry.key;
+      violations.add(
+        GuardViolation(
+          ruleId: 'AG-11',
+          filePath: 'lib/l10n/app_zh.arb',
+          line: 1,
+          message:
+              'Domain-specific ZH ("${zhMap[k]}") on generic EN ("${enMap[k]}") key "$k" '
+              'is reused across ${entry.value.length} files (${entry.value.join(", ")}); '
+              'use a canonical neutral status key (e.g. statusEnabled/statusOff/auditCheckNone) instead.',
+        ),
+      );
+    }
+  }
 }

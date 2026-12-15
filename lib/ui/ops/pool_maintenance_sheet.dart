@@ -262,7 +262,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
             trailingBadge: SoftBadgePill(
               label: widget.scrubTask?.enabled == true
                   ? (AppLocalizations.of(context).auditCheckActivea733)
-                  : (AppLocalizations.of(context).opsOff),
+                  : (AppLocalizations.of(context).opsScrubNotConfigured),
               color: widget.scrubTask?.enabled == true
                   ? colors.healthy
                   : colors.attention,

@@ -227,7 +227,7 @@ class _CronJobEditorSheetState extends State<_CronJobEditorSheet> {
               type: MaterialType.transparency,
               child: SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text(AppLocalizations.of(context).opsEnabled),
+                title: Text(AppLocalizations.of(context).opsCronJobEnabled),
                 value: _enabled,
                 onChanged: (v) => setState(() => _enabled = v),
               ),

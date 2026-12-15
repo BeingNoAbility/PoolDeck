@@ -357,8 +357,8 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
           summaryText: AppLocalizations.of(context).genTimezoneHttpsSummary(
             _timezone,
             _httpsRedirect
-                ? AppLocalizations.of(context).opsEnabled
-                : AppLocalizations.of(context).opsDisabled,
+                ? AppLocalizations.of(context).statusEnabled
+                : AppLocalizations.of(context).opsOffe3de,
           ),
           trailingBadge: SoftBadgePill(
             label: _httpsRedirect
