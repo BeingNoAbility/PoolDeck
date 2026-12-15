@@ -1,15 +1,15 @@
 <div align="center">
 
-<img src="assets/branding/pooldeck_logo.svg" alt="PoolDeck Logo" width="112" height="112" />
+<img src="assets/branding/pooldeck_logo.svg" alt="PoolDeck Logo" width="108" height="108" />
 
 # PoolDeck
 
-**面向 TrueNAS 25.10+（25.10 / 26.x / 27.x / 28.x）的开源本地大白话全平台控制台**
+**面向 TrueNAS 25.10+ 的开源本地直连全平台控制面板**
 
 [English](README.md) · **简体中文**
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-0284C7.svg)](LICENSE)
-[![TrueNAS 25.10+ / 27.x](https://img.shields.io/badge/TrueNAS-25.10%2B%20%2F%2026.x--28.x-0D9488.svg)](https://www.truenas.com/)
+[![TrueNAS 25.10+ / 27.x](https://img.shields.io/badge/TrueNAS-25.10%2B%20%2F%2027.x-0D9488.svg)](https://www.truenas.com/)
 [![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Android-1E293B.svg)](https://github.com/BeingNoAbility/PoolDeck/releases)
 [![CI](https://github.com/BeingNoAbility/PoolDeck/actions/workflows/ci.yml/badge.svg)](https://github.com/BeingNoAbility/PoolDeck/actions/workflows/ci.yml)
 [![赞助支持](https://img.shields.io/badge/%E8%B5%9E%E5%8A%A9%E6%94%AF%E6%8C%81-%E7%88%B1%E5%8F%91%E7%94%B5-946CE6.svg?logo=githubsponsors&logoColor=white)](https://afdian.com/a/BeingNoAbility)
@@ -22,141 +22,115 @@
 
 ---
 
-## PoolDeck 是什么？
+## 为什么选择 PoolDeck？
 
-**PoolDeck** 是一款开源（Apache-2.0）、纯本地直连的桌面与移动端控制台（支持 **Linux / Windows / macOS / Android**），直接通过 TrueNAS 官方 JSON-RPC 2.0 WebSocket 接口（`/api/current`）通信，不经过任何第三方中转服务器，也不修改任何 TrueNAS 系统文件。
+**PoolDeck** 是一款免费开源的 **Linux / Windows / macOS / Android** 全平台客户端，直接连向你的 TrueNAS 服务器——无需云账号、没有第三方中转，也不改动 TrueNAS 系统本身。
 
-无论是初次搭建家用 NAS 的新手，还是日常运维多存储池的 TrueNAS 老用户，PoolDeck 都通过清爽大白话的 **简洁模式** 与高效可控的 **专业模式**，将可视化盘位、实时系统脉搏、3-2-1 数据保护、家庭共享空间、文件版本历史、融合应用中心、独立虚拟化工作区与全量系统运维融于一体。
-
-### 核心特点
-
-- **官方接口与自适应版本护栏**：按服务端版本自动匹配协议方言（`TrueNAS 25.10` / `27.0+`），并在连接后本地比对 `core.get_methods` 实时 Schema：当前版本不支持的功能自动隐藏，存在参数漂移的写接口自动置灰加锁并提供原生 TrueNAS WebUI 直达入口；原生识别 `READONLY_ADMIN` 只读管理员，零不兼容误报。
-- **简洁 / 专业双模式与键盘效率**：首次启动提供清晰分流引导（直连已有 TrueNAS、准备全新安装或零门槛体验内置模拟沙盒）；默认清爽的 **简洁模式** 会通过 **存量自动显形（Smart Presence）** 带计数呈现已有虚拟机、LXC 容器、NFS 或复制任务。随时一键切换 **专业模式**，或按 **`Ctrl/⌘ + K`** 键盘速查实时存储池、共享、虚拟机、网卡、快捷命令与全部页面。
-- **三级风险分级安全执行**：首次连接默认进入 **只读巡检模式**（支持不清空缓存的本地只读锁、原生 `READONLY_ADMIN` 与 TrueNAS 27.0 服务端 `privilege.become_readonly`）。常规低危操作直执并附可展开的 **查看 RPC** 审计提示，标准写入弹出清晰 **Dry-Run 预览**，高危破坏操作展示红色高危确认（如删除虚拟机时在同一弹窗内勾选是否连带清理 ZVOL）。
-- **全局后台任务与告警抽屉**：桌面端与移动端顶栏常驻 **后台任务队列**（`core.get_jobs`）与 **系统告警中心** 滑出抽屉，在任意页面都能随时跟踪异步作业进度与查阅/忽略告警，不打断当前操作。
-- **本地直连安全底座**：局域网 mDNS 自动发现、自签名证书 **TOFU（SHA-256 指纹锁）**、局域网/远程自动无缝切换（Tailscale / ZeroTier / WireGuard / DDNS / 自定义端口）、生物识别应用锁、自主选择凭据策略（可吊销设备 API Key、系统钥匙串保存密码或仅本次会话），以及带 HMAC 索引校验的 **AES-256-GCM（`PDV2`）整机配置保险箱**。
+- **新手清爽，老手顺手**：日常家用可在大白话 **简洁模式** 下轻松搞定存储、共享与备份；随时一键切入 **专业模式**，掌控完整 ZFS、虚拟机、网络与系统运维。桌面端按 **`Ctrl/⌘ + K`** 即可从键盘直达任意存储池、共享、虚拟机或设置项。
+- **信息清晰不臃肿**：总览页直观呈现全机硬盘健康点阵、实时 CPU/内存/网络曲线、活跃应用与 3-2-1 备份态势，顶栏随时呼出全局后台任务与系统告警；全仓默认折叠高密度卡片并按服务器记住展开偏好，盘位多、应用多也无需反复长划。
+- **默认可管理，改动前先看清**：默认以 **管理模式** 登录即可直接配置；标准写入操作执行前均提供清晰预览，高危删除需要明确二次确认。需要安全巡检时，随时可在顶栏一键开启 **只读锁**，也完整兼容 TrueNAS 原生只读管理员账号。
+- **在家出门无缝连**：支持局域网自动发现，离家自动切换你的远程 VPN 或自有域名（Tailscale / ZeroTier / WireGuard / DDNS）；安卓端支持 Tab 内左右滑动切栏与单手 5 栏导航。
 
 ---
 
-## 实机界面预览
-
-### 可视化存储池、折叠硬盘盘位与 3-2-1 数据保护
-直观掌握 ZFS 存储池健康态、按介质与角色区分的可折叠硬盘盘位（`数据盘` / `Special` / `L2ARC` / `SLOG` / `热备盘`）、24 小时温度区间、原生 + 可选 Scrutiny S.M.A.R.T. 融合健康徽章、定期 Scrub / Auto-TRIM / 定时 S.M.A.R.T. 自检，以及五大 3-2-1 备份引擎（定期快照、云同步、加密去重 Restic、ZFS 复制、Rsync）。
+## 界面预览
 
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/images/zh/desktop_storage.png" alt="存储池与折叠硬盘盘位" width="100%" />
-      <p align="center"><sub>存储池容量环、展开盘位架与 SMART 健康状态</sub></p>
+      <img src="docs/images/zh/desktop_storage.png" alt="存储池与硬盘盘位" width="100%" />
+      <p align="center"><sub><b>存储与盘位</b> — 存储池容量环、分介质温控预警与 S.M.A.R.T. 体检</sub></p>
     </td>
     <td width="50%">
       <img src="docs/images/zh/desktop_protection.png" alt="3-2-1 数据保护中心" width="100%" />
-      <p align="center"><sub>3-2-1 数据保护态势与五大备份引擎</sub></p>
+      <p align="center"><sub><b>3-2-1 数据保护</b> — 定期快照、云同步、Restic、ZFS 复制与 Rsync</sub></p>
     </td>
   </tr>
-</table>
-
-### 家庭共享空间与融合应用中心
-四合一创建独立 SMB 共享空间、管理家庭成员权限、随时回溯文件版本历史（快照与安全克隆恢复）、一键挂载本地磁盘、查看 SMB 实时连接（`smb.status`）、管理 WebShare / 原生 S3 / TrueSearch 与轻量文件浏览；应用中心融合精选家用场景、570+ 官方应用市场、带安全校验的 Docker Compose 导入器与多容器实时日志流。
-
-<table>
   <tr>
     <td width="50%">
-      <img src="docs/images/zh/desktop_spaces.png" alt="家庭共享空间与成员权限" width="100%" />
-      <p align="center"><sub>家庭共享空间、权限矩阵与轻量文件浏览</sub></p>
+      <img src="docs/images/zh/desktop_spaces.png" alt="家庭共享空间" width="100%" />
+      <p align="center"><sub><b>共享空间与文件</b> — 成员权限管理、文件版本历史与轻量文件浏览</sub></p>
     </td>
     <td width="50%">
       <img src="docs/images/zh/desktop_apps.png" alt="融合应用中心" width="100%" />
-      <p align="center"><sub>精选家用场景、官方目录与安全 Compose 导入</sub></p>
+      <p align="center"><sub><b>应用中心</b> — 精选家用场景、570+ 官方应用、Compose 导入与实时日志</sub></p>
     </td>
   </tr>
-</table>
-
-### 独立虚拟化工作区与分组式系统运维中枢
-KVM 虚拟机（noVNC/SPICE 网页控制台、虚拟硬件设备、克隆与删机清理）与 TrueNAS 27.0 LXC 系统容器拥有独立顶层导航；系统运维采用 4 大分组纵栏，整齐收拢告警与 UPS、21 项安全体检与配置保险箱、2FA 与 TLS/ACME 证书、60 秒防失联网络控制台（含一键 `br0` 网桥向导）、系统服务、自动化与启动环境及常规诊断。
-
-<table>
   <tr>
     <td width="50%">
       <img src="docs/images/zh/desktop_virtualization.png" alt="独立虚拟化工作区" width="100%" />
-      <p align="center"><sub>独立虚拟化工作区（KVM 虚拟机与 LXC 容器）</sub></p>
+      <p align="center"><sub><b>虚拟化</b> — KVM 虚拟机（网页控制台）与 TrueNAS 27.0 LXC 容器</sub></p>
     </td>
     <td width="50%">
-      <img src="docs/images/zh/desktop_system_pro.png" alt="分组式专业系统运维与防失联网络" width="100%" />
-      <p align="center"><sub>4 分组系统运维纵栏与 60 秒防失联网络控制台</sub></p>
+      <img src="docs/images/zh/desktop_system_pro.png" alt="系统运维中枢" width="100%" />
+      <p align="center"><sub><b>系统运维</b> — 系统服务、60 秒防失联网络、告警通知、UPS、2FA 与备份</sub></p>
     </td>
   </tr>
 </table>
 
-### 键盘优先的 `Ctrl/⌘ + K` 实时资产与命令速查
-支持 `↑/↓` 键选与 `Enter` 直达，实时检索当前 NAS 的存储池、共享空间、虚拟机、网卡、快捷运维命令与全部功能页，兼容中英文别名。
-
 <p align="center">
-  <img src="docs/images/zh/desktop_command_palette.png" alt="Ctrl+K 全局资产与命令速查" width="82%" />
+  <img src="docs/images/zh/desktop_command_palette.png" alt="Ctrl+K 全局速查" width="80%" />
+  <br />
+  <sub><b>全局速查（<code>Ctrl/⌘ + K</code>）</b> — 键盘直达存储池、共享、虚拟机、快捷命令与全部页面</sub>
 </p>
 
-### 原生移动端体验（Android）
-单手友好 **5 栏底部导航**（总览 / 存储 / 共享 / 应用 / 系统），提供独立存储与盘位页、带文字标识的 `简洁 / 专业` 模式切换、顶栏全局任务与告警抽屉、多服务器一键切换，以及基于 Android 原生 SAF 的流式文件上传与加密配置导出。
-
 <p align="center">
-  <img src="docs/images/zh/mobile_showcase.png" alt="PoolDeck 移动端 5 栏导航预览" width="100%" />
+  <img src="docs/images/zh/mobile_showcase.png" alt="PoolDeck 安卓移动端预览" width="100%" />
+  <br />
+  <sub><b>安卓移动端</b> — 5 栏底部导航、Tab 内左右滑切栏、2 列紧凑盘位网与多机快速切换</sub>
 </p>
 
 ---
 
 ## 核心功能一览
 
-| 模块 | 主要能力 |
+| 模块 | 你可以做什么 |
 | :--- | :--- |
-| **总览与系统脉搏** | 44px 语义健康状态条、4 格核心 KPI、桌面 65/35 黄金分栏、实时 CPU 趋势曲线、互斥三段式内存构成（`系统/应用` · `ZFS ARC` · `空闲`）、活跃网卡吞吐速率（2 分钟增量窗 `reporting.get_data`，5 档刷新频率，切后台自动暂停），以及顶栏全局后台任务与告警抽屉。 |
-| **存储与硬盘健康** | 环形容量表、可折叠硬盘盘位架（24 小时温度区间与 `disk.update` 电源/备注设置）、原生 + 可选 **Scrutiny S.M.A.R.T.** 分层健康融合、建池向导、基于序列号后 6 位的四步换盘向导、定期 Scrub 与 SSD Auto-TRIM、存储池全生命周期（导入 / 在线扩容 / 加盘转镜像 / ZFS 特性升级 / 安全导出），以及基于官方 `cronjob.*` + 序列号定位 `smartctl` 的 **定时 S.M.A.R.T. 硬盘自检（短检 / 长检 / 运输模式）**。 |
-| **3-2-1 数据保护** | 3-2-1 保护态势摘要、大白话一键备份向导、定期快照、云同步（支持向导内联新建并实时验证网盘凭证）、加密去重 Restic 云备份、ZFS 本地/SSH 复制、Rsync 同步与 SSH 密钥链（一键生成 Ed25519 密钥对与主机指纹扫描）。 |
-| **共享、账号与文件** | 四合一 SMB 共享空间向导、SMB 共享与 Share 级 ACL 编辑、**SMB 实时连接与占用文件**（`smb.status`）、**WebShare**（含 AI MCP 开关与授权组保护）、**原生 S3** 存储桶与 SigV4 密钥、**TrueSearch** 文件检索、父子折叠全部数据集树（含在线属性编辑与加密卷解锁/锁定）、**文件版本历史**（快照安全克隆恢复与强确认回滚）、轻量文件浏览器（预览、TOFU HTTPS 下载、64 KB 流式上传）、NFS 完整 CRUD、iSCSI/NVMe-oF 只读监控与统一本地用户/用户组管理。 |
-| **应用与虚拟化** | 精选家用场景（Immich、Jellyfin、Tailscale/ZeroTier、qBittorrent、Syncthing、FileBrowser、OpenList）、570+ 官方应用市场（多组附加存储挂载、核显透传、升级对比、顺序批量升级与回滚）、带安全校验的通用 Docker Compose 导入器 + 可选社区商店、多容器实时日志流（`app.container_log_follow`）、独立 **KVM 虚拟机** 工作区（系统预设、noVNC/SPICE 网页控制台、硬件设备管理、克隆与合并 ZVOL 删机保护）及 TrueNAS 27.0 **LXC 系统容器**。 |
-| **系统运维中枢** | **一键系统自动护航包**（单次 Dry-Run 批量落盘时区/NTP/HTTPS、月度 Scrub、全固态 Auto-TRIM 与定时 SMART）、一体化告警通知与 USB **UPS** 断电保护、系统服务总控（`service.control`、SSH 公钥校验、SMB/NFS/FTP）、**60 秒两阶段防失联网络管理**与 `br0` 网桥向导、定时任务与开关机脚本、系统启动环境一键回滚、本地 RFC 6238 验证防锁死 2FA、TLS 证书与 ACME DNS-01 认证器、API Key 管理及实时 API 兼容矩阵。 |
-| **安全底座与配置保险箱** | TOFU SHA-256 证书指纹锁定、生物识别应用锁（先解锁后重连）、可选 Android `FLAG_SECURE` 防截屏开关、系统钥匙串主密钥驱动的 **AES-256-GCM（`PDV2`）整机配置保险箱**（带索引 HMAC 校验与官方 `config.upload` 整机恢复）以及 **21 项安全体检**（站内引导式直达修复）。 |
+| **总览与系统脉搏** | 统一整机健康横幅、全机硬盘健康点阵、活跃应用/虚拟机与 3-2-1 保护态势、实时 CPU/三段式内存/网卡速率（可调刷新频率）、全局置顶 60 秒网络防失联倒计时条，以及统一 **活动中心**（告警与后台任务）。 |
+| **存储与硬盘健康** | 建池与池生命周期（导入 / 扩容 / 加盘转镜像 / 安全导出）、按盘体区分温度阈值（机械盘 / SATA 固态 / NVMe）、原生 + 可选 **Scrutiny** S.M.A.R.T. 深度体检、序列号引导换盘、Scrub、Auto-TRIM 与定时 S.M.A.R.T. 自检。 |
+| **共享空间与文件** | 一键建 SMB 共享空间、家庭成员/用户组权限管理、SMB 实时连接查看、**文件版本历史**（快照安全克隆与回滚）、轻量文件浏览与上传、NFS 与 iSCSI/NVMe-oF 监控，以及 TrueNAS 27.0 **WebShare**、**原生 S3** 与 **TrueSearch**。 |
+| **3-2-1 数据保护** | 大白话引导配置定期快照、网盘云同步、加密去重 Restic 云备份、ZFS 本地/异机复制、Rsync 任务与 SSH 密钥。 |
+| **应用与虚拟化** | 精选家用向导（Immich、Jellyfin、qBittorrent、Syncthing、Tailscale/ZeroTier、FileBrowser、OpenList）、570+ 官方目录应用、带安全检查的 Docker Compose 导入、多应用搜索筛选与实时日志、KVM 虚拟机及 TrueNAS 27.0 LXC 容器。 |
+| **系统与安全** | 一键自动护航包、邮件告警与 UPS 保护、系统服务管理、60 秒防失联网络与 `br0` 网桥向导、定时任务与开机脚本、系统启动环境回滚、两步验证（2FA）、TLS/ACME 证书、21 项安全体检与加密整机配置保险箱。 |
 
 ---
 
-## 下载与安装
+## 下载与快速上手
 
-请前往 [GitHub Releases](https://github.com/BeingNoAbility/PoolDeck/releases) 下载各平台预编译安装包与 `SHA256SUMS.txt` 校验文件：
+前往 [GitHub Releases](https://github.com/BeingNoAbility/PoolDeck/releases) 下载对应平台安装包与 `SHA256SUMS.txt` 校验文件：
 
 | 平台 | 发布包 | 说明 |
 | :--- | :--- | :--- |
 | **Linux (x64)** | `pooldeck-*-linux-x64.tar.gz` | 解压后运行 `./pooldeck`（需 GTK 3 与 `libsecret`） |
 | **Windows (x64)** | `pooldeck-*-windows-x64.zip` | 解压后直接运行 `pooldeck.exe` |
-| **macOS (Universal)** | `pooldeck-*-macos-universal.zip` | 解压并将 `pooldeck.app` 拖入「应用程序」（原生支持 Apple Silicon 与 Intel） |
-| **Android (ARM64)** | `pooldeck-*-android-arm64-v8a.apk` | 64 位安卓设备首选（R8 混淆优化，约 26 MB） |
-| **Android (ARMv7)** | `pooldeck-*-android-armeabi-v7a.apk` | 32 位 ARM 安卓设备包（约 24 MB） |
+| **macOS (Universal)** | `pooldeck-*-macos-universal.zip` | 将 `pooldeck.app` 拖入「应用程序」（兼容 Apple Silicon 与 Intel） |
+| **Android (ARM64 / ARMv7)** | `pooldeck-*-android-*.apk` | 现代 64 位手机选 `arm64-v8a`，旧款 32 位设备选 `armeabi-v7a` |
 
-> **系统要求**：推荐配合 **TrueNAS 25.10 及以上版本（25.10 / 26.x / 27.x / 28.x）** 使用（通过 `/api/current` 通信）。更低版本若开放 `/api/current` 仍可连接并收到升级提示，不受支持的功能将自动隐藏或加锁。
+> **系统要求**：推荐搭配 **TrueNAS 25.10 及以上版本（25.10 / 26.x / 27.x / 28.x）** 使用。更低版本若开放官方新接口仍可连接并显示升级提示，不支持的功能会自动隐藏或锁定。
 
----
-
-## 快速上手
-
-1. **免硬件即刻体验**：打开 PoolDeck，在欢迎页点击 **体验内置模拟 TrueNAS**，无需任何 NAS 设备即可在本地内置模拟环境中完整体验所有界面、护栏、应用中心、虚拟化与文件版本历史。
-2. **连接你的 TrueNAS**：
-   - 从局域网自动发现列表点选设备，或点击「新建连接」输入局域网地址（支持自定义端口如 `192.168.1.50:8443` 及可选远程 VPN/域名自动切换）。
-   - 首次连接核对并信任 SHA-256 证书指纹（TOFU）。
-   - 默认可先以 **只读巡检模式** 浏览，需要修改配置时随时一键切换 **完整管理模式**。
+### 两步开始使用
+1. **无硬件零门槛试用**：打开应用后点击 **体验内置模拟 TrueNAS**，即可在本地模拟环境中完整体验所有页面与操作。
+2. **连接你的 TrueNAS**：从局域网自动发现点选服务器（或手动填入地址、端口及可选远程地址），首次连接核对证书指纹后登录即可开始管理；可按需选择保存 API Key、系统钥匙串保存密码或仅本次会话，随时可从顶栏切换 **只读锁**。
 
 ---
 
-## 从源码构建
+## 技术实现与源码构建
 
-需要 **Flutter 3.50.1+（Dart 3.14+）** 与 **JDK 21**（构建 Android 时需要）：
+<details>
+<summary><b>技术架构与安全机制简述</b></summary>
+
+- **官方直连与版本自适应**：完全基于 TrueNAS 官方 JSON-RPC 2.0 WebSocket 接口（`/api/current`），按服务端版本自动匹配 `25.10` / `27.0+` 协议方言，并在连接时比对 `core.get_methods` 实时 Schema，遇破坏性参数变更自动置灰加锁。
+- **可审计的透明执行**：所有写入预览均支持展开查看底层 JSON-RPC 调用，采用类似 `jq` 的 2 空格缩进与 WCAG AA 浅/深色语法高亮展示，支持全屏放大与一键复制标准 JSON。
+- **本地安全底座**：启动根层生物识别硬门禁、钥匙串凭据与 UI 偏好物理隔离（Fail-Closed）、SHA-256 证书指纹锁定（TOFU）、可选安卓防截屏开关、系统钥匙串主密钥驱动的 AES-256-GCM 配置保险箱（含 HMAC 索引校验），以及 TrueNAS 27.0 服务端只读降权（`privilege.become_readonly`）。
+- **工程质量保障**：全仓覆盖 415+ 项自动化回归（安全 PoC / 单元 / 组件 / Golden / 网络混沌）、10 条零白名单 CI 架构守卫（`AG-01..AG-10`）、双版本官方 Schema 契约校验（`25.10.7` & `27.0.0`）与 53 项核心安全变异测试（100% 击杀率），详见 [ARCHITECTURE.md](ARCHITECTURE.md)。
+
+</details>
+
+从源码构建需准备 **Flutter 3.50.1+（Dart 3.14+）** 与 **JDK 21**（构建 Android 时需要）：
 
 ```bash
-flutter pub get
-flutter gen-l10n
-flutter analyze
-flutter test
-dart run tool/api_contract_test/check_contracts.dart --fixture test/fixtures/truenas_25_10_7_contracts_schema.json
-dart run tool/api_contract_test/check_contracts.dart --fixture test/fixtures/truenas_27_0_0_contracts_schema.json
-
-# 本地运行
+flutter pub get && flutter gen-l10n
+flutter analyze && flutter test
 flutter run -d linux   # 或 windows / macos / android
 ```
 
@@ -164,14 +138,8 @@ Android 正式发布签名配置请参见 [docs/RELEASE_SIGNING.md](docs/RELEASE
 
 ---
 
-## 赞助支持
+## 赞助与协议
 
-PoolDeck 基于 Apache-2.0 协议开源免费。如果这个项目帮你更轻松地管理 TrueNAS，欢迎通过 [爱发电](https://afdian.com/a/BeingNoAbility) 或页面顶部的 GitHub **Sponsor** 按钮请作者喝杯咖啡，支持项目持续维护与适配新版 TrueNAS。
+PoolDeck 基于 **Apache License 2.0** 协议免费开源（详见 [LICENSE](LICENSE)）。如果这个工具帮你省下了不少折腾 NAS 的时间，欢迎通过 [爱发电](https://afdian.com/a/BeingNoAbility) 或 GitHub **Sponsor** 请作者喝杯咖啡。
 
----
-
-## 开源协议与声明
-
-本项目基于 **Apache License 2.0** 协议开源，详见 [LICENSE](LICENSE)。
-
-TrueNAS 是 iXsystems, Inc. 的注册商标。PoolDeck 为独立开源客户端项目，与 iXsystems, Inc. 无官方隶属关系。
+<sub>TrueNAS 是 iXsystems, Inc. 的注册商标。PoolDeck 为独立开源客户端项目，与 iXsystems, Inc. 无官方隶属关系。</sub>
