@@ -1,4 +1,13 @@
-part of 'protection_task_editors.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/data/models/data_protection_dtos.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_dialog_primitives.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
+import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/data_protection_view_model.dart';
+import 'package:provider/provider.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/protection/protection_task_editors.dart';
 
 class SshKeychainEditorSheet extends StatefulWidget {
   const SshKeychainEditorSheet({super.key});
@@ -61,42 +70,43 @@ class _SshKeychainEditorSheetState extends State<SshKeychainEditorSheet> {
   }
 
   Future<void> _submit() async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final vm = context.read<DataProtectionViewModel>();
-    final payload = _type == 'SSH_KEY_PAIR'
-        ? <String, dynamic>{
-            'name': _nameCtrl.text.trim().isEmpty ? 'PoolDeck SSH Keypair' : _nameCtrl.text.trim(),
-            'type': 'SSH_KEY_PAIR',
-            'attributes': {
-              'private_key': _privateKeyCtrl.text.trim(),
-              'public_key': _publicKeyCtrl.text.trim(),
-            },
-          }
-        : <String, dynamic>{
-            'name': _nameCtrl.text.trim().isEmpty
-                ? 'SSH ${_hostCtrl.text.trim()}'
-                : _nameCtrl.text.trim(),
-            'type': 'SSH_CREDENTIALS',
-            'attributes': {
-              'host': _hostCtrl.text.trim(),
-              'port': int.tryParse(_portCtrl.text.trim()) ?? 22,
-              'username': _userCtrl.text.trim(),
-              if (_selectedKeyPairId != null) 'private_key': _selectedKeyPairId,
-              'remote_host_key': _hostKeyCtrl.text.trim(),
-            },
-          };
+    if (_working) return;
+    setState(() => _working = true);
+    try {
+      final vm = context.read<DataProtectionViewModel>();
+      final payload = _type == 'SSH_KEY_PAIR'
+          ? <String, dynamic>{
+              'name': _nameCtrl.text.trim().isEmpty ? 'PoolDeck SSH Keypair' : _nameCtrl.text.trim(),
+              'type': 'SSH_KEY_PAIR',
+              'attributes': {
+                'private_key': _privateKeyCtrl.text.trim(),
+                'public_key': _publicKeyCtrl.text.trim(),
+              },
+            }
+          : <String, dynamic>{
+              'name': _nameCtrl.text.trim().isEmpty
+                  ? 'SSH ${_hostCtrl.text.trim()}'
+                  : _nameCtrl.text.trim(),
+              'type': 'SSH_CREDENTIALS',
+              'attributes': {
+                'host': _hostCtrl.text.trim(),
+                'port': int.tryParse(_portCtrl.text.trim()) ?? 22,
+                'username': _userCtrl.text.trim(),
+                if (_selectedKeyPairId != null) 'private_key': _selectedKeyPairId,
+                'remote_host_key': _hostKeyCtrl.text.trim(),
+              },
+            };
 
-    final plan = vm.planSaveKeychainCredential(payload: payload, isZh: isZh);
-    final ok = await confirmAndRunOpsAction(
-      context,
-      plan: plan,
-      action: () async {
-        final saved = await vm.saveKeychainCredential(payload: payload);
-        if (!saved) throw Exception(vm.lastActionError ?? 'Save failed');
-      },
-      successMessage: AppLocalizations.of(context).protSshKeychainCredentialSaved,
-    );
-    if (ok && mounted) Navigator.of(context).pop(true);
+      final ok = await PoolDeckActionRunner.of(context).runOperationAction(
+        context,
+        operation: vm.repository.saveKeychainCredentialOp(payload: payload),
+        execute: (o) => vm.executeOperation(o, refreshDashboard: false),
+        successMessage: AppLocalizations.of(context).protSshKeychainCredentialSaved,
+      );
+      if (ok && mounted) Navigator.of(context).pop(true);
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
   }
 
   @override
@@ -111,6 +121,8 @@ class _SshKeychainEditorSheetState extends State<SshKeychainEditorSheet> {
     return PoolDeckSheetScaffold(
       icon: Icons.vpn_key_outlined,
       title: AppLocalizations.of(context).protAddSshKeychainCredential,
+      requiresWriteAccess: true,
+      isBusy: _working,
       body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -150,9 +162,11 @@ class _SshKeychainEditorSheetState extends State<SshKeychainEditorSheet> {
                     ),
                     if (_publicKeyCtrl.text.isNotEmpty)
                       TextButton.icon(
-                        onPressed: () {
-                          Clipboard.setData(ClipboardData(text: _publicKeyCtrl.text));
-                        },
+                        onPressed: () => copyToClipboardWithFeedback(
+                          context,
+                          _publicKeyCtrl.text,
+                          message: AppLocalizations.of(context).protPublicKeyCopied,
+                        ),
                         icon: const Icon(Icons.copy_rounded, size: 16),
                         label: Text(AppLocalizations.of(context).protCopyPublicKey),
                       ),
@@ -237,7 +251,7 @@ class _SshKeychainEditorSheetState extends State<SshKeychainEditorSheet> {
         ),
         FilledButton(
           key: const Key('ssh_kc_save_btn'),
-          onPressed: _submit,
+          onPressed: (isPoolDeckReadOnly(context) || _working) ? null : _submit,
           child: Text(AppLocalizations.of(context).acctReviewSave),
         ),
       ],
@@ -276,21 +290,25 @@ class _ReplicationTaskEditorSheetState extends State<ReplicationTaskEditorSheet>
   late bool _recursive;
   late bool _auto;
   late bool _enabled;
-  late _SchedulePreset _preset;
+  late ProtectionSchedulePreset _preset;
   late TextEditingController _hourCtrl;
   late TextEditingController _minCtrl;
   late TextEditingController _dowCtrl;
+  bool _submitting = false;
 
   @override
   void initState() {
     super.initState();
     final e = widget.existing;
     final datasets = context.read<DashboardViewModel>().snapshot?.datasets ?? const [];
-    final defaultSrc = datasets.isNotEmpty ? datasets.first.dataset.name : 'tank/photos';
+    final defaultSrc = datasets.isNotEmpty ? datasets.first.dataset.name : '';
+    final initialSrc = widget.initialSourceDataset?.trim();
     _nameCtrl = TextEditingController(text: e?.name ?? '');
     _sourceDataset = e != null && e.sourceDatasets.isNotEmpty
         ? e.sourceDatasets.first
-        : (widget.initialSourceDataset ?? defaultSrc);
+        : ((initialSrc != null && initialSrc.isNotEmpty)
+            ? initialSrc
+            : defaultSrc);
     _targetDatasetCtrl = TextEditingController(
       text: e?.targetDataset ?? 'tank/backups/replica',
     );
@@ -320,7 +338,7 @@ class _ReplicationTaskEditorSheetState extends State<ReplicationTaskEditorSheet>
     _auto = e?.auto ?? true;
     _enabled = e?.enabled ?? true;
     final sched = e?.schedule ?? const CronScheduleDto();
-    _preset = _inferPreset(sched);
+    _preset = inferProtectionSchedulePreset(sched);
     _hourCtrl = TextEditingController(text: sched.hour);
     _minCtrl = TextEditingController(text: sched.minute);
     _dowCtrl = TextEditingController(text: sched.dow);
@@ -338,64 +356,62 @@ class _ReplicationTaskEditorSheetState extends State<ReplicationTaskEditorSheet>
   }
 
   Future<void> _submit() async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final vm = context.read<DataProtectionViewModel>();
-    final sched = _scheduleFromPreset(
-      _preset,
-      customHour: _hourCtrl.text,
-      customMinute: _minCtrl.text,
-      customDow: _dowCtrl.text,
-    );
-    final schemaText = _namingSchemaCtrl.text.trim().isEmpty
-        ? 'auto-%Y-%m-%d_%H-%M'
-        : _namingSchemaCtrl.text.trim();
-    final hasBoundSnapshots =
-        _direction == 'PUSH' && _selectedSnapshotTaskIds.isNotEmpty;
-    final payload = <String, dynamic>{
-      'name': _nameCtrl.text.trim().isEmpty
-          ? '$_sourceDataset -> ${_targetDatasetCtrl.text.trim()}'
-          : _nameCtrl.text.trim(),
-      'direction': _direction,
-      'transport': _transport,
-      'source_datasets': [_sourceDataset],
-      'target_dataset': _targetDatasetCtrl.text.trim(),
-      if (_transport != 'LOCAL' && _sshCredId != null)
-        'ssh_credentials': _sshCredId,
-      if (hasBoundSnapshots)
-        'periodic_snapshot_tasks': _selectedSnapshotTaskIds.toList(),
-      if (_direction == 'PUSH' && !hasBoundSnapshots)
-        'also_include_naming_schema': [schemaText],
-      if (_direction == 'PULL') 'naming_schema': [schemaText],
-      'recursive': _recursive,
-      'auto': _auto,
-      'retention_policy': 'SOURCE',
-      // TrueNAS 25.10 forbids `schedule` when `periodic_snapshot_tasks` is bound.
-      if (!hasBoundSnapshots) 'schedule': sched.toJson(),
-      'enabled': _enabled,
-    };
+    if (_submitting) return;
+    setState(() => _submitting = true);
+    try {
+      final vm = context.read<DataProtectionViewModel>();
+      final sched = protectionScheduleFromPreset(
+        _preset,
+        customHour: _hourCtrl.text,
+        customMinute: _minCtrl.text,
+        customDow: _dowCtrl.text,
+      );
+      final schemaText = _namingSchemaCtrl.text.trim().isEmpty
+          ? 'auto-%Y-%m-%d_%H-%M'
+          : _namingSchemaCtrl.text.trim();
+      final hasBoundSnapshots =
+          _direction == 'PUSH' && _selectedSnapshotTaskIds.isNotEmpty;
+      final payload = <String, dynamic>{
+        'name': _nameCtrl.text.trim().isEmpty
+            ? '$_sourceDataset -> ${_targetDatasetCtrl.text.trim()}'
+            : _nameCtrl.text.trim(),
+        'direction': _direction,
+        'transport': _transport,
+        'source_datasets': [_sourceDataset],
+        'target_dataset': _targetDatasetCtrl.text.trim(),
+        if (_transport != 'LOCAL' && _sshCredId != null)
+          'ssh_credentials': _sshCredId,
+        if (hasBoundSnapshots)
+          'periodic_snapshot_tasks': _selectedSnapshotTaskIds.toList(),
+        if (_direction == 'PUSH' && !hasBoundSnapshots)
+          'also_include_naming_schema': [schemaText],
+        if (_direction == 'PULL') 'naming_schema': [schemaText],
+        'recursive': _recursive,
+        'auto': _auto,
+        'retention_policy': 'SOURCE',
+        // TrueNAS 25.10 forbids `schedule` when `periodic_snapshot_tasks` is bound.
+        if (!hasBoundSnapshots) 'schedule': sched.toJson(),
+        'enabled': _enabled,
+      };
 
-    final plan = vm.planSaveReplicationTask(
-      taskId: widget.existing?.id,
-      payload: payload,
-      isZh: isZh,
-    );
-    final ok = await confirmAndRunOpsAction(
-      context,
-      plan: plan,
-      action: () async {
-        final saved = await vm.saveReplicationTask(
+      final ok = await PoolDeckActionRunner.of(context).runOperationAction(
+        context,
+        operation: vm.repository.saveReplicationTaskOp(
           taskId: widget.existing?.id,
           payload: payload,
-        );
-        if (!saved) throw Exception(vm.lastActionError ?? 'Save failed');
-      },
-      successMessage: AppLocalizations.of(context).protZfsReplicationTaskSaved,
-    );
-    if (ok && mounted) Navigator.of(context).pop(true);
+        ),
+        execute: vm.executeOperation,
+        successMessage: AppLocalizations.of(context).protZfsReplicationTaskSaved,
+      );
+      if (ok && mounted) Navigator.of(context).pop(true);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final datasets = context.watch<DashboardViewModel>().snapshot?.datasets ?? const [];
     final dsOptions = <String>{
       _sourceDataset,
@@ -410,191 +426,209 @@ class _ReplicationTaskEditorSheetState extends State<ReplicationTaskEditorSheet>
     return PoolDeckSheetScaffold(
       icon: Icons.sync_alt_rounded,
       title: widget.existing != null
-          ? (AppLocalizations.of(context).protEditZfsReplicationTask)
-          : (AppLocalizations.of(context).protNewZfsReplicationTask),
+          ? l10n.protEditZfsReplicationTask
+          : l10n.protNewZfsReplicationTask,
+      requiresWriteAccess: true,
+      isBusy: _submitting,
       body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           TextField(
             key: const Key('repl_name_field'),
-                controller: _nameCtrl,
-                decoration: InputDecoration(labelText: AppLocalizations.of(context).protTaskName),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                isExpanded: true,
-                      initialValue: _transport,
-                      decoration: InputDecoration(labelText: AppLocalizations.of(context).protTransport),
-                      items: [
-                        DropdownMenuItem(value: 'LOCAL', child: Text(AppLocalizations.of(context).protLocal)),
-                        const DropdownMenuItem(value: 'SSH', child: Text('SSH')),
-                        const DropdownMenuItem(value: 'SSH+NETCAT', child: Text('SSH+NETCAT')),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _transport = v);
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                isExpanded: true,
-                      initialValue: _direction,
-                      decoration: InputDecoration(labelText: AppLocalizations.of(context).protDirectionfd8e),
-                      items: [
-                        DropdownMenuItem(value: 'PUSH', child: Text(AppLocalizations.of(context).protPush)),
-                        DropdownMenuItem(value: 'PULL', child: Text(AppLocalizations.of(context).protPull)),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _direction = v);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              if (_transport != 'LOCAL' && sshConns.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                DropdownButtonFormField<int>(
-                  isExpanded: true,
-                  initialValue: sshConns.any((c) => c.id == _sshCredId)
-                      ? _sshCredId
-                      : sshConns.first.id,
-                  decoration: InputDecoration(labelText: AppLocalizations.of(context).protSshConnectionffc7),
-                  items: sshConns
-                      .map((c) => DropdownMenuItem(value: c.id, child: Text('${c.name} (${c.host})')))
-                      .toList(),
-                  onChanged: (v) => setState(() => _sshCredId = v),
-                ),
-              ],
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                isExpanded: true,
-                initialValue: dsOptions.contains(_sourceDataset) ? _sourceDataset : dsOptions.first,
-                decoration: InputDecoration(labelText: AppLocalizations.of(context).protSourceDataset),
-                items: dsOptions
-                    .map((d) => DropdownMenuItem(value: d, child: Text(d)))
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) setState(() => _sourceDataset = v);
-                },
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const Key('repl_target_field'),
-                controller: _targetDatasetCtrl,
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context).protTargetDataseted3d,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Builder(
-                builder: (ctx) {
-                  final snapTasks = ctx.watch<DataProtectionViewModel>().snapshotTasks;
-                  final matchingSnaps = snapTasks
-                      .where((t) =>
-                          t.dataset == _sourceDataset ||
-                          _sourceDataset.startsWith('${t.dataset}/'))
-                      .toList(growable: false);
-                  final bound =
-                      _direction == 'PUSH' && _selectedSnapshotTaskIds.isNotEmpty;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (_direction == 'PUSH' && matchingSnaps.isNotEmpty) ...[
-                        Text(
-                          AppLocalizations.of(context).protBindPeriodicSnapshotTasksRecommended,
-                          style: Theme.of(ctx)
-                              .textTheme
-                              .labelMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: [
-                            for (final st in matchingSnaps)
-                              FilterChip(
-                                label: Text('${st.dataset} (#${st.id})'),
-                                selected: _selectedSnapshotTaskIds.contains(st.id),
-                                onSelected: (sel) => setState(() {
-                                  if (sel) {
-                                    _selectedSnapshotTaskIds.add(st.id);
-                                  } else {
-                                    _selectedSnapshotTaskIds.remove(st.id);
-                                  }
-                                }),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                      ],
-                      if (!bound) ...[
-                        TextField(
-                          key: const Key('repl_naming_schema_field'),
-                          controller: _namingSchemaCtrl,
-                          decoration: InputDecoration(
-                            labelText: _direction == 'PUSH'
-                                ? (AppLocalizations.of(context).protSnapshotNamingSchemaAlsoInclude)
-                                : (AppLocalizations.of(context).protPullSnapshotNamingSchemaNaming),
-                            helperText: AppLocalizations.of(context).protRequiredWhenNoPeriodicSnapshot,
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        _buildScheduleSelector(
-                          l10n: AppLocalizations.of(context),
-                          preset: _preset,
-                          onPresetChanged: (p) => setState(() => _preset = p),
-                          hourCtrl: _hourCtrl,
-                          minuteCtrl: _minCtrl,
-                          dowCtrl: _dowCtrl,
-                        ),
-                      ] else
-                        Text(
-                          AppLocalizations.of(context).protBoundToPeriodicSnapshotTask,
-                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                                color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                              ),
-                        ),
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: 8),
-              Material(
-                type: MaterialType.transparency,
-                child: SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(AppLocalizations.of(context).protRecursive),
-                  value: _recursive,
-                  onChanged: (v) => setState(() => _recursive = v),
-                ),
-              ),
-              Material(
-                type: MaterialType.transparency,
-                child: SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(AppLocalizations.of(context).protEnabled2df),
-                  value: _enabled,
-                  onChanged: (v) => setState(() => _enabled = v),
-                ),
-              ),
-            ],
+            controller: _nameCtrl,
+            decoration: InputDecoration(labelText: l10n.protTaskName),
+          ),
+          const SizedBox(height: 12),
+          _buildTransportAndDatasetsSection(context, dsOptions, sshConns),
+          const SizedBox(height: 12),
+          _buildSnapshotBindingSection(context),
+          const SizedBox(height: 8),
+          Material(
+            type: MaterialType.transparency,
+            child: SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.protRecursive),
+              value: _recursive,
+              onChanged: (v) => setState(() => _recursive = v),
+            ),
+          ),
+          Material(
+            type: MaterialType.transparency,
+            child: SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.protEnabledReplication),
+              value: _enabled,
+              onChanged: (v) => setState(() => _enabled = v),
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: Text(AppLocalizations.of(context).tofuCancel),
+          child: Text(l10n.tofuCancel),
         ),
         FilledButton(
           key: const Key('repl_save_btn'),
-          onPressed: _submit,
-          child: Text(AppLocalizations.of(context).acctReviewSave),
+          onPressed:
+              (dsOptions.isEmpty || isPoolDeckReadOnly(context) || _submitting) ? null : _submit,
+          child: Text(l10n.acctReviewSave),
         ),
+      ],
+    );
+  }
+
+  Widget _buildTransportAndDatasetsSection(
+    BuildContext context,
+    List<String> dsOptions,
+    List<KeychainCredentialDto> sshConns,
+  ) {
+    final l10n = AppLocalizations.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                isExpanded: true,
+                initialValue: _transport,
+                decoration: InputDecoration(labelText: l10n.protTransport),
+                items: [
+                  DropdownMenuItem(value: 'LOCAL', child: Text(l10n.protLocal)),
+                  const DropdownMenuItem(value: 'SSH', child: Text('SSH')),
+                  const DropdownMenuItem(value: 'SSH+NETCAT', child: Text('SSH+NETCAT')),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _transport = v);
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                isExpanded: true,
+                initialValue: _direction,
+                decoration: InputDecoration(labelText: l10n.protReplicationDirection),
+                items: [
+                  DropdownMenuItem(value: 'PUSH', child: Text(l10n.protPush)),
+                  DropdownMenuItem(value: 'PULL', child: Text(l10n.protPull)),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _direction = v);
+                },
+              ),
+            ),
+          ],
+        ),
+        if (_transport != 'LOCAL' && sshConns.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          DropdownButtonFormField<int>(
+            isExpanded: true,
+            initialValue: sshConns.any((c) => c.id == _sshCredId) ? _sshCredId : sshConns.first.id,
+            decoration: InputDecoration(labelText: l10n.protSshConnectionCred),
+            items: sshConns
+                .map((c) => DropdownMenuItem(value: c.id, child: Text('${c.name} (${c.host})')))
+                .toList(),
+            onChanged: (v) => setState(() => _sshCredId = v),
+          ),
+        ],
+        const SizedBox(height: 12),
+        if (dsOptions.isEmpty)
+          Container(
+            key: const Key('repl_no_datasets_notice'),
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.errorContainer.withValues(alpha: 0.45),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(l10n.protNoDatasetsAvailableHint, style: Theme.of(context).textTheme.bodySmall),
+          )
+        else
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            initialValue: dsOptions.contains(_sourceDataset) ? _sourceDataset : dsOptions.first,
+            decoration: InputDecoration(labelText: l10n.protSourceDataset),
+            items: dsOptions.map((d) => DropdownMenuItem(value: d, child: Text(d))).toList(),
+            onChanged: (v) {
+              if (v != null) setState(() => _sourceDataset = v);
+            },
+          ),
+        const SizedBox(height: 12),
+        TextField(
+          key: const Key('repl_target_field'),
+          controller: _targetDatasetCtrl,
+          decoration: InputDecoration(labelText: l10n.protTargetDatasetPath),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSnapshotBindingSection(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final snapTasks = context.watch<DataProtectionViewModel>().snapshotTasks;
+    final matchingSnaps = snapTasks
+        .where((t) => t.dataset == _sourceDataset || _sourceDataset.startsWith('${t.dataset}/'))
+        .toList(growable: false);
+    final bound = _direction == 'PUSH' && _selectedSnapshotTaskIds.isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_direction == 'PUSH' && matchingSnaps.isNotEmpty) ...[
+          Text(
+            l10n.protBindPeriodicSnapshotTasksRecommended,
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final st in matchingSnaps)
+                FilterChip(
+                  label: Text('${st.dataset} (#${st.id})'),
+                  selected: _selectedSnapshotTaskIds.contains(st.id),
+                  onSelected: (sel) => setState(() {
+                    if (sel) {
+                      _selectedSnapshotTaskIds.add(st.id);
+                    } else {
+                      _selectedSnapshotTaskIds.remove(st.id);
+                    }
+                  }),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+        ],
+        if (!bound) ...[
+          TextField(
+            key: const Key('repl_naming_schema_field'),
+            controller: _namingSchemaCtrl,
+            decoration: InputDecoration(
+              labelText: _direction == 'PUSH'
+                  ? l10n.protSnapshotNamingSchemaAlsoInclude
+                  : l10n.protPullSnapshotNamingSchemaNaming,
+              helperText: l10n.protRequiredWhenNoPeriodicSnapshot,
+            ),
+          ),
+          const SizedBox(height: 14),
+          buildProtectionScheduleSelector(
+            l10n: l10n,
+            preset: _preset,
+            onPresetChanged: (p) => setState(() => _preset = p),
+            hourCtrl: _hourCtrl,
+            minuteCtrl: _minCtrl,
+            dowCtrl: _dowCtrl,
+          ),
+        ] else
+          Text(
+            l10n.protBoundToPeriodicSnapshotTask,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+          ),
       ],
     );
   }

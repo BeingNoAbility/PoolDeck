@@ -91,23 +91,57 @@ class CatalogSchemaExtractor {
         ? tzDefault
         : defaultLocalTimezone();
 
-    final scalarFields = <CatalogScalarField>[];
-    final complexReasons = <String>[];
+    final scalar = _extractScalarFields(details);
+    final primaryWebPort = _extractPrimaryWebPort(
+      byVar: byVar,
+      defaultValues: details.defaultValues,
+      usedPorts: usedPorts,
+    );
+    final storage = _extractStorageSlots(
+      byVar: byVar,
+      defaultValues: details.defaultValues,
+    );
 
-    // 1. Inspect app-specific section(s) and non-standard top-level questions.
+    final supportsRunAs568 = byVar.containsKey('run_as');
+    final resourcesQ = byVar['resources'];
+    final supportsGpu = resourcesQ != null &&
+        resourcesQ.attrs.any((a) => a.variable == 'gpus');
+    final nativeInstallUri = nativeWebUiUri?.replace(
+      path:
+          '/ui/apps/available/${details.summary.train}/${details.summary.name}/install',
+    );
+
+    return CatalogLightFormPlan(
+      details: details,
+      hasTimezoneQuestion: hasTz,
+      defaultTimezone: effectiveTz,
+      scalarFields: scalar.fields,
+      primaryWebPort: primaryWebPort,
+      storageSlots: storage.slots,
+      supportsAdditionalHostMount: storage.supportsAdditionalHostMount,
+      supportsRunAs568: supportsRunAs568,
+      supportsGpuPassthrough: supportsGpu,
+      hasAvailableGpus: gpuChoices.isNotEmpty,
+      requiresNativeWebUi: scalar.complexReasons.isNotEmpty,
+      complexSchemaReasons: scalar.complexReasons,
+      nativeInstallUri: nativeInstallUri,
+    );
+  }
+
+  ({List<CatalogScalarField> fields, List<String> complexReasons})
+      _extractScalarFields(CatalogAppDetailsDto details) {
+    final fields = <CatalogScalarField>[];
+    final complexReasons = <String>[];
     for (final q in details.questions) {
       if (_standardSections.contains(q.variable)) continue;
-
       if (q.type == 'dict') {
         final sectionDefaults = details.defaultValues[q.variable] is Map
             ? Map<String, dynamic>.from(details.defaultValues[q.variable] as Map)
             : const <String, dynamic>{};
-
         for (final attr in q.attrs) {
           final currentDefault = sectionDefaults.containsKey(attr.variable)
               ? sectionDefaults[attr.variable]
               : attr.defaultValue;
-
           if (_supportedScalarTypes.contains(attr.type)) {
             if (attr.required && attr.hasShowIf && !_hasNonEmptyValue(currentDefault)) {
               complexReasons.add(
@@ -115,12 +149,10 @@ class CatalogSchemaExtractor {
               );
               continue;
             }
-            // Surface required fields (especially empty passwords) and helpful
-            // top-level boolean toggles (like Immich `enable_ml`).
             final isUsefulToggle =
                 attr.type == 'boolean' && !attr.hasShowIf && attr.variable == 'enable_ml';
             if (attr.required || isUsefulToggle) {
-              scalarFields.add(
+              fields.add(
                 CatalogScalarField(
                   key: '${q.variable}.${attr.variable}',
                   section: q.variable,
@@ -150,7 +182,7 @@ class CatalogSchemaExtractor {
             'Conditional required field "${q.variable}" requires TrueNAS native form.',
           );
         } else if (q.required) {
-          scalarFields.add(
+          fields.add(
             CatalogScalarField(
               key: q.variable,
               section: '',
@@ -171,61 +203,66 @@ class CatalogSchemaExtractor {
         );
       }
     }
+    return (fields: fields, complexReasons: complexReasons);
+  }
 
-    // 2. Extract primary published web port from `network`.
-    CatalogPortField? primaryWebPort;
+  CatalogPortField? _extractPrimaryWebPort({
+    required Map<String, CatalogQuestionDto> byVar,
+    required Map<String, dynamic> defaultValues,
+    required Set<int> usedPorts,
+  }) {
     final netQ = byVar['network'];
-    final netDefaults = details.defaultValues['network'] is Map
-        ? Map<String, dynamic>.from(details.defaultValues['network'] as Map)
+    if (netQ == null) return null;
+    final netDefaults = defaultValues['network'] is Map
+        ? Map<String, dynamic>.from(defaultValues['network'] as Map)
         : const <String, dynamic>{};
-    if (netQ != null) {
-      CatalogQuestionDto? portDict;
-      for (final a in netQ.attrs) {
-        if (a.variable == 'web_port' && a.type == 'dict') {
-          portDict = a;
-          break;
-        }
-      }
-      portDict ??= netQ.attrs.cast<CatalogQuestionDto?>().firstWhere(
-            (a) =>
-                a != null &&
-                a.type == 'dict' &&
-                a.variable.contains('port') &&
-                a.attrs.any((sub) => sub.variable == 'port_number'),
-            orElse: () => null,
-          );
-      if (portDict != null) {
-        final defMap = netDefaults[portDict.variable] is Map
-            ? Map<String, dynamic>.from(netDefaults[portDict.variable] as Map)
-            : const <String, dynamic>{};
-        int? defPort = (defMap['port_number'] as num?)?.toInt();
-        if (defPort == null) {
-          final numAttr = portDict.attrs.cast<CatalogQuestionDto?>().firstWhere(
-                (a) => a != null && a.variable == 'port_number',
-                orElse: () => null,
-              );
-          defPort = (numAttr?.defaultValue as num?)?.toInt();
-        }
-        if (defPort != null && defPort > 0) {
-          final hasConflict = usedPorts.contains(defPort);
-          final suggested = _findFreePort(defPort, usedPorts);
-          primaryWebPort = CatalogPortField(
-            variable: portDict.variable,
-            label: portDict.label,
-            defaultPort: defPort,
-            suggestedPort: suggested,
-            hasPortConflict: hasConflict,
-          );
-        }
+    CatalogQuestionDto? portDict;
+    for (final a in netQ.attrs) {
+      if (a.variable == 'web_port' && a.type == 'dict') {
+        portDict = a;
+        break;
       }
     }
+    portDict ??= netQ.attrs.cast<CatalogQuestionDto?>().firstWhere(
+          (a) =>
+              a != null &&
+              a.type == 'dict' &&
+              a.variable.contains('port') &&
+              a.attrs.any((sub) => sub.variable == 'port_number'),
+          orElse: () => null,
+        );
+    if (portDict == null) return null;
+    final defMap = netDefaults[portDict.variable] is Map
+        ? Map<String, dynamic>.from(netDefaults[portDict.variable] as Map)
+        : const <String, dynamic>{};
+    int? defPort = (defMap['port_number'] as num?)?.toInt();
+    if (defPort == null) {
+      final numAttr = portDict.attrs.cast<CatalogQuestionDto?>().firstWhere(
+            (a) => a != null && a.variable == 'port_number',
+            orElse: () => null,
+          );
+      defPort = (numAttr?.defaultValue as num?)?.toInt();
+    }
+    if (defPort == null || defPort <= 0) return null;
+    return CatalogPortField(
+      variable: portDict.variable,
+      label: portDict.label,
+      defaultPort: defPort,
+      suggestedPort: _findFreePort(defPort, usedPorts),
+      hasPortConflict: usedPorts.contains(defPort),
+    );
+  }
 
-    // 3. Extract bindable storage slots from `storage`.
-    final storageSlots = <CatalogStorageSlot>[];
+  ({List<CatalogStorageSlot> slots, bool supportsAdditionalHostMount})
+      _extractStorageSlots({
+    required Map<String, CatalogQuestionDto> byVar,
+    required Map<String, dynamic> defaultValues,
+  }) {
+    final slots = <CatalogStorageSlot>[];
     var supportsAdditionalHostMount = false;
     final storageQ = byVar['storage'];
-    final storageDefaults = details.defaultValues['storage'] is Map
-        ? Map<String, dynamic>.from(details.defaultValues['storage'] as Map)
+    final storageDefaults = defaultValues['storage'] is Map
+        ? Map<String, dynamic>.from(defaultValues['storage'] as Map)
         : const <String, dynamic>{};
     if (storageQ != null) {
       for (final attr in storageQ.attrs) {
@@ -238,62 +275,35 @@ class CatalogSchemaExtractor {
               (a) => a != null && a.variable == 'type',
               orElse: () => null,
             );
-        final supportsHostPath = typeAttr != null &&
-            typeAttr.enumValues.any((e) => e.value == 'host_path');
-        if (!supportsHostPath) continue;
-
+        if (typeAttr == null ||
+            !typeAttr.enumValues.any((e) => e.value == 'host_path')) {
+          continue;
+        }
         final defEntry = storageDefaults[attr.variable] is Map
             ? Map<String, dynamic>.from(storageDefaults[attr.variable] as Map)
             : const <String, dynamic>{};
-        final isPrimary = _primaryDataSlotNames.contains(attr.variable.toLowerCase());
-        storageSlots.add(
+        slots.add(
           CatalogStorageSlot(
             variable: attr.variable,
             label: attr.label,
             description: attr.description,
             defaultType: defEntry['type']?.toString() ?? 'ix_volume',
             mountPathHint: defEntry['mount_path']?.toString(),
-            isPrimaryDataSlot: isPrimary,
+            isPrimaryDataSlot:
+                _primaryDataSlotNames.contains(attr.variable.toLowerCase()),
           ),
         );
       }
     }
-    // Put primary data slots first for ergonomic UX.
-    storageSlots.sort((a, b) {
+    slots.sort((a, b) {
       if (a.isPrimaryDataSlot != b.isPrimaryDataSlot) {
         return a.isPrimaryDataSlot ? -1 : 1;
       }
       return a.variable.compareTo(b.variable);
     });
-
-    // 4. Detect `run_as` & GPU passthrough support.
-    final supportsRunAs568 = byVar.containsKey('run_as');
-    final resourcesQ = byVar['resources'];
-    final supportsGpu = resourcesQ != null &&
-        resourcesQ.attrs.any((a) => a.variable == 'gpus');
-
-    Uri? nativeInstallUri;
-    if (nativeWebUiUri != null) {
-      nativeInstallUri = nativeWebUiUri.replace(
-        path:
-            '/ui/apps/available/${details.summary.train}/${details.summary.name}/install',
-      );
-    }
-
-    return CatalogLightFormPlan(
-      details: details,
-      hasTimezoneQuestion: hasTz,
-      defaultTimezone: effectiveTz,
-      scalarFields: scalarFields,
-      primaryWebPort: primaryWebPort,
-      storageSlots: storageSlots,
+    return (
+      slots: slots,
       supportsAdditionalHostMount: supportsAdditionalHostMount,
-      supportsRunAs568: supportsRunAs568,
-      supportsGpuPassthrough: supportsGpu,
-      hasAvailableGpus: gpuChoices.isNotEmpty,
-      requiresNativeWebUi: complexReasons.isNotEmpty,
-      complexSchemaReasons: complexReasons,
-      nativeInstallUri: nativeInstallUri,
     );
   }
 
@@ -312,94 +322,40 @@ class CatalogSchemaExtractor {
     Set<int> usedPorts = const {},
   }) {
     final cleanName = appName.trim().toLowerCase();
-    if (cleanName.isEmpty) {
-      return const CatalogValuesBuildResult(
-        appName: '',
-        values: {},
-        grantAclMountPaths: [],
-        validationError: 'App name cannot be empty.',
-      );
-    }
+    CatalogValuesBuildResult invalid(String message) => CatalogValuesBuildResult(
+          appName: cleanName,
+          values: const {},
+          grantAclMountPaths: const [],
+          validationError: message,
+        );
+
+    if (cleanName.isEmpty) return invalid('App name cannot be empty.');
     if (!RegExp(r'^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$|^[a-z0-9]$')
         .hasMatch(cleanName)) {
-      return CatalogValuesBuildResult(
-        appName: cleanName,
-        values: const {},
-        grantAclMountPaths: const [],
-        validationError:
-            'App name must use lowercase letters, numbers, and hyphens.',
-      );
+      return invalid('App name must use lowercase letters, numbers, and hyphens.');
     }
 
     final values = _deepCloneMap(plan.details.defaultValues);
-
     if (plan.hasTimezoneQuestion) {
       final tz = (timezone ?? plan.defaultTimezone).trim();
       values['TZ'] = tz.isNotEmpty ? tz : 'Etc/UTC';
     }
 
-    // Apply & validate scalar fields
-    for (final field in plan.scalarFields) {
-      final provided = scalarInputs.containsKey(field.key)
-          ? scalarInputs[field.key]
-          : field.defaultValue;
+    final scalarErr = _applyScalarInputs(
+      plan: plan,
+      scalarInputs: scalarInputs,
+      values: values,
+    );
+    if (scalarErr != null) return invalid(scalarErr);
 
-      if (field.required) {
-        if (provided == null ||
-            (provided is String && provided.trim().isEmpty)) {
-          return CatalogValuesBuildResult(
-            appName: cleanName,
-            values: const {},
-            grantAclMountPaths: const [],
-            validationError: 'Required field "${field.label}" cannot be empty.',
-          );
-        }
-      }
+    final portErr = _applyWebPort(
+      plan: plan,
+      webPort: webPort,
+      usedPorts: usedPorts,
+      values: values,
+    );
+    if (portErr != null) return invalid(portErr);
 
-      if (field.section.isNotEmpty) {
-        final secMap = values[field.section] is Map
-            ? Map<String, dynamic>.from(values[field.section] as Map)
-            : <String, dynamic>{};
-        secMap[field.variable] = provided;
-        values[field.section] = secMap;
-      } else {
-        values[field.variable] = provided;
-      }
-    }
-
-    // Apply & validate primary WebUI port
-    if (plan.primaryWebPort != null && webPort != null) {
-      if (webPort < 1024 || webPort > 65535) {
-        return CatalogValuesBuildResult(
-          appName: cleanName,
-          values: const {},
-          grantAclMountPaths: const [],
-          validationError: 'Host port must be between 1024 and 65535.',
-        );
-      }
-      if (usedPorts.contains(webPort)) {
-        return CatalogValuesBuildResult(
-          appName: cleanName,
-          values: const {},
-          grantAclMountPaths: const [],
-          validationError: 'Port $webPort is already used by another TrueNAS app.',
-        );
-      }
-      final netMap = values['network'] is Map
-          ? Map<String, dynamic>.from(values['network'] as Map)
-          : <String, dynamic>{};
-      final portMap = netMap[plan.primaryWebPort!.variable] is Map
-          ? Map<String, dynamic>.from(
-              netMap[plan.primaryWebPort!.variable] as Map,
-            )
-          : <String, dynamic>{};
-      portMap['bind_mode'] = 'published';
-      portMap['port_number'] = webPort;
-      netMap[plan.primaryWebPort!.variable] = portMap;
-      values['network'] = netMap;
-    }
-
-    // Apply storage host paths & record paths needing UID 568 ACL
     final allAdditionalMounts = <CatalogAdditionalMount>[
       if (additionalMount != null && additionalMount.hostPath.trim().isNotEmpty)
         additionalMount,
@@ -411,128 +367,23 @@ class CatalogSchemaExtractor {
       final storageMap = values['storage'] is Map
           ? Map<String, dynamic>.from(values['storage'] as Map)
           : <String, dynamic>{};
-
-      for (final entry in storageHostPaths.entries) {
-        final rawPath = entry.value.trim();
-        if (rawPath.isEmpty) continue;
-        final eval = DatasetWritePolicy.evaluateMountPath(
-          path: rawPath,
-          datasets: datasets,
-        );
-        if (!eval.isValidMntPath) {
-          return CatalogValuesBuildResult(
-            appName: cleanName,
-            values: const {},
-            grantAclMountPaths: const [],
-            validationError:
-                'Mount path must start with /mnt/ and cannot contain "..".',
-          );
-        }
-        if (eval.isProtected) {
-          final dsLabel = eval.matchedDataset?.smbShare?.name ??
-              eval.matchedDataset?.dataset.name ??
-              eval.normalizedPath;
-          return CatalogValuesBuildResult(
-            appName: cleanName,
-            values: const {},
-            grantAclMountPaths: const [],
-            validationError:
-                'Blocked automatic ACL mutation on Read-Only Protected dataset "$dsLabel" (${eval.normalizedPath}). Select a writable space instead.',
-          );
-        }
-        final hostPath = eval.normalizedPath;
-        final existing = storageMap[entry.key] is Map
-            ? Map<String, dynamic>.from(storageMap[entry.key] as Map)
-            : <String, dynamic>{};
-        final updatedSlot = <String, dynamic>{
-          if (existing.containsKey('mount_path'))
-            'mount_path': existing['mount_path'],
-          'type': 'host_path',
-          'host_path_config': {
-            'acl_enable': false,
-            'path': hostPath,
-          },
-        };
-        storageMap[entry.key] = updatedSlot;
-        if (!aclPaths.contains(hostPath)) aclPaths.add(hostPath);
-      }
-
-      if (allAdditionalMounts.isNotEmpty) {
-        final addList = storageMap['additional_storage'] is List
-            ? List<dynamic>.from(storageMap['additional_storage'] as List)
-            : <dynamic>[];
-        final seenMountPaths = <String>{};
-        for (final mount in allAdditionalMounts) {
-          final eval = DatasetWritePolicy.evaluateMountPath(
-            path: mount.hostPath,
-            datasets: datasets,
-          );
-          if (!eval.isValidMntPath) {
-            return CatalogValuesBuildResult(
-              appName: cleanName,
-              values: const {},
-              grantAclMountPaths: const [],
-              validationError:
-                  'Mount path must start with /mnt/ and cannot contain "..".',
-            );
-          }
-          final containerPath = mount.mountPath.trim();
-          final segments = containerPath.split('/');
-          if (!containerPath.startsWith('/') ||
-              containerPath.length < 2 ||
-              segments.any((s) => s == '..' || s == '.')) {
-            return CatalogValuesBuildResult(
-              appName: cleanName,
-              values: const {},
-              grantAclMountPaths: const [],
-              validationError:
-                  'Container mount path must be an absolute path like /media.',
-            );
-          }
-          if (!seenMountPaths.add(containerPath)) {
-            return CatalogValuesBuildResult(
-              appName: cleanName,
-              values: const {},
-              grantAclMountPaths: const [],
-              validationError:
-                  'Duplicate container mount path "$containerPath".',
-            );
-          }
-          if (eval.isProtected && !mount.readOnly) {
-            final dsLabel = eval.matchedDataset?.smbShare?.name ??
-                eval.matchedDataset?.dataset.name ??
-                eval.normalizedPath;
-            return CatalogValuesBuildResult(
-              appName: cleanName,
-              values: const {},
-              grantAclMountPaths: const [],
-              validationError:
-                  'Blocked automatic ACL mutation on Read-Only Protected dataset "$dsLabel" (${eval.normalizedPath}). Switch to read-only mount or pick a writable space.',
-            );
-          }
-          addList.add({
-            'type': 'host_path',
-            'read_only': mount.readOnly,
-            'mount_path': containerPath,
-            'host_path_config': {
-              'acl_enable': false,
-              'path': eval.normalizedPath,
-            },
-          });
-          // Only request automatic UID 568 ACL grant for non-protected, writable mounts.
-          if (!mount.readOnly &&
-              !eval.isProtected &&
-              !aclPaths.contains(eval.normalizedPath)) {
-            aclPaths.add(eval.normalizedPath);
-          }
-        }
-        storageMap['additional_storage'] = addList;
-      }
-
+      final slotErr = _applyStorageHostPaths(
+        storageHostPaths: storageHostPaths,
+        datasets: datasets,
+        storageMap: storageMap,
+        aclPaths: aclPaths,
+      );
+      if (slotErr != null) return invalid(slotErr);
+      final addErr = _applyAdditionalMounts(
+        mounts: allAdditionalMounts,
+        datasets: datasets,
+        storageMap: storageMap,
+        aclPaths: aclPaths,
+      );
+      if (addErr != null) return invalid(addErr);
       values['storage'] = storageMap;
     }
 
-    // Apply GPU passthrough if requested & supported
     if (enableGpuPassthrough && plan.supportsGpuPassthrough) {
       final resMap = values['resources'] is Map
           ? Map<String, dynamic>.from(values['resources'] as Map)
@@ -552,6 +403,148 @@ class CatalogSchemaExtractor {
     );
   }
 
+  String? _applyScalarInputs({
+    required CatalogLightFormPlan plan,
+    required Map<String, dynamic> scalarInputs,
+    required Map<String, dynamic> values,
+  }) {
+    for (final field in plan.scalarFields) {
+      final provided = scalarInputs.containsKey(field.key)
+          ? scalarInputs[field.key]
+          : field.defaultValue;
+      if (field.required &&
+          (provided == null || (provided is String && provided.trim().isEmpty))) {
+        return 'Required field "${field.label}" cannot be empty.';
+      }
+      if (field.section.isNotEmpty) {
+        final secMap = values[field.section] is Map
+            ? Map<String, dynamic>.from(values[field.section] as Map)
+            : <String, dynamic>{};
+        secMap[field.variable] = provided;
+        values[field.section] = secMap;
+      } else {
+        values[field.variable] = provided;
+      }
+    }
+    return null;
+  }
+
+  String? _applyWebPort({
+    required CatalogLightFormPlan plan,
+    required int? webPort,
+    required Set<int> usedPorts,
+    required Map<String, dynamic> values,
+  }) {
+    if (plan.primaryWebPort == null || webPort == null) return null;
+    if (webPort < 1024 || webPort > 65535) {
+      return 'Host port must be between 1024 and 65535.';
+    }
+    if (usedPorts.contains(webPort)) {
+      return 'Port $webPort is already used by another TrueNAS app.';
+    }
+    final netMap = values['network'] is Map
+        ? Map<String, dynamic>.from(values['network'] as Map)
+        : <String, dynamic>{};
+    final portMap = netMap[plan.primaryWebPort!.variable] is Map
+        ? Map<String, dynamic>.from(
+            netMap[plan.primaryWebPort!.variable] as Map,
+          )
+        : <String, dynamic>{};
+    portMap['bind_mode'] = 'published';
+    portMap['port_number'] = webPort;
+    netMap[plan.primaryWebPort!.variable] = portMap;
+    values['network'] = netMap;
+    return null;
+  }
+
+  String? _applyStorageHostPaths({
+    required Map<String, String> storageHostPaths,
+    required List<DatasetSpaceSummary> datasets,
+    required Map<String, dynamic> storageMap,
+    required List<String> aclPaths,
+  }) {
+    for (final entry in storageHostPaths.entries) {
+      final rawPath = entry.value.trim();
+      if (rawPath.isEmpty) continue;
+      final eval = DatasetWritePolicy.evaluateMountPath(
+        path: rawPath,
+        datasets: datasets,
+      );
+      if (!eval.isValidMntPath) {
+        return 'Mount path must start with /mnt/ and cannot contain "..".';
+      }
+      if (eval.isProtected) {
+        final dsLabel = eval.matchedDataset?.smbShare?.name ??
+            eval.matchedDataset?.dataset.name ??
+            eval.normalizedPath;
+        return 'Blocked automatic ACL mutation on Read-Only Protected dataset "$dsLabel" (${eval.normalizedPath}). Select a writable space instead.';
+      }
+      final hostPath = eval.normalizedPath;
+      final existing = storageMap[entry.key] is Map
+          ? Map<String, dynamic>.from(storageMap[entry.key] as Map)
+          : <String, dynamic>{};
+      storageMap[entry.key] = <String, dynamic>{
+        if (existing.containsKey('mount_path'))
+          'mount_path': existing['mount_path'],
+        'type': 'host_path',
+        'host_path_config': {'acl_enable': false, 'path': hostPath},
+      };
+      if (!aclPaths.contains(hostPath)) aclPaths.add(hostPath);
+    }
+    return null;
+  }
+
+  String? _applyAdditionalMounts({
+    required List<CatalogAdditionalMount> mounts,
+    required List<DatasetSpaceSummary> datasets,
+    required Map<String, dynamic> storageMap,
+    required List<String> aclPaths,
+  }) {
+    if (mounts.isEmpty) return null;
+    final addList = storageMap['additional_storage'] is List
+        ? List<dynamic>.from(storageMap['additional_storage'] as List)
+        : <dynamic>[];
+    final seenMountPaths = <String>{};
+    for (final mount in mounts) {
+      final eval = DatasetWritePolicy.evaluateMountPath(
+        path: mount.hostPath,
+        datasets: datasets,
+      );
+      if (!eval.isValidMntPath) {
+        return 'Mount path must start with /mnt/ and cannot contain "..".';
+      }
+      final containerPath = mount.mountPath.trim();
+      final segments = containerPath.split('/');
+      if (!containerPath.startsWith('/') ||
+          containerPath.length < 2 ||
+          segments.any((s) => s == '..' || s == '.')) {
+        return 'Container mount path must be an absolute path like /media.';
+      }
+      if (!seenMountPaths.add(containerPath)) {
+        return 'Duplicate container mount path "$containerPath".';
+      }
+      if (eval.isProtected && !mount.readOnly) {
+        final dsLabel = eval.matchedDataset?.smbShare?.name ??
+            eval.matchedDataset?.dataset.name ??
+            eval.normalizedPath;
+        return 'Blocked automatic ACL mutation on Read-Only Protected dataset "$dsLabel" (${eval.normalizedPath}). Switch to read-only mount or pick a writable space.';
+      }
+      addList.add({
+        'type': 'host_path',
+        'read_only': mount.readOnly,
+        'mount_path': containerPath,
+        'host_path_config': {'acl_enable': false, 'path': eval.normalizedPath},
+      });
+      if (!mount.readOnly &&
+          !eval.isProtected &&
+          !aclPaths.contains(eval.normalizedPath)) {
+        aclPaths.add(eval.normalizedPath);
+      }
+    }
+    storageMap['additional_storage'] = addList;
+    return null;
+  }
+
   /// Transparent Dry-Run plan for installing an official TrueNAS Catalog app.
   ExecutionPlan buildInstallPlan({
     required CatalogAppSummaryDto summary,
@@ -561,7 +554,6 @@ class CatalogSchemaExtractor {
     final steps = <ExecutionStep>[
       for (final p in built.grantAclMountPaths)
         ExecutionStep(
-          plainTitle: 'Grant app service account (UID 568) access to $p',
           plainTitleMessage: LocalizedMessage(
             UseCasePlanL10nKey.ucPlanGrantAppAclStep,
             {'p0': p},
@@ -572,8 +564,6 @@ class CatalogSchemaExtractor {
           ],
         ),
       ExecutionStep(
-        plainTitle:
-            'Install official TrueNAS app "${summary.title}" as "${built.appName}"',
         plainTitleMessage: LocalizedMessage(
           UseCasePlanL10nKey.ucPlanInstallOfficialStep,
           {'p0': summary.title, 'p1': built.appName},
@@ -592,19 +582,18 @@ class CatalogSchemaExtractor {
     ];
 
     return ExecutionPlan(
-      title: 'Install Official App ${summary.title} ("${built.appName}")',
       titleMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanInstallOfficialTitle,
         {'p0': summary.title, 'p1': built.appName},
       ),
-      summary:
-          'Installs "${summary.title}" directly from the official TrueNAS Catalog with native upgrade and rollback support.',
       summaryMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanInstallOfficialSummary,
         {'p0': summary.title},
       ),
       steps: steps,
-      warnings: summary.risks,
+      warningMessages: summary.risks
+          .map(LocalizedMessage.literal)
+          .toList(growable: false),
     );
   }
 
@@ -615,20 +604,16 @@ class CatalogSchemaExtractor {
     bool rollbackSnapshot = true,
   }) {
     return ExecutionPlan(
-      title: 'Roll Back App "$appName" to $targetVersion',
       titleMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanRollbackAppTitle,
         {'p0': appName, 'p1': targetVersion},
       ),
-      summary:
-          'Rolls back official app "$appName" to previous catalog version $targetVersion.',
       summaryMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanRollbackAppSummary,
         {'p0': appName, 'p1': targetVersion},
       ),
       steps: [
         ExecutionStep(
-          plainTitle: 'Roll back official app "$appName" to $targetVersion',
           plainTitleMessage: LocalizedMessage(
             UseCasePlanL10nKey.ucPlanRollbackAppStep,
             {'p0': appName, 'p1': targetVersion},
@@ -644,10 +629,6 @@ class CatalogSchemaExtractor {
           isDestructive: rollbackSnapshot,
         ),
       ],
-      warnings: [
-        if (rollbackSnapshot)
-          'Rolling back app snapshots may revert internal app configuration changes made after $targetVersion.',
-      ],
       warningMessages: [
         if (rollbackSnapshot)
           const LocalizedMessage(UseCasePlanL10nKey.ucPlanRollbackAppWarn),
@@ -659,20 +640,16 @@ class CatalogSchemaExtractor {
   /// Custom Compose (`app.convert_to_custom`).
   ExecutionPlan buildConvertToCustomPlan(String appName) {
     return ExecutionPlan(
-      title: 'Convert "$appName" to Custom Compose',
       titleMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanConvertCustomTitle,
         {'p0': appName},
       ),
-      summary:
-          'Converts official app "$appName" into an editable Custom Docker Compose app so you can freely modify YAML and images.',
       summaryMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanConvertCustomSummary,
         {'p0': appName},
       ),
       steps: [
         ExecutionStep(
-          plainTitle: 'Convert "$appName" to Custom Compose',
           plainTitleMessage: LocalizedMessage(
             UseCasePlanL10nKey.ucPlanConvertCustomStep,
             {'p0': appName},
@@ -681,9 +658,6 @@ class CatalogSchemaExtractor {
           rpcParamsPreview: [appName],
           isDestructive: true,
         ),
-      ],
-      warnings: const [
-        'This conversion is one-way and cannot be reversed. Official Catalog automatic upgrades and version rollbacks will no longer apply to this app.',
       ],
       warningMessages: const [
         LocalizedMessage(UseCasePlanL10nKey.ucPlanConvertCustomWarn),
@@ -697,20 +671,16 @@ class CatalogSchemaExtractor {
     required List<OutdatedAppImageDto> outdatedImages,
   }) {
     return ExecutionPlan(
-      title: 'Update Container Images for "$appName"',
       titleMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanPullImagesTitle,
         {'p0': appName},
       ),
-      summary:
-          'Pulls newer Docker images and redeploys "$appName" while keeping your mounted data intact.',
       summaryMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanPullImagesSummary,
         {'p0': appName},
       ),
       steps: [
         ExecutionStep(
-          plainTitle: 'Pull latest images and redeploy "$appName"',
           plainTitleMessage: LocalizedMessage(
             UseCasePlanL10nKey.ucPlanPullImagesStep,
             {'p0': appName},

@@ -31,6 +31,8 @@ linter:
   # `// ignore_for_file: name_of_lint` syntax on the line or in the file
   # producing the lint.
   rules:
+    avoid_print: true
+    depend_on_referenced_packages: true
     unawaited_futures: true
     cancel_subscriptions: true
     close_sinks: true

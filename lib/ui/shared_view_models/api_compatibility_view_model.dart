@@ -1,9 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/models/api_compatibility_models.dart';
 import 'package:pooldeck/domain/use_cases/api_compatibility_diff_use_case.dart';
+import 'package:pooldeck/ui/shared_view_models/session_scoped_view_model.dart';
 
 /// Runtime API Compatibility Coordinator:
 /// - Calls official read-only `core.get_methods` directly against the user's
@@ -11,35 +12,21 @@ import 'package:pooldeck/domain/use_cases/api_compatibility_diff_use_case.dart';
 /// - Diffs PoolDeck's expected contracts against the live server JSON Schema.
 /// - Synchronizes breaking write-method locks down into [TrueNasRpcClient] so
 ///   both UI buttons (greyed-out lock) and transport layer stay protected.
-class ApiCompatibilityViewModel extends ChangeNotifier {
+class ApiCompatibilityViewModel extends SessionScopedViewModel {
   ApiCompatibilityViewModel({
     required this.rpcClient,
-    required this.nasRepository,
+    required this.sessionRepository,
     this.diffUseCase = const ApiCompatibilityDiffUseCase(),
     this.onCapabilitiesRefined,
   });
 
   final TrueNasRpcClient rpcClient;
-  final NasRepository nasRepository;
+  final SessionRepository sessionRepository;
   final ApiCompatibilityDiffUseCase diffUseCase;
   final VoidCallback? onCapabilitiesRefined;
 
   bool _inspecting = false;
-  bool _disposed = false;
-  int _sessionGeneration = 0;
   ApiCompatibilitySummary _summary = const ApiCompatibilitySummary();
-
-  void _safeNotify() {
-    if (!_disposed) {
-      notifyListeners();
-    }
-  }
-
-  @override
-  void dispose() {
-    _disposed = true;
-    super.dispose();
-  }
 
   bool get inspecting => _inspecting;
   ApiCompatibilitySummary get summary => _summary;
@@ -59,12 +46,11 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
   List<ApiMethodCompatReport> lockedReportsForDomain(String domain) =>
       _summary.lockedReportsForDomain(domain);
 
-  void clear() {
-    _sessionGeneration++;
+  @override
+  void onClearState() {
     _inspecting = false;
     _summary = const ApiCompatibilitySummary();
     rpcClient.clearIncompatibleLocks();
-    _safeNotify();
   }
 
   /// Lazily queries `core.get_methods` from the connected TrueNAS server and
@@ -74,13 +60,13 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
   /// [ConfigVaultService] so reconnects to the same TrueNAS version skip
   /// re-downloading the 4.6 MB `core.get_methods` payload (0 B / 0 ms).
   Future<void> inspectConnectedServer({bool force = false}) async {
-    if (!nasRepository.isConnected) return;
+    if (!sessionRepository.isConnected) return;
     if (_inspecting && !force) return;
     if (_summary.isInspected && !force) return;
 
-    final gen = _sessionGeneration;
+    final gen = sessionGeneration;
     _inspecting = true;
-    _safeNotify();
+    safeNotifyListeners();
     try {
       var version = 'TrueNAS';
       try {
@@ -89,13 +75,13 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
           version = v.toString().trim();
         }
       } catch (_) {}
-      if (gen != _sessionGeneration || _disposed) return;
+      if (!isCurrentGeneration(gen)) return;
 
-      final profile = nasRepository.activeProfile;
-      final dialect = nasRepository.activeDialect;
-      final callerIsFullAdmin = !nasRepository.isServerDowngradedReadOnly &&
-          (nasRepository.currentUser?.isFullAdmin ??
-              (nasRepository.accessMode != SessionAccessMode.serverReadOnly));
+      final profile = sessionRepository.activeProfile;
+      final dialect = sessionRepository.activeDialect;
+      final callerIsFullAdmin = !sessionRepository.isServerDowngradedReadOnly &&
+          (sessionRepository.currentUser?.isFullAdmin ??
+              (sessionRepository.accessMode != SessionAccessMode.serverReadOnly));
       final rbacScope = callerIsFullAdmin ? 'full_admin' : 'rbac_restricted';
       final contractFp = computePoolDeckContractFingerprint(
         dialect.expectedContracts,
@@ -103,42 +89,15 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
         dialect.id,
       );
       final canUseCache = !force && profile != null && !profile.isDemo;
-      if (canUseCache) {
-        try {
-          final cachedJson = await nasRepository.configVaultService
-              .loadApiCompatCache(
+      if (canUseCache &&
+          await _tryRestoreCachedSummary(
+            gen: gen,
             serverId: profile.id,
-            serverVersion: version,
-            contractFingerprint: contractFp,
-          );
-          if (gen != _sessionGeneration || _disposed) return;
-          if (cachedJson != null) {
-            final restored = ApiCompatibilitySummary.fromJson(
-              cachedJson,
-              fromCache: true,
-            );
-            final rawExposed = cachedJson['exposedMethods'];
-            if (restored.isInspected &&
-                restored.reports.isNotEmpty &&
-                rawExposed is List &&
-                rawExposed.isNotEmpty) {
-              final exposedSet = rawExposed
-                  .map((e) => e.toString())
-                  .where((e) => e.isNotEmpty)
-                  .toSet();
-              nasRepository.refineLiveCapabilities(
-                exposedSet,
-                callerIsFullAdmin: callerIsFullAdmin,
-              );
-              _summary = restored;
-              rpcClient.setIncompatibleLocks(_summary.incompatibleWriteLocks);
-              onCapabilitiesRefined?.call();
-              return;
-            }
-          }
-        } catch (_) {
-          // Cache read failure falls through cleanly to live schema inspection.
-        }
+            version: version,
+            contractFp: contractFp,
+            callerIsFullAdmin: callerIsFullAdmin,
+          )) {
+        return;
       }
 
       final raw = await rpcClient.call(
@@ -146,13 +105,10 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
         const [null, 'WS'],
         const Duration(seconds: 25),
       );
-      if (gen != _sessionGeneration || _disposed) return;
+      if (!isCurrentGeneration(gen)) return;
       if (raw is Map) {
         final liveMap = raw.map((k, v) => MapEntry(k.toString(), v));
-        // Refine version-derived capabilities against the connected server's
-        // actual exposed methods so unsupported modules are hidden automatically
-        // on older or restricted builds.
-        nasRepository.refineLiveCapabilities(
+        sessionRepository.refineLiveCapabilities(
           liveMap.keys.toSet(),
           callerIsFullAdmin: callerIsFullAdmin,
         );
@@ -163,18 +119,12 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
         );
         onCapabilitiesRefined?.call();
         if (profile != null && !profile.isDemo && _summary.isInspected) {
-          try {
-            final cachePayload = Map<String, dynamic>.from(_summary.toJson())
-              ..['exposedMethods'] = (liveMap.keys.toList()..sort());
-            await nasRepository.configVaultService.saveApiCompatCache(
-              serverId: profile.id,
-              serverVersion: version,
-              contractFingerprint: contractFp,
-              summaryJson: cachePayload,
-            );
-          } catch (_) {
-            // Best-effort cache persistence.
-          }
+          await _persistCacheBestEffort(
+            serverId: profile.id,
+            version: version,
+            contractFp: contractFp,
+            liveMap: liveMap,
+          );
         }
       } else {
         _summary = ApiCompatibilitySummary(
@@ -186,18 +136,81 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
         );
       }
     } catch (e) {
-      if (gen != _sessionGeneration || _disposed) return;
+      if (!isCurrentGeneration(gen)) return;
       _summary = ApiCompatibilitySummary(
         serverVersion: _summary.serverVersion,
         inspectedAt: DateTime.now(),
         isInspected: false,
-        inspectionError: e.toString(),
+        inspectionError: unwrapPoolDeckErrorMessage(e),
       );
     } finally {
-      if (gen == _sessionGeneration && !_disposed) {
+      if (isCurrentGeneration(gen)) {
         _inspecting = false;
-        _safeNotify();
+        safeNotifyListeners();
       }
+    }
+  }
+
+  Future<bool> _tryRestoreCachedSummary({
+    required int gen,
+    required String serverId,
+    required String version,
+    required String contractFp,
+    required bool callerIsFullAdmin,
+  }) async {
+    try {
+      final cachedJson =
+          await sessionRepository.configVaultService.loadApiCompatCache(
+        serverId: serverId,
+        serverVersion: version,
+        contractFingerprint: contractFp,
+      );
+      if (!isCurrentGeneration(gen) || cachedJson == null) return false;
+      final restored = ApiCompatibilitySummary.fromJson(
+        cachedJson,
+        fromCache: true,
+      );
+      final rawExposed = cachedJson['exposedMethods'];
+      if (restored.isInspected &&
+          restored.reports.isNotEmpty &&
+          rawExposed is List &&
+          rawExposed.isNotEmpty) {
+        final exposedSet = rawExposed
+            .map((e) => e.toString())
+            .where((e) => e.isNotEmpty)
+            .toSet();
+        sessionRepository.refineLiveCapabilities(
+          exposedSet,
+          callerIsFullAdmin: callerIsFullAdmin,
+        );
+        _summary = restored;
+        rpcClient.setIncompatibleLocks(_summary.incompatibleWriteLocks);
+        onCapabilitiesRefined?.call();
+        return true;
+      }
+    } catch (_) {
+      // Cache read failure falls through cleanly to live schema inspection.
+    }
+    return false;
+  }
+
+  Future<void> _persistCacheBestEffort({
+    required String serverId,
+    required String version,
+    required String contractFp,
+    required Map<String, dynamic> liveMap,
+  }) async {
+    try {
+      final cachePayload = Map<String, dynamic>.from(_summary.toJson())
+        ..['exposedMethods'] = (liveMap.keys.toList()..sort());
+      await sessionRepository.configVaultService.saveApiCompatCache(
+        serverId: serverId,
+        serverVersion: version,
+        contractFingerprint: contractFp,
+        summaryJson: cachePayload,
+      );
+    } catch (_) {
+      // Best-effort cache persistence.
     }
   }
 
@@ -215,7 +228,7 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
       callerIsFullAdmin: callerIsFullAdmin,
       contracts: contracts,
     );
-    _safeNotify();
+    safeNotifyListeners();
   }
 
   void _applyEvaluation({
@@ -225,7 +238,7 @@ class ApiCompatibilityViewModel extends ChangeNotifier {
     List<ExpectedRpcContract>? contracts,
   }) {
     final effectiveContracts =
-        contracts ?? nasRepository.activeDialect.expectedContracts;
+        contracts ?? sessionRepository.activeDialect.expectedContracts;
     _summary = diffUseCase.evaluate(
       serverVersion: serverVersion,
       liveMethods: liveMethods,

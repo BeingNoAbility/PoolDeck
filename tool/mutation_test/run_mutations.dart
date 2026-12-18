@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 /// Zero-dependency sandboxed source-level mutation testing runner for PoolDeck's
-/// 12 highest-stakes security & domain safety modules (53 curated mutants).
+/// 22 highest-stakes security, protocol, concurrency & domain safety modules (82 curated mutants).
 ///
 /// Never mutates the live workspace: stages an isolated temporary sandbox
 /// reusing `.dart_tool/package_config.json` (zero `pub get` overhead) and runs
@@ -108,7 +108,7 @@ const List<_Mutant> _curatedMutants = [
     description: 'Disable strict pinned SecurityContext(withTrustedRoots: false)',
     target: 'HttpClient(context: SecurityContext(withTrustedRoots: false))',
     replacement: 'HttpClient(context: SecurityContext(withTrustedRoots: true))',
-    testFiles: ['test/security/static_security_and_manifest_gate_test.dart'],
+    testFiles: ['test/security/v1_4_1_network_and_session_chaos_test.dart'],
   ),
   _Mutant(
     id: 'TOFU-03',
@@ -124,8 +124,8 @@ const List<_Mutant> _curatedMutants = [
     module: 'TofuCertVerifier',
     filePath: 'lib/data/services/transport/tofu_cert_verifier.dart',
     description: 'Swap default HTTPS/HTTP ports in serverKeyFor',
-    target: "(uri.scheme == 'wss' || uri.scheme == 'https') ? 443 : 80",
-    replacement: "(uri.scheme == 'wss' || uri.scheme == 'https') ? 80 : 443",
+    target: r"${uri.hasPort ? uri.port : ((uri.scheme == 'wss' || uri.scheme == 'https') ? 443 : 80)}'",
+    replacement: r"${uri.hasPort ? uri.port : ((uri.scheme == 'wss' || uri.scheme == 'https') ? 80 : 443)}'",
     testFiles: ['test/security/static_security_and_manifest_gate_test.dart'],
   ),
   _Mutant(
@@ -200,7 +200,7 @@ const List<_Mutant> _curatedMutants = [
     module: 'DiskNativeHealthEvaluator',
     filePath: 'lib/domain/use_cases/disk_native_health_evaluator.dart',
     description: 'Weaken strict device word-boundary regex (sda matches sdaa)',
-    target: r"'(^|[^a-zA-Z0-9_])${RegExp.escape(cleanDev)}([^a-zA-Z0-9_]|\$)'",
+    target: r"'(^|[^a-zA-Z0-9_])${RegExp.escape(cleanDev)}(?:[0-9]+)?([^a-zA-Z0-9_]|\$)'",
     replacement: 'RegExp.escape(cleanDev)',
     testFiles: ['test/domain/use_cases/v1_3_0_dialect_and_native_health_test.dart'],
   ),
@@ -265,8 +265,8 @@ const List<_Mutant> _curatedMutants = [
     module: 'ConfigVaultService',
     filePath: 'lib/data/services/os_bridge/local_file_config_vault_service.dart',
     description: 'Allow encrypting secret backups with volatile ephemeral key',
-    target: "    if (isVolatileKeyProvider?.call() == true) {\n      throw StateError(\n        'OS Keychain is unavailable",
-    replacement: "    if (false) {\n      throw StateError(\n        'OS Keychain is unavailable",
+    target: "    if (isVolatileKeyProvider?.call() == true) {\n      throw ConfigVaultKeychainUnavailableException(\n        'OS Keychain is unavailable (volatile memory session).",
+    replacement: "    if (false) {\n      throw ConfigVaultKeychainUnavailableException(\n        'OS Keychain is unavailable (volatile memory session).",
     testFiles: ['test/security/static_security_and_manifest_gate_test.dart'],
   ),
   _Mutant(
@@ -417,13 +417,13 @@ const List<_Mutant> _curatedMutants = [
           'd=\$(lsblk -dnPpo NAME,SERIAL | awk -v s="\$s" '
           '\'index(\$0,"SERIAL=\\"" s "\\"") '
           '{if (match(\$0,/NAME="[^"]+"/)) {print substr(\$0,RSTART+6,RLENGTH-7); exit}}\'); '
-          'if [ -n "\$d" ] && [ -b "\$d" ]; then smartctl -t $cliMode "\$d" || rc=1; fi; done; exit \$rc';''',
+          'if [ -n "\$d" ] && [ -b "\$d" ]; then smartctl -t $cliMode "\$d" || rc=1; else rc=1; fi; done; exit \$rc';''',
     replacement:
         r'''      return 'rc=0; for s in $serialList; do '
           'd=\$(lsblk -dnPpo NAME,SERIAL | awk -v s="\$s" '
           '\'index(\$0,"SERIAL=\\"" s "\\"") '
           '{if (match(\$0,/NAME="[^"]+"/)) {print substr(\$0,RSTART+6,RLENGTH-7); exit}}\'); '
-          'if [ -n "\$d" ] && [ -b "\$d" ]; then smartctl -t $cliMode "\$d" || true; fi; done; exit \$rc';''',
+          'if [ -n "\$d" ] && [ -b "\$d" ]; then smartctl -t $cliMode "\$d" || true; else rc=1; fi; done; exit \$rc';''',
     testFiles: ['test/security/v1_6_0_zero_trust_security_pocs_test.dart'],
   ),
   _Mutant(
@@ -491,9 +491,9 @@ const List<_Mutant> _curatedMutants = [
     id: 'EXT-03',
     module: 'ExternalAppStoreService',
     filePath: 'lib/data/services/apps/external_app_store_service.dart',
-    description: 'Allow RFC1918 192.168.x.x SSRF target in _isPrivateOrLoopbackHost',
-    target: '        if (b[0] == 192 && b[1] == 168) return true;',
-    replacement: '        if (false) return true;',
+    description: 'Allow RFC1918 192.168.x.x SSRF target in isPrivateOrLoopbackAddress',
+    target: '      if (b[0] == 192 && b[1] == 168) return true;',
+    replacement: '      if (false) return true;',
     testFiles: ['test/security/v1_6_0_zero_trust_security_pocs_test.dart'],
   ),
   _Mutant(
@@ -506,25 +506,25 @@ const List<_Mutant> _curatedMutants = [
     testFiles: ['test/security/v1_6_0_zero_trust_security_pocs_test.dart'],
   ),
 
-  // 11. TrueNasAdapterV25 — Fail-Closed Unused Disk Semantics (2 mutants)
+  // 11. StorageAndSpacesRepository — Fail-Closed Unused Disk Semantics (2 mutants)
   _Mutant(
     id: 'ADP-01',
-    module: 'TrueNasAdapterV25',
-    filePath: 'lib/data/adapters/truenas_adapter_v25_storage.dart',
+    module: 'StorageAndSpacesRepository',
+    filePath: 'lib/data/repositories/storage_and_spaces_repository.dart',
     description: 'Fail-Open isUnused=true when disk.details fails',
     target:
-        '        isUnused: hasAuthoritativeUnusedList\n            ? (unusedNames.contains(disk.name) || hasExported)\n            : false,',
+        '        isUnused: unusedResult.hasAuthoritative\n            ? (unusedResult.names.contains(disk.name) || hasExported)\n            : false,',
     replacement:
-        '        isUnused: hasAuthoritativeUnusedList\n            ? (unusedNames.contains(disk.name) || hasExported)\n            : true,',
+        '        isUnused: unusedResult.hasAuthoritative\n            ? (unusedResult.names.contains(disk.name) || hasExported)\n            : true,',
     testFiles: ['test/security/v1_6_0_zero_trust_security_pocs_test.dart'],
   ),
   _Mutant(
     id: 'ADP-02',
-    module: 'TrueNasAdapterV25',
-    filePath: 'lib/data/adapters/truenas_adapter_v25_storage.dart',
+    module: 'StorageAndSpacesRepository',
+    filePath: 'lib/data/repositories/storage_and_spaces_repository.dart',
     description: 'Drop exported_zpool detection from unused disk resolution',
-    target: '            ? (unusedNames.contains(disk.name) || hasExported)',
-    replacement: '            ? unusedNames.contains(disk.name)',
+    target: '            ? (unusedResult.names.contains(disk.name) || hasExported)',
+    replacement: '            ? unusedResult.names.contains(disk.name)',
     testFiles: ['test/data/adapters/truenas_adapter_test.dart'],
   ),
 
@@ -534,8 +534,8 @@ const List<_Mutant> _curatedMutants = [
     module: 'SystemHealthAggregator',
     filePath: 'lib/domain/use_cases/system_health_aggregator.dart',
     description: 'Fail to escalate overallHealth to critical on Scrutiny/SMART critical drive',
-    target: '    if (criticalCount > 0 || missingCritical > 0) {\n      overall = OverallHealthLevel.critical;',
-    replacement: '    if (missingCritical > 0) {\n      overall = OverallHealthLevel.critical;',
+    target: '    if (totalCriticalDisks > 0 ||\n        poolsByName.values\n            .any((p) => p.zfsPoolTier == PoolOrthogonalTier.critical)) {',
+    replacement: '    if (summary.missingCritical > 0 ||\n        poolsByName.values\n            .any((p) => p.zfsPoolTier == PoolOrthogonalTier.critical)) {',
     testFiles: ['test/domain/use_cases/v1_6_0_health_aggregator_and_scrutiny_test.dart'],
   ),
   _Mutant(
@@ -555,6 +555,283 @@ const List<_Mutant> _curatedMutants = [
     target: '    if (nvmeMatch != null) return nvmeMatch.group(1)!;',
     replacement: '    if (nvmeMatch != null) return trimmed;',
     testFiles: ['test/domain/use_cases/v1_6_0_health_aggregator_and_scrutiny_test.dart'],
+  ),
+
+  // 13. TrueNasJobRunner & RPC Job Stream Integrity (2 mutants)
+  _Mutant(
+    id: 'JOB-01',
+    module: 'TrueNasJobRunner',
+    filePath: 'lib/data/services/transport/truenas_job_runner.dart',
+    description: 'Swallow TrueNasJobFailedException when allowDisconnectAsReboot is true',
+    target: '    } on TrueNasConnectionException {\n      if (allowDisconnectAsReboot) {\n        return null;\n      }',
+    replacement: '    } catch (_) {\n      if (allowDisconnectAsReboot) {\n        return null;\n      }',
+    testFiles: ['test/security/v1_7_0_security_protocol_and_concurrency_regression_test.dart'],
+  ),
+  _Mutant(
+    id: 'JOB-02',
+    module: 'TrueNasRpcClientJobs',
+    filePath: 'lib/data/services/transport/truenas_rpc_client_jobs.dart',
+    description: 'Drop pre-listener job error when !controller.hasListener',
+    target: '      if (!controller.isClosed) {\n        // Single-subscription StreamController buffers errors until `await for`\n        // attaches; NEVER drop errors when `!controller.hasListener`.\n        controller.addError(error);\n        unawaited(controller.close());\n      }',
+    replacement: '      if (!controller.isClosed) {\n        if (controller.hasListener) controller.addError(error);\n        unawaited(controller.close());\n      }',
+    testFiles: ['test/security/v1_7_0_security_protocol_and_concurrency_regression_test.dart'],
+  ),
+
+  // 14. ConfigVault v1.7.0 Hardening (2 mutants)
+  _Mutant(
+    id: 'CV-07',
+    module: 'ConfigVaultService',
+    filePath: 'lib/data/services/os_bridge/local_file_config_vault_service.dart',
+    description: 'Allow saving unencrypted official backup while OS Keychain is volatile',
+    target: '        if (!shouldEncrypt && isVolatileKeyProvider?.call() == true) {',
+    replacement: '        if (false) {',
+    testFiles: ['test/security/v1_7_0_security_protocol_and_concurrency_regression_test.dart'],
+  ),
+  _Mutant(
+    id: 'CV-08',
+    module: 'ConfigVaultService',
+    filePath: 'lib/data/services/os_bridge/local_file_config_vault_service.dart',
+    description: 'Disable canonical symlink containment check in _resolveContainedArchiveFile',
+    target: r"        if (!canonicalTarget.startsWith('$canonicalArchives$sep')) {",
+    replacement: '        if (false) {',
+    testFiles: ['test/security/v1_7_0_security_protocol_and_concurrency_regression_test.dart'],
+  ),
+
+  // 15. ExternalAppStore, Scrutiny & OS Bridge Security (5 mutants)
+  _Mutant(
+    id: 'EXT-05',
+    module: 'ExternalAppStoreService',
+    filePath: 'lib/data/services/apps/external_app_store_service.dart',
+    description: 'Skip FQDN trailing-dot stripping in _normalizeHost (SSRF bypass)',
+    target: r"rawHost.trim().toLowerCase().replaceFirst(RegExp(r'\.+$'), '');",
+    replacement: 'rawHost.trim().toLowerCase();',
+    testFiles: ['test/security/v1_7_0_security_protocol_and_concurrency_regression_test.dart'],
+  ),
+  _Mutant(
+    id: 'EXT-06',
+    module: 'ExternalAppStoreService',
+    filePath: 'lib/data/services/apps/external_app_store_service.dart',
+    description: 'Allow unspecified 0.0.0.0 / :: address in isPrivateOrLoopbackAddress',
+    target: '    if (b.every((x) => x == 0)) return true; // 0.0.0.0 and :: unspecified',
+    replacement: '    if (false) return true;',
+    testFiles: ['test/security/v1_7_0_security_protocol_and_concurrency_regression_test.dart'],
+  ),
+  _Mutant(
+    id: 'SCR-04',
+    module: 'ScrutinyRestClient',
+    filePath: 'lib/data/services/apps/scrutiny_rest_client.dart',
+    description: 'Disable 8 MB streaming response cap against unbounded Scrutiny OOM',
+    target: '          if (totalBytes > kMaxResponseBytes) {',
+    replacement: '          if (false) {',
+    testFiles: ['test/security/v1_7_0_security_protocol_and_concurrency_regression_test.dart'],
+  ),
+  _Mutant(
+    id: 'SV-05',
+    module: 'SecureVaultService',
+    filePath: 'lib/data/services/os_bridge/secure_vault_service.dart',
+    description: 'Skip authoritative keychain write in setBiometricLockEnabled',
+    target: "  Future<void> setBiometricLockEnabled(bool enabled) async {\n    await _writeAuthoritativeOrThrow(_biometricKey, enabled ? 'true' : 'false');\n  }",
+    replacement: "  Future<void> setBiometricLockEnabled(bool enabled) async {\n    if (enabled) {\n      await _writeAuthoritativeOrThrow(_biometricKey, 'true');\n    }\n  }",
+    testFiles: ['test/security/v1_7_0_security_protocol_and_concurrency_regression_test.dart'],
+  ),
+  _Mutant(
+    id: 'SMB-01',
+    module: 'OsBridgeService',
+    filePath: 'lib/data/services/os_bridge/smb_mounter_service.dart',
+    description: 'Weaken HTTP/HTTPS URI allowlist to prefix match (allows httpexploit://)',
+    target: "(uri.scheme == 'http' || uri.scheme == 'https') &&",
+    replacement: "uri.scheme.startsWith('http') &&",
+    testFiles: ['test/security/v1_7_0_security_protocol_and_concurrency_regression_test.dart'],
+  ),
+
+  // 16. TrueNasSessionClient & RPC Concurrency/Protocol Guardrails (5 mutants)
+  _Mutant(
+    id: 'ADP-03',
+    module: 'TrueNasSessionClient',
+    filePath: 'lib/data/adapters/truenas_session_client.dart',
+    description: 'Send disallowed reconnect_token in auth.login_ex_continue login_options',
+    target: '                _loginOptionsPayload(requestReconnectToken: false),',
+    replacement: '                _loginOptionsPayload(requestReconnectToken: true),',
+    testFiles: ['test/security/v1_7_0_security_protocol_and_concurrency_regression_test.dart'],
+  ),
+  _Mutant(
+    id: 'RPC-01',
+    module: 'TrueNasRpcClient',
+    filePath: 'lib/data/services/transport/truenas_rpc_client.dart',
+    description: 'Drop _transportEpoch guard on stale connect() catch cleanup',
+    target: '    } catch (e) {\n      if (connectEpoch == _transportEpoch) {\n        await _cleanupTransport();',
+    replacement: '    } catch (e) {\n      if (true) {\n        await _cleanupTransport();',
+    testFiles: ['test/security/v1_7_0_security_protocol_and_concurrency_regression_test.dart'],
+  ),
+  _Mutant(
+    id: 'RPC-02',
+    module: 'TrueNasRpcClient',
+    filePath: 'lib/data/services/transport/truenas_rpc_client.dart',
+    description: 'Bypass kReadOnlyAllowedMethods whitelist enforcement',
+    target: '    if (!TrueNasRpcClient.kReadOnlyAllowedMethods.contains(method)) {\n      throw ReadOnlySessionException(method);',
+    replacement: '    if (false) {\n      throw ReadOnlySessionException(method);',
+    testFiles: ['test/data/services/transport/readonly_guard_test.dart'],
+  ),
+  _Mutant(
+    id: 'RPC-03',
+    module: 'TrueNasRpcClient',
+    filePath: 'lib/data/services/transport/truenas_rpc_client.dart',
+    description: 'Bypass ApiSchemaIncompatibleException runtime method lock',
+    target: '    if (incompatReasons != null) {\n      throw ApiSchemaIncompatibleException(',
+    replacement: '    if (false && incompatReasons != null) {\n      throw ApiSchemaIncompatibleException(',
+    testFiles: ['test/security/v1_7_0_security_protocol_and_concurrency_regression_test.dart'],
+  ),
+  _Mutant(
+    id: 'RPC-04',
+    module: 'TrueNasRpcClient',
+    filePath: 'lib/data/services/transport/truenas_rpc_client.dart',
+    description: 'Leak Server A push subscriptions across disconnect()',
+    target: '    await _closeAllSubscriptions();\n  }',
+    replacement: '  }',
+    testFiles: ['test/security/v1_7_0_security_protocol_and_concurrency_regression_test.dart'],
+  ),
+
+  // 17. ComposeAdapter & Linter Security (3 mutants)
+  _Mutant(
+    id: 'CMP-01',
+    module: 'ComposeAdapterAndLinter',
+    filePath: 'lib/domain/use_cases/compose_adapter_and_linter.dart',
+    description: 'Disable YAML anchor-bomb node budget limit',
+    target: '  static const int _maxYamlNodes = 10000;',
+    replacement: '  static const int _maxYamlNodes = 100000000;',
+    testFiles: ['test/security/v1_7_0_security_protocol_and_concurrency_regression_test.dart'],
+  ),
+  _Mutant(
+    id: 'CMP-02',
+    module: 'ComposeAdapterAnalyzer',
+    filePath: 'lib/domain/use_cases/compose_adapter_analyzer.dart',
+    description: 'Skip cgroup: host container escape detection',
+    target: "for (final nsKey in const ['pid', 'ipc', 'uts', 'userns_mode', 'cgroup']) {",
+    replacement: "for (final nsKey in const ['pid', 'ipc', 'uts', 'userns_mode']) {",
+    testFiles: ['test/security/v1_7_0_security_protocol_and_concurrency_regression_test.dart'],
+  ),
+  _Mutant(
+    id: 'CMP-03',
+    module: 'ComposeAdapterAndLinter',
+    filePath: 'lib/domain/use_cases/compose_adapter_and_linter.dart',
+    description: 'Skip AppID placeholder substitution in Compose adaptation',
+    target: "      if (name == 'AppID' || name == 'APP_ID') return appId;",
+    replacement: "      if (false) return appId;",
+    testFiles: ['test/domain/use_cases/compose_adapter_and_external_store_test.dart'],
+  ),
+
+  // 18. EndpointResolver Failover (2 mutants)
+  _Mutant(
+    id: 'EPR-01',
+    module: 'EndpointResolver',
+    filePath: 'lib/data/services/transport/endpoint_resolver.dart',
+    description: 'Disable automatic LAN -> Remote failover when LAN is unreachable',
+    target: '    if (remoteReachable) {\n      return ResolvedEndpoint(\n        wsUri: profile.buildWebSocketUri(useRemote: true),',
+    replacement: '    if (false) {\n      return ResolvedEndpoint(\n        wsUri: profile.buildWebSocketUri(useRemote: true),',
+    testFiles: ['test/data/transport/truenas_rpc_client_test.dart'],
+  ),
+  _Mutant(
+    id: 'EPR-02',
+    module: 'EndpointResolver',
+    filePath: 'lib/data/services/transport/endpoint_resolver.dart',
+    description: 'Bypass Demo sandbox short-circuit in EndpointResolver.resolve',
+    target: '    if (profile.isDemo) {\n      return ResolvedEndpoint(',
+    replacement: '    if (false) {\n      return ResolvedEndpoint(',
+    testFiles: ['test/data/transport/truenas_rpc_client_test.dart'],
+  ),
+
+  // 19. SessionScopedViewModel & Biometric Foreground Gate (3 mutants)
+  _Mutant(
+    id: 'SSN-01',
+    module: 'SessionScopedViewModel',
+    filePath: 'lib/ui/shared_view_models/session_scoped_view_model.dart',
+    description: 'Allow stale cross-server generation responses in isCurrentGeneration',
+    target: '  bool isCurrentGeneration(int gen) => !isDisposed && gen == _sessionGeneration;',
+    replacement: '  bool isCurrentGeneration(int gen) => !isDisposed;',
+    testFiles: ['test/ui/v1_7_0_view_models_unit_test.dart'],
+  ),
+  _Mutant(
+    id: 'SSN-02',
+    module: 'SessionScopedViewModel',
+    filePath: 'lib/ui/shared_view_models/session_scoped_view_model.dart',
+    description: 'Call notifyListeners after dispose in safeNotifyListeners',
+    target: '    if (!_disposed) {\n      notifyListeners();',
+    replacement: '    if (true) {\n      notifyListeners();',
+    testFiles: ['test/ui/v1_7_0_view_models_unit_test.dart'],
+  ),
+  _Mutant(
+    id: 'BIO-01',
+    module: 'PoolDeckAppBiometricGate',
+    filePath: 'lib/app.dart',
+    description: 'Mount main router while biometric gate is still locked on cold start',
+    target: '          if (_biometricLocked && !_hasUnlockedSessionOnce) {',
+    replacement: '          if (false) {',
+    testFiles: ['test/security/v1_6_0_zero_trust_security_pocs_test.dart'],
+  ),
+  _Mutant(
+    id: 'TOFU-06',
+    module: 'ConnectionViewModelTofuRecovery',
+    filePath: 'lib/ui/shared_view_models/connection_view_model.dart',
+    description: 'Forget to downgrade credentialMode to sessionOnly on Keychain-unavailable TOFU recovery',
+    target: '      readOnlyMode: _retryReadOnlyMode,\n      credentialMode: CredentialPersistenceMode.sessionOnly,',
+    replacement: '      readOnlyMode: _retryReadOnlyMode,\n      credentialMode: _retryCredentialMode,',
+    testFiles: ['test/security/v1_7_0_security_protocol_and_concurrency_regression_test.dart'],
+  ),
+  _Mutant(
+    id: 'EXT-07',
+    module: 'ExternalAppStoreService',
+    filePath: 'lib/data/services/apps/external_app_store_service.dart',
+    description: 'Skip DNS-resolved private IP SSRF rejection in _resolveAndValidatePublicAddresses',
+    target: '      for (final addr in resolved) {\n        if (isPrivateOrLoopbackAddress(addr)) {',
+    replacement: '      for (final addr in resolved) {\n        if (false && isPrivateOrLoopbackAddress(addr)) {',
+    testFiles: ['test/security/v1_7_0_security_protocol_and_concurrency_regression_test.dart'],
+  ),
+  _Mutant(
+    id: 'CV-09',
+    module: 'LocalFileConfigVaultService',
+    filePath: 'lib/data/services/os_bridge/local_file_config_vault_service.dart',
+    description: 'Write direct secret backup export without 0600 owner-only permissions',
+    target: '    if (!containsSecrets) {\n      await outFile.writeAsBytes(bytes, flush: true);\n      return outFile;\n    }',
+    replacement: '    if (true) {\n      await outFile.writeAsBytes(bytes, flush: true);\n      return outFile;\n    }',
+    testFiles: ['test/security/v1_7_0_security_protocol_and_concurrency_regression_test.dart'],
+  ),
+
+  // 20-22. Wave 0 / Wave 3 / Wave 4 Security & Obfuscation Guardrails (4 mutants)
+  _Mutant(
+    id: 'CV-10',
+    module: 'ConfigVaultService',
+    filePath: 'lib/data/services/os_bridge/config_vault_service.dart',
+    description: 'Regress Windows icacls Modify (M)/(OI)(CI)(M) rights back to (R,W) breaking atomic rename/delete',
+    target: r"      '$username:${isDirectory ? '(OI)(CI)(M)' : '(M)'}',",
+    replacement: r"      '$username:${isDirectory ? '(OI)(CI)(R,W)' : '(R,W)'}',",
+    testFiles: ['test/security/v1_7_0_security_protocol_and_concurrency_regression_test.dart'],
+  ),
+  _Mutant(
+    id: 'OBF-01',
+    module: 'PoolDeckL10nResolver',
+    filePath: 'lib/ui/core/l10n/l10n_message_resolver.dart',
+    description: 'Drop PoolDeckException direct unwrapping in formatUserError (breaks under --obfuscate)',
+    target: '    if (error is PoolDeckException) {',
+    replacement: '    if (false && error is PoolDeckException) {',
+    testFiles: ['test/security/v1_7_0_security_protocol_and_concurrency_regression_test.dart'],
+  ),
+  _Mutant(
+    id: 'CMD-01',
+    module: 'SingleRpcCommand',
+    filePath: 'lib/data/repositories/nas_operation.dart',
+    description: 'Disable sensitive preview secret redaction in SingleRpcCommand.toExecutionPlan',
+    target: '    final preview = redactPreview\n        ? (redactSensitiveRpcPreview(rawPreview) as List<dynamic>)\n        : rawPreview;',
+    replacement: '    final preview = rawPreview;',
+    testFiles: ['test/security/v1_7_0_security_protocol_and_concurrency_regression_test.dart'],
+  ),
+  _Mutant(
+    id: 'HTTP-01',
+    module: 'TrueNasHttpTransferClient',
+    filePath: 'lib/data/services/transport/truenas_http_transfer_client.dart',
+    description: 'Remove central assertMethodAllowed read-only guard before HTTP /_upload',
+    target: '    rpcClient.assertMethodAllowed(rpcMethod, rpcParams);',
+    replacement: '    // mutated: read-only /_upload guard removed',
+    testFiles: ['test/security/v1_7_0_security_protocol_and_concurrency_regression_test.dart'],
   ),
 ];
 
@@ -668,7 +945,7 @@ Future<void> main(List<String> args) async {
   final sw = Stopwatch()..start();
   stdout.writeln(
     'PoolDeck Sandboxed Mutation Audit: ${selected.length} curated security/domain mutants '
-    'across 12 modules (workers=$jobs, workspace untouched)...',
+    'across 22 modules (workers=$jobs, workspace untouched)...',
   );
 
   final sandboxes = <Directory>[];
@@ -728,14 +1005,21 @@ Future<void> main(List<String> args) async {
             workingDirectory: sandbox.path,
           );
           final out = '${proc.stdout}\n${proc.stderr}';
+          // A compilation error is an INVALID mutant definition — NEVER count it
+          // as a killed mutant! Fail loudly so broken targets/replacements cannot
+          // inflate the mutation score with fake kills.
+          if (out.contains('Compilation failed')) {
+            throw StateError(
+              'Mutant ${m.id} caused a compilation failure (fake kill forbidden):\n$out',
+            );
+          }
           // Guard against toolchain crash masquerading as a mutant kill.
           // Using `-r compact` guarantees deterministic output locally and on
           // GitHub Actions (`GITHUB_ACTIONS=true` otherwise switches to `-r github`).
           final isGenuineTestFailure = proc.exitCode != 0 &&
               (out.contains('Some tests failed.') ||
                   out.contains('Expected:') ||
-                  out.contains('package:matcher') ||
-                  out.contains('Compilation failed'));
+                  out.contains('package:matcher'));
           if (proc.exitCode != 0 && !isGenuineTestFailure) {
             throw StateError(
               'Toolchain failure while testing mutant ${m.id}:\n$out',

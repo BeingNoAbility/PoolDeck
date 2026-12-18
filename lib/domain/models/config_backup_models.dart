@@ -26,6 +26,7 @@ class OfficialConfigBackupRecord {
     required this.includesSecretSeed,
     required this.includesPoolKeys,
     required this.createdAt,
+    this.archiveFileName = '',
     this.isEncrypted = false,
     this.note = '',
   });
@@ -36,6 +37,7 @@ class OfficialConfigBackupRecord {
   final String truenasVersion;
   final String filename;
   final String localPath;
+  final String archiveFileName;
   final int sizeBytes;
   final String sha256Hex;
   final bool includesSecretSeed;
@@ -52,6 +54,7 @@ class OfficialConfigBackupRecord {
       truenasVersion: truenasVersion,
       filename: filename,
       localPath: localPath,
+      archiveFileName: archiveFileName,
       sizeBytes: sizeBytes,
       sha256Hex: sha256Hex,
       includesSecretSeed: includesSecretSeed,
@@ -69,6 +72,7 @@ class OfficialConfigBackupRecord {
         'truenasVersion': truenasVersion,
         'filename': filename,
         'localPath': localPath,
+        if (archiveFileName.isNotEmpty) 'archiveFileName': archiveFileName,
         'sizeBytes': sizeBytes,
         'sha256Hex': sha256Hex,
         'includesSecretSeed': includesSecretSeed,
@@ -86,6 +90,7 @@ class OfficialConfigBackupRecord {
       truenasVersion: json['truenasVersion']?.toString() ?? '',
       filename: json['filename']?.toString() ?? '',
       localPath: json['localPath']?.toString() ?? '',
+      archiveFileName: json['archiveFileName']?.toString() ?? '',
       sizeBytes: (json['sizeBytes'] as num?)?.toInt() ?? 0,
       sha256Hex: json['sha256Hex']?.toString() ?? '',
       includesSecretSeed: json['includesSecretSeed'] as bool? ?? true,

@@ -43,19 +43,101 @@ class ConfigAuditUseCase {
     final ts = now ?? DateTime.now();
     final effectiveSnapshotTasks = snapshotTasks ?? snap.snapshotTasks;
     final effectiveServices = services ?? snap.services;
+    final storage = _collectStorageAudit(snap, effectiveSnapshotTasks);
+    final workloads = _collectWorkloadsAudit(
+      snap,
+      effectiveSnapshotTasks,
+      effectiveServices,
+    );
+    final deep = _collectDeepAudit(deepAudit);
 
+    final detectedRemote = appFingerprintDetector
+        .matchesForCategory(snap.installedApps, CloudServiceCategory.remoteAccess)
+        .map((m) => m.displayLabel)
+        .toSet()
+        .toList();
+    final scrubPools = snap.scrubTasks
+        .where((t) => t.enabled && t.poolName.isNotEmpty)
+        .map((t) => t.poolName)
+        .toSet()
+        .length;
+
+    return ConfigAuditSnapshot(
+      id: 'audit-${ts.millisecondsSinceEpoch}',
+      serverId: snap.serverProfile.id,
+      hostname: snap.systemInfo.hostname,
+      truenasVersion: snap.systemInfo.version,
+      capturedAt: ts,
+      poolSummaries: storage.poolSummaries,
+      spaceSummaries: storage.spaceSummaries,
+      userSummaries: workloads.userSummaries,
+      snapshotTaskSummaries: workloads.taskSummaries,
+      appSummaries: workloads.appSummaries,
+      serviceSummaries: workloads.serviceSummaries,
+      vmSummaries: workloads.vmSummaries,
+      interfaceSummaries: deep.interfaceSummaries,
+      cronJobSummaries: deep.cronJobSummaries,
+      initScriptSummaries: deep.initScriptSummaries,
+      nfsShareSummaries: deep.nfsShareSummaries,
+      dockerPool: snap.dockerStatus?.pool,
+      remoteHost: snap.serverProfile.remoteHost,
+      updateAvailableVersion: snap.officialUpdate?.isAvailable == true
+          ? snap.officialUpdate?.newVersion
+          : null,
+      activeAlertCount: snap.activeAlerts.length,
+      hasStripePool: storage.hasStripe,
+      hasSmbShares: snap.allSmbShares.isNotEmpty ||
+          snap.datasets.any((d) => d.smbShare != null),
+      detectedRemoteApps: detectedRemote,
+      scrubEnabledPoolCount: scrubPools,
+      twoFactorEnabled: snap.securityPosture?.twoFactorGlobalEnabled,
+      sshPasswordAuthEnabled: snap.securityPosture?.sshPasswordAuthEnabled,
+      sshRootLoginEnabled: snap.securityPosture?.sshRootLoginEnabled,
+      upsConfigured: snap.upsStatus?.configured ?? false,
+      highUsagePools: storage.highUsagePools,
+      ioErrorPools: storage.ioErrorPools,
+      hotDisks: storage.hotDisks,
+      encryptedDatasetCount: storage.encryptedCount,
+      unprotectedSharedDatasets: storage.unprotectedShared,
+      failedReplications: workloads.failedReplications,
+      failedCloudSyncs: workloads.failedCloudSyncs,
+      guestOkShares: storage.guestOkShares,
+      unrestrictedNfsShares: deep.unrestrictedNfs,
+      activeCertName: deepAudit?.activeCertName,
+      activeCertDaysRemaining: deepAudit?.activeCertDaysRemaining,
+      uiHttpsRedirect: deepAudit?.uiHttpsRedirect,
+      enabledAlertServiceCount: deepAudit?.alertServicesQueried == true
+          ? deepAudit!.enabledAlertServiceNames.length
+          : null,
+      crashedAppNames: workloads.crashedApps,
+      latestTagApps: workloads.latestTagApps,
+      errorVmNames: workloads.errorVmNames,
+      downgradedInterfaces: deep.downgradedIfaces,
+    );
+  }
+
+  ({
+    Map<String, String> poolSummaries,
+    List<String> highUsagePools,
+    List<String> ioErrorPools,
+    List<String> hotDisks,
+    Map<String, String> spaceSummaries,
+    List<String> unprotectedShared,
+    List<String> guestOkShares,
+    int encryptedCount,
+    bool hasStripe,
+  }) _collectStorageAudit(
+    DashboardSnapshot snap,
+    List<SnapshotTaskDto> snapshotTasks,
+  ) {
     final poolSummaries = <String, String>{};
     final highUsagePools = <String>[];
     final ioErrorPools = <String>[];
     var hasStripe = false;
     for (final p in snap.pools) {
-      if (p.dto.dataVdevs.any((v) => v.type == 'STRIPE')) {
-        hasStripe = true;
-      }
+      if (p.dto.dataVdevs.any((v) => v.type == 'STRIPE')) hasStripe = true;
       final pct = (p.usedRatio * 100).round();
-      if (pct >= 80) {
-        highUsagePools.add('${p.dto.name} ($pct%)');
-      }
+      if (pct >= 80) highUsagePools.add('${p.dto.name} ($pct%)');
       if (p.dto.ioErrorMembers.isNotEmpty || p.dto.faultyMembers.isNotEmpty) {
         ioErrorPools.add(
           '${p.dto.name} (${p.dto.faultyMembers.length} fault, ${p.dto.ioErrorMembers.length} I/O)',
@@ -65,13 +147,10 @@ class ConfigAuditUseCase {
           '${p.topologyPlainLabel} • ${p.dto.status} • $pct% • ${p.guardrail.status.name}';
     }
 
-    final hotDisks = <String>[];
-    for (final d in snap.physicalDisks) {
-      final temp = d.temperatureCelsius;
-      if (temp != null && temp >= 50) {
-        hotDisks.add('${d.name} ($temp°C)');
-      }
-    }
+    final hotDisks = <String>[
+      for (final d in snap.physicalDisks)
+        if ((d.temperatureCelsius ?? 0) >= 50) '${d.name} (${d.temperatureCelsius}°C)',
+    ];
 
     final spaceSummaries = <String, String>{};
     final unprotectedShared = <String>[];
@@ -88,85 +167,116 @@ class ConfigAuditUseCase {
       spaceSummaries[s.dataset.name] =
           '$shareLabel • ${s.guardrail.status.name} • ${s.familyAccess.length} family ACLs';
       if (shares.isNotEmpty &&
-          !_datasetCoveredBySnapshotTask(
-            s.dataset.name,
-            effectiveSnapshotTasks,
-          )) {
+          !_datasetCoveredBySnapshotTask(s.dataset.name, snapshotTasks)) {
         unprotectedShared.add(s.dataset.name);
       }
     }
 
-    final guestOkShares = <String>[];
-    for (final share in snap.allSmbShares) {
-      if (share.enabled && share.guestOk) {
-        guestOkShares.add('${share.name} (${share.path})');
-      }
-    }
+    final guestOkShares = <String>[
+      for (final share in snap.allSmbShares)
+        if (share.enabled && share.guestOk) '${share.name} (${share.path})',
+    ];
 
-    final userSummaries = <String, String>{};
-    for (final u in snap.localUsers) {
-      if (u.builtin) continue;
-      userSummaries[u.username] =
-          '${u.fullName} • smb:${u.smb} • admin:${u.isAdmin}';
-    }
+    return (
+      poolSummaries: poolSummaries,
+      highUsagePools: highUsagePools,
+      ioErrorPools: ioErrorPools,
+      hotDisks: hotDisks,
+      spaceSummaries: spaceSummaries,
+      unprotectedShared: unprotectedShared,
+      guestOkShares: guestOkShares,
+      encryptedCount: encryptedCount,
+      hasStripe: hasStripe,
+    );
+  }
 
-    final taskSummaries = <String, String>{};
-    for (final t in effectiveSnapshotTasks) {
-      taskSummaries['${t.dataset}#${t.id}'] =
-          'keep ${t.lifetimeValue} ${t.lifetimeUnit} • rec:${t.recursive} • enabled:${t.enabled}';
-    }
+  ({
+    Map<String, String> userSummaries,
+    Map<String, String> taskSummaries,
+    Map<String, String> appSummaries,
+    Map<String, String> serviceSummaries,
+    Map<String, String> vmSummaries,
+    List<String> crashedApps,
+    List<String> latestTagApps,
+    List<String> errorVmNames,
+    List<String> failedReplications,
+    List<String> failedCloudSyncs,
+  }) _collectWorkloadsAudit(
+    DashboardSnapshot snap,
+    List<SnapshotTaskDto> snapshotTasks,
+    List<ServiceStatusDto> services,
+  ) {
+    final userSummaries = <String, String>{
+      for (final u in snap.localUsers)
+        if (!u.builtin)
+          u.username: '${u.fullName} • smb:${u.smb} • admin:${u.isAdmin}',
+    };
+    final taskSummaries = <String, String>{
+      for (final t in snapshotTasks)
+        '${t.dataset}#${t.id}':
+            'keep ${t.lifetimeValue} ${t.lifetimeUnit} • rec:${t.recursive} • enabled:${t.enabled}',
+    };
 
     final appSummaries = <String, String>{};
     final crashedApps = <String>[];
     final latestTagApps = <String>[];
     for (final a in snap.installedApps) {
-      final portsStr =
-          a.usedPorts.isEmpty ? 'host/none' : a.usedPorts.join(',');
+      final portsStr = a.usedPorts.isEmpty ? 'host/none' : a.usedPorts.join(',');
       final imgStr = a.containerImages.isEmpty
           ? ''
           : ' • imgs:${a.containerImages.take(3).join(',')}';
       appSummaries[a.name] =
           '${a.state} • ${a.customApp ? 'custom' : 'catalog'} • ports:$portsStr$imgStr';
-      if (a.state.toUpperCase() == 'CRASHED') {
-        crashedApps.add(a.name);
-      }
+      if (a.state.toUpperCase() == 'CRASHED') crashedApps.add(a.name);
       final usesLatest = a.containerImages.any((img) {
         final lower = img.toLowerCase().trim();
         return lower.endsWith(':latest') ||
             (!lower.contains(':') && lower.isNotEmpty);
       });
-      if (usesLatest) {
-        latestTagApps.add(a.name);
-      }
+      if (usesLatest) latestTagApps.add(a.name);
     }
 
-    final serviceSummaries = <String, String>{};
-    for (final svc in effectiveServices) {
-      if (const {'cifs', 'ssh', 'nfs', 'smartd', 'ups'}.contains(svc.service)) {
-        serviceSummaries[svc.service] =
-            '${svc.state} • autostart:${svc.enabled}';
-      }
-    }
-
+    final serviceSummaries = <String, String>{
+      for (final svc in services)
+        if (const {'cifs', 'ssh', 'nfs', 'smartd', 'ups'}.contains(svc.service))
+          svc.service: '${svc.state} • autostart:${svc.enabled}',
+    };
     final vmSummaries = <String, String>{};
     final errorVmNames = <String>[];
     for (final vm in snap.vms) {
       vmSummaries[vm.name] =
           '${vm.status} • ${vm.vcpus} vCPU • ${vm.memoryMiB} MiB • autostart:${vm.autostart}';
-      if (vm.hasError) {
-        errorVmNames.add(vm.name);
-      }
+      if (vm.hasError) errorVmNames.add(vm.name);
     }
 
-    final failedReplications = snap.replications
-        .where((r) => r.enabled && r.hasError)
-        .map((r) => r.name)
-        .toList(growable: false);
-    final failedCloudSyncs = snap.cloudSyncs
-        .where((c) => c.enabled && c.hasError)
-        .map((c) => c.description)
-        .toList(growable: false);
+    return (
+      userSummaries: userSummaries,
+      taskSummaries: taskSummaries,
+      appSummaries: appSummaries,
+      serviceSummaries: serviceSummaries,
+      vmSummaries: vmSummaries,
+      crashedApps: crashedApps,
+      latestTagApps: latestTagApps,
+      errorVmNames: errorVmNames,
+      failedReplications: snap.replications
+          .where((r) => r.enabled && r.hasError)
+          .map((r) => r.name)
+          .toList(growable: false),
+      failedCloudSyncs: snap.cloudSyncs
+          .where((c) => c.enabled && c.hasError)
+          .map((c) => c.description)
+          .toList(growable: false),
+    );
+  }
 
+  ({
+    Map<String, String> interfaceSummaries,
+    List<String> downgradedIfaces,
+    Map<String, String> cronJobSummaries,
+    Map<String, String> initScriptSummaries,
+    Map<String, String> nfsShareSummaries,
+    List<String> unrestrictedNfs,
+  }) _collectDeepAudit(DeepAuditContextDto? deepAudit) {
     final interfaceSummaries = <String, String>{};
     final downgradedIfaces = <String>[];
     final cronJobSummaries = <String, String>{};
@@ -188,82 +298,24 @@ class ConfigAuditUseCase {
             '${c.scheduleLabel} • user:${c.user} • enabled:${c.enabled} • ${c.command}';
       }
       for (final s in deepAudit.initScripts) {
-        final key =
-            s.comment.isNotEmpty ? s.comment : '${s.when}#${s.id}';
+        final key = s.comment.isNotEmpty ? s.comment : '${s.when}#${s.id}';
         initScriptSummaries[key] =
             '${s.when} • ${s.type} • enabled:${s.enabled} • ${s.target}';
       }
       for (final n in deepAudit.nfsShares) {
         nfsShareSummaries[n.path] =
             'enabled:${n.enabled} • nets:${n.networks.isEmpty ? 'ANY' : n.networks.join(',')} • hosts:${n.hosts.isEmpty ? 'ANY' : n.hosts.join(',')}';
-        if (n.isUnrestricted) {
-          unrestrictedNfs.add(n.path);
-        }
+        if (n.isUnrestricted) unrestrictedNfs.add(n.path);
       }
     }
 
-    final detectedRemote = appFingerprintDetector
-        .matchesForCategory(snap.installedApps, CloudServiceCategory.remoteAccess)
-        .map((m) => m.displayLabel)
-        .toSet()
-        .toList();
-    final scrubPools = snap.scrubTasks
-        .where((t) => t.enabled && t.poolName.isNotEmpty)
-        .map((t) => t.poolName)
-        .toSet()
-        .length;
-
-    return ConfigAuditSnapshot(
-      id: 'audit-${ts.millisecondsSinceEpoch}',
-      serverId: snap.serverProfile.id,
-      hostname: snap.systemInfo.hostname,
-      truenasVersion: snap.systemInfo.version,
-      capturedAt: ts,
-      poolSummaries: poolSummaries,
-      spaceSummaries: spaceSummaries,
-      userSummaries: userSummaries,
-      snapshotTaskSummaries: taskSummaries,
-      appSummaries: appSummaries,
-      serviceSummaries: serviceSummaries,
-      vmSummaries: vmSummaries,
+    return (
       interfaceSummaries: interfaceSummaries,
+      downgradedIfaces: downgradedIfaces,
       cronJobSummaries: cronJobSummaries,
       initScriptSummaries: initScriptSummaries,
       nfsShareSummaries: nfsShareSummaries,
-      dockerPool: snap.dockerStatus?.pool,
-      remoteHost: snap.serverProfile.remoteHost,
-      updateAvailableVersion: snap.officialUpdate?.isAvailable == true
-          ? snap.officialUpdate?.newVersion
-          : null,
-      activeAlertCount: snap.activeAlerts.length,
-      hasStripePool: hasStripe,
-      hasSmbShares: snap.allSmbShares.isNotEmpty ||
-          snap.datasets.any((d) => d.smbShare != null),
-      detectedRemoteApps: detectedRemote,
-      scrubEnabledPoolCount: scrubPools,
-      twoFactorEnabled: snap.securityPosture?.twoFactorGlobalEnabled,
-      sshPasswordAuthEnabled: snap.securityPosture?.sshPasswordAuthEnabled,
-      sshRootLoginEnabled: snap.securityPosture?.sshRootLoginEnabled,
-      upsConfigured: snap.upsStatus?.configured ?? false,
-      highUsagePools: highUsagePools,
-      ioErrorPools: ioErrorPools,
-      hotDisks: hotDisks,
-      encryptedDatasetCount: encryptedCount,
-      unprotectedSharedDatasets: unprotectedShared,
-      failedReplications: failedReplications,
-      failedCloudSyncs: failedCloudSyncs,
-      guestOkShares: guestOkShares,
-      unrestrictedNfsShares: unrestrictedNfs,
-      activeCertName: deepAudit?.activeCertName,
-      activeCertDaysRemaining: deepAudit?.activeCertDaysRemaining,
-      uiHttpsRedirect: deepAudit?.uiHttpsRedirect,
-      enabledAlertServiceCount: deepAudit?.alertServicesQueried == true
-          ? deepAudit!.enabledAlertServiceNames.length
-          : null,
-      crashedAppNames: crashedApps,
-      latestTagApps: latestTagApps,
-      errorVmNames: errorVmNames,
-      downgradedInterfaces: downgradedIfaces,
+      unrestrictedNfs: unrestrictedNfs,
     );
   }
 
@@ -273,10 +325,42 @@ class ConfigAuditUseCase {
   List<ConfigDiffItem> diffSnapshots({
     required ConfigAuditSnapshot previous,
     required ConfigAuditSnapshot current,
-    bool isChinese = false,
   }) {
     final diffs = <ConfigDiffItem>[];
+    _diffScalarGlobals(diffs: diffs, previous: previous, current: current);
 
+    final sections = [
+      ('pools', 'storage', 'pool:', previous.poolSummaries, current.poolSummaries, '/storage'),
+      ('spaces', 'protection', 'space:', previous.spaceSummaries, current.spaceSummaries, '/spaces'),
+      ('users', 'security', 'user:', previous.userSummaries, current.userSummaries, '/spaces'),
+      ('snapshots', 'protection', 'snap:', previous.snapshotTaskSummaries, current.snapshotTaskSummaries, '/spaces'),
+      ('apps', 'runtime', 'app:', previous.appSummaries, current.appSummaries, '/apps'),
+      ('vms', 'runtime', 'vm:', previous.vmSummaries, current.vmSummaries, '/apps?tab=vms'),
+      ('network', 'runtime', 'iface:', previous.interfaceSummaries, current.interfaceSummaries, '/system?tab=network'),
+      ('cron', 'runtime', 'cron:', previous.cronJobSummaries, current.cronJobSummaries, '/system?tab=automation'),
+      ('scripts', 'runtime', 'init:', previous.initScriptSummaries, current.initScriptSummaries, '/system?tab=automation'),
+      ('nfs', 'security', 'nfs:', previous.nfsShareSummaries, current.nfsShareSummaries, '/spaces?tab=nfs'),
+      ('services', 'runtime', 'service:', previous.serviceSummaries, current.serviceSummaries, '/system?tab=services'),
+    ];
+    for (final (section, domain, prefix, prev, curr, route) in sections) {
+      _diffMap(
+        diffs: diffs,
+        section: section,
+        domain: domain,
+        keyPrefix: prefix,
+        prev: prev,
+        curr: curr,
+        route: route,
+      );
+    }
+    return diffs;
+  }
+
+  void _diffScalarGlobals({
+    required List<ConfigDiffItem> diffs,
+    required ConfigAuditSnapshot previous,
+    required ConfigAuditSnapshot current,
+  }) {
     if (previous.truenasVersion != current.truenasVersion) {
       diffs.add(
         ConfigDiffItem(
@@ -293,7 +377,6 @@ class ConfigAuditUseCase {
         ),
       );
     }
-
     if ((previous.dockerPool ?? '') != (current.dockerPool ?? '')) {
       diffs.add(
         ConfigDiffItem(
@@ -319,7 +402,6 @@ class ConfigAuditUseCase {
         ),
       );
     }
-
     if ((previous.remoteHost ?? '') != (current.remoteHost ?? '')) {
       diffs.add(
         ConfigDiffItem(
@@ -345,120 +427,16 @@ class ConfigAuditUseCase {
         ),
       );
     }
-
-    _diffMap(
-      diffs: diffs,
-      section: 'pools',
-      domain: 'storage',
-      keyPrefix: 'pool:',
-      prev: previous.poolSummaries,
-      curr: current.poolSummaries,
-      route: '/storage',
-    );
-    _diffMap(
-      diffs: diffs,
-      section: 'spaces',
-      domain: 'protection',
-      keyPrefix: 'space:',
-      prev: previous.spaceSummaries,
-      curr: current.spaceSummaries,
-      route: '/spaces',
-    );
-    _diffMap(
-      diffs: diffs,
-      section: 'users',
-      domain: 'security',
-      keyPrefix: 'user:',
-      prev: previous.userSummaries,
-      curr: current.userSummaries,
-      route: '/spaces',
-    );
-    _diffMap(
-      diffs: diffs,
-      section: 'snapshots',
-      domain: 'protection',
-      keyPrefix: 'snap:',
-      prev: previous.snapshotTaskSummaries,
-      curr: current.snapshotTaskSummaries,
-      route: '/spaces',
-    );
-    _diffMap(
-      diffs: diffs,
-      section: 'apps',
-      domain: 'runtime',
-      keyPrefix: 'app:',
-      prev: previous.appSummaries,
-      curr: current.appSummaries,
-      route: '/apps',
-    );
-    _diffMap(
-      diffs: diffs,
-      section: 'vms',
-      domain: 'runtime',
-      keyPrefix: 'vm:',
-      prev: previous.vmSummaries,
-      curr: current.vmSummaries,
-      route: '/apps?tab=vms',
-    );
-    _diffMap(
-      diffs: diffs,
-      section: 'network',
-      domain: 'runtime',
-      keyPrefix: 'iface:',
-      prev: previous.interfaceSummaries,
-      curr: current.interfaceSummaries,
-      route: '/system?tab=network',
-    );
-    _diffMap(
-      diffs: diffs,
-      section: 'cron',
-      domain: 'runtime',
-      keyPrefix: 'cron:',
-      prev: previous.cronJobSummaries,
-      curr: current.cronJobSummaries,
-      route: '/system?tab=automation',
-    );
-    _diffMap(
-      diffs: diffs,
-      section: 'scripts',
-      domain: 'runtime',
-      keyPrefix: 'init:',
-      prev: previous.initScriptSummaries,
-      curr: current.initScriptSummaries,
-      route: '/system?tab=automation',
-    );
-    _diffMap(
-      diffs: diffs,
-      section: 'nfs',
-      domain: 'security',
-      keyPrefix: 'nfs:',
-      prev: previous.nfsShareSummaries,
-      curr: current.nfsShareSummaries,
-      route: '/spaces?tab=nfs',
-    );
-    _diffMap(
-      diffs: diffs,
-      section: 'services',
-      domain: 'runtime',
-      keyPrefix: 'service:',
-      prev: previous.serviceSummaries,
-      curr: current.serviceSummaries,
-      route: '/system?tab=services',
-    );
-
-    return diffs;
   }
 
   /// Evaluates [current] across 4 professional NAS domains (18 deep checks)
   /// with concise single-line summaries and concrete affected-target lists.
   List<ConfigDiffItem> evaluateBaselineChecklist(
     ConfigAuditSnapshot current, {
-    bool isChinese = false,
     bool updateCheckPending = false,
   }) {
     return _evaluateBaselineChecklistImpl(
       current,
-      isChinese: isChinese,
       updateCheckPending: updateCheckPending,
     );
   }

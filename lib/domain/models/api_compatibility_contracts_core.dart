@@ -1,6 +1,6 @@
-part of 'api_compatibility_models.dart';
+import 'package:pooldeck/domain/models/api_compatibility_models.dart';
 
-const List<ExpectedRpcContract> _kCoreExpectedContracts = [
+const List<ExpectedRpcContract> kCoreExpectedContracts = [
   // Storage & Pools
   ExpectedRpcContract(
     method: 'pool.query',

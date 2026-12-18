@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
-import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
 import 'package:provider/provider.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';

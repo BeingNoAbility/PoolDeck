@@ -5,7 +5,6 @@ extension _GlobalActivityCenterTabs on _GlobalActivityCenterSheetState {
     BuildContext context,
     DashboardViewModel vm,
     List<AlertDto> alerts,
-    bool isZh,
     ThemeData theme,
     PoolDeckSemanticColors colors,
   ) {
@@ -76,155 +75,144 @@ extension _GlobalActivityCenterTabs on _GlobalActivityCenterSheetState {
             ),
           )
         else
-          for (final alert in filtered) ...[
-            Builder(
-              builder: (ctx) {
-                final critical = _isCritical(alert);
-                final warning = _isWarning(alert);
-                final accent = critical
-                    ? colors.critical
-                    : (warning ? colors.attention : theme.colorScheme.primary);
-                final busy = _dismissingIds.contains(alert.uuid);
-                final timeLabel = _formatAlertTime(alert.timestamp, isZh: isZh);
-                final targetRoute = _deepLinkForAlert(alert);
-                final cleanText = PoolDeckFormatters.stripHtml(
-                  alert.formatted.isNotEmpty ? alert.formatted : alert.klass,
-                );
+          for (final alert in filtered)
+            _buildAlertCard(context, vm, alert, theme, colors),
+      ],
+    );
+  }
 
-                return Container(
-                  key: Key('drawer_alert_card_${alert.uuid}'),
-                  margin: const EdgeInsets.only(bottom: 10),
-                  clipBehavior: Clip.antiAlias,
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerLowest,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: colors.cardBorder),
-                  ),
-                  child: InkWell(
-                    onTap: targetRoute != null
-                        ? () {
-                            Navigator.of(context).pop();
-                            GoRouter.maybeOf(context)?.go(targetRoute);
-                          }
-                        : null,
-                    child: IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Container(width: 3.5, color: accent),
-                          Expanded(
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: accent.withValues(alpha: 0.12),
-                                          borderRadius:
-                                              BorderRadius.circular(5),
-                                        ),
-                                        child: Text(
-                                          alert.level.toUpperCase(),
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w800,
-                                            color: accent,
-                                          ),
-                                        ),
-                                      ),
-                                      if (timeLabel.isNotEmpty) ...[
-                                        const SizedBox(width: 8),
-                                        Text(
-                                          timeLabel,
-                                          style: theme.textTheme.labelSmall
-                                              ?.copyWith(
-                                            fontSize: 11,
-                                            color: theme
-                                                .colorScheme.onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ],
-                                      const Spacer(),
-                                      if (!vm.isReadOnlySession)
-                                        TextButton.icon(
-                                          key: Key(
-                                            'drawer_alert_dismiss_${alert.uuid}',
-                                          ),
-                                          style: TextButton.styleFrom(
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                          ),
-                                          onPressed: busy
-                                              ? null
-                                              : () => _dismissAlert(vm, alert),
-                                          icon: busy
-                                              ? const SizedBox(
-                                                  width: 12,
-                                                  height: 12,
-                                                  child:
-                                                      CircularProgressIndicator(
-                                                    strokeWidth: 2,
-                                                  ),
-                                                )
-                                              : const Icon(
-                                                  Icons.check_rounded,
-                                                  size: 15,
-                                                ),
-                                          label: Text(
-                                            AppLocalizations.of(context).alertDismiss,
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    cleanText,
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      height: 1.4,
-                                    ),
-                                  ),
-                                  if (targetRoute != null) ...[
-                                    const SizedBox(height: 6),
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          AppLocalizations.of(context).actOpenAffectedView,
-                                          style: theme.textTheme.labelSmall
-                                              ?.copyWith(
-                                            fontSize: 11,
-                                            color: theme.colorScheme.primary,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                        const SizedBox(width: 3),
-                                        Icon(
-                                          Icons.arrow_forward_rounded,
-                                          size: 13,
-                                          color: theme.colorScheme.primary,
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ],
+  Widget _buildAlertCard(
+    BuildContext context,
+    DashboardViewModel vm,
+    AlertDto alert,
+    ThemeData theme,
+    PoolDeckSemanticColors colors,
+  ) {
+    final accent = _isCritical(alert)
+        ? colors.critical
+        : (_isWarning(alert) ? colors.attention : theme.colorScheme.primary);
+    final targetRoute = _deepLinkForAlert(alert);
+    final cleanText = PoolDeckFormatters.stripHtml(
+      alert.formatted.isNotEmpty ? alert.formatted : alert.klass,
+    );
+
+    return Container(
+      key: Key('drawer_alert_card_${alert.uuid}'),
+      margin: const EdgeInsets.only(bottom: 10),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colors.cardBorder),
+      ),
+      child: InkWell(
+        onTap: targetRoute != null
+            ? () {
+                Navigator.of(context).pop();
+                GoRouter.maybeOf(context)?.go(targetRoute);
+              }
+            : null,
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(width: 3.5, color: accent),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _buildAlertCardHeader(context, vm, alert, theme, accent),
+                      const SizedBox(height: 6),
+                      Text(
+                        cleanText,
+                        style: theme.textTheme.bodySmall?.copyWith(height: 1.4),
+                      ),
+                      if (targetRoute != null) ...[
+                        const SizedBox(height: 6),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              AppLocalizations.of(context).actOpenAffectedView,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                fontSize: 11,
+                                color: theme.colorScheme.primary,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                    ),
+                            const SizedBox(width: 3),
+                            Icon(
+                              Icons.arrow_forward_rounded,
+                              size: 13,
+                              color: theme.colorScheme.primary,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ],
                   ),
-                );
-              },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAlertCardHeader(
+    BuildContext context,
+    DashboardViewModel vm,
+    AlertDto alert,
+    ThemeData theme,
+    Color accent,
+  ) {
+    final busy = _dismissingIds.contains(alert.uuid);
+    final timeLabel = _formatAlertTime(alert.timestamp);
+    return Row(
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(5),
+          ),
+          child: Text(
+            alert.level.toUpperCase(),
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              color: accent,
             ),
-          ],
+          ),
+        ),
+        if (timeLabel.isNotEmpty) ...[
+          const SizedBox(width: 8),
+          Text(
+            timeLabel,
+            style: theme.textTheme.labelSmall?.copyWith(
+              fontSize: 11,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+        const Spacer(),
+        if (!vm.isReadOnlySession)
+          TextButton.icon(
+            key: Key('drawer_alert_dismiss_${alert.uuid}'),
+            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+            onPressed: busy ? null : () => _dismissAlert(vm, alert),
+            icon: busy
+                ? const SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.check_rounded, size: 15),
+            label: Text(AppLocalizations.of(context).alertDismiss),
+          ),
       ],
     );
   }
@@ -232,7 +220,6 @@ extension _GlobalActivityCenterTabs on _GlobalActivityCenterSheetState {
   Widget _buildJobsTab(
     BuildContext context,
     DashboardViewModel vm,
-    bool isZh,
     ThemeData theme,
     PoolDeckSemanticColors colors,
   ) {
@@ -309,203 +296,208 @@ extension _GlobalActivityCenterTabs on _GlobalActivityCenterSheetState {
             ),
           )
         else
-          for (final job in filtered) ...[
-            Builder(
-              builder: (ctx) {
-                final color = job.isRunning
-                    ? theme.colorScheme.primary
-                    : (job.isFailed
-                        ? colors.critical
-                        : (job.isSuccess
-                            ? colors.healthy
-                            : colors.neutralBadge));
-                final showErrorJson = _expandedErrorJobIds.contains(job.id);
-                final aborting = _abortingJobIds.contains(job.id);
-                return Container(
-                  key: Key('global_job_row_${job.id}'),
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerLowest,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: colors.cardBorder),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  job.friendlyTitle(AppLocalizations.of(context)),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.labelLarge?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                Text(
-                                  '#${job.id} · ${job.method}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    fontFamily: 'monospace',
-                                    fontFamilyFallback:
-                                        kPoolDeckMonoFontFallback,
-                                    fontSize: 11,
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: color.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              AppLocalizations.of(context).localizeJobState(
-                                job.state,
-                              ),
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: color,
-                              ),
-                            ),
-                          ),
-                          if (job.isRunning &&
-                              job.abortable &&
-                              !vm.isReadOnlySession) ...[
-                            const SizedBox(width: 6),
-                            OutlinedButton(
-                              key: Key('global_job_abort_btn_${job.id}'),
-                              style: OutlinedButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 8),
-                                foregroundColor: colors.critical,
-                                side: BorderSide(
-                                  color: colors.critical.withValues(alpha: 0.5),
-                                ),
-                              ),
-                              onPressed: aborting
-                                  ? null
-                                  : () => _confirmAbortJob(vm, job),
-                              child: Text(
-                                AppLocalizations.of(context).actAbort,
-                                style: const TextStyle(fontSize: 11),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      if (job.isRunning) ...[
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: LinearProgressIndicator(
-                                value: job.percent > 0
-                                    ? job.percent / 100.0
-                                    : null,
-                              ),
-                            ),
-                            if (job.percent > 0) ...[
-                              const SizedBox(width: 8),
-                              Text(
-                                '${job.percent.round()}%',
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ],
-                      if (job.description.isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        Text(
-                          AppLocalizations.of(context).localizeJobDescription(
-                            job.description,
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                      if (job.error != null && job.error!.isNotEmpty) ...[
-                        const SizedBox(height: 6),
-                        Text(
-                          job.error!,
-                          maxLines: showErrorJson ? 10 : 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: colors.critical,
-                            fontFamily: 'monospace',
-                            fontFamilyFallback: kPoolDeckMonoFontFallback,
-                            fontSize: 11,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            style: TextButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(horizontal: 6),
-                            ),
-                            onPressed: () => _rebuild(() {
-                              if (showErrorJson) {
-                                _expandedErrorJobIds.remove(job.id);
-                              } else {
-                                _expandedErrorJobIds.add(job.id);
-                              }
-                            }),
-                            icon: Icon(
-                              showErrorJson
-                                  ? Icons.expand_less_rounded
-                                  : Icons.data_object_rounded,
-                              size: 15,
-                            ),
-                            label: Text(
-                              showErrorJson
-                                  ? (AppLocalizations.of(context).actHideJson)
-                                  : (AppLocalizations.of(context).actInspectJobJson),
-                              style: const TextStyle(fontSize: 11),
-                            ),
-                          ),
-                        ),
-                        if (showErrorJson) ...[
-                          const SizedBox(height: 4),
-                          JqJsonPreview(
-                            data: job.rawMap,
-                            maxHeight: 180,
-                          ),
-                        ],
-                      ],
-                    ],
-                  ),
-                );
-              },
-            ),
-          ],
+          for (final job in filtered)
+            _buildJobCard(context, vm, job, theme, colors),
       ],
     );
   }
+
+  Widget _buildJobCard(
+    BuildContext context,
+    DashboardViewModel vm,
+    _ActivityJobRow job,
+    ThemeData theme,
+    PoolDeckSemanticColors colors,
+  ) {
+    final color = job.isRunning
+        ? theme.colorScheme.primary
+        : (job.isFailed
+            ? colors.critical
+            : (job.isSuccess ? colors.healthy : colors.neutralBadge));
+    final showErrorJson = _expandedErrorJobIds.contains(job.id);
+    final aborting = _abortingJobIds.contains(job.id);
+    return Container(
+      key: Key('global_job_row_${job.id}'),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colors.cardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildJobHeaderRow(context, vm, job, theme, colors, color, aborting),
+          if (job.isRunning) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: LinearProgressIndicator(
+                    value: job.percent > 0 ? job.percent / 100.0 : null,
+                  ),
+                ),
+                if (job.percent > 0) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    '${job.percent.round()}%',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
+          if (job.description.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              AppLocalizations.of(context).localizeJobDescription(job.description),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+          if (job.error != null && job.error!.isNotEmpty)
+            _buildJobErrorSection(context, job, theme, colors, showErrorJson),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildJobHeaderRow(
+    BuildContext context,
+    DashboardViewModel vm,
+    _ActivityJobRow job,
+    ThemeData theme,
+    PoolDeckSemanticColors colors,
+    Color color,
+    bool aborting,
+  ) =>
+      Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  job.friendlyTitle(AppLocalizations.of(context)),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                Text(
+                  '#${job.id} · ${job.method}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontFamily: 'monospace',
+                    fontFamilyFallback: kPoolDeckMonoFontFallback,
+                    fontSize: 11,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              AppLocalizations.of(context).localizeJobState(job.state),
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+            ),
+          ),
+          if (job.isRunning && job.abortable && !vm.isReadOnlySession) ...[
+            const SizedBox(width: 6),
+            OutlinedButton(
+              key: Key('global_job_abort_btn_${job.id}'),
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                foregroundColor: colors.critical,
+                side: BorderSide(color: colors.critical.withValues(alpha: 0.5)),
+              ),
+              onPressed: aborting ? null : () => _confirmAbortJob(vm, job),
+              child: Text(
+                AppLocalizations.of(context).actAbort,
+                style: const TextStyle(fontSize: 11),
+              ),
+            ),
+          ],
+        ],
+      );
+
+  Widget _buildJobErrorSection(
+    BuildContext context,
+    _ActivityJobRow job,
+    ThemeData theme,
+    PoolDeckSemanticColors colors,
+    bool showErrorJson,
+  ) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 6),
+          Text(
+            job.error!,
+            maxLines: showErrorJson ? 10 : 2,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colors.critical,
+              fontFamily: 'monospace',
+              fontFamilyFallback: kPoolDeckMonoFontFallback,
+              fontSize: 11,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+              ),
+              onPressed: () => _rebuild(() {
+                if (showErrorJson) {
+                  _expandedErrorJobIds.remove(job.id);
+                } else {
+                  _expandedErrorJobIds.add(job.id);
+                }
+              }),
+              icon: Icon(
+                showErrorJson
+                    ? Icons.expand_less_rounded
+                    : Icons.data_object_rounded,
+                size: 15,
+              ),
+              label: Text(
+                showErrorJson
+                    ? (AppLocalizations.of(context).actHideJson)
+                    : (AppLocalizations.of(context).actInspectJobJson),
+                style: const TextStyle(fontSize: 11),
+              ),
+            ),
+          ),
+          if (showErrorJson) ...[
+            const SizedBox(height: 4),
+            JqJsonPreview(data: job.rawMap, maxHeight: 180),
+          ],
+        ],
+      );
 }

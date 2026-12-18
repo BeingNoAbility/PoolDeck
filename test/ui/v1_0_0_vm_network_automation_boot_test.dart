@@ -6,13 +6,15 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/app.dart';
 import 'package:pooldeck/data/models/network_and_automation_dtos.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/models/virtualization_dtos.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/repositories/network_and_automation_repository.dart';
 import 'package:pooldeck/data/repositories/virtualization_repository.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
-import 'package:pooldeck/data/services/demo/truenas_schema_validator.dart';
 
 import '../fakes/strict_demo_server.dart';
+import '../fakes/truenas_schema_validator.dart';
+import '../fakes/test_repository_bundle.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
@@ -94,7 +96,7 @@ void main() {
     late StrictTrueNasSchemaValidator validator;
     late TrueNasRpcClient rpc;
     late InMemorySecureVaultService vault;
-    late NasRepository nasRepo;
+    late SessionRepository nasRepo;
     late VirtualizationRepository virtRepo;
     late NetworkAndAutomationRepository netAutoRepo;
 
@@ -105,7 +107,7 @@ void main() {
       await server.start();
       rpc = TrueNasRpcClient();
       vault = InMemorySecureVaultService();
-      nasRepo = NasRepository(
+      nasRepo = SessionRepository(
         rpcClient: rpc,
         vaultService: vault,
         endpointResolver: EndpointResolver(),
@@ -113,11 +115,11 @@ void main() {
       );
       virtRepo = VirtualizationRepository(
         rpcClient: rpc,
-        nasRepository: nasRepo,
+        sessionRepository: nasRepo,
       );
       netAutoRepo = NetworkAndAutomationRepository(
         rpcClient: rpc,
-        nasRepository: nasRepo,
+        sessionRepository: nasRepo,
       );
       await nasRepo.connect(
         profile: NasServerProfile(
@@ -168,31 +170,33 @@ void main() {
       // Generate random MAC & create VM with initial DISK + NIC + DISPLAY
       final mac = await virtRepo.generateRandomMac();
       expect(mac, startsWith('00:a0:98:'));
-      final createdId = await virtRepo.saveVm(
-        payload: {
-          'name': 'Lab-Alpine',
-          'description': 'Test Alpine VM',
-          'vcpus': 1,
-          'cores': 2,
-          'threads': 1,
-          'memory': 2048,
-          'bootloader': 'UEFI',
-          'autostart': true,
-        },
-        initialDevices: [
-          {
-            'dtype': 'DISK',
-            'attributes': {'path': caps.diskChoices.keys.first, 'type': 'VIRTIO'},
+      final createdId = await virtRepo.runOperation(
+        virtRepo.saveVmOp(
+          payload: {
+            'name': 'Lab-Alpine',
+            'description': 'Test Alpine VM',
+            'vcpus': 1,
+            'cores': 2,
+            'threads': 1,
+            'memory': 2048,
+            'bootloader': 'UEFI',
+            'autostart': true,
           },
-          {
-            'dtype': 'NIC',
-            'attributes': {'type': 'VIRTIO', 'nic_attach': 'eno1', 'mac': mac},
-          },
-          {
-            'dtype': 'DISPLAY',
-            'attributes': {'type': 'VNC', 'bind': '0.0.0.0', 'web': true},
-          },
-        ],
+          initialDevices: [
+            {
+              'dtype': 'DISK',
+              'attributes': {'path': caps.diskChoices.keys.first, 'type': 'VIRTIO'},
+            },
+            {
+              'dtype': 'NIC',
+              'attributes': {'type': 'VIRTIO', 'nic_attach': 'eno1', 'mac': mac},
+            },
+            {
+              'dtype': 'DISPLAY',
+              'attributes': {'type': 'VNC', 'bind': '0.0.0.0', 'web': true},
+            },
+          ],
+        ),
       );
       expect(createdId, isNotNull);
 
@@ -201,45 +205,60 @@ void main() {
 
       // Update & delete a device
       final diskDev = devices.firstWhere((d) => d.dtype == 'DISK');
-      await virtRepo.saveVmDevice(
-        deviceId: diskDev.id,
-        payload: {
-          'vm': createdId,
-          'dtype': 'DISK',
-          'attributes': {'path': diskDev.path, 'type': 'AHCI'},
-        },
+      await virtRepo.runOperation(
+        virtRepo.saveVmDeviceOp(
+          deviceId: diskDev.id,
+          payload: {
+            'vm': createdId,
+            'dtype': 'DISK',
+            'attributes': {'path': diskDev.path, 'type': 'AHCI'},
+          },
+        ),
       );
-      await virtRepo.deleteVmDevice(diskDev.id);
+      await virtRepo.runOperation(virtRepo.deleteVmDeviceOp(device: diskDev));
       expect((await virtRepo.fetchVmDevices(createdId)).length, 2);
 
       // Update VM, power start -> restart -> stop -> poweroff, clone & delete
-      await virtRepo.saveVm(
-        vmId: createdId,
-        payload: {'description': 'Updated Alpine', 'memory': 3072},
+      final createdVm = VirtualMachineDto(id: createdId, name: 'Lab-Alpine');
+      await virtRepo.runOperation(
+        virtRepo.saveVmOp(
+          vmId: createdId,
+          payload: {'description': 'Updated Alpine', 'memory': 3072},
+        ),
       );
-      await virtRepo.executePowerAction(vmId: createdId, action: 'start');
+      await virtRepo.runOperation(
+        virtRepo.powerActionOp(vm: createdVm, action: 'start'),
+      );
       expect(
         (await virtRepo.fetchVms()).firstWhere((v) => v.id == createdId).isRunning,
         isTrue,
       );
-      await virtRepo.executePowerAction(vmId: createdId, action: 'restart');
-      await virtRepo.executePowerAction(vmId: createdId, action: 'stop');
+      await virtRepo.runOperation(
+        virtRepo.powerActionOp(vm: createdVm, action: 'restart'),
+      );
+      await virtRepo.runOperation(
+        virtRepo.powerActionOp(vm: createdVm, action: 'stop'),
+      );
       expect(
         (await virtRepo.fetchVms()).firstWhere((v) => v.id == createdId).isStopped,
         isTrue,
       );
-      await virtRepo.executePowerAction(vmId: createdId, action: 'start');
-      await virtRepo.executePowerAction(
-        vmId: createdId,
-        action: 'poweroff',
-        force: true,
+      await virtRepo.runOperation(
+        virtRepo.powerActionOp(vm: createdVm, action: 'start'),
+      );
+      await virtRepo.runOperation(
+        virtRepo.powerActionOp(vm: createdVm, action: 'poweroff', force: true),
       );
 
-      await virtRepo.cloneVm(vmId: createdId, newName: 'Lab-Alpine-Clone');
+      await virtRepo.runOperation(
+        virtRepo.cloneVmOp(vm: createdVm, newName: 'Lab-Alpine-Clone'),
+      );
       final afterClone = await virtRepo.fetchVms();
       expect(afterClone.any((v) => v.name == 'Lab-Alpine-Clone'), isTrue);
 
-      await virtRepo.deleteVm(vmId: createdId, deleteZvols: false);
+      await virtRepo.runOperation(
+        virtRepo.deleteVmOp(vm: createdVm, deleteZvols: false),
+      );
       expect((await virtRepo.fetchVms()).any((v) => v.id == createdId), isFalse);
     });
 
@@ -252,13 +271,15 @@ void main() {
       final enp1s0 = ifaces0.firstWhere((i) => i.name == 'enp1s0');
 
       // Stage br0 bridge wizard
-      await netAutoRepo.executeCreateVmBridgeWizard(
-        physicalNic: enp1s0,
-        bridgeName: 'br0',
-        bridgeAlias: const NetworkAliasDto(
-          type: 'INET',
-          address: '192.168.100.50',
-          netmask: 24,
+      await netAutoRepo.runOperation(
+        netAutoRepo.createVmBridgeWizardOp(
+          physicalNic: enp1s0,
+          bridgeName: 'br0',
+          bridgeAlias: const NetworkAliasDto(
+            type: 'INET',
+            address: '192.168.100.50',
+            netmask: 24,
+          ),
         ),
       );
       final pendingStaged = await netAutoRepo.fetchPendingState();
@@ -266,7 +287,9 @@ void main() {
       expect(pendingStaged.isWaitingCheckin, isFalse);
 
       // Phase 1: Test commit (60s rollback protection)
-      await netAutoRepo.commitNetworkChanges(checkinTimeoutSeconds: 60);
+      await netAutoRepo.runOperation(
+        netAutoRepo.commitNetworkChangesOp(checkinTimeoutSeconds: 60),
+      );
       final pendingTesting = await netAutoRepo.fetchPendingState();
       expect(pendingTesting.isWaitingCheckin, isTrue);
       expect(pendingTesting.checkinWaitingSeconds!, greaterThan(0));
@@ -281,35 +304,45 @@ void main() {
 
       // Stage a deletion then rollback -> br0 must still exist!
       final br0 = ifacesAfter.firstWhere((i) => i.name == 'br0');
-      await netAutoRepo.deleteInterface(br0.id);
+      await netAutoRepo.runOperation(
+        netAutoRepo.deleteInterfaceOp(iface: br0),
+      );
       expect((await netAutoRepo.fetchPendingState()).hasPendingChanges, isTrue);
       await netAutoRepo.rollbackNetworkChanges();
       expect((await netAutoRepo.fetchPendingState()).hasPendingChanges, isFalse);
       expect((await netAutoRepo.fetchInterfaces()).any((i) => i.name == 'br0'), isTrue);
 
       // Global DNS & Gateway update
-      await netAutoRepo.updateNetworkGlobalConfig({
-        'hostname': 'pooldeck-nas',
-        'domain': 'home.arpa',
-        'ipv4gateway': '192.168.100.1',
-        'nameserver1': '223.5.5.5',
-        'nameserver2': '119.29.29.29',
-      });
+      await netAutoRepo.runOperation(
+        netAutoRepo.updateNetworkGlobalConfigOp(
+          payload: {
+            'hostname': 'pooldeck-nas',
+            'domain': 'home.arpa',
+            'ipv4gateway': '192.168.100.1',
+            'nameserver1': '223.5.5.5',
+            'nameserver2': '119.29.29.29',
+          },
+        ),
+      );
       final cfg = await netAutoRepo.fetchNetworkConfig();
       expect(cfg.hostname, 'pooldeck-nas');
       expect(cfg.nameserver1, '223.5.5.5');
 
       // Static routes CRUD
-      await netAutoRepo.saveStaticRoute(
-        payload: {
-          'destination': '10.88.0.0/24',
-          'gateway': '192.168.100.2',
-          'description': 'Sidecar VPN subnet',
-        },
+      await netAutoRepo.runOperation(
+        netAutoRepo.saveStaticRouteOp(
+          payload: {
+            'destination': '10.88.0.0/24',
+            'gateway': '192.168.100.2',
+            'description': 'Sidecar VPN subnet',
+          },
+        ),
       );
       final routes = await netAutoRepo.fetchStaticRoutes();
       final added = routes.firstWhere((r) => r.destination == '10.88.0.0/24');
-      await netAutoRepo.deleteStaticRoute(added.id);
+      await netAutoRepo.runOperation(
+        netAutoRepo.deleteStaticRouteOp(route: added),
+      );
       expect(
         (await netAutoRepo.fetchStaticRoutes())
             .any((r) => r.destination == '10.88.0.0/24'),
@@ -319,66 +352,80 @@ void main() {
 
     test('Cron Jobs, Init/Shutdown Scripts, Boot Environments & HTTP config.upload', () async {
       // Cron CRUD + run
-      await netAutoRepo.saveCronJob(
-        payload: {
-          'description': 'Weekly SSD health check',
-          'command': '/usr/local/bin/check-ssd.sh',
-          'user': 'root',
-          'schedule': {'minute': '00', 'hour': '04', 'dom': '*', 'month': '*', 'dow': 'sun'},
-          'stdout': true,
-          'stderr': false,
-          'enabled': true,
-        },
+      await netAutoRepo.runOperation(
+        netAutoRepo.saveCronJobOp(
+          payload: {
+            'description': 'Weekly SSD health check',
+            'command': '/usr/local/bin/check-ssd.sh',
+            'user': 'root',
+            'schedule': {'minute': '00', 'hour': '04', 'dom': '*', 'month': '*', 'dow': 'sun'},
+            'stdout': true,
+            'stderr': false,
+            'enabled': true,
+          },
+        ),
       );
       final crons = await netAutoRepo.fetchCronJobs();
       final addedCron = crons.firstWhere((c) => c.description == 'Weekly SSD health check');
-      await netAutoRepo.runCronJob(addedCron.id);
-      await netAutoRepo.deleteCronJob(addedCron.id);
+      await netAutoRepo.runOperation(netAutoRepo.runCronJobOp(job: addedCron));
+      await netAutoRepo.runOperation(netAutoRepo.deleteCronJobOp(job: addedCron));
       expect(
         (await netAutoRepo.fetchCronJobs()).any((c) => c.id == addedCron.id),
         isFalse,
       );
 
       // Init/Shutdown Script CRUD
-      await netAutoRepo.saveInitScript(
-        payload: {
-          'type': 'COMMAND',
-          'when': 'POSTINIT',
-          'command': 'ethtool -s eno1 wol g',
-          'timeout': 10,
-          'comment': 'Enable WOL',
-          'enabled': true,
-        },
+      await netAutoRepo.runOperation(
+        netAutoRepo.saveInitScriptOp(
+          payload: {
+            'type': 'COMMAND',
+            'when': 'POSTINIT',
+            'command': 'ethtool -s eno1 wol g',
+            'timeout': 10,
+            'comment': 'Enable WOL',
+            'enabled': true,
+          },
+        ),
       );
       final scripts = await netAutoRepo.fetchInitShutdownScripts();
       final wol = scripts.firstWhere((s) => s.comment == 'Enable WOL');
-      await netAutoRepo.deleteInitScript(wol.id);
+      await netAutoRepo.runOperation(netAutoRepo.deleteInitScriptOp(script: wol));
 
       // Boot Pool & Boot Environments
       final bootPool = await netAutoRepo.fetchBootPoolState();
       expect(bootPool.healthy, isTrue);
-      await netAutoRepo.scrubBootPool();
+      await netAutoRepo.runOperation(netAutoRepo.scrubBootPoolOp());
 
       final envs0 = await netAutoRepo.fetchBootEnvironments();
       expect(envs0.length, greaterThanOrEqualTo(3));
       final activeEnv = envs0.firstWhere((e) => e.active);
       await expectLater(
-        () => netAutoRepo.destroyBootEnv(activeEnv),
+        () => netAutoRepo.runOperation(
+          netAutoRepo.destroyBootEnvOp(env: activeEnv),
+        ),
         throwsA(isA<StateError>()),
       );
 
-      await netAutoRepo.cloneBootEnv(
-        sourceId: activeEnv.id,
-        targetName: '25.10.7-pre-upgrade',
+      await netAutoRepo.runOperation(
+        netAutoRepo.cloneBootEnvOp(
+          source: activeEnv,
+          targetName: '25.10.7-pre-upgrade',
+        ),
       );
       final envs1 = await netAutoRepo.fetchBootEnvironments();
       final cloned = envs1.firstWhere((e) => e.realname == '25.10.7-pre-upgrade');
-      await netAutoRepo.setBootEnvKeep(envId: cloned.id, keep: true);
+      await netAutoRepo.runOperation(
+        netAutoRepo.setBootEnvKeepOp(env: cloned, keep: true),
+      );
       final keptCloned = (await netAutoRepo.fetchBootEnvironments())
           .firstWhere((e) => e.id == cloned.id);
       expect(keptCloned.keep, isTrue);
-      await netAutoRepo.setBootEnvKeep(envId: cloned.id, keep: false);
-      await netAutoRepo.activateBootEnv(cloned.id);
+      await netAutoRepo.runOperation(
+        netAutoRepo.setBootEnvKeepOp(env: cloned, keep: false),
+      );
+      await netAutoRepo.runOperation(
+        netAutoRepo.activateBootEnvOp(env: cloned),
+      );
       expect(
         (await netAutoRepo.fetchBootEnvironments())
             .firstWhere((e) => e.id == cloned.id)
@@ -386,14 +433,34 @@ void main() {
         isTrue,
       );
       // Re-activate original so cloned becomes safely deletable
-      await netAutoRepo.activateBootEnv(activeEnv.id);
+      await netAutoRepo.runOperation(
+        netAutoRepo.activateBootEnvOp(env: activeEnv),
+      );
       final deletable = (await netAutoRepo.fetchBootEnvironments())
           .firstWhere((e) => e.id == cloned.id);
       expect(deletable.canSafelyDelete, isTrue);
-      await netAutoRepo.destroyBootEnv(deletable);
+      await netAutoRepo.runOperation(
+        netAutoRepo.destroyBootEnvOp(env: deletable),
+      );
 
       // Real HTTP POST /_upload config.upload on loopback demo server
-      await nasRepo.uploadOfficialConfigBackup(
+      final uploadBundle = TestRepositoryBundle(
+        rpcClient: rpc,
+        vaultService: InMemorySecureVaultService(),
+        endpointResolver: EndpointResolver(),
+      );
+      await uploadBundle.session.connect(
+        profile: NasServerProfile(
+          id: 'v100-upload',
+          name: 'Demo',
+          lanHost: '127.0.0.1',
+          lanPort: server.port,
+          useTls: false,
+          isDemo: true,
+        ),
+        apiKey: '1-demo-pooldeck-key',
+      );
+      await uploadBundle.files.uploadOfficialConfigBackup(
         bytes: Uint8List.fromList([0x54, 0x41, 0x52, 0x2d, 0x4f, 0x4b]),
         filename: 'truenas-25.10.7-restore.tar',
       );
@@ -404,13 +471,14 @@ void main() {
     final server = EmbeddedDemoTrueNasServer();
     await server.start();
     final rpc = TrueNasRpcClient();
-    final nasRepo = NasRepository(
+    final roBundle = TestRepositoryBundle(
       rpcClient: rpc,
       vaultService: InMemorySecureVaultService(),
       endpointResolver: EndpointResolver(),
     );
-    final virtRepo = VirtualizationRepository(rpcClient: rpc, nasRepository: nasRepo);
-    final netAutoRepo = NetworkAndAutomationRepository(rpcClient: rpc, nasRepository: nasRepo);
+    final nasRepo = roBundle.session;
+    final virtRepo = VirtualizationRepository(rpcClient: rpc, sessionRepository: nasRepo);
+    final netAutoRepo = NetworkAndAutomationRepository(rpcClient: rpc, sessionRepository: nasRepo);
     addTearDown(() async {
       await nasRepo.disconnect();
       await rpc.dispose();
@@ -443,32 +511,74 @@ void main() {
 
     // Writes/triggers strictly blocked by transport/repository read-only lock
     const blockedWrites = <Future<void> Function()>[];
+    const stubVm = VirtualMachineDto(id: 1, name: 'x');
+    const stubDev = VmDeviceDto(id: 101, vmId: 1, dtype: 'DISK');
     final checks = <Future<dynamic> Function()>[
       () => virtRepo.generateRandomMac(),
-      () => virtRepo.saveVm(payload: {'name': 'x'}),
-      () => virtRepo.executePowerAction(vmId: 1, action: 'start'),
-      () => virtRepo.executePowerAction(vmId: 1, action: 'stop'),
-      () => virtRepo.executePowerAction(vmId: 1, action: 'restart'),
-      () => virtRepo.executePowerAction(vmId: 1, action: 'poweroff'),
-      () => virtRepo.cloneVm(vmId: 1, newName: 'y'),
-      () => virtRepo.deleteVm(vmId: 1),
-      () => virtRepo.saveVmDevice(payload: {'vm': 1, 'dtype': 'DISK'}),
-      () => virtRepo.deleteVmDevice(101),
-      () => netAutoRepo.saveInterface(payload: {'name': 'br9', 'type': 'BRIDGE'}),
-      () => netAutoRepo.deleteInterface('br0'),
-      () => netAutoRepo.commitNetworkChanges(),
+      () => virtRepo.runOperation(virtRepo.saveVmOp(payload: {'name': 'x'})),
+      () => virtRepo.runOperation(virtRepo.powerActionOp(vm: stubVm, action: 'start')),
+      () => virtRepo.runOperation(virtRepo.powerActionOp(vm: stubVm, action: 'stop')),
+      () => virtRepo.runOperation(virtRepo.powerActionOp(vm: stubVm, action: 'restart')),
+      () => virtRepo.runOperation(virtRepo.powerActionOp(vm: stubVm, action: 'poweroff')),
+      () => virtRepo.runOperation(virtRepo.cloneVmOp(vm: stubVm, newName: 'y')),
+      () => virtRepo.runOperation(virtRepo.deleteVmOp(vm: stubVm)),
+      () => virtRepo.runOperation(virtRepo.saveVmDeviceOp(payload: {'vm': 1, 'dtype': 'DISK'})),
+      () => virtRepo.runOperation(virtRepo.deleteVmDeviceOp(device: stubDev)),
+      () => netAutoRepo.runOperation(
+            netAutoRepo.saveInterfaceOp(payload: {'name': 'br9', 'type': 'BRIDGE'}),
+          ),
+      () => netAutoRepo.runOperation(
+            netAutoRepo.deleteInterfaceOp(
+              iface: const NetworkInterfaceFullDto(
+                id: 'br0',
+                name: 'br0',
+                type: 'BRIDGE',
+              ),
+            ),
+          ),
+      () => netAutoRepo.runOperation(netAutoRepo.commitNetworkChangesOp()),
       () => netAutoRepo.checkinNetworkChanges(),
       () => netAutoRepo.rollbackNetworkChanges(),
-      () => netAutoRepo.updateNetworkGlobalConfig({'hostname': 'hack'}),
-      () => netAutoRepo.saveStaticRoute(payload: {'destination': '1.2.3.0/24', 'gateway': '1.2.3.1'}),
-      () => netAutoRepo.saveCronJob(payload: {'command': 'id', 'user': 'root'}),
-      () => netAutoRepo.runCronJob(1),
-      () => netAutoRepo.saveInitScript(payload: {'type': 'COMMAND', 'when': 'POSTINIT', 'command': 'id'}),
-      () => netAutoRepo.activateBootEnv('25.10.6'),
-      () => netAutoRepo.setBootEnvKeep(envId: '25.10.6', keep: true),
-      () => netAutoRepo.cloneBootEnv(sourceId: '25.10.7', targetName: 'x'),
-      () => netAutoRepo.scrubBootPool(),
-      () => nasRepo.uploadOfficialConfigBackup(
+      () => netAutoRepo.runOperation(
+            netAutoRepo.updateNetworkGlobalConfigOp(payload: {'hostname': 'hack'}),
+          ),
+      () => netAutoRepo.runOperation(
+            netAutoRepo.saveStaticRouteOp(
+              payload: {'destination': '1.2.3.0/24', 'gateway': '1.2.3.1'},
+            ),
+          ),
+      () => netAutoRepo.runOperation(
+            netAutoRepo.saveCronJobOp(payload: {'command': 'id', 'user': 'root'}),
+          ),
+      () => netAutoRepo.runOperation(
+            netAutoRepo.runCronJobOp(
+              job: CronJobFullDto.fromJson({'id': 1, 'command': 'id', 'user': 'root'}),
+            ),
+          ),
+      () => netAutoRepo.runOperation(
+            netAutoRepo.saveInitScriptOp(
+              payload: {'type': 'COMMAND', 'when': 'POSTINIT', 'command': 'id'},
+            ),
+          ),
+      () => netAutoRepo.runOperation(
+            netAutoRepo.activateBootEnvOp(
+              env: const BootEnvironmentDto(id: '25.10.6', realname: '25.10.6'),
+            ),
+          ),
+      () => netAutoRepo.runOperation(
+            netAutoRepo.setBootEnvKeepOp(
+              env: const BootEnvironmentDto(id: '25.10.6', realname: '25.10.6'),
+              keep: true,
+            ),
+          ),
+      () => netAutoRepo.runOperation(
+            netAutoRepo.cloneBootEnvOp(
+              source: const BootEnvironmentDto(id: '25.10.7', realname: '25.10.7'),
+              targetName: 'x',
+            ),
+          ),
+      () => netAutoRepo.runOperation(netAutoRepo.scrubBootPoolOp()),
+      () => roBundle.files.uploadOfficialConfigBackup(
             bytes: Uint8List.fromList([1, 2, 3]),
             filename: 'cfg.tar',
           ),
@@ -521,12 +631,10 @@ void main() {
     const auditUseCase = ConfigAuditUseCase();
     final baselineChecks = auditUseCase.evaluateBaselineChecklist(
       curr,
-      isChinese: true,
     );
     final diffs = auditUseCase.diffSnapshots(
       previous: prev,
       current: curr,
-      isChinese: true,
     );
 
     final vmBaseline = baselineChecks

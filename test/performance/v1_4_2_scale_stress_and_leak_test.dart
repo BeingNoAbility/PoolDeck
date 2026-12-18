@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/app.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/repositories/sharing_and_pool_repository.dart';
 import 'package:pooldeck/data/repositories/virtualization_repository.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
@@ -22,6 +22,7 @@ import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
 
 import '../fakes/strict_demo_server.dart';
+import '../fakes/test_repository_bundle.dart';
 
 class _LoopbackHttpOverrides extends HttpOverrides {}
 
@@ -65,11 +66,12 @@ void main() {
       final rpc = TrueNasRpcClient();
       addTearDown(rpc.dispose);
       final vault = InMemorySecureVaultService();
-      final repo = NasRepository(
+      final bundle = TestRepositoryBundle(
         rpcClient: rpc,
         vaultService: vault,
         endpointResolver: EndpointResolver(),
       );
+      final repo = bundle.session;
       addTearDown(repo.disconnect);
 
       final profile = NasServerProfile(
@@ -82,7 +84,7 @@ void main() {
 
       final sw = Stopwatch()..start();
       await repo.connect(profile: profile, apiKey: '1-demo-pooldeck-key');
-      final snapshot = await repo.fetchDashboardSnapshot();
+      final snapshot = await bundle.snapshot.fetchDashboardSnapshot();
       final rawSnapshots = await rpc.call('pool.snapshot.query') as List<dynamic>;
       final snapshots = rawSnapshots
           .whereType<Map>()
@@ -90,12 +92,12 @@ void main() {
           .toList(growable: false);
       final sharingRepo = SharingAndPoolRepository(
         rpcClient: rpc,
-        nasRepository: repo,
+        sessionRepository: repo,
       );
       final nfsShares = await sharingRepo.fetchNfsShares();
       final virtRepo = VirtualizationRepository(
         rpcClient: rpc,
-        nasRepository: repo,
+        sessionRepository: repo,
       );
       final vms = await virtRepo.fetchVms();
       final lxc = await virtRepo.fetchLxcContainers();
@@ -199,21 +201,22 @@ void main() {
           await _pumpSettleSafe(tester, ticks: 10);
         }
 
-        // Verify lazy virtualization on /spaces: out of 100 datasets, only
-        // viewport/visible rows should be inflated in the widget tree (<< 100).
+        // Verify lazy virtualization on /spaces: out of 45+ SMB shares
+        // (`ScaleShare_*`), only viewport/visible rows should be inflated in
+        // the widget tree (strictly >= 1 and << 45).
         router.go('/spaces');
         await _pumpSettleSafe(tester, ticks: 10);
         final renderedScaleLabels = find
             .byWidgetPredicate(
-              (w) => w is Text && (w.data ?? '').contains('scale-ds-'),
+              (w) => w is Text && (w.data ?? '').contains('ScaleShare_'),
             )
             .evaluate()
             .length;
         expect(
           renderedScaleLabels,
-          lessThan(60),
+          inInclusiveRange(1, 35),
           reason:
-              'Expected lazy virtualization instead of eagerly rendering all 100 scale datasets (rendered=$renderedScaleLabels)',
+              'Expected lazy virtualization (1..35 rendered share rows out of 45) instead of 0 or eager full render (rendered=$renderedScaleLabels)',
         );
 
         expect(uiErrors, isEmpty, reason: 'Scale UI errors: $uiErrors');
@@ -323,7 +326,7 @@ void main() {
       final rpc = TrueNasRpcClient();
       addTearDown(rpc.dispose);
       final vault = InMemorySecureVaultService();
-      final repo = NasRepository(
+      final repo = SessionRepository(
         rpcClient: rpc,
         vaultService: vault,
         endpointResolver: EndpointResolver(),
@@ -333,7 +336,7 @@ void main() {
         vaultService: vault,
         discoveryService: _IdleDiscovery(),
       );
-      final dashVm = DashboardViewModel(repository: repo);
+      final dashVm = DashboardViewModel(sessionRepository: repo);
       addTearDown(dashVm.dispose);
       addTearDown(connVm.dispose);
 

@@ -2,21 +2,14 @@ part of 'network_ops_view.dart';
 
 extension _NetworkOpsActions on _NetworkOpsViewState {
   Future<void> _testCommitChanges(NetworkAndAutomationViewModel vm) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final plan = vm.planCommitNetworkChanges(
-      checkinTimeoutSeconds: 60,
-      isZh: isZh,
-    );
-    await confirmAndRunOpsAction(
+    await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () async {
-        final ok = await vm.commitNetworkChanges(checkinTimeoutSeconds: 60);
-        if (!ok) {
-          throw Exception(vm.lastActionError ?? 'Commit failed');
-        }
-      },
-      successMessage: AppLocalizations.of(context).opsEntered60sTestWindowClick,
+      operation: vm.repository.commitNetworkChangesOp(
+        checkinTimeoutSeconds: 60,
+      ),
+      execute: (op) => vm.executeOperation(op, reloadNetwork: true),
+      successMessage:
+          AppLocalizations.of(context).opsEntered60sTestWindowClick,
     );
   }
 
@@ -38,7 +31,6 @@ extension _NetworkOpsActions on _NetworkOpsViewState {
 
   Future<void> _saveGlobalConfig(NetworkAndAutomationViewModel vm) async {
     if (!(_globalFormKey.currentState?.validate() ?? false)) return;
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final payload = <String, dynamic>{
       'hostname': _hostnameCtrl.text.trim(),
       'domain': _domainCtrl.text.trim(),
@@ -49,17 +41,16 @@ extension _NetworkOpsActions on _NetworkOpsViewState {
       'nameserver3': _dns3Ctrl.text.trim(),
       'httpproxy': _proxyCtrl.text.trim(),
     };
-    final plan = vm.planUpdateNetworkGlobalConfig(payload: payload, isZh: isZh);
-    await confirmAndRunOpsAction(
+    await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () async {
-        final ok = await vm.updateNetworkGlobalConfig(payload);
-        if (!ok) {
-          throw Exception(vm.lastActionError ?? 'Global network save failed');
-        }
-      },
-      successMessage: AppLocalizations.of(context).opsGlobalNetworkSettingsUpdated,
+      operation: vm.repository.updateNetworkGlobalConfigOp(payload: payload),
+      execute: (op) => vm.executeOperation(
+        op,
+        reloadNetwork: true,
+        refreshDashboard: true,
+      ),
+      successMessage:
+          AppLocalizations.of(context).opsGlobalNetworkSettingsUpdated,
     );
   }
 
@@ -67,18 +58,12 @@ extension _NetworkOpsActions on _NetworkOpsViewState {
     NetworkAndAutomationViewModel vm,
     NetworkInterfaceFullDto iface,
   ) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final plan = vm.planDeleteInterface(iface: iface, isZh: isZh);
-    await confirmAndRunOpsAction(
+    await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () async {
-        final ok = await vm.deleteInterface(iface.id);
-        if (!ok) {
-          throw Exception(vm.lastActionError ?? 'Delete interface failed');
-        }
-      },
-      successMessage: AppLocalizations.of(context).opsStagedRemovalOfTestChanges((iface.name).toString()),
+      operation: vm.repository.deleteInterfaceOp(iface: iface),
+      execute: (op) => vm.executeOperation(op, reloadNetwork: true),
+      successMessage: AppLocalizations.of(context)
+          .opsStagedRemovalOfTestChanges(iface.name),
     );
   }
 
@@ -86,18 +71,12 @@ extension _NetworkOpsActions on _NetworkOpsViewState {
     NetworkAndAutomationViewModel vm,
     StaticRouteDto route,
   ) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final plan = vm.planDeleteStaticRoute(route: route, isZh: isZh);
-    await confirmAndRunOpsAction(
+    await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () async {
-        final ok = await vm.deleteStaticRoute(route.id);
-        if (!ok) {
-          throw Exception(vm.lastActionError ?? 'Delete route failed');
-        }
-      },
-      successMessage: AppLocalizations.of(context).opsDeletedStaticRoute((route.destination).toString()),
+      operation: vm.repository.deleteStaticRouteOp(route: route),
+      execute: (op) => vm.executeOperation(op, reloadNetwork: true),
+      successMessage: AppLocalizations.of(context)
+          .opsDeletedStaticRoute(route.destination),
     );
   }
 
@@ -146,30 +125,19 @@ class _StaticRouteEditorSheetState extends State<_StaticRouteEditorSheet> {
 
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.read<NetworkAndAutomationViewModel>();
     final payload = <String, dynamic>{
       'destination': _destCtrl.text.trim(),
       'gateway': _gwCtrl.text.trim(),
       'description': _descCtrl.text.trim(),
     };
-    final plan = vm.planSaveStaticRoute(
-      routeId: widget.existing?.id,
-      payload: payload,
-      isZh: isZh,
-    );
-    final ok = await confirmAndRunOpsAction(
+    final ok = await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () async {
-        final saved = await vm.saveStaticRoute(
-          routeId: widget.existing?.id,
-          payload: payload,
-        );
-        if (!saved) {
-          throw Exception(vm.lastActionError ?? 'Save static route failed');
-        }
-      },
+      operation: vm.repository.saveStaticRouteOp(
+        routeId: widget.existing?.id,
+        payload: payload,
+      ),
+      execute: (op) => vm.executeOperation(op, reloadNetwork: true),
       successMessage: AppLocalizations.of(context).opsStaticRouteSaved,
     );
     if (ok && mounted) Navigator.of(context).pop();
@@ -196,7 +164,7 @@ class _StaticRouteEditorSheetState extends State<_StaticRouteEditorSheet> {
                 hintText: '10.20.0.0/24',
               ),
               validator: (v) => (v?.trim().isEmpty ?? true)
-                  ? (AppLocalizations.of(context).opsRequired4ee)
+                  ? (AppLocalizations.of(context).opsTargetNetworkRequired)
                   : null,
             ),
             const SizedBox(height: 12),
@@ -208,7 +176,7 @@ class _StaticRouteEditorSheetState extends State<_StaticRouteEditorSheet> {
                 hintText: '192.168.1.2',
               ),
               validator: (v) => (v?.trim().isEmpty ?? true)
-                  ? (AppLocalizations.of(context).opsRequired5ee)
+                  ? (AppLocalizations.of(context).opsGatewayIpRequired)
                   : null,
             ),
             const SizedBox(height: 12),

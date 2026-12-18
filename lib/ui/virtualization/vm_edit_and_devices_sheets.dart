@@ -1,4 +1,12 @@
-part of 'vm_editors.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/data/models/virtualization_dtos.dart';
+import 'package:pooldeck/data/repositories/virtualization_repository.dart';
+import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
+import 'package:pooldeck/ui/shared_view_models/virtualization_view_model.dart';
+import 'package:provider/provider.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// Edit core compute parameters of an existing VM (`vm.update`).
 class VmEditSheet extends StatefulWidget {
@@ -55,7 +63,6 @@ class _VmEditSheetState extends State<VmEditSheet> {
 
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final virtVm = context.read<VirtualizationViewModel>();
     final payload = <String, dynamic>{
       'name': _nameCtrl.text.trim(),
@@ -67,20 +74,14 @@ class _VmEditSheetState extends State<VmEditSheet> {
       'bootloader': _bootloader,
       'autostart': _autostart,
     };
-    final plan = virtVm.planSaveVm(
+    final op = virtVm.repository.saveVmOp(
       vmId: widget.vm.id,
       payload: payload,
-      isZh: isZh,
     );
-    final ok = await confirmAndRunOpsAction(
+    final ok = await PoolDeckActionRunner.of(context).runOperationAction(
       context,
-      plan: plan,
-      action: () async {
-        final saved = await virtVm.saveVm(vmId: widget.vm.id, payload: payload);
-        if (!saved) {
-          throw Exception(virtVm.lastActionError ?? 'Failed to update VM');
-        }
-      },
+      operation: op,
+      execute: (o) => virtVm.executeOperation(o, refreshDashboard: true),
       successMessage: AppLocalizations.of(context).virtVmUpdated((payload['name']).toString()),
     );
     if (ok && mounted) Navigator.of(context).pop();
@@ -109,13 +110,13 @@ class _VmEditSheetState extends State<VmEditSheet> {
                 labelText: AppLocalizations.of(context).virtVmName,
               ),
               validator: (v) =>
-                  (v?.trim().isEmpty ?? true) ? (AppLocalizations.of(context).opsRequired2ee) : null,
+                  (v?.trim().isEmpty ?? true) ? (AppLocalizations.of(context).opsFieldRequired) : null,
             ),
             const SizedBox(height: 12),
             TextFormField(
               controller: _descCtrl,
               decoration: InputDecoration(
-                labelText: AppLocalizations.of(context).opsDescription255,
+                labelText: AppLocalizations.of(context).opsDescriptionNote,
               ),
             ),
             const SizedBox(height: 12),
@@ -125,7 +126,15 @@ class _VmEditSheetState extends State<VmEditSheet> {
                   child: TextFormField(
                     controller: _vcpusCtrl,
                     keyboardType: TextInputType.number,
-                    decoration: InputDecoration(labelText: AppLocalizations.of(context).virtVcpusad0b),
+                    decoration: InputDecoration(
+                      labelText: AppLocalizations.of(context).virtVcpusField,
+                    ),
+                    validator: (v) {
+                      final n = int.tryParse(v?.trim() ?? '');
+                      return (n == null || n < 1)
+                          ? AppLocalizations.of(context).vmInvalidNumericError
+                          : null;
+                    },
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -133,7 +142,15 @@ class _VmEditSheetState extends State<VmEditSheet> {
                   child: TextFormField(
                     controller: _coresCtrl,
                     keyboardType: TextInputType.number,
-                    decoration: InputDecoration(labelText: AppLocalizations.of(context).virtCores8c42),
+                    decoration: InputDecoration(
+                      labelText: AppLocalizations.of(context).virtCoresField,
+                    ),
+                    validator: (v) {
+                      final n = int.tryParse(v?.trim() ?? '');
+                      return (n == null || n < 1)
+                          ? AppLocalizations.of(context).vmInvalidNumericError
+                          : null;
+                    },
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -141,7 +158,15 @@ class _VmEditSheetState extends State<VmEditSheet> {
                   child: TextFormField(
                     controller: _threadsCtrl,
                     keyboardType: TextInputType.number,
-                    decoration: InputDecoration(labelText: AppLocalizations.of(context).virtThreadsbb12),
+                    decoration: InputDecoration(
+                      labelText: AppLocalizations.of(context).virtThreadsField,
+                    ),
+                    validator: (v) {
+                      final n = int.tryParse(v?.trim() ?? '');
+                      return (n == null || n < 1)
+                          ? AppLocalizations.of(context).vmInvalidNumericError
+                          : null;
+                    },
                   ),
                 ),
               ],
@@ -151,8 +176,14 @@ class _VmEditSheetState extends State<VmEditSheet> {
               controller: _memoryCtrl,
               keyboardType: TextInputType.number,
               decoration: InputDecoration(
-                labelText: AppLocalizations.of(context).virtMemoryMib2406,
+                labelText: AppLocalizations.of(context).virtMemoryMibField,
               ),
+              validator: (v) {
+                final n = int.tryParse(v?.trim() ?? '');
+                return (n == null || n < 128)
+                    ? AppLocalizations.of(context).vmInvalidNumericError
+                    : null;
+              },
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
@@ -161,7 +192,7 @@ class _VmEditSheetState extends State<VmEditSheet> {
                   : bootloaders.keys.first,
               isExpanded: true,
               decoration: InputDecoration(
-                labelText: AppLocalizations.of(context).virtBootloaderc0d7,
+                labelText: AppLocalizations.of(context).virtBootloaderMode,
               ),
               items: bootloaders.entries
                   .map(
@@ -181,7 +212,7 @@ class _VmEditSheetState extends State<VmEditSheet> {
               child: SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(
-                  AppLocalizations.of(context).virtAutostartOnBoota6db,
+                  AppLocalizations.of(context).virtAutostartOnBootLabel,
                 ),
                 value: _autostart,
                 onChanged: (v) => setState(() => _autostart = v),
@@ -293,7 +324,6 @@ class _VmDevicesSheetState extends State<VmDevicesSheet> {
   }
 
   Future<void> _saveDevice() async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final virtVm = context.read<VirtualizationViewModel>();
     final attrs = <String, dynamic>{'dtype': _dtype};
     switch (_dtype) {
@@ -329,23 +359,14 @@ class _VmDevicesSheetState extends State<VmDevicesSheet> {
       'attributes': attrs,
     };
 
-    final plan = virtVm.planSaveVmDevice(
+    final op = virtVm.repository.saveVmDeviceOp(
       deviceId: _editingDeviceId,
       payload: payload,
-      isZh: isZh,
     );
-    final ok = await confirmAndRunOpsAction(
+    final ok = await PoolDeckActionRunner.of(context).runOperationAction(
       context,
-      plan: plan,
-      action: () async {
-        final saved = await virtVm.saveVmDevice(
-          deviceId: _editingDeviceId,
-          payload: payload,
-        );
-        if (!saved) {
-          throw Exception(virtVm.lastActionError ?? 'Failed to save device');
-        }
-      },
+      operation: op,
+      execute: virtVm.executeOperation,
       successMessage: AppLocalizations.of(context).virtVmDeviceSaved,
     );
     if (ok && mounted) {
@@ -358,18 +379,12 @@ class _VmDevicesSheetState extends State<VmDevicesSheet> {
   }
 
   Future<void> _deleteDevice(VmDeviceDto dev) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final virtVm = context.read<VirtualizationViewModel>();
-    final plan = virtVm.planDeleteVmDevice(device: dev, isZh: isZh);
-    final ok = await confirmAndRunOpsAction(
+    final op = virtVm.repository.deleteVmDeviceOp(device: dev);
+    final ok = await PoolDeckActionRunner.of(context).runOperationAction(
       context,
-      plan: plan,
-      action: () async {
-        final deleted = await virtVm.deleteVmDevice(dev.id);
-        if (!deleted) {
-          throw Exception(virtVm.lastActionError ?? 'Failed to remove device');
-        }
-      },
+      operation: op,
+      execute: virtVm.executeOperation,
       successMessage: AppLocalizations.of(context).virtDetached((dev.dtype).toString()),
     );
     if (ok && mounted) {
@@ -379,13 +394,13 @@ class _VmDevicesSheetState extends State<VmDevicesSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final virtVm = context.watch<VirtualizationViewModel>();
-    final caps = virtVm.capabilities;
 
     return PoolDeckSheetScaffold(
-      title: AppLocalizations.of(context).virtVmHardwareDevices,
-      subtitle: '${widget.vm.name} · ${_devices.length} ${AppLocalizations.of(context).virtDevices7281}',
+      title: l10n.virtVmHardwareDevices,
+      subtitle: '${widget.vm.name} · ${_devices.length} ${l10n.virtDevicesUnit}',
       icon: Icons.memory_rounded,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -399,59 +414,14 @@ class _VmDevicesSheetState extends State<VmDevicesSheet> {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 16),
               child: Text(
-                AppLocalizations.of(context).virtNoVirtualDevicesAttachedYet,
+                l10n.virtNoVirtualDevicesAttachedYet,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
             )
           else
-            ..._devices.map(
-              (dev) => Container(
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: context.semanticColors.cardBorder),
-                  color: theme.colorScheme.surfaceContainerLowest,
-                ),
-                child: Row(
-                  children: [
-                    SoftBadgePill(
-                      label: dev.dtype,
-                      color: theme.colorScheme.primary,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        dev.summaryLine(),
-                        style: theme.textTheme.bodySmall,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: AppLocalizations.of(context).acctEdit,
-                      onPressed: virtVm.isReadOnlySession
-                          ? null
-                          : () => _startEdit(dev),
-                      icon: const Icon(Icons.edit_outlined, size: 18),
-                    ),
-                    IconButton(
-                      tooltip: AppLocalizations.of(context).virtRemoveDevice,
-                      onPressed: virtVm.isReadOnlySession
-                          ? null
-                          : () => _deleteDevice(dev),
-                      icon: Icon(
-                        Icons.delete_outline_rounded,
-                        size: 18,
-                        color: theme.colorScheme.error,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+            ..._devices.map((dev) => _buildDeviceRow(context, l10n, virtVm, dev)),
           const SizedBox(height: 8),
           if (!_showAddForm)
             Align(
@@ -467,158 +437,226 @@ class _VmDevicesSheetState extends State<VmDevicesSheet> {
                           _deviceSubtype = 'VIRTIO';
                         }),
                 icon: const Icon(Icons.add_rounded, size: 18),
-                label: Text(AppLocalizations.of(context).virtAttachNewDevice),
+                label: Text(l10n.virtAttachNewDevice),
               ),
             )
-          else ...[
-            const Divider(height: 20),
-            Text(
-              _editingDeviceId == null
-                  ? (AppLocalizations.of(context).virtAttachDevice)
-                  : (AppLocalizations.of(context).virtEditDevice((_editingDeviceId).toString())),
-              style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 10),
-            DropdownButtonFormField<String>(
-              initialValue: _dtype,
-              isExpanded: true,
-              decoration: InputDecoration(
-                labelText: AppLocalizations.of(context).virtDeviceType,
-              ),
-              items: const ['DISK', 'CDROM', 'NIC', 'DISPLAY', 'RAW']
-                  .map(
-                    (d) => DropdownMenuItem<String>(
-                      value: d,
-                      child: Text(d, overflow: TextOverflow.ellipsis),
-                    ),
-                  )
-                  .toList(growable: false),
-              onChanged: (v) {
-                if (v != null) {
-                  setState(() {
-                    _dtype = v;
-                    _deviceSubtype = v == 'DISPLAY' ? 'VNC' : 'VIRTIO';
-                  });
-                }
-              },
-            ),
-            const SizedBox(height: 10),
-            if (_dtype == 'DISK' || _dtype == 'RAW') ...[
-              if (caps.diskChoices.isNotEmpty) ...[
-                DropdownButtonFormField<String>(
-                  initialValue: caps.diskChoices.containsKey(_selectedDiskChoice)
-                      ? _selectedDiskChoice
-                      : caps.diskChoices.keys.first,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: AppLocalizations.of(context).virtSelectZvolDisk,
-                  ),
-                  items: caps.diskChoices.entries
-                      .map(
-                        (e) => DropdownMenuItem<String>(
-                          value: e.key,
-                          child: Text(
-                            '${e.value} (${e.key})',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      )
-                      .toList(growable: false),
-                  onChanged: (v) {
-                    if (v != null) {
-                      setState(() {
-                        _selectedDiskChoice = v;
-                        _pathCtrl.text = v;
-                      });
-                    }
-                  },
-                ),
-                const SizedBox(height: 10),
-              ],
-              TextFormField(
-                controller: _pathCtrl,
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context).virtDiskPath,
-                  hintText: '/dev/zvol/tank/vm-disk',
-                ),
-              ),
-            ] else if (_dtype == 'CDROM') ...[
-              TextFormField(
-                controller: _pathCtrl,
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context).virtIsoImagePath,
-                  hintText: '/mnt/tank/iso/installer.iso',
-                ),
-              ),
-            ] else if (_dtype == 'NIC') ...[
-              if (caps.nicAttachChoices.isNotEmpty) ...[
-                DropdownButtonFormField<String>(
-                  initialValue: caps.nicAttachChoices.containsKey(_selectedNicAttach)
-                      ? _selectedNicAttach
-                      : caps.nicAttachChoices.keys.first,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: AppLocalizations.of(context).virtHostNicBridge,
-                  ),
-                  items: caps.nicAttachChoices.entries
-                      .map(
-                        (e) => DropdownMenuItem<String>(
-                          value: e.key,
-                          child: Text(e.value, overflow: TextOverflow.ellipsis),
-                        ),
-                      )
-                      .toList(growable: false),
-                  onChanged: (v) {
-                    if (v != null) setState(() => _selectedNicAttach = v);
-                  },
-                ),
-                const SizedBox(height: 10),
-              ],
-              TextFormField(
-                controller: _macCtrl,
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context).virtMacAddress,
-                ),
-              ),
-            ] else if (_dtype == 'DISPLAY') ...[
-              Material(
-                type: MaterialType.transparency,
-                child: SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(AppLocalizations.of(context).virtEnableNovncWeb),
-                  value: _webDisplay,
-                  onChanged: (v) => setState(() => _webDisplay = v),
-                ),
-              ),
-            ],
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                TextButton(
-                  onPressed: () => setState(() {
-                    _showAddForm = false;
-                    _editingDeviceId = null;
-                  }),
-                  child: Text(AppLocalizations.of(context).tofuCancel),
-                ),
-                FilledButton(
-                  key: const Key('vm_device_save_btn'),
-                  onPressed: virtVm.isBusy ? null : _saveDevice,
-                  child: Text(AppLocalizations.of(context).virtPreviewSaveDevice),
-                ),
-              ],
-            ),
-          ],
+          else
+            ..._buildDeviceEditorForm(context, l10n, virtVm),
         ],
       ),
       actions: [
         FilledButton.tonal(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(AppLocalizations.of(context).extStDone),
+          child: Text(l10n.extStDone),
         ),
       ],
     );
+  }
+
+  Widget _buildDeviceRow(
+    BuildContext context,
+    AppLocalizations l10n,
+    VirtualizationViewModel virtVm,
+    VmDeviceDto dev,
+  ) {
+    final theme = Theme.of(context);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: context.semanticColors.cardBorder),
+        color: theme.colorScheme.surfaceContainerLowest,
+      ),
+      child: Row(
+        children: [
+          SoftBadgePill(label: dev.dtype, color: theme.colorScheme.primary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              dev.summaryLine(),
+              style: theme.textTheme.bodySmall,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          IconButton(
+            tooltip: l10n.acctEdit,
+            onPressed: virtVm.isReadOnlySession ? null : () => _startEdit(dev),
+            icon: const Icon(Icons.edit_outlined, size: 18),
+          ),
+          IconButton(
+            tooltip: l10n.virtRemoveDevice,
+            onPressed:
+                virtVm.isReadOnlySession ? null : () => _deleteDevice(dev),
+            icon: Icon(
+              Icons.delete_outline_rounded,
+              size: 18,
+              color: theme.colorScheme.error,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildDeviceEditorForm(
+    BuildContext context,
+    AppLocalizations l10n,
+    VirtualizationViewModel virtVm,
+  ) {
+    final theme = Theme.of(context);
+    return [
+      const Divider(height: 20),
+      Text(
+        _editingDeviceId == null
+            ? l10n.virtAttachDevice
+            : l10n.virtEditDevice(_editingDeviceId.toString()),
+        style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+      ),
+      const SizedBox(height: 10),
+      DropdownButtonFormField<String>(
+        initialValue: _dtype,
+        isExpanded: true,
+        decoration: InputDecoration(labelText: l10n.virtDeviceType),
+        items: const ['DISK', 'CDROM', 'NIC', 'DISPLAY', 'RAW']
+            .map(
+              (d) => DropdownMenuItem<String>(
+                value: d,
+                child: Text(d, overflow: TextOverflow.ellipsis),
+              ),
+            )
+            .toList(growable: false),
+        onChanged: (v) {
+          if (v != null) {
+            setState(() {
+              _dtype = v;
+              _deviceSubtype = v == 'DISPLAY' ? 'VNC' : 'VIRTIO';
+            });
+          }
+        },
+      ),
+      const SizedBox(height: 10),
+      ..._buildDeviceSpecificFields(l10n, virtVm.capabilities),
+      const SizedBox(height: 12),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          TextButton(
+            onPressed: () => setState(() {
+              _showAddForm = false;
+              _editingDeviceId = null;
+            }),
+            child: Text(l10n.tofuCancel),
+          ),
+          FilledButton(
+            key: const Key('vm_device_save_btn'),
+            onPressed: virtVm.isBusy ? null : _saveDevice,
+            child: Text(l10n.virtPreviewSaveDevice),
+          ),
+        ],
+      ),
+    ];
+  }
+
+  List<Widget> _buildDeviceSpecificFields(
+    AppLocalizations l10n,
+    VmHostCapabilitiesDto caps,
+  ) {
+    if (_dtype == 'DISK' || _dtype == 'RAW') {
+      return [
+        if (caps.diskChoices.isNotEmpty) ...[
+          DropdownButtonFormField<String>(
+            initialValue: caps.diskChoices.containsKey(_selectedDiskChoice)
+                ? _selectedDiskChoice
+                : caps.diskChoices.keys.first,
+            isExpanded: true,
+            decoration: InputDecoration(labelText: l10n.virtSelectZvolDisk),
+            items: caps.diskChoices.entries
+                .map(
+                  (e) => DropdownMenuItem<String>(
+                    value: e.key,
+                    child: Text(
+                      '${e.value} (${e.key})',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                )
+                .toList(growable: false),
+            onChanged: (v) {
+              if (v != null) {
+                setState(() {
+                  _selectedDiskChoice = v;
+                  _pathCtrl.text = v;
+                });
+              }
+            },
+          ),
+          const SizedBox(height: 10),
+        ],
+        TextFormField(
+          controller: _pathCtrl,
+          decoration: InputDecoration(
+            labelText: l10n.virtDiskPath,
+            hintText: '/dev/zvol/tank/vm-disk',
+          ),
+        ),
+      ];
+    }
+    if (_dtype == 'CDROM') {
+      return [
+        TextFormField(
+          controller: _pathCtrl,
+          decoration: InputDecoration(
+            labelText: l10n.virtIsoImagePath,
+            hintText: '/mnt/tank/iso/installer.iso',
+          ),
+        ),
+      ];
+    }
+    if (_dtype == 'NIC') {
+      return [
+        if (caps.nicAttachChoices.isNotEmpty) ...[
+          DropdownButtonFormField<String>(
+            initialValue: caps.nicAttachChoices.containsKey(_selectedNicAttach)
+                ? _selectedNicAttach
+                : caps.nicAttachChoices.keys.first,
+            isExpanded: true,
+            decoration: InputDecoration(labelText: l10n.virtHostNicBridge),
+            items: caps.nicAttachChoices.entries
+                .map(
+                  (e) => DropdownMenuItem<String>(
+                    value: e.key,
+                    child: Text(e.value, overflow: TextOverflow.ellipsis),
+                  ),
+                )
+                .toList(growable: false),
+            onChanged: (v) {
+              if (v != null) setState(() => _selectedNicAttach = v);
+            },
+          ),
+          const SizedBox(height: 10),
+        ],
+        TextFormField(
+          controller: _macCtrl,
+          decoration: InputDecoration(labelText: l10n.virtMacAddress),
+        ),
+      ];
+    }
+    if (_dtype == 'DISPLAY') {
+      return [
+        Material(
+          type: MaterialType.transparency,
+          child: SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(l10n.virtEnableNovncWeb),
+            value: _webDisplay,
+            onChanged: (v) => setState(() => _webDisplay = v),
+          ),
+        ),
+      ];
+    }
+    return const [];
   }
 }

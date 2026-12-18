@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/app.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
@@ -111,7 +111,7 @@ void main() {
 
     final rpc = TrueNasRpcClient();
     final vault = InMemorySecureVaultService();
-    final repo = NasRepository(
+    final repo = SessionRepository(
       rpcClient: rpc,
       vaultService: vault,
       endpointResolver: EndpointResolver(),

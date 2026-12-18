@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:pooldeck/data/models/scrutiny_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
@@ -177,6 +178,8 @@ class HttpScrutinyRestClient implements ScrutinyRestClient {
     this.timeout = const Duration(seconds: 5),
   });
 
+  static const int kMaxResponseBytes = 8 * 1024 * 1024; // 8 MB streaming cap
+
   final Uri baseUri;
   final TofuCertVerifier certVerifier;
   final String? pinnedCertFingerprint;
@@ -192,10 +195,15 @@ class HttpScrutinyRestClient implements ScrutinyRestClient {
       queryParameters: query,
     );
     TofuCertificateInfo? rejectedCert;
+    final expectedPort = uri.hasPort
+        ? uri.port
+        : (uri.scheme == 'https' ? 443 : 80);
     final client = uri.scheme == 'https'
         ? certVerifier.createHttpClient(
             pinnedFingerprint: pinnedCertFingerprint,
             connectionTimeout: timeout,
+            expectedHost: uri.host,
+            expectedPort: expectedPort,
             onRejected: (info) => rejectedCert = info,
           )
         : (HttpClient()..connectionTimeout = timeout);
@@ -205,7 +213,28 @@ class HttpScrutinyRestClient implements ScrutinyRestClient {
       req.followRedirects = false;
       req.headers.set(HttpHeaders.acceptHeader, 'application/json');
       final resp = await req.close().timeout(timeout);
-      final body = await utf8.decoder.bind(resp).join().timeout(timeout);
+      if (resp.contentLength > kMaxResponseBytes) {
+        throw HttpException(
+          'Scrutiny GET $apiPath response exceeds ${kMaxResponseBytes ~/ (1024 * 1024)} MB safety cap.',
+          uri: uri,
+        );
+      }
+      final builder = BytesBuilder(copy: false);
+      var totalBytes = 0;
+      await () async {
+        await for (final chunk in resp) {
+          totalBytes += chunk.length;
+          if (totalBytes > kMaxResponseBytes) {
+            throw HttpException(
+              'Scrutiny GET $apiPath response exceeded ${kMaxResponseBytes ~/ (1024 * 1024)} MB safety cap.',
+              uri: uri,
+            );
+          }
+          builder.add(chunk);
+        }
+      }()
+          .timeout(timeout);
+      final body = utf8.decode(builder.takeBytes(), allowMalformed: true);
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
         throw HttpException(
           'Scrutiny GET $apiPath failed (${resp.statusCode})',

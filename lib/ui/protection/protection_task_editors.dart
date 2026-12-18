@@ -1,37 +1,37 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/data_protection_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
-import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
-import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/data_protection_view_model.dart';
 import 'package:provider/provider.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
-part 'protection_cloud_task_editors.dart';
-part 'protection_replication_editors.dart';
-part 'protection_rsync_and_wizard_editors.dart';
+export 'protection_cloud_task_editors.dart';
+export 'protection_replication_editors.dart';
+export 'protection_rsync_and_wizard_editors.dart';
+
 
 /// Shared plain-language schedule preset helper for data protection tasks.
-enum _SchedulePreset { hourly, dailyNight, weeklySun, custom }
+enum ProtectionSchedulePreset { hourly, dailyNight, weeklySun, custom }
 
-CronScheduleDto _scheduleFromPreset(
-  _SchedulePreset preset, {
+CronScheduleDto protectionScheduleFromPreset(
+  ProtectionSchedulePreset preset, {
   String customHour = '03',
   String customMinute = '00',
   String customDow = '*',
 }) {
   switch (preset) {
-    case _SchedulePreset.hourly:
+    case ProtectionSchedulePreset.hourly:
       return const CronScheduleDto(minute: '00', hour: '*');
-    case _SchedulePreset.dailyNight:
+    case ProtectionSchedulePreset.dailyNight:
       return const CronScheduleDto(minute: '00', hour: '03');
-    case _SchedulePreset.weeklySun:
+    case ProtectionSchedulePreset.weeklySun:
       return const CronScheduleDto(minute: '00', hour: '03', dow: 'sun');
-    case _SchedulePreset.custom:
+    case ProtectionSchedulePreset.custom:
       return CronScheduleDto(
         minute: customMinute.trim().isEmpty ? '00' : customMinute.trim(),
         hour: customHour.trim().isEmpty ? '03' : customHour.trim(),
@@ -40,19 +40,19 @@ CronScheduleDto _scheduleFromPreset(
   }
 }
 
-_SchedulePreset _inferPreset(CronScheduleDto s) {
-  if (s.hour == '*') return _SchedulePreset.hourly;
-  if (s.dow == 'sun' || s.dow == '0') return _SchedulePreset.weeklySun;
+ProtectionSchedulePreset inferProtectionSchedulePreset(CronScheduleDto s) {
+  if (s.hour == '*') return ProtectionSchedulePreset.hourly;
+  if (s.dow == 'sun' || s.dow == '0') return ProtectionSchedulePreset.weeklySun;
   if (s.dom == '*' && s.dow == '*' && s.hour == '03' && (s.minute == '00' || s.minute == '0')) {
-    return _SchedulePreset.dailyNight;
+    return ProtectionSchedulePreset.dailyNight;
   }
-  return _SchedulePreset.custom;
+  return ProtectionSchedulePreset.custom;
 }
 
-Widget _buildScheduleSelector({
+Widget buildProtectionScheduleSelector({
   required AppLocalizations l10n,
-  required _SchedulePreset preset,
-  required ValueChanged<_SchedulePreset> onPresetChanged,
+  required ProtectionSchedulePreset preset,
+  required ValueChanged<ProtectionSchedulePreset> onPresetChanged,
   required TextEditingController hourCtrl,
   required TextEditingController minuteCtrl,
   required TextEditingController dowCtrl,
@@ -71,27 +71,27 @@ Widget _buildScheduleSelector({
         children: [
           ChoiceChip(
             label: Text(l10n.opsHourly),
-            selected: preset == _SchedulePreset.hourly,
-            onSelected: (_) => onPresetChanged(_SchedulePreset.hourly),
+            selected: preset == ProtectionSchedulePreset.hourly,
+            onSelected: (_) => onPresetChanged(ProtectionSchedulePreset.hourly),
           ),
           ChoiceChip(
             label: Text(l10n.opsDaily0300),
-            selected: preset == _SchedulePreset.dailyNight,
-            onSelected: (_) => onPresetChanged(_SchedulePreset.dailyNight),
+            selected: preset == ProtectionSchedulePreset.dailyNight,
+            onSelected: (_) => onPresetChanged(ProtectionSchedulePreset.dailyNight),
           ),
           ChoiceChip(
             label: Text(l10n.protWeeklySun),
-            selected: preset == _SchedulePreset.weeklySun,
-            onSelected: (_) => onPresetChanged(_SchedulePreset.weeklySun),
+            selected: preset == ProtectionSchedulePreset.weeklySun,
+            onSelected: (_) => onPresetChanged(ProtectionSchedulePreset.weeklySun),
           ),
           ChoiceChip(
             label: Text(l10n.protCustom),
-            selected: preset == _SchedulePreset.custom,
-            onSelected: (_) => onPresetChanged(_SchedulePreset.custom),
+            selected: preset == ProtectionSchedulePreset.custom,
+            onSelected: (_) => onPresetChanged(ProtectionSchedulePreset.custom),
           ),
         ],
       ),
-      if (preset == _SchedulePreset.custom) ...[
+      if (preset == ProtectionSchedulePreset.custom) ...[
         const SizedBox(height: 10),
         Row(
           children: [
@@ -156,7 +156,7 @@ class _SnapshotTaskEditorSheetState extends State<SnapshotTaskEditorSheet> {
   late String _lifetimeUnit;
   late bool _recursive;
   late bool _enabled;
-  late _SchedulePreset _preset;
+  late ProtectionSchedulePreset _preset;
   late TextEditingController _hourCtrl;
   late TextEditingController _minCtrl;
   late TextEditingController _dowCtrl;
@@ -166,8 +166,10 @@ class _SnapshotTaskEditorSheetState extends State<SnapshotTaskEditorSheet> {
     super.initState();
     final e = widget.existing;
     final datasets = context.read<DashboardViewModel>().snapshot?.datasets ?? const [];
-    final defaultDs = datasets.isNotEmpty ? datasets.first.dataset.name : 'tank/photos';
-    _dataset = e?.dataset ?? widget.initialDataset ?? defaultDs;
+    final defaultDs = datasets.isNotEmpty ? datasets.first.dataset.name : '';
+    final initialDs = widget.initialDataset?.trim();
+    _dataset = e?.dataset ??
+        ((initialDs != null && initialDs.isNotEmpty) ? initialDs : defaultDs);
     _lifetimeValueCtrl = TextEditingController(
       text: (e?.lifetimeValue ?? 14).toString(),
     );
@@ -183,7 +185,7 @@ class _SnapshotTaskEditorSheetState extends State<SnapshotTaskEditorSheet> {
             dow: e.scheduleDow,
           )
         : const CronScheduleDto();
-    _preset = _inferPreset(sched);
+    _preset = inferProtectionSchedulePreset(sched);
     _hourCtrl = TextEditingController(text: sched.hour);
     _minCtrl = TextEditingController(text: sched.minute);
     _dowCtrl = TextEditingController(text: sched.dow);
@@ -199,10 +201,9 @@ class _SnapshotTaskEditorSheetState extends State<SnapshotTaskEditorSheet> {
   }
 
   Future<void> _submit() async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.read<DataProtectionViewModel>();
     final lifetimeVal = int.tryParse(_lifetimeValueCtrl.text.trim()) ?? 14;
-    final schedule = _scheduleFromPreset(
+    final schedule = protectionScheduleFromPreset(
       _preset,
       customHour: _hourCtrl.text,
       customMinute: _minCtrl.text,
@@ -220,23 +221,13 @@ class _SnapshotTaskEditorSheetState extends State<SnapshotTaskEditorSheet> {
       'enabled': _enabled,
     };
 
-    final plan = vm.planSaveSnapshotTask(
-      taskId: widget.existing?.id,
-      payload: payload,
-      isZh: isZh,
-    );
-    final ok = await confirmAndRunOpsAction(
+    final ok = await PoolDeckActionRunner.of(context).runOperationAction(
       context,
-      plan: plan,
-      action: () async {
-        final saved = await vm.saveSnapshotTask(
-          taskId: widget.existing?.id,
-          payload: payload,
-        );
-        if (!saved) {
-          throw Exception(vm.lastActionError ?? 'Save failed');
-        }
-      },
+      operation: vm.repository.saveSnapshotTaskOp(
+        taskId: widget.existing?.id,
+        payload: payload,
+      ),
+      execute: vm.executeOperation,
       successMessage: AppLocalizations.of(context).protPeriodicSnapshotTaskSaved,
     );
     if (ok && mounted) Navigator.of(context).pop(true);
@@ -255,24 +246,43 @@ class _SnapshotTaskEditorSheetState extends State<SnapshotTaskEditorSheet> {
       title: widget.existing != null
           ? (AppLocalizations.of(context).protEditPeriodicSnapshotTask)
           : (AppLocalizations.of(context).protNewPeriodicSnapshotTask),
+      requiresWriteAccess: true,
       body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          DropdownButtonFormField<String>(
-            isExpanded: true,
-            key: const Key('snap_task_dataset_dropdown'),
-                initialValue: dsOptions.contains(_dataset) ? _dataset : dsOptions.first,
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context).protTargetDataset,
-                ),
-                items: dsOptions
-                    .map((d) => DropdownMenuItem(value: d, child: Text(d)))
-                    .toList(),
-                onChanged: (v) {
-                  if (v != null) setState(() => _dataset = v);
-                },
+          if (dsOptions.isEmpty)
+            Container(
+              key: const Key('snap_task_no_datasets_notice'),
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Theme.of(context)
+                    .colorScheme
+                    .errorContainer
+                    .withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(10),
               ),
+              child: Text(
+                AppLocalizations.of(context).protNoDatasetsAvailableHint,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            )
+          else
+            DropdownButtonFormField<String>(
+              isExpanded: true,
+              key: const Key('snap_task_dataset_dropdown'),
+              initialValue: dsOptions.contains(_dataset) ? _dataset : dsOptions.first,
+              decoration: InputDecoration(
+                labelText: AppLocalizations.of(context).protTargetDataset,
+              ),
+              items: dsOptions
+                  .map((d) => DropdownMenuItem(value: d, child: Text(d)))
+                  .toList(),
+              onChanged: (v) {
+                if (v != null) setState(() => _dataset = v);
+              },
+            ),
               const SizedBox(height: 12),
               Row(
                 children: [
@@ -312,7 +322,7 @@ class _SnapshotTaskEditorSheetState extends State<SnapshotTaskEditorSheet> {
                 ],
               ),
               const SizedBox(height: 14),
-              _buildScheduleSelector(
+              buildProtectionScheduleSelector(
                 l10n: AppLocalizations.of(context),
                 preset: _preset,
                 onPresetChanged: (p) => setState(() => _preset = p),
@@ -348,7 +358,9 @@ class _SnapshotTaskEditorSheetState extends State<SnapshotTaskEditorSheet> {
         ),
         FilledButton(
           key: const Key('snap_task_save_btn'),
-          onPressed: _submit,
+          onPressed: (dsOptions.isEmpty || isPoolDeckReadOnly(context))
+              ? null
+              : _submit,
           child: Text(AppLocalizations.of(context).acctReviewSave),
         ),
       ],
@@ -473,14 +485,16 @@ class _CloudCredentialEditorSheetState extends State<CloudCredentialEditorSheet>
       setState(() {
         _verifyOk = res.valid;
         _verifyResult = res.valid
-            ? (AppLocalizations.of(context).protVerifiedOk((res.message).toString(), (res.message.isEmpty ? "OK" : res.message).toString()))
+            ? AppLocalizations.of(context).protVerifiedOk(
+                res.message.isEmpty ? 'OK' : res.message,
+              )
             : (AppLocalizations.of(context).protVerificationFailed((res.message).toString()));
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _verifyOk = false;
-        _verifyResult = e.toString();
+        _verifyResult = AppLocalizations.of(context).formatUserError(e);
       });
     } finally {
       if (mounted) setState(() => _verifying = false);
@@ -488,24 +502,15 @@ class _CloudCredentialEditorSheetState extends State<CloudCredentialEditorSheet>
   }
 
   Future<void> _submit() async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.read<DataProtectionViewModel>();
     final payload = _buildPayload();
-    final plan = vm.planSaveCloudCredential(
-      credentialId: widget.existing?.id,
-      payload: payload,
-      isZh: isZh,
-    );
-    final ok = await confirmAndRunOpsAction(
+    final ok = await PoolDeckActionRunner.of(context).runOperationAction(
       context,
-      plan: plan,
-      action: () async {
-        final saved = await vm.saveCloudCredential(
-          credentialId: widget.existing?.id,
-          payload: payload,
-        );
-        if (!saved) throw Exception(vm.lastActionError ?? 'Save failed');
-      },
+      operation: vm.repository.saveCloudCredentialOp(
+        credentialId: widget.existing?.id,
+        payload: payload,
+      ),
+      execute: (o) => vm.executeOperation(o, refreshDashboard: false),
       successMessage: AppLocalizations.of(context).protCloudStorageCredentialSaved,
     );
     if (ok && mounted) Navigator.of(context).pop(true);
@@ -513,191 +518,170 @@ class _CloudCredentialEditorSheetState extends State<CloudCredentialEditorSheet>
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final colors = context.semanticColors;
-    final keyLabel = switch (_providerType) {
-      'B2' => AppLocalizations.of(context).protAccountIdKeyId,
-      'WEBDAV' || 'SFTP' => AppLocalizations.of(context).connUsername,
-      _ => AppLocalizations.of(context).protAccessKeyId,
-    };
-    final secretLabel = switch (_providerType) {
-      'B2' => AppLocalizations.of(context).protApplicationKeyRedacted,
-      'WEBDAV' || 'SFTP' => AppLocalizations.of(context).protPasswordRedacted,
-      _ => AppLocalizations.of(context).protSecretAccessKeyRedacted,
-    };
-    final endpointLabel = switch (_providerType) {
-      'WEBDAV' => AppLocalizations.of(context).protWebdavUrl,
-      'SFTP' => AppLocalizations.of(context).protSftpHost,
-      _ => AppLocalizations.of(context).protCustomEndpointOptional,
-    };
 
     return PoolDeckSheetScaffold(
       icon: Icons.key_rounded,
-      title: widget.existing != null
-          ? (AppLocalizations.of(context).protEditCloudCredential)
-          : (AppLocalizations.of(context).protAddCloudCredential),
+      title: widget.existing != null ? l10n.protEditCloudCredential : l10n.protAddCloudCredential,
+      requiresWriteAccess: true,
       body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           TextField(
             key: const Key('cloud_cred_name_field'),
-                controller: _nameCtrl,
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context).protCredentialName,
-                  hintText: AppLocalizations.of(context).protEGBackblazeB2Offsite,
-                ),
+            controller: _nameCtrl,
+            decoration: InputDecoration(
+              labelText: l10n.protCredentialName,
+              hintText: l10n.protEGBackblazeB2Offsite,
+            ),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            key: const Key('cloud_cred_provider_dropdown'),
+            initialValue: const {'S3', 'B2', 'WEBDAV', 'SFTP', 'GOOGLE_CLOUD_STORAGE'}
+                    .contains(_providerType)
+                ? _providerType
+                : 'S3',
+            decoration: InputDecoration(labelText: l10n.protProviderType),
+            items: [
+              DropdownMenuItem(value: 'S3', child: Text(l10n.protAmazonS3S3Compatible)),
+              const DropdownMenuItem(value: 'B2', child: Text('Backblaze B2')),
+              DropdownMenuItem(value: 'WEBDAV', child: Text(l10n.protWebdav)),
+              const DropdownMenuItem(value: 'SFTP', child: Text('SFTP / SSH')),
+              const DropdownMenuItem(
+                value: 'GOOGLE_CLOUD_STORAGE',
+                child: Text('Google Cloud Storage'),
               ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                isExpanded: true,
-                key: const Key('cloud_cred_provider_dropdown'),
-                initialValue: const {
-                  'S3',
-                  'B2',
-                  'WEBDAV',
-                  'SFTP',
-                  'GOOGLE_CLOUD_STORAGE',
-                }.contains(_providerType)
-                    ? _providerType
-                    : 'S3',
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context).protProviderType,
-                ),
-                items: [
-                  DropdownMenuItem(
-                    value: 'S3',
-                    child: Text(AppLocalizations.of(context).protAmazonS3S3Compatible),
-                  ),
-                  const DropdownMenuItem(value: 'B2', child: Text('Backblaze B2')),
-                  DropdownMenuItem(
-                    value: 'WEBDAV',
-                    child: Text(AppLocalizations.of(context).protWebdav),
-                  ),
-                  const DropdownMenuItem(value: 'SFTP', child: Text('SFTP / SSH')),
-                  const DropdownMenuItem(
-                    value: 'GOOGLE_CLOUD_STORAGE',
-                    child: Text('Google Cloud Storage'),
-                  ),
-                ],
-                onChanged: (v) {
-                  if (v != null) setState(() => _providerType = v);
-                },
-              ),
-              if (_providerType == 'GOOGLE_CLOUD_STORAGE') ...[
-                const SizedBox(height: 12),
-                TextField(
-                  key: const Key('cloud_cred_gcs_json_field'),
-                  controller: _gcsJsonCtrl,
-                  maxLines: 4,
-                  decoration: InputDecoration(
-                    labelText: AppLocalizations.of(context).protServiceAccountCredentialsJson,
-                    hintText: '{"type": "service_account", ...}',
-                  ),
-                ),
-              ] else ...[
-                const SizedBox(height: 12),
-                TextField(
-                  key: const Key('cloud_cred_key_id_field'),
-                  controller: _keyIdCtrl,
-                  decoration: InputDecoration(labelText: keyLabel),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  key: const Key('cloud_cred_secret_field'),
-                  controller: _secretCtrl,
-                  obscureText: true,
-                  decoration: InputDecoration(labelText: secretLabel),
-                ),
-                if (_providerType != 'B2') ...[
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _endpointCtrl,
-                    decoration: InputDecoration(labelText: endpointLabel),
-                  ),
-                ],
-                if (_providerType == 'WEBDAV') ...[
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    isExpanded: true,
-                    initialValue: _webdavVendor,
-                    decoration: InputDecoration(
-                      labelText: AppLocalizations.of(context).protWebdavVendor,
-                    ),
-                    items: [
-                      DropdownMenuItem(
-                        value: 'OTHER',
-                        child: Text(
-                          AppLocalizations.of(context).protWebdavOtherLabel,
-                        ),
-                      ),
-                      const DropdownMenuItem(
-                        value: 'NEXTCLOUD',
-                        child: Text('Nextcloud'),
-                      ),
-                      const DropdownMenuItem(
-                        value: 'OWNCLOUD',
-                        child: Text('ownCloud'),
-                      ),
-                      const DropdownMenuItem(
-                        value: 'SHAREPOINT',
-                        child: Text('SharePoint'),
-                      ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) setState(() => _webdavVendor = v);
-                    },
-                  ),
-                ],
-              ],
-              if (_providerType == 'S3') ...[
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _regionCtrl,
-                  decoration: InputDecoration(
-                    labelText: AppLocalizations.of(context).protRegionOptional,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  OutlinedButton.icon(
-                    key: const Key('cloud_cred_verify_btn'),
-                    onPressed: _verifying ? null : _verify,
-                    icon: _verifying
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.verified_user_outlined, size: 16),
-                    label: Text(AppLocalizations.of(context).protVerifyConnection),
-                  ),
-                ],
-              ),
-              if (_verifyResult != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  _verifyResult!,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: _verifyOk ? colors.healthy : colors.critical,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
             ],
+            onChanged: (v) {
+              if (v != null) setState(() => _providerType = v);
+            },
+          ),
+          _buildProviderSpecificFields(context),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              OutlinedButton.icon(
+                key: const Key('cloud_cred_verify_btn'),
+                onPressed: _verifying ? null : _verify,
+                icon: _verifying
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.verified_user_outlined, size: 16),
+                label: Text(l10n.protVerifyConnection),
+              ),
+            ],
+          ),
+          if (_verifyResult != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _verifyResult!,
+              style: TextStyle(
+                fontSize: 12,
+                color: _verifyOk ? colors.healthy : colors.critical,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ],
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: Text(AppLocalizations.of(context).tofuCancel),
+          child: Text(l10n.tofuCancel),
         ),
         FilledButton(
           key: const Key('cloud_cred_save_btn'),
-          onPressed: _submit,
-          child: Text(AppLocalizations.of(context).acctReviewSave),
+          onPressed: isPoolDeckReadOnly(context) ? null : _submit,
+          child: Text(l10n.acctReviewSave),
         ),
+      ],
+    );
+  }
+
+  Widget _buildProviderSpecificFields(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final keyLabel = switch (_providerType) {
+      'B2' => l10n.protAccountIdKeyId,
+      'WEBDAV' || 'SFTP' => l10n.connUsername,
+      _ => l10n.protAccessKeyId,
+    };
+    final secretLabel = switch (_providerType) {
+      'B2' => l10n.protApplicationKeyRedacted,
+      'WEBDAV' || 'SFTP' => l10n.protPasswordRedacted,
+      _ => l10n.protSecretAccessKeyRedacted,
+    };
+    final endpointLabel = switch (_providerType) {
+      'WEBDAV' => l10n.protWebdavUrl,
+      'SFTP' => l10n.protSftpHost,
+      _ => l10n.protCustomEndpointOptional,
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_providerType == 'GOOGLE_CLOUD_STORAGE') ...[
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('cloud_cred_gcs_json_field'),
+            controller: _gcsJsonCtrl,
+            maxLines: 4,
+            decoration: InputDecoration(
+              labelText: l10n.protServiceAccountCredentialsJson,
+              hintText: '{"type": "service_account", ...}',
+            ),
+          ),
+        ] else ...[
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('cloud_cred_key_id_field'),
+            controller: _keyIdCtrl,
+            decoration: InputDecoration(labelText: keyLabel),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('cloud_cred_secret_field'),
+            controller: _secretCtrl,
+            obscureText: true,
+            decoration: InputDecoration(labelText: secretLabel),
+          ),
+          if (_providerType != 'B2') ...[
+            const SizedBox(height: 12),
+            TextField(
+              controller: _endpointCtrl,
+              decoration: InputDecoration(labelText: endpointLabel),
+            ),
+          ],
+          if (_providerType == 'WEBDAV') ...[
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              isExpanded: true,
+              initialValue: _webdavVendor,
+              decoration: InputDecoration(labelText: l10n.protWebdavVendor),
+              items: [
+                DropdownMenuItem(value: 'OTHER', child: Text(l10n.protWebdavOtherLabel)),
+                const DropdownMenuItem(value: 'NEXTCLOUD', child: Text('Nextcloud')),
+                const DropdownMenuItem(value: 'OWNCLOUD', child: Text('ownCloud')),
+                const DropdownMenuItem(value: 'SHAREPOINT', child: Text('SharePoint')),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => _webdavVendor = v);
+              },
+            ),
+          ],
+        ],
+        if (_providerType == 'S3') ...[
+          const SizedBox(height: 12),
+          TextField(
+            controller: _regionCtrl,
+            decoration: InputDecoration(labelText: l10n.protRegionOptional),
+          ),
+        ],
       ],
     );
   }

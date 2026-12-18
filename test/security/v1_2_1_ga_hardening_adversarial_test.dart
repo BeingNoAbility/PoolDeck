@@ -10,7 +10,8 @@ import 'package:pooldeck/data/models/network_and_automation_dtos.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/data/repositories/data_protection_repository.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/files_and_backup_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/repositories/network_and_automation_repository.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
 import 'package:pooldeck/data/repositories/virtualization_repository.dart';
@@ -38,6 +39,9 @@ import 'package:pooldeck/ui/core/widgets/system_pulse_card.dart';
 import 'package:pooldeck/ui/mobile/mobile_onboarding_page.dart';
 import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
+
+import '../fakes/strict_demo_server.dart';
+import '../fakes/test_repository_bundle.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
@@ -320,7 +324,9 @@ void main() {
         includesPoolKeys: true,
       );
 
-      final idxFile = File('${root.path}${Platform.pathSeparator}srv-hmac${Platform.pathSeparator}backups.json');
+      final idxFile = File(
+        '${root.path}${Platform.pathSeparator}${LocalFileConfigVaultService.serverDirNameFor('srv-hmac')}${Platform.pathSeparator}backups.json',
+      );
       final raw = await idxFile.readAsString();
       expect(raw, contains('"hmac"'));
       // Attempt plaintext downgrade attack by flipping isEncrypted in index JSON
@@ -420,7 +426,7 @@ services:
   group('API-01: All 4 fixed TrueNAS 25.10.7 write paths pass real Pydantic schema & Demo enforcement', () {
     late Map<String, dynamic> methods;
     late EmbeddedDemoTrueNasServer demo;
-    late NasRepository repo;
+    late SessionRepository repo;
 
     setUpAll(() async {
       final decoded = jsonDecode(
@@ -428,9 +434,9 @@ services:
       ) as Map<String, dynamic>;
       methods = Map<String, dynamic>.from(decoded['methods'] as Map);
 
-      demo = EmbeddedDemoTrueNasServer();
+      demo = createStrictDemoServer(versionString: 'TrueNAS-25.10.7').server;
       await demo.start();
-      repo = NasRepository(
+      repo = SessionRepository(
         rpcClient: TrueNasRpcClient(pingInterval: const Duration(seconds: 60)),
         endpointResolver: EndpointResolver(),
         vaultService: InMemorySecureVaultService(),
@@ -535,18 +541,20 @@ services:
     test('Demo server enforces composite UPS driver keys and FTP TLS certificate', () async {
       final opsRepo = SystemOpsRepository(
         rpcClient: repo.rpcClient,
-        nasRepository: repo,
+        sessionRepository: repo,
       );
       // Bare driver name must be rejected just like real TrueNAS 25.10.7!
       await expectLater(
-        () => opsRepo.executeUpdateUpsConfig(
-          payload: {
-            'mode': 'MASTER',
-            'identifier': 'ups',
-            'driver': 'usbhid-ups',
-            'port': 'auto',
-          },
-          enableAndStartService: false,
+        () => opsRepo.runOperation(
+          opsRepo.updateUpsConfigOp(
+            payload: {
+              'mode': 'MASTER',
+              'identifier': 'ups',
+              'driver': 'usbhid-ups',
+              'port': 'auto',
+            },
+            enableAndStartService: false,
+          ),
         ),
         throwsA(isA<TrueNasRpcException>()),
       );
@@ -554,28 +562,36 @@ services:
       // Composite driver$model key from ups.driver_choices succeeds
       final drivers = await opsRepo.fetchUpsDriverChoices();
       expect(drivers.keys.first, contains(r'$'));
-      await opsRepo.executeUpdateUpsConfig(
-        payload: {
-          'mode': 'MASTER',
-          'identifier': 'ups',
-          'driver': drivers.keys.first,
-          'port': 'auto',
-        },
-        enableAndStartService: false,
+      await opsRepo.runOperation(
+        opsRepo.updateUpsConfigOp(
+          payload: {
+            'mode': 'MASTER',
+            'identifier': 'ups',
+            'driver': drivers.keys.first,
+            'port': 'auto',
+          },
+          enableAndStartService: false,
+        ),
       );
       final updatedUps = await opsRepo.fetchUpsConfig();
       expect(updatedUps.driver, drivers.keys.first);
 
       // FTP TLS without ssltls_certificate must be rejected
       await expectLater(
-        () => opsRepo.executeUpdateFtpGlobalConfig({'tls': true, 'port': 21}),
+        () => opsRepo.runOperation(
+          opsRepo.updateFtpGlobalConfigOp(payload: {'tls': true, 'port': 21}),
+        ),
         throwsA(isA<TrueNasRpcException>()),
       );
-      await opsRepo.executeUpdateFtpGlobalConfig({
-        'tls': true,
-        'port': 21,
-        'ssltls_certificate': 1,
-      });
+      await opsRepo.runOperation(
+        opsRepo.updateFtpGlobalConfigOp(
+          payload: {
+            'tls': true,
+            'port': 21,
+            'ssltls_certificate': 1,
+          },
+        ),
+      );
       final updatedFtp = await opsRepo.fetchFtpGlobalConfig();
       expect(updatedFtp.tls, isTrue);
       expect(updatedFtp.sslTlsCertificateId, 1);
@@ -679,11 +695,11 @@ services:
 
   group('REL-02 & SEC-04: ActiveSession atomic swap, tiered upload auth & stream upload', () {
     test('Failed switch from connected Server A to unreachable Server B leaves zero ghost state', () async {
-      final demo = EmbeddedDemoTrueNasServer();
+      final demo = createStrictDemoServer(versionString: 'TrueNAS-25.10.7').server;
       await demo.start();
       addTearDown(demo.stop);
 
-      final repo = NasRepository(
+      final repo = SessionRepository(
         rpcClient: TrueNasRpcClient(pingInterval: const Duration(seconds: 60)),
         endpointResolver: EndpointResolver(),
         vaultService: InMemorySecureVaultService(),
@@ -731,7 +747,7 @@ services:
     });
 
     test('uploadFileStreamToSpace uses tiered auth and enforces DatasetWritePolicy', () async {
-      final demo = EmbeddedDemoTrueNasServer();
+      final demo = createStrictDemoServer(versionString: 'TrueNAS-25.10.7').server;
       await demo.start();
       addTearDown(demo.stop);
 
@@ -742,12 +758,13 @@ services:
       final uploadFile = File('${tempDir.path}${Platform.pathSeparator}streamed.txt');
       await uploadFile.writeAsString('hello-streamed-pooldeck-upload');
 
-      final repo = NasRepository(
+      final bundle = TestRepositoryBundle(
         rpcClient: TrueNasRpcClient(pingInterval: const Duration(seconds: 60)),
         endpointResolver: EndpointResolver(),
         vaultService: InMemorySecureVaultService(),
         configVaultService: LocalFileConfigVaultService(rootDirectory: tempDir),
       );
+      final repo = bundle.session;
       addTearDown(repo.disconnect);
 
       // Connect with sessionOnly -> zero API keys minted, uses ephemeral auth_token
@@ -764,9 +781,9 @@ services:
         password: 'demo-password',
         credentialMode: CredentialPersistenceMode.sessionOnly,
       );
-      await repo.fetchDashboardSnapshot();
+      await bundle.snapshot.fetchDashboardSnapshot();
 
-      await repo.uploadFileStreamToSpace(
+      await bundle.files.uploadFileStreamToSpace(
         parentPath: '/mnt/tank/photos',
         filename: 'streamed.txt',
         file: uploadFile,
@@ -775,7 +792,7 @@ services:
 
       // System internal dataset must be blocked at Repository layer too
       await expectLater(
-        () => repo.uploadFileStreamToSpace(
+        () => bundle.files.uploadFileStreamToSpace(
           parentPath: '/mnt/tank/ix-apps',
           filename: 'evil.txt',
           file: uploadFile,
@@ -788,7 +805,7 @@ services:
 
   group('Milestone B: Zero-Port Demo, Perf Cache, Crypto SAN, Paths, SMART & Rollback', () {
     test('InMemoryDemoRpcTransport runs full connect, snapshot, upload & download with ZERO TCP ports', () async {
-      final demo = EmbeddedDemoTrueNasServer();
+      final demo = createStrictDemoServer(versionString: 'TrueNAS-25.10.7').server;
       expect(demo.isRunning, isFalse);
       expect(demo.port, 0);
 
@@ -797,12 +814,13 @@ services:
         pingInterval: const Duration(seconds: 60),
         enableIsolateDecode: true,
       );
-      final repo = NasRepository(
+      final bundle = TestRepositoryBundle(
         rpcClient: rpc,
         endpointResolver: EndpointResolver(),
         vaultService: InMemorySecureVaultService(),
         configVaultService: InMemoryConfigVaultService(),
       );
+      final repo = bundle.session;
       addTearDown(() async {
         await repo.disconnect();
         await rpc.dispose();
@@ -827,17 +845,17 @@ services:
       expect(demo.isRunning, isFalse);
       expect(demo.port, 0);
 
-      final snap = await repo.fetchDashboardSnapshot();
+      final snap = await bundle.snapshot.fetchDashboardSnapshot();
       expect(snap.pools, isNotEmpty);
 
       // In-memory upload & download both work without HTTP sockets
-      await repo.uploadFileToSpace(
+      await bundle.files.uploadFileToSpace(
         parentPath: '/mnt/tank/photos',
         filename: 'backup..2026.tar.gz',
         bytes: Uint8List.fromList(utf8.encode('in-memory-payload')),
         rootBoundary: '/mnt/tank/photos',
       );
-      final downloaded = await repo.downloadSpaceFileBytes(
+      final downloaded = await bundle.files.downloadSpaceFileBytes(
         remotePath: '/mnt/tank/photos/backup..2026.tar.gz',
         filename: 'backup..2026.tar.gz',
         rootBoundary: '/mnt/tank/photos',
@@ -875,7 +893,7 @@ services:
     });
 
     test('ApiCompatibilityViewModel hits <50 KB version cache on reconnect (0 core.get_methods calls)', () async {
-      final demo = EmbeddedDemoTrueNasServer();
+      final demo = createStrictDemoServer(versionString: 'TrueNAS-25.10.7').server;
       final tempVaultRoot = await Directory.systemTemp.createTemp('pooldeck_compat_cache_');
       addTearDown(() async {
         await demo.stop();
@@ -884,7 +902,7 @@ services:
 
       final configVault = LocalFileConfigVaultService(rootDirectory: tempVaultRoot);
       final rpc = TrueNasRpcClient(pingInterval: const Duration(seconds: 60));
-      final repo = NasRepository(
+      final repo = SessionRepository(
         rpcClient: rpc,
         endpointResolver: EndpointResolver(),
         vaultService: InMemorySecureVaultService(),
@@ -910,7 +928,7 @@ services:
         customTransport: InMemoryDemoRpcTransport(demo),
       );
 
-      final vm1 = ApiCompatibilityViewModel(rpcClient: rpc, nasRepository: repo);
+      final vm1 = ApiCompatibilityViewModel(rpcClient: rpc, sessionRepository: repo);
       addTearDown(vm1.dispose);
       await vm1.inspectConnectedServer();
       expect(vm1.summary.isInspected, isTrue);
@@ -918,13 +936,13 @@ services:
 
       // Verify persisted cache file is compact (< 50 KB)
       final cacheFile = File(
-        '${tempVaultRoot.path}${Platform.pathSeparator}real-cached-srv${Platform.pathSeparator}api_compat_cache.json',
+        '${tempVaultRoot.path}${Platform.pathSeparator}${LocalFileConfigVaultService.serverDirNameFor('real-cached-srv')}${Platform.pathSeparator}api_compat_cache.json',
       );
       expect(cacheFile.existsSync(), isTrue);
       expect(cacheFile.lengthSync(), lessThan(50 * 1024));
 
       // Second ViewModel reconnect on same server & version hits cache with 0B RPC!
-      final vm2 = ApiCompatibilityViewModel(rpcClient: rpc, nasRepository: repo);
+      final vm2 = ApiCompatibilityViewModel(rpcClient: rpc, sessionRepository: repo);
       addTearDown(vm2.dispose);
       await vm2.inspectConnectedServer();
       expect(vm2.summary.isInspected, isTrue);
@@ -969,9 +987,9 @@ services:
     });
 
     test('certificate.query select filter excludes privatekey over the wire', () async {
-      final demo = EmbeddedDemoTrueNasServer();
+      final demo = createStrictDemoServer(versionString: 'TrueNAS-25.10.7').server;
       final rpc = TrueNasRpcClient(pingInterval: const Duration(seconds: 60));
-      final repo = NasRepository(
+      final repo = SessionRepository(
         rpcClient: rpc,
         endpointResolver: EndpointResolver(),
         vaultService: InMemorySecureVaultService(),
@@ -1015,7 +1033,7 @@ services:
         isFalse,
       );
       expect(
-        NasRepository.isWithinRootBoundary(
+        FilesAndBackupRepository.isWithinRootBoundary(
           targetPath: '/mnt/tank/photos/backup..2026.tar.gz',
           rootBoundary: '/mnt/tank/photos',
         ),
@@ -1078,7 +1096,7 @@ services:
       });
 
       final rpc = TrueNasRpcClient(pingInterval: const Duration(seconds: 60));
-      final repo = NasRepository(
+      final repo = SessionRepository(
         rpcClient: rpc,
         endpointResolver: EndpointResolver(),
         vaultService: InMemorySecureVaultService(),
@@ -1090,21 +1108,23 @@ services:
 
       final netRepo = NetworkAndAutomationRepository(
         rpcClient: rpc,
-        nasRepository: repo,
+        sessionRepository: repo,
       );
       await expectLater(
-        () => netRepo.executeCreateVmBridgeWizard(
-          physicalNic: const NetworkInterfaceFullDto(
-            id: 'enp1s0',
-            name: 'enp1s0',
-            type: 'PHYSICAL',
-            mtu: 1500,
-          ),
-          bridgeName: 'br0',
-          bridgeAlias: const NetworkAliasDto(
-            type: 'INET',
-            address: '198.51.100.10',
-            netmask: 24,
+        () => netRepo.runOperation(
+          netRepo.createVmBridgeWizardOp(
+            physicalNic: const NetworkInterfaceFullDto(
+              id: 'enp1s0',
+              name: 'enp1s0',
+              type: 'PHYSICAL',
+              mtu: 1500,
+            ),
+            bridgeName: 'br0',
+            bridgeAlias: const NetworkAliasDto(
+              type: 'INET',
+              address: '198.51.100.10',
+              netmask: 24,
+            ),
           ),
         ),
         throwsA(isA<TrueNasRpcException>()),
@@ -1257,7 +1277,7 @@ services:
       addTearDown(rpc.dispose);
       await rpc.connect(Uri.parse('ws://127.0.0.1:${server.port}/api/current'));
 
-      final repo = NasRepository(
+      final repo = SessionRepository(
         rpcClient: rpc,
         vaultService: InMemorySecureVaultService(),
         endpointResolver: EndpointResolver(),
@@ -1265,7 +1285,7 @@ services:
       );
       final virtRepo = VirtualizationRepository(
         rpcClient: rpc,
-        nasRepository: repo,
+        sessionRepository: repo,
       );
 
       final missing = await virtRepo.fetchDisplayWebUriResult(6, host: '198.51.100.10');
@@ -1280,7 +1300,7 @@ services:
     testWidgets('ApiCompatibilityMatrixCard & ApiCompatLockBanner render calm RO scope without false red lock banners', (tester) async {
       final rpc = TrueNasRpcClient(enableIsolateDecode: false);
       addTearDown(rpc.dispose);
-      final repo = NasRepository(
+      final repo = SessionRepository(
         rpcClient: rpc,
         vaultService: InMemorySecureVaultService(),
         endpointResolver: EndpointResolver(),
@@ -1288,7 +1308,7 @@ services:
       );
       final compatVm = ApiCompatibilityViewModel(
         rpcClient: rpc,
-        nasRepository: repo,
+        sessionRepository: repo,
       );
       addTearDown(compatVm.dispose);
 
@@ -1524,7 +1544,7 @@ services:
       final vault = InMemorySecureVaultService();
       final rpc = TrueNasRpcClient(enableIsolateDecode: false);
       addTearDown(rpc.dispose);
-      final repo = NasRepository(
+      final repo = SessionRepository(
         rpcClient: rpc,
         vaultService: vault,
         endpointResolver: EndpointResolver(),
@@ -1621,7 +1641,7 @@ services:
       final vault = InMemorySecureVaultService();
       final rpc = TrueNasRpcClient(enableIsolateDecode: false);
       addTearDown(rpc.dispose);
-      final repo = NasRepository(
+      final repo = SessionRepository(
         rpcClient: rpc,
         vaultService: vault,
         endpointResolver: EndpointResolver(),
@@ -1633,7 +1653,7 @@ services:
         discoveryService: _NoopDiscoveryService(),
       );
       addTearDown(conn.dispose);
-      final dash = DashboardViewModel(repository: repo);
+      final dash = DashboardViewModel(sessionRepository: repo);
       addTearDown(dash.dispose);
       final prefs = AppPreferencesViewModel(vaultService: vault);
       addTearDown(prefs.dispose);

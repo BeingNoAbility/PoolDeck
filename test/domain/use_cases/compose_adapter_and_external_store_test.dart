@@ -56,8 +56,8 @@ x-casaos:
 
       expect(res.isValidYaml, isTrue);
       expect(res.suggestedAppName, 'alist-demo');
-      expect(res.casaOsMeta?.displayTitle(isZh: true), '网盘聚合演示');
-      expect(res.casaOsMeta?.displayTagline(isZh: true), '多网盘一站式挂载');
+      expect(res.casaOsMeta?.displayTitle(preferChineseMetadata: true), '网盘聚合演示');
+      expect(res.casaOsMeta?.displayTagline(preferChineseMetadata: true), '多网盘一站式挂载');
 
       // Rule 1: /DATA/AppData/$AppID/config -> namedVolume, /DATA/Media -> managedSpace; /etc/localtime excluded
       expect(res.volumeCandidates.length, 2);
@@ -535,7 +535,7 @@ x-casaos:
         expect(offlineSvc.allCachedApps.length, 1);
         final app = offlineSvc.allCachedApps.first;
         expect(app.appKey, 'homepage');
-        expect(app.displayTitle(isZh: true), '导航首页');
+        expect(app.displayTitle(preferChineseMetadata: true), '导航首页');
         expect(app.composeYaml, contains('ghcr.io/gethomepage/homepage:v0.10.9'));
 
         // Remove source cleans both metadata and cached JSON

@@ -3,7 +3,11 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/router/app_router.dart';
+import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:provider/provider.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// Displays an adaptive PoolDeck wizard container:
@@ -153,6 +157,8 @@ class PoolDeckSheetScaffold extends StatefulWidget {
     this.footerHint,
     this.showCloseButton = true,
     this.onClose,
+    this.requiresWriteAccess = false,
+    this.isBusy = false,
   }) : assert(
           body != null || bodySlivers != null,
           'Either body or bodySlivers must be provided.',
@@ -170,6 +176,8 @@ class PoolDeckSheetScaffold extends StatefulWidget {
   final Widget? footerHint;
   final bool showCloseButton;
   final VoidCallback? onClose;
+  final bool requiresWriteAccess;
+  final bool isBusy;
 
   @override
   State<PoolDeckSheetScaffold> createState() => _PoolDeckSheetScaffoldState();
@@ -224,188 +232,232 @@ class _PoolDeckSheetScaffoldState extends State<PoolDeckSheetScaffold> {
         MediaQuery.sizeOf(context).width >= kPoolDeckWideLayoutBreakpoint;
     final horizontalPad = isDesktop ? 24.0 : 20.0;
 
+    final isReadOnly = widget.requiresWriteAccess &&
+        ((Provider.of<ConnectionViewModel?>(context)?.isReadOnlySession ??
+                false) ||
+            (Provider.of<DashboardViewModel?>(context)?.isReadOnlySession ??
+                false));
+
     final hasSlivers = widget.bodySlivers != null;
-    return Column(
-      mainAxisSize: (isDesktop || hasSlivers) ? MainAxisSize.max : MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(
-            horizontalPad,
-            isDesktop ? 22 : 4,
-            isDesktop ? 16 : 12,
-            14,
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              if (widget.icon != null) ...[
-                SquircleIconBadge(
-                  icon: widget.icon!,
-                  color: widget.iconColor ?? theme.colorScheme.primary,
-                  backgroundColor: widget.iconBg,
-                  size: 42,
-                ),
-                const SizedBox(width: 14),
+    return PopScope(
+      canPop: !widget.isBusy,
+      child: Column(
+        mainAxisSize:
+            (isDesktop || hasSlivers) ? MainAxisSize.max : MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildSheetHeader(context, theme, isDesktop, horizontalPad),
+          const Divider(height: 1),
+          Flexible(
+            fit: (isDesktop || hasSlivers) ? FlexFit.tight : FlexFit.loose,
+            child: Stack(
+              children: [
+                _buildScrollBody(hasSlivers, isReadOnly, horizontalPad),
+                if (_canScrollDown) _buildScrollDownHint(context, theme),
               ],
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      widget.title,
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    if (widget.subtitle != null &&
-                        widget.subtitle!.isNotEmpty) ...[
-                      const SizedBox(height: 3),
-                      Text(
-                        widget.subtitle!,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              if (widget.headerTrailing != null) ...[
-                const SizedBox(width: 8),
-                widget.headerTrailing!,
-              ],
-              if (widget.showCloseButton)
-                IconButton(
-                  key: const Key('sheet_close_btn'),
-                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-                  onPressed:
-                      widget.onClose ?? () => Navigator.of(context).maybePop(),
-                  icon: const Icon(Icons.close_rounded),
-                ),
-            ],
+            ),
           ),
-        ),
-        const Divider(height: 1),
-        Flexible(
-          fit: (isDesktop || hasSlivers) ? FlexFit.tight : FlexFit.loose,
-          child: Stack(
-            children: [
-              NotificationListener<ScrollMetricsNotification>(
-                onNotification: (_) {
-                  _updateScrollHint();
-                  return false;
-                },
-                child: Scrollbar(
-                  controller: _scrollCtrl,
-                  thumbVisibility: true,
-                  child: hasSlivers
-                      ? CustomScrollView(
-                          controller: _scrollCtrl,
-                          slivers: [
-                            SliverPadding(
-                              padding: EdgeInsets.fromLTRB(
-                                horizontalPad,
-                                18,
-                                horizontalPad,
-                                0,
-                              ),
-                              sliver: widget.bodySlivers!.first,
-                            ),
-                            for (final sliver in widget.bodySlivers!.skip(1))
-                              SliverPadding(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: horizontalPad,
-                                ),
-                                sliver: sliver,
-                              ),
-                            const SliverToBoxAdapter(
-                              child: SizedBox(height: 18),
-                            ),
-                          ],
-                        )
-                      : SingleChildScrollView(
-                          controller: _scrollCtrl,
-                          padding: EdgeInsets.symmetric(
-                            horizontal: horizontalPad,
-                            vertical: 18,
-                          ),
-                          child: widget.body,
-                        ),
-                ),
+          if (widget.footerHint != null) ...[
+            const Divider(height: 1),
+            Padding(
+              padding: EdgeInsets.fromLTRB(horizontalPad, 10, horizontalPad, 0),
+              child: widget.footerHint!,
+            ),
+          ],
+          if (widget.actions.isNotEmpty) ...[
+            if (widget.footerHint == null) const Divider(height: 1),
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                horizontalPad,
+                12,
+                horizontalPad,
+                isDesktop ? 20 : 16,
               ),
-              if (_canScrollDown)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 8,
-                  child: Center(
-                    child: Material(
-                      elevation: 2,
-                      borderRadius: BorderRadius.circular(999),
-                      color: theme.colorScheme.secondaryContainer,
-                      child: InkWell(
-                        key: const Key('sheet_scroll_down_pill'),
-                        borderRadius: BorderRadius.circular(999),
-                        onTap: _scrollToBottom,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 5,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.keyboard_arrow_down_rounded,
-                                size: 16,
-                                color: theme.colorScheme.onSecondaryContainer,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                AppLocalizations.of(context).uiScrollDownForMoreOptions,
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  color: theme.colorScheme.onSecondaryContainer,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 10,
+                runSpacing: 8,
+                children: widget.actions,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSheetHeader(
+    BuildContext context,
+    ThemeData theme,
+    bool isDesktop,
+    double horizontalPad,
+  ) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        horizontalPad,
+        isDesktop ? 22 : 4,
+        isDesktop ? 16 : 12,
+        14,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          if (widget.icon != null) ...[
+            SquircleIconBadge(
+              icon: widget.icon!,
+              color: widget.iconColor ?? theme.colorScheme.primary,
+              backgroundColor: widget.iconBg,
+              size: 42,
+            ),
+            const SizedBox(width: 14),
+          ],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  widget.title,
+                  style: theme.textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-            ],
+                if (widget.subtitle != null && widget.subtitle!.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    widget.subtitle!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (widget.headerTrailing != null) ...[
+            const SizedBox(width: 8),
+            widget.headerTrailing!,
+          ],
+          if (widget.showCloseButton)
+            IconButton(
+              key: const Key('sheet_close_btn'),
+              tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+              onPressed: widget.isBusy
+                  ? null
+                  : (widget.onClose ?? () => Navigator.of(context).maybePop()),
+              icon: const Icon(Icons.close_rounded),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildScrollBody(
+    bool hasSlivers,
+    bool isReadOnly,
+    double horizontalPad,
+  ) {
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (_) {
+        _updateScrollHint();
+        return false;
+      },
+      child: Scrollbar(
+        controller: _scrollCtrl,
+        thumbVisibility: true,
+        child: hasSlivers
+            ? CustomScrollView(
+                controller: _scrollCtrl,
+                slivers: [
+                  if (isReadOnly)
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(
+                        horizontalPad,
+                        14,
+                        horizontalPad,
+                        0,
+                      ),
+                      sliver: const SliverToBoxAdapter(
+                        child: OpsReadOnlyNoticeBanner(),
+                      ),
+                    ),
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontalPad,
+                      18,
+                      horizontalPad,
+                      0,
+                    ),
+                    sliver: widget.bodySlivers!.first,
+                  ),
+                  for (final sliver in widget.bodySlivers!.skip(1))
+                    SliverPadding(
+                      padding: EdgeInsets.symmetric(horizontal: horizontalPad),
+                      sliver: sliver,
+                    ),
+                  const SliverToBoxAdapter(child: SizedBox(height: 18)),
+                ],
+              )
+            : SingleChildScrollView(
+                controller: _scrollCtrl,
+                padding: EdgeInsets.symmetric(
+                  horizontal: horizontalPad,
+                  vertical: 18,
+                ),
+                child: isReadOnly
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const OpsReadOnlyNoticeBanner(),
+                          widget.body!,
+                        ],
+                      )
+                    : widget.body,
+              ),
+      ),
+    );
+  }
+
+  Widget _buildScrollDownHint(BuildContext context, ThemeData theme) {
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 8,
+      child: Center(
+        child: Material(
+          elevation: 2,
+          borderRadius: BorderRadius.circular(999),
+          color: theme.colorScheme.secondaryContainer,
+          child: InkWell(
+            key: const Key('sheet_scroll_down_pill'),
+            borderRadius: BorderRadius.circular(999),
+            onTap: _scrollToBottom,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 16,
+                    color: theme.colorScheme.onSecondaryContainer,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    AppLocalizations.of(context).uiScrollDownForMoreOptions,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSecondaryContainer,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
-        if (widget.footerHint != null) ...[
-          const Divider(height: 1),
-          Padding(
-            padding: EdgeInsets.fromLTRB(horizontalPad, 10, horizontalPad, 0),
-            child: widget.footerHint!,
-          ),
-        ],
-        if (widget.actions.isNotEmpty) ...[
-          if (widget.footerHint == null) const Divider(height: 1),
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              horizontalPad,
-              12,
-              horizontalPad,
-              isDesktop ? 20 : 16,
-            ),
-            child: Wrap(
-              alignment: WrapAlignment.end,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 10,
-              runSpacing: 8,
-              children: widget.actions,
-            ),
-          ),
-        ],
-      ],
+      ),
     );
   }
 }

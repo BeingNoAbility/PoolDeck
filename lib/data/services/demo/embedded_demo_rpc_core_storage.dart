@@ -1,8 +1,32 @@
-part of 'embedded_demo_truenas_server.dart';
 
-extension _EmbeddedDemoRpcCoreStorage on EmbeddedDemoTrueNasServer {
-  bool _tryHandleCoreAndStorageRpc(
-    _DemoPeerChannel socket,
+import 'package:pooldeck/data/services/demo/embedded_demo_catalog_and_jobs.dart';
+import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
+
+extension DemoRpcCoreStorageExtension on EmbeddedDemoTrueNasServer {
+  bool tryHandleCoreAndStorageRpc(
+    DemoPeerChannel socket,
+    String method,
+    List<dynamic> params,
+    void Function(dynamic result) replyOk,
+    void Function(int code, String message) replyErr,
+  ) {
+    if (_tryHandleAuthAndCoreRpc(socket, method, params, replyOk, replyErr)) {
+      return true;
+    }
+    if (_tryHandleSystemAndPoolsRpc(method, params, replyOk, replyErr)) {
+      return true;
+    }
+    if (_tryHandleDisksRpc(method, params, replyOk)) {
+      return true;
+    }
+    if (_tryHandleUsersRpc(method, params, replyOk)) {
+      return true;
+    }
+    return _tryHandleDatasetsRpc(method, params, replyOk, replyErr);
+  }
+
+  bool _tryHandleAuthAndCoreRpc(
+    DemoPeerChannel socket,
     String method,
     List<dynamic> params,
     void Function(dynamic result) replyOk,
@@ -15,12 +39,12 @@ extension _EmbeddedDemoRpcCoreStorage on EmbeddedDemoTrueNasServer {
         if (!isV27OrNewer) {
           replyErr(-32601, 'Method "privilege.become_readonly" does not exist');
         } else {
-          _downgradedReadOnlySockets.add(socket);
+          state.downgradedReadOnlySockets.add(socket);
           replyOk(null);
         }
       case 'auth.me':
         final socketReadOnly =
-            simulateReadOnlyUser || _downgradedReadOnlySockets.contains(socket);
+            simulateReadOnlyUser || state.downgradedReadOnlySockets.contains(socket);
         replyOk({
           'pw_name': validUsername,
           'pw_gecos': socketReadOnly
@@ -36,23 +60,23 @@ extension _EmbeddedDemoRpcCoreStorage on EmbeddedDemoTrueNasServer {
         });
       case 'auth.generate_token':
         final tok =
-            'demo-tok-${_nextTokenSeq++}-${DateTime.now().microsecondsSinceEpoch}';
-        _ephemeralAuthTokens.add(tok);
+            'demo-tok-${state.nextTokenSeq++}-${DateTime.now().microsecondsSinceEpoch}';
+        state.ephemeralAuthTokens.add(tok);
         replyOk(tok);
       case 'api_key.query':
       case 'api_key.my_keys':
-        replyOk(List<Map<String, dynamic>>.from(_apiKeyRecords));
+        replyOk(List<Map<String, dynamic>>.from(state.apiKeyRecords));
       case 'api_key.create':
         final payload = params.isNotEmpty && params.first is Map
             ? Map<String, dynamic>.from(params.first as Map)
             : <String, dynamic>{};
-        final newId = _nextApiKeyId++;
+        final newId = state.nextApiKeyId++;
         final keyName = payload['name']?.toString() ?? 'PoolDeck';
         final keyUser = payload['username']?.toString() ?? validUsername;
         final minted =
             '1-minted-$newId-${DateTime.now().millisecondsSinceEpoch}-pooldeck';
-        _apiKeys.add(minted);
-        _apiKeyRecords.add({
+        state.apiKeys.add(minted);
+        state.apiKeyRecords.add({
           'id': newId,
           'name': keyName,
           'username': keyUser,
@@ -68,18 +92,18 @@ extension _EmbeddedDemoRpcCoreStorage on EmbeddedDemoTrueNasServer {
       case 'api_key.delete':
         final keyId = params.isNotEmpty ? (params.first as num?)?.toInt() : null;
         if (keyId != null) {
-          _apiKeyRecords.removeWhere((k) => k['id'] == keyId);
+          state.apiKeyRecords.removeWhere((k) => k['id'] == keyId);
         }
         replyOk(true);
       case 'core.subscribe':
         if (params.isNotEmpty) {
           final eventName = params.first.toString();
-          _subscriptions[socket]?.add(eventName);
-          final subId = 'demo-sub-${_nextSubId++}';
-          _subIdToCollection[subId] = eventName;
+          state.subscriptions[socket]?.add(eventName);
+          final subId = 'demo-sub-${state.nextSubId++}';
+          state.subIdToCollection[subId] = eventName;
           replyOk(subId);
           if (eventName.startsWith('app.container_log_follow:')) {
-            _emitSimulatedContainerLogs(socket, eventName);
+            emitSimulatedContainerLogs(socket, eventName);
           }
         } else {
           replyOk(true);
@@ -87,13 +111,13 @@ extension _EmbeddedDemoRpcCoreStorage on EmbeddedDemoTrueNasServer {
       case 'core.unsubscribe':
         if (params.isNotEmpty) {
           final key = params.first.toString();
-          final mapped = _subIdToCollection.remove(key) ?? key;
-          _subscriptions[socket]?.remove(mapped);
-          _subscriptions[socket]?.remove(key);
+          final mapped = state.subIdToCollection.remove(key) ?? key;
+          state.subscriptions[socket]?.remove(mapped);
+          state.subscriptions[socket]?.remove(key);
         }
         replyOk(true);
       case 'core.get_jobs':
-        var jobs = _jobs.values.toList();
+        var jobs = state.jobs.values.toList();
         if (params.isNotEmpty && params.first is List) {
           final filters = params.first as List;
           for (final f in filters) {
@@ -107,13 +131,26 @@ extension _EmbeddedDemoRpcCoreStorage on EmbeddedDemoTrueNasServer {
         final jobId = params.isNotEmpty && params.first is num
             ? (params.first as num).toInt()
             : -1;
-        final existingJob = _jobs[jobId];
+        final existingJob = state.jobs[jobId];
         if (existingJob != null) {
           existingJob['state'] = 'ABORTED';
           existingJob['error'] = 'Aborted by user';
-          _broadcastCollectionUpdate('core.get_jobs', existingJob);
+          broadcastCollectionUpdate('core.get_jobs', existingJob);
         }
         replyOk(null);
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  bool _tryHandleSystemAndPoolsRpc(
+    String method,
+    List<dynamic> params,
+    void Function(dynamic result) replyOk,
+    void Function(int code, String message) replyErr,
+  ) {
+    switch (method) {
       case 'system.info':
         replyOk({
           'hostname': hostname,
@@ -125,13 +162,13 @@ extension _EmbeddedDemoRpcCoreStorage on EmbeddedDemoTrueNasServer {
           'loadavg': [0.24, 0.31, 0.28],
         });
       case 'alert.list':
-        replyOk(List<Map<String, dynamic>>.from(_alerts));
+        replyOk(List<Map<String, dynamic>>.from(state.alerts));
       case 'alert.dismiss':
         final uuid = params.isNotEmpty ? params.first.toString() : '';
-        for (final alert in _alerts) {
+        for (final alert in state.alerts) {
           if (alert['uuid'] == uuid) {
             alert['dismissed'] = true;
-            _broadcastCollectionUpdate('alert.list', alert);
+            broadcastCollectionUpdate('alert.list', alert);
           }
         }
         replyOk(null);
@@ -147,8 +184,8 @@ extension _EmbeddedDemoRpcCoreStorage on EmbeddedDemoTrueNasServer {
           },
         ]);
       case 'update.run':
-        final jobId = _nextJobId++;
-        _jobs[jobId] = {
+        final jobId = state.nextJobId++;
+        state.jobs[jobId] = {
           'id': jobId,
           'method': 'update.run',
           'state': 'RUNNING',
@@ -160,83 +197,103 @@ extension _EmbeddedDemoRpcCoreStorage on EmbeddedDemoTrueNasServer {
           'error': null,
         };
         replyOk(jobId);
-        _simulateJobLifecycle(
+        simulateJobLifecycle(
           jobId,
           method: 'update.run',
           midDesc: 'Verifying checksum & preparing new boot environment...',
           doneDesc: 'Official TrueNAS 25.10.8 update staged cleanly.',
         );
       case 'pool.query':
-        replyOk(List<Map<String, dynamic>>.from(_pools));
+        replyOk(List<Map<String, dynamic>>.from(state.pools));
       case 'pool.create':
-        final payload = Map<String, dynamic>.from(params.first as Map);
-        final poolName = payload['name'].toString();
-        final dataVdevs =
-            ((payload['topology'] as Map)['data'] as List).cast<Map>();
-        final firstVdev = dataVdevs.first;
-        final vdevType = firstVdev['type'].toString();
-        final diskNames = (firstVdev['disks'] as List).map((e) => e.toString()).toList();
-        var minDiskSize = 4000000000000;
-        for (final d in _disks) {
-          if (diskNames.contains(d['name'])) {
-            d['pool'] = poolName;
-            final sz = (d['size'] as num).toInt();
-            if (sz < minDiskSize) minDiskSize = sz;
-          }
-        }
-        final usable = switch (vdevType) {
-          'MIRROR' => minDiskSize,
-          'RAIDZ1' => minDiskSize * (diskNames.length - 1),
-          'RAIDZ2' => minDiskSize * (diskNames.length - 2),
-          _ => minDiskSize * diskNames.length,
-        };
-        final newPool = {
-          'id': _nextPoolId++,
-          'name': poolName,
-          'status': 'ONLINE',
-          'healthy': true,
-          'size': usable,
-          'allocated': 1048576,
-          'free': usable - 1048576,
-          'topology': {
-            'data': [
-              {
-                'type': vdevType,
-                'status': 'ONLINE',
-                'children': diskNames.map((n) => {'disk': n}).toList(),
-              },
-            ],
-            'special': [],
-            'dedup': [],
-            'cache': [],
-            'log': [],
+        _handlePoolCreateRpc(params, replyOk);
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  void _handlePoolCreateRpc(
+    List<dynamic> params,
+    void Function(dynamic result) replyOk,
+  ) {
+    final payload = Map<String, dynamic>.from(params.first as Map);
+    final poolName = payload['name'].toString();
+    final dataVdevs =
+        ((payload['topology'] as Map)['data'] as List).cast<Map>();
+    final firstVdev = dataVdevs.first;
+    final vdevType = firstVdev['type'].toString();
+    final diskNames =
+        (firstVdev['disks'] as List).map((e) => e.toString()).toList();
+    var minDiskSize = 4000000000000;
+    for (final d in state.disks) {
+      if (diskNames.contains(d['name'])) {
+        d['pool'] = poolName;
+        final sz = (d['size'] as num).toInt();
+        if (sz < minDiskSize) minDiskSize = sz;
+      }
+    }
+    final usable = switch (vdevType) {
+      'MIRROR' => minDiskSize,
+      'RAIDZ1' => minDiskSize * (diskNames.length - 1),
+      'RAIDZ2' => minDiskSize * (diskNames.length - 2),
+      _ => minDiskSize * diskNames.length,
+    };
+    final newPool = {
+      'id': state.nextPoolId++,
+      'name': poolName,
+      'status': 'ONLINE',
+      'healthy': true,
+      'size': usable,
+      'allocated': 1048576,
+      'free': usable - 1048576,
+      'topology': {
+        'data': [
+          {
+            'type': vdevType,
+            'status': 'ONLINE',
+            'children': diskNames.map((n) => {'disk': n}).toList(),
           },
-        };
-        _pools.add(newPool);
-        final jobId = _nextJobId++;
-        _jobs[jobId] = {
-          'id': jobId,
-          'method': 'pool.create',
-          'state': 'RUNNING',
-          'progress': {
-            'percent': 40,
-            'description': 'Formatting drives and creating ZFS pool "$poolName"...',
-          },
-          'result': null,
-          'error': null,
-        };
-        replyOk(jobId);
-        _simulateJobLifecycle(
-          jobId,
-          method: 'pool.create',
-          midDesc: 'Mounting ZFS pool "$poolName"...',
-          doneDesc: 'Storage pool "$poolName" is online and ready.',
-          result: newPool,
-        );
+        ],
+        'special': [],
+        'dedup': [],
+        'cache': [],
+        'log': [],
+      },
+    };
+    state.pools.add(newPool);
+    final jobId = state.nextJobId++;
+    state.jobs[jobId] = {
+      'id': jobId,
+      'method': 'pool.create',
+      'state': 'RUNNING',
+      'progress': {
+        'percent': 40,
+        'description': 'Formatting drives and creating ZFS pool "$poolName"...',
+      },
+      'result': null,
+      'error': null,
+    };
+    replyOk(jobId);
+    simulateJobLifecycle(
+      jobId,
+      method: 'pool.create',
+      midDesc: 'Mounting ZFS pool "$poolName"...',
+      doneDesc: 'Storage pool "$poolName" is online and ready.',
+      result: newPool,
+    );
+  }
+
+  bool _tryHandleDisksRpc(
+    String method,
+    List<dynamic> params,
+    void Function(dynamic result) replyOk,
+  ) {
+    switch (method) {
       case 'disk.query':
-        replyOk(List<Map<String, dynamic>>.from(_disks));
+        replyOk(List<Map<String, dynamic>>.from(state.disks));
       case 'disk.details':
-        final used = _disks
+        final used = state.disks
             .where((d) =>
                 d['pool'] != null ||
                 (d['exported_zpool']?.toString().isNotEmpty ?? false))
@@ -246,7 +303,7 @@ extension _EmbeddedDemoRpcCoreStorage on EmbeddedDemoTrueNasServer {
                   'exported_zpool': d['exported_zpool'],
                 })
             .toList();
-        final unused = _disks
+        final unused = state.disks
             .where((d) =>
                 d['pool'] == null &&
                 !(d['exported_zpool']?.toString().isNotEmpty ?? false))
@@ -258,31 +315,25 @@ extension _EmbeddedDemoRpcCoreStorage on EmbeddedDemoTrueNasServer {
             .toList();
         replyOk({'used': used, 'unused': unused});
       case 'disk.get_unused':
-        replyOk(_disks
+        replyOk(state.disks
             .where((d) =>
                 d['pool'] == null &&
                 !(d['exported_zpool']?.toString().isNotEmpty ?? false))
             .toList());
       case 'disk.wipe':
         final dev = params.isNotEmpty ? params.first.toString() : 'sdx';
-        for (final d in _disks) {
+        for (final d in state.disks) {
           if (d['name'] == dev) {
             d['exported_zpool'] = null;
           }
         }
-        final jobId = _nextJobId++;
-        _jobs[jobId] = {
-          'id': jobId,
-          'method': 'disk.wipe',
-          'state': 'SUCCESS',
-          'progress': {
-            'percent': 100,
-            'description': 'Quick-wiped unused drive $dev cleanly.',
-          },
-          'result': null,
-          'error': null,
-        };
-        replyOk(jobId);
+        replyOk(
+          state.completeInstantJob(
+            'disk.wipe',
+            'Quick-wiped unused drive $dev cleanly.',
+            result: null,
+          ),
+        );
       case 'disk.temperatures':
         replyOk({
           'sdb': 36,
@@ -338,13 +389,25 @@ extension _EmbeddedDemoRpcCoreStorage on EmbeddedDemoTrueNasServer {
           });
         }
         replyOk(alerts);
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  bool _tryHandleUsersRpc(
+    String method,
+    List<dynamic> params,
+    void Function(dynamic result) replyOk,
+  ) {
+    switch (method) {
       case 'user.query':
-        replyOk(List<Map<String, dynamic>>.from(_users));
+        replyOk(List<Map<String, dynamic>>.from(state.users));
       case 'user.create':
         final payload = Map<String, dynamic>.from(params.first as Map);
-        final newId = _nextUserId++;
-        final newUid = _nextUid++;
-        _users.add({
+        final newId = state.nextUserId++;
+        final newUid = state.nextUid++;
+        state.users.add({
           'id': newId,
           'uid': newUid,
           'username': payload['username'].toString(),
@@ -359,7 +422,7 @@ extension _EmbeddedDemoRpcCoreStorage on EmbeddedDemoTrueNasServer {
         if (params.length >= 2 && params[1] is Map) {
           final targetId = (params.first as num?)?.toInt();
           final patch = Map<String, dynamic>.from(params[1] as Map);
-          for (final u in _users) {
+          for (final u in state.users) {
             if (u['id'] == targetId) {
               if (patch.containsKey('email')) u['email'] = patch['email'];
               if (patch.containsKey('sshpubkey')) {
@@ -387,7 +450,7 @@ extension _EmbeddedDemoRpcCoreStorage on EmbeddedDemoTrueNasServer {
         final uname = params.isNotEmpty ? params.first.toString() : validUsername;
         // Standard RFC 4648 Base32 demo secret (160-bit) compatible with RFC 6238 TOTP.
         const demoSecret = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
-        for (final u in _users) {
+        for (final u in state.users) {
           if (u['username'] == uname) {
             u['twofactor_auth_configured'] = true;
           }
@@ -401,7 +464,7 @@ extension _EmbeddedDemoRpcCoreStorage on EmbeddedDemoTrueNasServer {
         });
       case 'user.unset_2fa_secret':
         final uname = params.isNotEmpty ? params.first.toString() : validUsername;
-        for (final u in _users) {
+        for (final u in state.users) {
           if (u['username'] == uname) {
             u['twofactor_auth_configured'] = false;
           }
@@ -409,10 +472,23 @@ extension _EmbeddedDemoRpcCoreStorage on EmbeddedDemoTrueNasServer {
         replyOk(true);
       case 'user.delete':
         final targetId = params.isNotEmpty ? params.first : null;
-        _users.removeWhere((u) => u['id'] == targetId);
+        state.users.removeWhere((u) => u['id'] == targetId);
         replyOk(true);
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  bool _tryHandleDatasetsRpc(
+    String method,
+    List<dynamic> params,
+    void Function(dynamic result) replyOk,
+    void Function(int code, String message) replyErr,
+  ) {
+    switch (method) {
       case 'pool.dataset.query':
-        replyOk(_datasets.map(_formatDatasetForVersion).toList());
+        replyOk(state.datasets.map(formatDatasetForVersion).toList());
       case 'pool.dataset.create':
         final payload = Map<String, dynamic>.from(params.first as Map);
         final fullName = payload['name'].toString();
@@ -430,8 +506,8 @@ extension _EmbeddedDemoRpcCoreStorage on EmbeddedDemoTrueNasServer {
           'aclmode': {'value': 'RESTRICTED'},
           'encrypted': false,
         };
-        _datasets.add(ds);
-        _acls[mountpoint] = {
+        state.datasets.add(ds);
+        state.acls[mountpoint] = {
           'path': mountpoint,
           'acltype': 'NFS4',
           'trivial': false,
@@ -451,14 +527,14 @@ extension _EmbeddedDemoRpcCoreStorage on EmbeddedDemoTrueNasServer {
             },
           ],
         };
-        replyOk(_formatDatasetForVersion(ds));
+        replyOk(formatDatasetForVersion(ds));
       case 'pool.dataset.delete':
         final dsId = params.isNotEmpty ? params.first.toString() : '';
         final opts = params.length > 1 && params[1] is Map
             ? Map<String, dynamic>.from(params[1] as Map)
             : const <String, dynamic>{};
         final recursive = opts['recursive'] == true;
-        final childSnaps = _snapshots
+        final childSnaps = state.snapshots
             .where((s) => s['dataset']?.toString() == dsId)
             .toList();
         if (!recursive && childSnaps.isNotEmpty) {
@@ -470,14 +546,14 @@ extension _EmbeddedDemoRpcCoreStorage on EmbeddedDemoTrueNasServer {
           break;
         }
         if (recursive) {
-          _snapshots.removeWhere((s) => s['dataset']?.toString() == dsId);
-          _datasets.removeWhere(
+          state.snapshots.removeWhere((s) => s['dataset']?.toString() == dsId);
+          state.datasets.removeWhere(
             (d) =>
                 d['id'] == dsId ||
                 (d['id']?.toString().startsWith('$dsId/') ?? false),
           );
         } else {
-          _datasets.removeWhere((d) => d['id'] == dsId);
+          state.datasets.removeWhere((d) => d['id'] == dsId);
         }
         replyOk(true);
       default:

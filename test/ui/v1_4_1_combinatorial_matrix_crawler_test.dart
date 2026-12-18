@@ -56,9 +56,10 @@ void main() {
   const desktopRoutes = <String>[
     '/overview',
     '/storage',
+    '/storage?tab=datasets',
     '/storage?tab=protection',
     '/spaces',
-    '/spaces?tab=advanced',
+    '/spaces?tab=nfs',
     '/spaces?tab=accounts',
     '/apps',
     '/apps?tab=vms',
@@ -67,14 +68,18 @@ void main() {
     '/system?tab=network',
     '/system?tab=automation',
     '/system?tab=security',
+    '/system?tab=general',
     '/system?tab=audit',
     '/settings',
   ];
 
   const mobileRoutes = <String>[
     '/overview',
+    '/storage',
+    '/storage?tab=datasets',
+    '/storage?tab=protection',
     '/spaces',
-    '/spaces?tab=advanced',
+    '/spaces?tab=nfs',
     '/spaces?tab=accounts',
     '/apps',
     '/apps?tab=vms',
@@ -86,6 +91,7 @@ void main() {
     '/device/ops/network',
     '/device/ops/automation',
     '/device/ops/security',
+    '/device/ops/general',
   ];
 
   Future<void> runMatrixCell(
@@ -164,7 +170,10 @@ void main() {
 
     final isV25 = !truenasVersion.contains('27.');
     final routeOverflows = <String>[];
+    var totalCardsToggled = 0;
     final prevOnError = FlutterError.onError;
+    final prevHitTestFatal = WidgetController.hitTestWarningShouldBeFatal;
+    WidgetController.hitTestWarningShouldBeFatal = true;
     FlutterError.onError = (details) {
       routeOverflows.add(details.toString());
     };
@@ -174,6 +183,9 @@ void main() {
         final activeCtx = tester.element(find.byType(Scaffold).first);
         GoRouter.of(activeCtx).go(route);
         await _pumpSettleSafe(tester, ticks: 8);
+        // Complete any route/tab/fade transition animations so exiting routes unmount.
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 500));
 
         // Version-gating invariant: TrueNAS 25.10 must NEVER show 27.0-only widgets
         if (isV25) {
@@ -199,20 +211,28 @@ void main() {
           );
         }
 
-        // Expand first 2 collapsed PoolDeckCollapsibleCards on each route to verify
+        // Expand first 2 on-page PoolDeckCollapsibleCards on each route to verify
         // expanded bodies never trigger RenderFlex overflow or uncaught errors.
         final cards = find.byType(PoolDeckCollapsibleCard).evaluate().toList();
-        for (var i = 0; i < cards.length && i < 2; i++) {
+        var expanded = 0;
+        for (var i = 0; i < cards.length && expanded < 2; i++) {
           final widget = cards[i].widget as PoolDeckCollapsibleCard;
           final header = find.descendant(
             of: find.byWidget(widget),
             matching: find.byType(InkWell),
           );
-          if (header.evaluate().isNotEmpty) {
-            await tester.ensureVisible(header.first);
-            await tester.tap(header.first, warnIfMissed: false);
-            await _pumpSettleSafe(tester, ticks: 3);
+          if (header.evaluate().isEmpty) continue;
+          // Skip cards kept alive in off-screen horizontal TabBarView pages.
+          final initialCenter = tester.getCenter(header.first);
+          if (initialCenter.dx < 0 || initialCenter.dx >= viewport.width) {
+            continue;
           }
+          await tester.ensureVisible(header.first);
+          await tester.pump();
+          await tester.tap(header.first);
+          await _pumpSettleSafe(tester, ticks: 4);
+          expanded++;
+          totalCardsToggled++;
         }
 
         if (routeOverflows.isNotEmpty) {
@@ -228,6 +248,7 @@ void main() {
         );
       }
     } finally {
+      WidgetController.hitTestWarningShouldBeFatal = prevHitTestFatal;
       FlutterError.onError = prevOnError;
     }
 
@@ -242,6 +263,11 @@ void main() {
       strict.validator.validatedMethodCounts.length,
       greaterThanOrEqualTo(15),
       reason: '$cellName must exercise real schema-validated TrueNAS RPCs',
+    );
+    expect(
+      totalCardsToggled,
+      greaterThanOrEqualTo(10),
+      reason: '$cellName must genuinely hit-test and toggle visible collapsible cards',
     );
 
     // Gracefully disconnect & unmount widget tree so WebSocket close timers flush cleanly

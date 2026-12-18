@@ -1,4 +1,13 @@
-part of 'protection_task_editors.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/data/models/data_protection_dtos.dart';
+import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
+import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/data_protection_view_model.dart';
+import 'package:provider/provider.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/protection/protection_task_editors.dart';
 
 class CloudSyncTaskEditorSheet extends StatefulWidget {
   const CloudSyncTaskEditorSheet({
@@ -27,7 +36,7 @@ class _CloudSyncTaskEditorSheetState extends State<CloudSyncTaskEditorSheet> {
   late String _transferMode;
   late bool _encryption;
   late bool _enabled;
-  late _SchedulePreset _preset;
+  late ProtectionSchedulePreset _preset;
   late TextEditingController _hourCtrl;
   late TextEditingController _minCtrl;
   late TextEditingController _dowCtrl;
@@ -55,7 +64,7 @@ class _CloudSyncTaskEditorSheetState extends State<CloudSyncTaskEditorSheet> {
     _encryption = e?.encryption ?? false;
     _enabled = e?.enabled ?? true;
     final sched = e?.schedule ?? const CronScheduleDto();
-    _preset = _inferPreset(sched);
+    _preset = inferProtectionSchedulePreset(sched);
     _hourCtrl = TextEditingController(text: sched.hour);
     _minCtrl = TextEditingController(text: sched.minute);
     _dowCtrl = TextEditingController(text: sched.dow);
@@ -76,7 +85,6 @@ class _CloudSyncTaskEditorSheetState extends State<CloudSyncTaskEditorSheet> {
   }
 
   Future<void> _submit() async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.read<DataProtectionViewModel>();
     if (_credentialId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -88,7 +96,7 @@ class _CloudSyncTaskEditorSheetState extends State<CloudSyncTaskEditorSheet> {
       );
       return;
     }
-    final sched = _scheduleFromPreset(
+    final sched = protectionScheduleFromPreset(
       _preset,
       customHour: _hourCtrl.text,
       customMinute: _minCtrl.text,
@@ -115,274 +123,241 @@ class _CloudSyncTaskEditorSheetState extends State<CloudSyncTaskEditorSheet> {
       'enabled': _enabled,
     };
 
-    final plan = vm.planSaveCloudSyncTask(
-      taskId: widget.existing?.id,
-      payload: payload,
-      isZh: isZh,
-    );
-    final ok = await confirmAndRunOpsAction(
+    final ok = await PoolDeckActionRunner.of(context).runOperationAction(
       context,
-      plan: plan,
-      action: () async {
-        final saved = await vm.saveCloudSyncTask(
-          taskId: widget.existing?.id,
-          payload: payload,
-        );
-        if (!saved) throw Exception(vm.lastActionError ?? 'Save failed');
-      },
+      operation: vm.repository.saveCloudSyncTaskOp(
+        taskId: widget.existing?.id,
+        payload: payload,
+      ),
+      execute: vm.executeOperation,
       successMessage: AppLocalizations.of(context).protCloudSyncTaskSaved,
     );
     if (ok && mounted) Navigator.of(context).pop(true);
   }
 
+  Future<void> _addCloudCredentialInline(List<CloudSyncCredentialDto> creds) async {
+    final dpVm = context.read<DataProtectionViewModel>();
+    final beforeIds = creds.map((c) => c.id).toSet();
+    final created = await showPoolDeckActionSheet<bool>(
+      context: context,
+      desktopWidth: 520,
+      builder: (_) => const CloudCredentialEditorSheet(),
+    );
+    if (created == true && mounted) {
+      final after = dpVm.cloudCredentials;
+      final added = after.where((c) => !beforeIds.contains(c.id)).firstOrNull;
+      if (added != null) {
+        setState(() => _credentialId = added.id);
+      } else if (after.isNotEmpty) {
+        setState(() => _credentialId = after.last.id);
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final creds = context.watch<DataProtectionViewModel>().cloudCredentials;
+    final l10n = AppLocalizations.of(context);
 
     return PoolDeckSheetScaffold(
       icon: Icons.cloud_sync_outlined,
-      title: widget.existing != null
-          ? (AppLocalizations.of(context).protEditCloudSyncTask)
-          : (AppLocalizations.of(context).protNewCloudSyncTask),
+      title: widget.existing != null ? l10n.protEditCloudSyncTask : l10n.protNewCloudSyncTask,
+      requiresWriteAccess: true,
       body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           TextField(
             key: const Key('cloudsync_desc_field'),
-                controller: _descCtrl,
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context).protTaskDescription,
-                  hintText: AppLocalizations.of(context).protEGPhotosOffsiteSync,
-                ),
-              ),
-              const SizedBox(height: 12),
-              if (creds.isEmpty)
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: context.semanticColors.attentionContainer
-                        .withValues(alpha: 0.45),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          AppLocalizations.of(context).protNoCloudStorageAccountYet,
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      FilledButton.tonalIcon(
-                        key: const Key('cloudsync_inline_add_cred_btn'),
-                        onPressed: () async {
-                          final dpVm = context.read<DataProtectionViewModel>();
-                          final beforeIds = creds.map((c) => c.id).toSet();
-                          final created = await showPoolDeckActionSheet<bool>(
-                            context: context,
-                            desktopWidth: 520,
-                            builder: (_) => const CloudCredentialEditorSheet(),
-                          );
-                          if (created == true && mounted) {
-                            final after = dpVm.cloudCredentials;
-                            final added = after
-                                .where((c) => !beforeIds.contains(c.id))
-                                .firstOrNull;
-                            if (added != null) {
-                              setState(() => _credentialId = added.id);
-                            } else if (after.isNotEmpty) {
-                              setState(() => _credentialId = after.last.id);
-                            }
-                          }
-                        },
-                        icon: const Icon(Icons.add_rounded, size: 16),
-                        label: Text(AppLocalizations.of(context).protAddAccount),
-                      ),
-                    ],
-                  ),
-                )
-              else
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<int>(
-                        isExpanded: true,
-                        key: const Key('cloudsync_cred_dropdown'),
-                        initialValue: creds.any((c) => c.id == _credentialId)
-                            ? _credentialId
-                            : creds.first.id,
-                        decoration: InputDecoration(
-                          labelText: AppLocalizations.of(context).protCloudAccount,
-                        ),
-                        items: creds
-                            .map(
-                              (c) => DropdownMenuItem(
-                                value: c.id,
-                                child: Text('${c.name} (${c.providerType})'),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: (v) => setState(() => _credentialId = v),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton.outlined(
-                      key: const Key('cloudsync_inline_add_cred_btn'),
-                      tooltip: AppLocalizations.of(context).protAddVerifyAccount,
-                      onPressed: () async {
-                        final dpVm = context.read<DataProtectionViewModel>();
-                        final beforeIds = creds.map((c) => c.id).toSet();
-                        final created = await showPoolDeckActionSheet<bool>(
-                          context: context,
-                          desktopWidth: 520,
-                          builder: (_) => const CloudCredentialEditorSheet(),
-                        );
-                        if (created == true && mounted) {
-                          final after = dpVm.cloudCredentials;
-                          final added = after
-                              .where((c) => !beforeIds.contains(c.id))
-                              .firstOrNull;
-                          if (added != null) {
-                            setState(() => _credentialId = added.id);
-                          }
-                        }
-                      },
-                      icon: const Icon(Icons.add_rounded, size: 18),
-                    ),
-                  ],
-                ),
-              const SizedBox(height: 12),
-              TextField(
-                key: const Key('cloudsync_path_field'),
-                controller: _pathCtrl,
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context).protLocalPath,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      key: const Key('cloudsync_bucket_field'),
-                      controller: _bucketCtrl,
-                      decoration: InputDecoration(
-                        labelText: AppLocalizations.of(context).protBucketIfS3B2,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: TextField(
-                      controller: _folderCtrl,
-                      decoration: InputDecoration(
-                        labelText: AppLocalizations.of(context).protRemoteFolder,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                isExpanded: true,
-                      initialValue: _direction,
-                      decoration: InputDecoration(labelText: AppLocalizations.of(context).protDirection),
-                      items: [
-                        DropdownMenuItem(value: 'PUSH', child: Text(AppLocalizations.of(context).protPushUpload)),
-                        DropdownMenuItem(value: 'PULL', child: Text(AppLocalizations.of(context).protPullDownload)),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _direction = v);
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                isExpanded: true,
-                      initialValue: _transferMode,
-                      decoration: InputDecoration(labelText: AppLocalizations.of(context).bayTransferMode),
-                      items: [
-                        DropdownMenuItem(value: 'COPY', child: Text(AppLocalizations.of(context).protCopySafe)),
-                        DropdownMenuItem(value: 'SYNC', child: Text(AppLocalizations.of(context).protSyncMirror)),
-                        DropdownMenuItem(value: 'MOVE', child: Text(AppLocalizations.of(context).protMove)),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) setState(() => _transferMode = v);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Material(
-                type: MaterialType.transparency,
-                child: SwitchListTile(
-                  key: const Key('cloudsync_encryption_switch'),
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(AppLocalizations.of(context).protClientSideEncryption),
-                  subtitle: Text(
-                    AppLocalizations.of(context).protEncryptFilesBeforeLeavingTruenas,
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  value: _encryption,
-                  onChanged: (v) => setState(() => _encryption = v),
-                ),
-              ),
-              if (_encryption) ...[
-                TextField(
-                  key: const Key('cloudsync_enc_pass_field'),
-                  controller: _encPassCtrl,
-                  obscureText: true,
-                  decoration: InputDecoration(
-                    labelText: AppLocalizations.of(context).protEncryptionPasswordRedacted,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _encSaltCtrl,
-                  obscureText: true,
-                  decoration: InputDecoration(
-                    labelText: AppLocalizations.of(context).protEncryptionSaltOptional,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 14),
-              _buildScheduleSelector(
-                l10n: AppLocalizations.of(context),
-                preset: _preset,
-                onPresetChanged: (p) => setState(() => _preset = p),
-                hourCtrl: _hourCtrl,
-                minuteCtrl: _minCtrl,
-                dowCtrl: _dowCtrl,
-              ),
-              const SizedBox(height: 8),
-              Material(
-                type: MaterialType.transparency,
-                child: SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(AppLocalizations.of(context).protTaskEnabledaa44),
-                  value: _enabled,
-                  onChanged: (v) => setState(() => _enabled = v),
-                ),
-              ),
-            ],
+            controller: _descCtrl,
+            decoration: InputDecoration(
+              labelText: l10n.protTaskDescription,
+              hintText: l10n.protEGPhotosOffsiteSync,
+            ),
+          ),
+          const SizedBox(height: 12),
+          _buildCredentialSelector(context, creds),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('cloudsync_path_field'),
+            controller: _pathCtrl,
+            decoration: InputDecoration(labelText: l10n.protLocalPath),
+          ),
+          const SizedBox(height: 12),
+          _buildTransferAndEncryptionFields(context),
+          const SizedBox(height: 14),
+          buildProtectionScheduleSelector(
+            l10n: l10n,
+            preset: _preset,
+            onPresetChanged: (p) => setState(() => _preset = p),
+            hourCtrl: _hourCtrl,
+            minuteCtrl: _minCtrl,
+            dowCtrl: _dowCtrl,
+          ),
+          const SizedBox(height: 8),
+          Material(
+            type: MaterialType.transparency,
+            child: SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.protTaskEnabledSchedule),
+              value: _enabled,
+              onChanged: (v) => setState(() => _enabled = v),
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: Text(AppLocalizations.of(context).tofuCancel),
+          child: Text(l10n.tofuCancel),
         ),
         FilledButton(
           key: const Key('cloudsync_save_btn'),
-          onPressed: creds.isEmpty ? null : _submit,
-          child: Text(AppLocalizations.of(context).acctReviewSave),
+          onPressed: (creds.isEmpty || isPoolDeckReadOnly(context)) ? null : _submit,
+          child: Text(l10n.acctReviewSave),
         ),
+      ],
+    );
+  }
+
+  Widget _buildCredentialSelector(
+    BuildContext context,
+    List<CloudSyncCredentialDto> creds,
+  ) {
+    final l10n = AppLocalizations.of(context);
+    if (creds.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: context.semanticColors.attentionContainer.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(l10n.protNoCloudStorageAccountYet, style: const TextStyle(fontSize: 12)),
+            ),
+            const SizedBox(width: 8),
+            FilledButton.tonalIcon(
+              key: const Key('cloudsync_inline_add_cred_btn'),
+              onPressed: () => _addCloudCredentialInline(creds),
+              icon: const Icon(Icons.add_rounded, size: 16),
+              label: Text(l10n.protAddAccount),
+            ),
+          ],
+        ),
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Expanded(
+          child: DropdownButtonFormField<int>(
+            isExpanded: true,
+            key: const Key('cloudsync_cred_dropdown'),
+            initialValue: creds.any((c) => c.id == _credentialId) ? _credentialId : creds.first.id,
+            decoration: InputDecoration(labelText: l10n.protCloudAccount),
+            items: creds
+                .map((c) => DropdownMenuItem(value: c.id, child: Text('${c.name} (${c.providerType})')))
+                .toList(),
+            onChanged: (v) => setState(() => _credentialId = v),
+          ),
+        ),
+        const SizedBox(width: 8),
+        IconButton.outlined(
+          key: const Key('cloudsync_inline_add_cred_btn'),
+          tooltip: l10n.protAddVerifyAccount,
+          onPressed: () => _addCloudCredentialInline(creds),
+          icon: const Icon(Icons.add_rounded, size: 18),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTransferAndEncryptionFields(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                key: const Key('cloudsync_bucket_field'),
+                controller: _bucketCtrl,
+                decoration: InputDecoration(labelText: l10n.protBucketIfS3B2),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                controller: _folderCtrl,
+                decoration: InputDecoration(labelText: l10n.protRemoteFolder),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                isExpanded: true,
+                initialValue: _direction,
+                decoration: InputDecoration(labelText: l10n.protDirection),
+                items: [
+                  DropdownMenuItem(value: 'PUSH', child: Text(l10n.protPushUpload)),
+                  DropdownMenuItem(value: 'PULL', child: Text(l10n.protPullDownload)),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _direction = v);
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                isExpanded: true,
+                initialValue: _transferMode,
+                decoration: InputDecoration(labelText: l10n.bayTransferMode),
+                items: [
+                  DropdownMenuItem(value: 'COPY', child: Text(l10n.protCopySafe)),
+                  DropdownMenuItem(value: 'SYNC', child: Text(l10n.protSyncMirror)),
+                  DropdownMenuItem(value: 'MOVE', child: Text(l10n.protMove)),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _transferMode = v);
+                },
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Material(
+          type: MaterialType.transparency,
+          child: SwitchListTile(
+            key: const Key('cloudsync_encryption_switch'),
+            contentPadding: EdgeInsets.zero,
+            title: Text(l10n.protClientSideEncryption),
+            subtitle: Text(l10n.protEncryptFilesBeforeLeavingTruenas, style: const TextStyle(fontSize: 12)),
+            value: _encryption,
+            onChanged: (v) => setState(() => _encryption = v),
+          ),
+        ),
+        if (_encryption) ...[
+          TextField(
+            key: const Key('cloudsync_enc_pass_field'),
+            controller: _encPassCtrl,
+            obscureText: true,
+            decoration: InputDecoration(labelText: l10n.protEncryptionPasswordRedacted),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _encSaltCtrl,
+            obscureText: true,
+            decoration: InputDecoration(labelText: l10n.protEncryptionSaltOptional),
+          ),
+        ],
       ],
     );
   }
@@ -416,7 +391,7 @@ class _CloudBackupTaskEditorSheetState extends State<CloudBackupTaskEditorSheet>
   late TextEditingController _keepLastCtrl;
   int? _credentialId;
   late bool _enabled;
-  late _SchedulePreset _preset;
+  late ProtectionSchedulePreset _preset;
   late TextEditingController _hourCtrl;
   late TextEditingController _minCtrl;
   late TextEditingController _dowCtrl;
@@ -441,7 +416,7 @@ class _CloudBackupTaskEditorSheetState extends State<CloudBackupTaskEditorSheet>
     _credentialId = e?.credentialsId ?? (creds.isNotEmpty ? creds.first.id : null);
     _enabled = e?.enabled ?? true;
     final sched = e?.schedule ?? const CronScheduleDto();
-    _preset = _inferPreset(sched);
+    _preset = inferProtectionSchedulePreset(sched);
     _hourCtrl = TextEditingController(text: sched.hour);
     _minCtrl = TextEditingController(text: sched.minute);
     _dowCtrl = TextEditingController(text: sched.dow);
@@ -462,7 +437,6 @@ class _CloudBackupTaskEditorSheetState extends State<CloudBackupTaskEditorSheet>
   }
 
   Future<void> _submit() async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.read<DataProtectionViewModel>();
     if (_credentialId == null) return;
     if (widget.existing == null && _passwordCtrl.text.trim().isEmpty) {
@@ -475,7 +449,7 @@ class _CloudBackupTaskEditorSheetState extends State<CloudBackupTaskEditorSheet>
       );
       return;
     }
-    final sched = _scheduleFromPreset(
+    final sched = protectionScheduleFromPreset(
       _preset,
       customHour: _hourCtrl.text,
       customMinute: _minCtrl.text,
@@ -497,21 +471,13 @@ class _CloudBackupTaskEditorSheetState extends State<CloudBackupTaskEditorSheet>
       'enabled': _enabled,
     };
 
-    final plan = vm.planSaveCloudBackupTask(
-      taskId: widget.existing?.id,
-      payload: payload,
-      isZh: isZh,
-    );
-    final ok = await confirmAndRunOpsAction(
+    final ok = await PoolDeckActionRunner.of(context).runOperationAction(
       context,
-      plan: plan,
-      action: () async {
-        final saved = await vm.saveCloudBackupTask(
-          taskId: widget.existing?.id,
-          payload: payload,
-        );
-        if (!saved) throw Exception(vm.lastActionError ?? 'Save failed');
-      },
+      operation: vm.repository.saveCloudBackupTaskOp(
+        taskId: widget.existing?.id,
+        payload: payload,
+      ),
+      execute: vm.executeOperation,
       successMessage: AppLocalizations.of(context).protEncryptedCloudBackupSaved,
     );
     if (ok && mounted) Navigator.of(context).pop(true);
@@ -526,6 +492,7 @@ class _CloudBackupTaskEditorSheetState extends State<CloudBackupTaskEditorSheet>
       title: widget.existing != null
           ? (AppLocalizations.of(context).protEditEncryptedCloudBackup)
           : (AppLocalizations.of(context).protNewEncryptedCloudBackup),
+      requiresWriteAccess: true,
       body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -602,7 +569,7 @@ class _CloudBackupTaskEditorSheetState extends State<CloudBackupTaskEditorSheet>
                 ],
               ),
               const SizedBox(height: 14),
-              _buildScheduleSelector(
+              buildProtectionScheduleSelector(
                 l10n: AppLocalizations.of(context),
                 preset: _preset,
                 onPresetChanged: (p) => setState(() => _preset = p),
@@ -615,7 +582,7 @@ class _CloudBackupTaskEditorSheetState extends State<CloudBackupTaskEditorSheet>
                 type: MaterialType.transparency,
                 child: SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text(AppLocalizations.of(context).protEnableddf17),
+                  title: Text(AppLocalizations.of(context).protEnabledScheduled),
                   value: _enabled,
                   onChanged: (v) => setState(() => _enabled = v),
                 ),
@@ -629,7 +596,9 @@ class _CloudBackupTaskEditorSheetState extends State<CloudBackupTaskEditorSheet>
         ),
         FilledButton(
           key: const Key('cloudbackup_save_btn'),
-          onPressed: creds.isEmpty ? null : _submit,
+          onPressed: (creds.isEmpty || isPoolDeckReadOnly(context))
+              ? null
+              : _submit,
           child: Text(AppLocalizations.of(context).acctReviewSave),
         ),
       ],

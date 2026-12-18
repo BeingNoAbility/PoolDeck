@@ -1,13 +1,15 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
-import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/use_cases/pool_wizard_use_case.dart';
+
+import '../../../fakes/strict_demo_server.dart';
+import '../../../fakes/test_repository_bundle.dart';
 
 void main() {
   group('Transport-Layer Read-Only Guardrail & RBAC Detection', () {
@@ -81,16 +83,17 @@ void main() {
     });
 
     test('Client Read-Only login skips api_key.create, blocks writes, and supports unlocking', () async {
-      final server = EmbeddedDemoTrueNasServer();
+      final server = createStrictDemoServer(versionString: 'TrueNAS-25.10.7').server;
       await server.start();
       final rpc = TrueNasRpcClient();
       final vault = InMemorySecureVaultService();
-      final repo = NasRepository(
+      final bundle = TestRepositoryBundle(
         rpcClient: rpc,
         vaultService: vault,
         endpointResolver: EndpointResolver(),
         configVaultService: InMemoryConfigVaultService(),
       );
+      final repo = bundle.session;
 
       try {
         final profile = NasServerProfile(
@@ -115,17 +118,17 @@ void main() {
         expect(await vault.getApiKey(profile.id), isNull);
 
         // Full read-only dashboard snapshot succeeds cleanly
-        final snap = await repo.fetchDashboardSnapshot();
+        final snap = await bundle.snapshot.fetchDashboardSnapshot();
         expect(snap.pools.length, equals(2));
         expect(snap.services, isNotEmpty);
 
         // Mutating RPCs throw ReadOnlySessionException before leaving client
         await expectLater(
-          () => repo.createManualSnapshot(dataset: 'tank/photos', name: 'blocked'),
+          () => bundle.storage.timeMachine.createManualSnapshot(dataset: 'tank/photos', name: 'blocked'),
           throwsA(isA<ReadOnlySessionException>()),
         );
         await expectLater(
-          repo
+          bundle.storage
               .createPool(
                 name: 'blocked',
                 profile: PoolRedundancyProfile.mirror,
@@ -138,7 +141,7 @@ void main() {
         // Unlock client Read-Only -> writes are permitted again
         repo.setClientReadOnly(false);
         expect(repo.accessMode, equals(SessionAccessMode.fullAdmin));
-        final created = await repo.createManualSnapshot(
+        final created = await bundle.storage.timeMachine.createManualSnapshot(
           dataset: 'tank/photos',
           name: 'allowed-after-unlock',
         );
@@ -151,10 +154,13 @@ void main() {
     });
 
     test('Server READONLY_ADMIN RBAC role locks session permanently (cannot unlock client-side)', () async {
-      final server = EmbeddedDemoTrueNasServer(simulateReadOnlyUser: true);
+      final server = createStrictDemoServer(
+        versionString: 'TrueNAS-25.10.7',
+        simulateReadOnlyUser: true,
+      ).server;
       await server.start();
       final rpc = TrueNasRpcClient();
-      final repo = NasRepository(
+      final repo = SessionRepository(
         rpcClient: rpc,
         vaultService: InMemorySecureVaultService(),
         endpointResolver: EndpointResolver(),

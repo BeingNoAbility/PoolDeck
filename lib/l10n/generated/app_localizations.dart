@@ -467,7 +467,7 @@ abstract class AppLocalizations {
   /// No description provided for @dryRunSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Review the exact TrueNAS JSON-RPC actions before applying changes.'**
+  /// **'Review the exact TrueNAS actions before applying changes.'**
   String get dryRunSubtitle;
 
   /// No description provided for @dryRunStepCount.
@@ -481,12 +481,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Run Now'**
   String get dryRunConfirm;
-
-  /// No description provided for @dryRunCancel.
-  ///
-  /// In en, this message translates to:
-  /// **'Cancel'**
-  String get dryRunCancel;
 
   /// No description provided for @settingsAppearance.
   ///
@@ -841,12 +835,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Automatic Protection Schedule'**
   String get timeMachinePolicyTitle;
-
-  /// No description provided for @timeMachinePresetOff.
-  ///
-  /// In en, this message translates to:
-  /// **'Off'**
-  String get timeMachinePresetOff;
 
   /// No description provided for @timeMachinePresetLight.
   ///
@@ -1250,29 +1238,11 @@ abstract class AppLocalizations {
   /// **'Remote endpoint saved! PoolDeck will automatically switch to {host} when outside home Wi-Fi.'**
   String tailscaleSavedNotice(String host);
 
-  /// No description provided for @loginAccessModeTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Access Mode'**
-  String get loginAccessModeTitle;
-
-  /// No description provided for @loginModeReadOnlyDesc.
-  ///
-  /// In en, this message translates to:
-  /// **'Allows read-only queries only, blocks all write requests on the client, and skips creating an API key.'**
-  String get loginModeReadOnlyDesc;
-
   /// No description provided for @loginModeFullAdminTitle.
   ///
   /// In en, this message translates to:
   /// **'Full Management'**
   String get loginModeFullAdminTitle;
-
-  /// No description provided for @loginModeFullAdminDesc.
-  ///
-  /// In en, this message translates to:
-  /// **'Enable pool, space, snapshot, disk swap, and app wizards (every write still shows an action preview confirmation).'**
-  String get loginModeFullAdminDesc;
 
   /// No description provided for @readOnlyBadgeClient.
   ///
@@ -1592,36 +1562,6 @@ abstract class AppLocalizations {
   /// **'Disabled for TrueNAS Read-Only Role: TrueNAS restricts config.save archive exports to Full Admin accounts because backups can include encryption keys. Declarative audit snapshots and local notes remain fully available below.'**
   String get configVaultServerRoDisabledHint;
 
-  /// No description provided for @opsUpsConfigured.
-  ///
-  /// In en, this message translates to:
-  /// **'UPS Protected ({mode})'**
-  String opsUpsConfigured(String mode);
-
-  /// No description provided for @opsReplicationStatus.
-  ///
-  /// In en, this message translates to:
-  /// **'Replication: {count} task(s)'**
-  String opsReplicationStatus(int count);
-
-  /// No description provided for @opsCloudSyncStatus.
-  ///
-  /// In en, this message translates to:
-  /// **'Cloud Sync: {count} task(s)'**
-  String opsCloudSyncStatus(int count);
-
-  /// No description provided for @opsVmsSummary.
-  ///
-  /// In en, this message translates to:
-  /// **'VMs: {running}/{total} running'**
-  String opsVmsSummary(int running, int total);
-
-  /// No description provided for @opsVmErrorAlert.
-  ///
-  /// In en, this message translates to:
-  /// **'{count} VM Error — Inspect'**
-  String opsVmErrorAlert(int count);
-
   /// No description provided for @storageZvolsTitle.
   ///
   /// In en, this message translates to:
@@ -1910,18 +1850,6 @@ abstract class AppLocalizations {
   /// **'Configures external TrueNAS alert channel ({p0}, min level {p1}).'**
   String opsPlanConfiguresExternalTruenasAlertChannel(Object p0, Object p1);
 
-  /// No description provided for @opsPlanCreateAlertService4a2f.
-  ///
-  /// In en, this message translates to:
-  /// **'Create alert service'**
-  String get opsPlanCreateAlertService4a2f;
-
-  /// No description provided for @opsPlanUpdateAlertServicef5a7.
-  ///
-  /// In en, this message translates to:
-  /// **'Update alert service'**
-  String get opsPlanUpdateAlertServicef5a7;
-
   /// No description provided for @opsPlanDeleteAlertService.
   ///
   /// In en, this message translates to:
@@ -1933,12 +1861,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'TrueNAS will stop sending alert notifications to this channel.'**
   String get opsPlanTruenasWillStopSendingAlert;
-
-  /// No description provided for @opsPlanDeleteAlertService1d61.
-  ///
-  /// In en, this message translates to:
-  /// **'Delete alert service'**
-  String get opsPlanDeleteAlertService1d61;
 
   /// No description provided for @opsPlanTestAlertService.
   ///
@@ -2366,12 +2288,6 @@ abstract class AppLocalizations {
   /// **'Create NTP server'**
   String get opsPlanCreateNtpServer;
 
-  /// No description provided for @opsPlanUpdateNtpServer5437.
-  ///
-  /// In en, this message translates to:
-  /// **'Update NTP server'**
-  String get opsPlanUpdateNtpServer5437;
-
   /// No description provided for @opsPlanDeleteNtpServer.
   ///
   /// In en, this message translates to:
@@ -2383,12 +2299,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Removes this NTP server from TrueNAS time synchronization.'**
   String get opsPlanRemovesThisNtpServerFrom;
-
-  /// No description provided for @opsPlanDeleteNtpServer6b65.
-  ///
-  /// In en, this message translates to:
-  /// **'Delete NTP server'**
-  String get opsPlanDeleteNtpServer6b65;
 
   /// No description provided for @opsPlanCreateApiKey.
   ///
@@ -2519,8 +2429,8 @@ abstract class AppLocalizations {
   /// No description provided for @opsPlanRemovesDns01Authenticator.
   ///
   /// In en, this message translates to:
-  /// **'Removes DNS-01 authenticator \"{p0}\".'**
-  String opsPlanRemovesDns01Authenticator(Object p0);
+  /// **'Removes DNS-01 authenticator \"{p0}\". ACME certificates depending on it will no longer auto-renew.'**
+  String opsPlanRemovesDns01Authenticator(String p0);
 
   /// No description provided for @opsPlanDeleteAuthenticator.
   ///
@@ -2543,7 +2453,7 @@ abstract class AppLocalizations {
   /// No description provided for @netPlanStagesConfigurationChangesSafelyWithout.
   ///
   /// In en, this message translates to:
-  /// **'Stages configuration changes safely without dropping the network immediately. Click \"Test Changes (60s auto-rollback)\" next to apply safely.'**
+  /// **'Stages configuration changes safely without dropping the network immediately. Click \"Test Changes (60s Auto-Rollback)\" next to apply safely.'**
   String get netPlanStagesConfigurationChangesSafelyWithout;
 
   /// No description provided for @netPlanNoticeCarriesYourActivePooldeck.
@@ -2574,12 +2484,12 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'Migrates {p0} from {p1} onto new bridge {p2} so VMs can reach the TrueNAS host. Staged first for safe 60s test commit.'**
-  String netPlanMigratesFromOntoNewBridge(Object p0, Object p1, Object p2);
+  String netPlanMigratesFromOntoNewBridge(String p0, String p1, String p2);
 
   /// No description provided for @netPlanAfterStagingClickTestChanges.
   ///
   /// In en, this message translates to:
-  /// **'After staging, click \"Test Changes (60s auto-rollback)\" and then \"Keep Changes\" once verified.'**
+  /// **'After staging, click \"Test Changes (60s Auto-Rollback)\" and then \"Keep Changes\" once verified.'**
   String get netPlanAfterStagingClickTestChanges;
 
   /// No description provided for @netPlanClearIpDhcpOn.
@@ -2714,18 +2624,6 @@ abstract class AppLocalizations {
   /// **'Saves scheduled Cron job \"{p0}\".'**
   String netPlanSavesScheduledCronJob(Object p0);
 
-  /// No description provided for @netPlanUpdateCronJob1032.
-  ///
-  /// In en, this message translates to:
-  /// **'Update cron job #{p0}'**
-  String netPlanUpdateCronJob1032(Object p0);
-
-  /// No description provided for @netPlanCreateCronJobb8be.
-  ///
-  /// In en, this message translates to:
-  /// **'Create cron job \"{p0}\"'**
-  String netPlanCreateCronJobb8be(Object p0);
-
   /// No description provided for @netPlanRunCronJobNow.
   ///
   /// In en, this message translates to:
@@ -2755,12 +2653,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Removes Cron job \"{p0}\".'**
   String netPlanRemovesCronJob(Object p0);
-
-  /// No description provided for @netPlanDeleteCronJobe58e.
-  ///
-  /// In en, this message translates to:
-  /// **'Delete cron job #{p0}'**
-  String netPlanDeleteCronJobe58e(Object p0);
 
   /// No description provided for @netPlanUpdateInitShutdownScript.
   ///
@@ -2869,12 +2761,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Clones \"{p0}\" into \"{p1}\".'**
   String netPlanClonesInto(Object p0, Object p1);
-
-  /// No description provided for @netPlanCloneBootEnvironment53c5.
-  ///
-  /// In en, this message translates to:
-  /// **'Clone boot environment'**
-  String get netPlanCloneBootEnvironment53c5;
 
   /// No description provided for @netPlanDestroyBootEnvironment.
   ///
@@ -3043,12 +2929,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Removes cloud credential \"{p0}\" (ensure no tasks reference it).'**
   String protPlanRemovesCloudCredentialEnsureNo(Object p0);
-
-  /// No description provided for @protPlanDeleteCloudCredentialdcd4.
-  ///
-  /// In en, this message translates to:
-  /// **'Delete cloud credential #{p0}'**
-  String protPlanDeleteCloudCredentialdcd4(Object p0);
 
   /// No description provided for @protPlanUpdateCloudSyncTask.
   ///
@@ -3350,18 +3230,6 @@ abstract class AppLocalizations {
   /// **'Configures file-level incremental Rsync task \"{p0}\".'**
   String protPlanConfiguresFileLevelIncrementalRsync(Object p0);
 
-  /// No description provided for @protPlanUpdateRsyncTask3186.
-  ///
-  /// In en, this message translates to:
-  /// **'Update rsync task #{p0}'**
-  String protPlanUpdateRsyncTask3186(Object p0);
-
-  /// No description provided for @protPlanCreateRsyncTask2cea.
-  ///
-  /// In en, this message translates to:
-  /// **'Create rsync task \"{p0}\"'**
-  String protPlanCreateRsyncTask2cea(Object p0);
-
   /// No description provided for @protPlanRunRsyncTaskNow.
   ///
   /// In en, this message translates to:
@@ -3392,12 +3260,6 @@ abstract class AppLocalizations {
   /// **'Deletes Rsync task \"{p0}\" (synced files are kept).'**
   String protPlanDeletesRsyncTaskSyncedFiles(Object p0);
 
-  /// No description provided for @protPlanDeleteRsyncTask90fc.
-  ///
-  /// In en, this message translates to:
-  /// **'Delete rsync task #{p0}'**
-  String protPlanDeleteRsyncTask90fc(Object p0);
-
   /// No description provided for @sharePlanUpdateSmbShare.
   ///
   /// In en, this message translates to:
@@ -3409,12 +3271,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Updates SMB share status, purpose preset, guest access, and browsing options.'**
   String get sharePlanUpdatesSmbShareStatusPurpose;
-
-  /// No description provided for @sharePlanUpdateSmbShare1998.
-  ///
-  /// In en, this message translates to:
-  /// **'Update SMB share #{p0}'**
-  String sharePlanUpdateSmbShare1998(Object p0);
 
   /// No description provided for @sharePlanUpdateSmbShareAcl.
   ///
@@ -3494,12 +3350,6 @@ abstract class AppLocalizations {
   /// **'Update User \"{p0}\"'**
   String sharePlanUpdateUser(Object p0);
 
-  /// No description provided for @sharePlanUpdateUser5e8f.
-  ///
-  /// In en, this message translates to:
-  /// **'Update user \"{p0}\"'**
-  String sharePlanUpdateUser5e8f(Object p0);
-
   /// No description provided for @sharePlanUpdateGroup.
   ///
   /// In en, this message translates to:
@@ -3518,18 +3368,6 @@ abstract class AppLocalizations {
   /// **'Configures group GID, SMB support, and member assignments.'**
   String get sharePlanConfiguresGroupGidSmbSupport;
 
-  /// No description provided for @sharePlanUpdateGroup5d0c.
-  ///
-  /// In en, this message translates to:
-  /// **'Update group #{p0}'**
-  String sharePlanUpdateGroup5d0c(Object p0);
-
-  /// No description provided for @sharePlanCreateGroupc313.
-  ///
-  /// In en, this message translates to:
-  /// **'Create group \"{p0}\"'**
-  String sharePlanCreateGroupc313(Object p0);
-
   /// No description provided for @sharePlanDeleteGroup.
   ///
   /// In en, this message translates to:
@@ -3541,12 +3379,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Deletes local group \"{p0}\" (GID {p1}); member user accounts remain.'**
   String sharePlanDeletesLocalGroupGidMember(Object p0, Object p1);
-
-  /// No description provided for @sharePlanDeleteGroupa823.
-  ///
-  /// In en, this message translates to:
-  /// **'Delete group #{p0}'**
-  String sharePlanDeleteGroupa823(Object p0);
 
   /// No description provided for @sharePlanImportExistingPool.
   ///
@@ -3576,13 +3408,7 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'Expands ZFS pool \"{p0}\" online to claim full capacity after upgrading member drives.'**
-  String sharePlanExpandsZfsPoolOnlineTo(Object p0);
-
-  /// No description provided for @sharePlanExpandPoolfab8.
-  ///
-  /// In en, this message translates to:
-  /// **'Expand pool \"{p0}\"'**
-  String sharePlanExpandPoolfab8(Object p0);
+  String sharePlanExpandsZfsPoolOnlineTo(String p0);
 
   /// No description provided for @sharePlanAttachMirrorDiskTo.
   ///
@@ -3593,12 +3419,12 @@ abstract class AppLocalizations {
   /// No description provided for @sharePlanAttachesUnusedDriveToVdev.
   ///
   /// In en, this message translates to:
-  /// **'Attaches unused drive {p0} ({p1}) to {p2} vdev for mirror redundancy.'**
+  /// **'Attaches unused drive {p0} ({p1}) to {p2} vdev ({p3}) for mirror redundancy.'**
   String sharePlanAttachesUnusedDriveToVdev(
-    Object p0,
-    Object p1,
-    Object p2,
-    Object p3,
+    String p0,
+    String p1,
+    String p2,
+    String p3,
   );
 
   /// No description provided for @sharePlanDestructiveWarningAllExistingData.
@@ -3805,18 +3631,6 @@ abstract class AppLocalizations {
   /// **'Creates a native read-write ZFS-backed S3 bucket \"{p0}\" inheriting ZFS snapshots & quotas.'**
   String sharePlanCreatesANativeReadWrite(Object p0);
 
-  /// No description provided for @sharePlanUpdateS3Bucket2cb4.
-  ///
-  /// In en, this message translates to:
-  /// **'Update S3 bucket'**
-  String get sharePlanUpdateS3Bucket2cb4;
-
-  /// No description provided for @sharePlanCreateS3Bucketb5cb.
-  ///
-  /// In en, this message translates to:
-  /// **'Create S3 bucket'**
-  String get sharePlanCreateS3Bucketb5cb;
-
   /// No description provided for @sharePlanDeregisterS3Bucket.
   ///
   /// In en, this message translates to:
@@ -3828,12 +3642,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Stops serving S3 bucket \"{p0}\". Its underlying ZFS dataset ({p1}) and objects remain safely intact on disk.'**
   String sharePlanStopsServingS3BucketIts(Object p0, Object p1);
-
-  /// No description provided for @sharePlanDeregisterS3Bucket75b2.
-  ///
-  /// In en, this message translates to:
-  /// **'Deregister S3 bucket'**
-  String get sharePlanDeregisterS3Bucket75b2;
 
   /// No description provided for @sharePlanCreateS3AccessKey.
   ///
@@ -3865,17 +3673,11 @@ abstract class AppLocalizations {
   /// **'Revokes key {p0}; backup clients signing requests with it will immediately lose S3 access.'**
   String sharePlanRevokesKeyBackupClientsSigning(Object p0);
 
-  /// No description provided for @sharePlanDeleteS3AccessKey4415.
-  ///
-  /// In en, this message translates to:
-  /// **'Delete S3 access key'**
-  String get sharePlanDeleteS3AccessKey4415;
-
   /// No description provided for @vmPlanImmediatelyCutsPowerToUnsaved.
   ///
   /// In en, this message translates to:
   /// **'Immediately cuts power to \"{p0}\" — unsaved guest data may be lost.'**
-  String vmPlanImmediatelyCutsPowerToUnsaved(Object p0);
+  String vmPlanImmediatelyCutsPowerToUnsaved(String p0);
 
   /// No description provided for @vmPlanSendsCommandTo.
   ///
@@ -3901,18 +3703,6 @@ abstract class AppLocalizations {
   /// **'Create VM \"{p0}\"'**
   String vmPlanCreateVm(Object p0);
 
-  /// No description provided for @vmPlanUpdatesVmCpuMemoryBootloader.
-  ///
-  /// In en, this message translates to:
-  /// **'Updates VM CPU, memory, bootloader, and autostart settings.'**
-  String get vmPlanUpdatesVmCpuMemoryBootloader;
-
-  /// No description provided for @vmPlanUpdateVme11f.
-  ///
-  /// In en, this message translates to:
-  /// **'Update VM #{p0}'**
-  String vmPlanUpdateVme11f(Object p0);
-
   /// No description provided for @vmPlanAttachVirtualDevice.
   ///
   /// In en, this message translates to:
@@ -3929,13 +3719,7 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'Clones \"{p0}\" into new VM \"{p1}\".'**
-  String vmPlanClonesIntoNewVm(Object p0, Object p1);
-
-  /// No description provided for @vmPlanCloneVm61f8.
-  ///
-  /// In en, this message translates to:
-  /// **'Clone VM #{p0} -> {p1}'**
-  String vmPlanCloneVm61f8(Object p0, Object p1);
+  String vmPlanClonesIntoNewVm(String p0, String p1);
 
   /// No description provided for @vmPlanDeleteVm.
   ///
@@ -3960,12 +3744,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'zvols=true is enabled: all data on attached ZVOL disks will be permanently erased!'**
   String get vmPlanZvolsTrueIsEnabledAll;
-
-  /// No description provided for @vmPlanDeleteVm76d7.
-  ///
-  /// In en, this message translates to:
-  /// **'Delete VM #{p0}'**
-  String vmPlanDeleteVm76d7(Object p0);
 
   /// No description provided for @vmPlanUpdateVmDevice.
   ///
@@ -4055,25 +3833,13 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'Sends clean shutdown signal (falls back to force after {p0}s).'**
-  String vmPlanSendsCleanShutdownSignalFalls(Object p0);
+  String vmPlanSendsCleanShutdownSignalFalls(String p0);
 
   /// No description provided for @vmPlanCautionForceKillTerminatesImmediately.
   ///
   /// In en, this message translates to:
   /// **'Caution: Force kill terminates immediately; use only when unresponsive.'**
   String get vmPlanCautionForceKillTerminatesImmediately;
-
-  /// No description provided for @vmPlanForceKillContainerd6d7.
-  ///
-  /// In en, this message translates to:
-  /// **'Force kill container'**
-  String get vmPlanForceKillContainerd6d7;
-
-  /// No description provided for @vmPlanGracefullyStopContainer2776.
-  ///
-  /// In en, this message translates to:
-  /// **'Gracefully stop container'**
-  String get vmPlanGracefullyStopContainer2776;
 
   /// No description provided for @vmPlanUpdateLxcContainer.
   ///
@@ -4235,7 +4001,7 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'Pools over 80%: {p0}'**
-  String auditCheckPoolsOver80(Object p0, Object p1);
+  String auditCheckPoolsOver80(String p0);
 
   /// No description provided for @auditCheckAllStoragePoolsHaveHealthy.
   ///
@@ -4355,7 +4121,7 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'Shared datasets without snapshot schedule: {p0}'**
-  String auditCheckSharedDatasetsWithoutSnapshotSchedul(Object p0, Object p1);
+  String auditCheckSharedDatasetsWithoutSnapshotSchedul(String p0);
 
   /// No description provided for @auditCheckAllSharedDatasetsCoveredSchedule.
   ///
@@ -4392,12 +4158,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'UPS Battery Power Protection'**
   String get auditCheckUpsBatteryPowerProtection;
-
-  /// No description provided for @auditCheckActivea733.
-  ///
-  /// In en, this message translates to:
-  /// **'Active'**
-  String get auditCheckActivea733;
 
   /// No description provided for @auditCheckNotSet.
   ///
@@ -4465,12 +4225,6 @@ abstract class AppLocalizations {
   /// **'WebUI Force HTTP -> HTTPS Redirect'**
   String get auditCheckWebuiForceHttpHttpsRedirect;
 
-  /// No description provided for @auditCheckEnabled.
-  ///
-  /// In en, this message translates to:
-  /// **'Enabled'**
-  String get auditCheckEnabled;
-
   /// No description provided for @auditCheckOff.
   ///
   /// In en, this message translates to:
@@ -4500,12 +4254,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Alert Notification Channels'**
   String get auditCheckAlertNotificationChannels;
-
-  /// No description provided for @auditCheckActivec249.
-  ///
-  /// In en, this message translates to:
-  /// **'{p0} active'**
-  String auditCheckActivec249(Object p0);
 
   /// No description provided for @auditCheckNone.
   ///
@@ -4559,7 +4307,7 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'Guest-accessible SMB shares: {p0}'**
-  String auditCheckGuestAccessibleSmbShares(Object p0, Object p1);
+  String auditCheckGuestAccessibleSmbShares(String p0);
 
   /// No description provided for @auditCheckAllSmbSharesRequireAuthentication.
   ///
@@ -4589,7 +4337,7 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'NFS exports with no network/host restriction: {p0}'**
-  String auditCheckNfsExportsWithNoNetwork(Object p0, Object p1);
+  String auditCheckNfsExportsWithNoNetwork(String p0);
 
   /// No description provided for @auditCheckAdminTwoFactorAuth2fa.
   ///
@@ -4618,7 +4366,7 @@ abstract class AppLocalizations {
   /// No description provided for @auditCheckDisabledEnableInSystemOps.
   ///
   /// In en, this message translates to:
-  /// **'Disabled (enable in System Ops > 2FA & Security)'**
+  /// **'Disabled (enable in System > 2FA & TLS)'**
   String get auditCheckDisabledEnableInSystemOps;
 
   /// No description provided for @auditCheckSshKeyOnlyNoRoot.
@@ -4630,8 +4378,8 @@ abstract class AppLocalizations {
   /// No description provided for @auditCheckNeedsHardening.
   ///
   /// In en, this message translates to:
-  /// **'Needs hardening'**
-  String auditCheckNeedsHardening(Object p0);
+  /// **'{p0} items need hardening'**
+  String auditCheckNeedsHardening(String p0);
 
   /// No description provided for @auditCheckHardened.
   ///
@@ -4687,12 +4435,6 @@ abstract class AppLocalizations {
   /// **'Checking for official updates…'**
   String get auditCheckCheckingForOfficialUpdates;
 
-  /// No description provided for @auditCheckUpToDate2dd3.
-  ///
-  /// In en, this message translates to:
-  /// **'Up to date ({p0})'**
-  String auditCheckUpToDate2dd3(Object p0);
-
   /// No description provided for @auditCheckDockerAppsHealthImagePinning.
   ///
   /// In en, this message translates to:
@@ -4710,12 +4452,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{p0} :latest'**
   String auditCheckLatest(Object p0);
-
-  /// No description provided for @auditCheckHealthyb4cc.
-  ///
-  /// In en, this message translates to:
-  /// **'{p0} healthy'**
-  String auditCheckHealthyb4cc(Object p0);
 
   /// No description provided for @auditCheckRecommendedZeroCrashedContainersAnd.
   ///
@@ -4747,12 +4483,6 @@ abstract class AppLocalizations {
   /// **'{p0} error'**
   String auditCheckError(Object p0);
 
-  /// No description provided for @auditCheckHealthy2b4.
-  ///
-  /// In en, this message translates to:
-  /// **'{p0} healthy'**
-  String auditCheckHealthy2b4(Object p0);
-
   /// No description provided for @auditCheckRecommendedReviewVmsReportingError.
   ///
   /// In en, this message translates to:
@@ -4763,7 +4493,7 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'VMs reporting ERROR: {p0}'**
-  String auditCheckVmsReportingError(Object p0, Object p1);
+  String auditCheckVmsReportingError(String p0);
 
   /// No description provided for @auditCheckAllVmsNormal.
   ///
@@ -4793,7 +4523,7 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'Potential link-speed downgrade: {p0}'**
-  String auditCheckPotentialLinkSpeedDowngrade(Object p0, Object p1);
+  String auditCheckPotentialLinkSpeedDowngrade(String p0);
 
   /// No description provided for @auditCheckActivePhysicalInterfacesNegotiatingN.
   ///
@@ -4829,7 +4559,7 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'Detected on NAS ({p0}) — bind remote address in PoolDeck'**
-  String auditCheckDetectedOnNasBindRemote(Object p0, Object p1);
+  String auditCheckDetectedOnNasBindRemote(String p0);
 
   /// No description provided for @auditCheckNotConfiguredYet.
   ///
@@ -6739,6 +6469,12 @@ abstract class AppLocalizations {
   /// **'CRITICAL: In-place rollback PERMANENTLY DESTROYS all changes made AFTER this snapshot! Prefer Safe Clone Recovery.'**
   String get ucPlanRollbackSnapWarn;
 
+  /// No description provided for @ucPlanRollbackSnapNewerWarn.
+  ///
+  /// In en, this message translates to:
+  /// **'Any newer snapshots taken after this point may prevent rollback unless removed first.'**
+  String get ucPlanRollbackSnapNewerWarn;
+
   /// No description provided for @ucPlanSyncthingPairTitle.
   ///
   /// In en, this message translates to:
@@ -7543,12 +7279,6 @@ abstract class AppLocalizations {
   /// **'Group deleted'**
   String get acctGroupDeleted;
 
-  /// No description provided for @acctDeletef6fd.
-  ///
-  /// In en, this message translates to:
-  /// **'Delete'**
-  String get acctDeletef6fd;
-
   /// No description provided for @acctUserUpdated.
   ///
   /// In en, this message translates to:
@@ -7681,12 +7411,6 @@ abstract class AppLocalizations {
   /// **'Group Members'**
   String get acctGroupMembers;
 
-  /// No description provided for @acctResetPassword3f28.
-  ///
-  /// In en, this message translates to:
-  /// **'Reset Password: {p0}'**
-  String acctResetPassword3f28(String p0);
-
   /// No description provided for @acctNewPasswordMin4Chars.
   ///
   /// In en, this message translates to:
@@ -7795,23 +7519,11 @@ abstract class AppLocalizations {
   /// **'Stores'**
   String get appHubStores;
 
-  /// No description provided for @appHubStores86e0.
-  ///
-  /// In en, this message translates to:
-  /// **'Stores ({p0})'**
-  String appHubStores86e0(String p0);
-
   /// No description provided for @appHubMyApps.
   ///
   /// In en, this message translates to:
   /// **'My Apps ({p0})'**
   String appHubMyApps(String p0);
-
-  /// No description provided for @appHubCurated0c0c.
-  ///
-  /// In en, this message translates to:
-  /// **'Curated'**
-  String get appHubCurated0c0c;
 
   /// No description provided for @appHubMarketplace.
   ///
@@ -7957,12 +7669,6 @@ abstract class AppLocalizations {
   /// **'TrueNAS Official'**
   String get appHubTruenasOfficial;
 
-  /// No description provided for @appHubOfficialTruenasCatalog99cb.
-  ///
-  /// In en, this message translates to:
-  /// **'Official TrueNAS Catalog'**
-  String get appHubOfficialTruenasCatalog99cb;
-
   /// No description provided for @appHubOneClickAdaptedInstall.
   ///
   /// In en, this message translates to:
@@ -7999,12 +7705,6 @@ abstract class AppLocalizations {
   /// **'All Sources'**
   String get appHubAllSources;
 
-  /// No description provided for @appHubTruenasOfficial6b8f.
-  ///
-  /// In en, this message translates to:
-  /// **'TrueNAS Official ({p0})'**
-  String appHubTruenasOfficial6b8f(String p0);
-
   /// No description provided for @appHubAddStore.
   ///
   /// In en, this message translates to:
@@ -8040,12 +7740,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No matching apps found. Try another keyword.'**
   String get appHubNoMatchingAppsFoundTry;
-
-  /// No description provided for @appHubSyncOfficialCatalog9543.
-  ///
-  /// In en, this message translates to:
-  /// **'Sync Official Catalog'**
-  String get appHubSyncOfficialCatalog9543;
 
   /// No description provided for @appHubManageCommunityStores.
   ///
@@ -8136,12 +7830,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{p0} (\"{p1}\") Installed Successfully!'**
   String appWizInstalledSuccessfully(String p0, String p1);
-
-  /// No description provided for @appWizDismiss70af.
-  ///
-  /// In en, this message translates to:
-  /// **'Dismiss'**
-  String get appWizDismiss70af;
 
   /// No description provided for @appWizOpenAppNow.
   ///
@@ -8304,12 +7992,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Enter a valid Tailscale MagicDNS hostname or 100.x IP.'**
   String get appWizEnterAValidTailscaleMagicdns;
-
-  /// No description provided for @appWizEnterAValidTailscaleMagicdns42eb.
-  ///
-  /// In en, this message translates to:
-  /// **'Enter a valid Tailscale MagicDNS hostname or 100.x IP first.'**
-  String get appWizEnterAValidTailscaleMagicdns42eb;
 
   /// No description provided for @appWizReachableMs.
   ///
@@ -8525,7 +8207,7 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'This template references variables without defaults: {p0}. TrueNAS will expand them to empty strings unless you fill them in the Final YAML below before deploying.'**
-  String cmpThisTemplateReferencesVariablesWithout(String p0, String p1);
+  String cmpThisTemplateReferencesVariablesWithout(String p0);
 
   /// No description provided for @cmpOpenFinalYamlToFill.
   ///
@@ -8664,12 +8346,6 @@ abstract class AppLocalizations {
   /// **'Config backup file not found: {p0}'**
   String vaultConfigBackupFileNotFound(String p0);
 
-  /// No description provided for @vaultUploadedToTruenasSystemWillcb63.
-  ///
-  /// In en, this message translates to:
-  /// **'Uploaded \"{p0}\" to TrueNAS; system will reboot to apply'**
-  String vaultUploadedToTruenasSystemWillcb63(String p0);
-
   /// No description provided for @vaultDeleteLocalBackup.
   ///
   /// In en, this message translates to:
@@ -8749,7 +8425,7 @@ abstract class AppLocalizations {
   /// No description provided for @vaultNoteThisBacksUpTruenas.
   ///
   /// In en, this message translates to:
-  /// **'Note: This backs up TrueNAS OS settings & accounts (a few MB), not your photos/files. Use \"Storage & Backup\" for file backups.'**
+  /// **'Note: This backs up TrueNAS OS settings & accounts (a few MB), not your photos/files. Use \"Storage -> Backup / Data Protection\" for file backups.'**
   String get vaultNoteThisBacksUpTruenas;
 
   /// No description provided for @vaultBackUpYourPoolsShared.
@@ -8767,7 +8443,7 @@ abstract class AppLocalizations {
   /// No description provided for @vaultOsKeychainIsUnavailableVolatile.
   ///
   /// In en, this message translates to:
-  /// **'OS Keychain is unavailable (volatile session): encrypted secret backups are blocked so you never create an archive that cannot be decrypted after restart. Restore your OS Keychain or toggle off secrets to save a plain database backup.'**
+  /// **'OS Keychain is unavailable (volatile session): encrypted secret backups are blocked so you never create an archive that cannot be decrypted after restart. Restore your OS Keychain or use Direct Save to File.'**
   String get vaultOsKeychainIsUnavailableVolatile;
 
   /// No description provided for @vaultContainsPasswordSecretseedZfsPool.
@@ -8785,7 +8461,7 @@ abstract class AppLocalizations {
   /// No description provided for @vaultClientReadOnlyInspectionMode.
   ///
   /// In en, this message translates to:
-  /// **'Client Read-Only Inspection Mode is active: unlock Full Management from the top bar before downloading official config archives.'**
+  /// **'Client Read-Only Inspection Mode is active: tap the Read-Only badge in the top bar to unlock Full Management before downloading official config archives.'**
   String get vaultClientReadOnlyInspectionMode;
 
   /// No description provided for @vaultRestoreFromLocalFileDb.
@@ -8920,12 +8596,6 @@ abstract class AppLocalizations {
   /// **'CHANGED'**
   String get vaultChanged;
 
-  /// No description provided for @vaultIgnoredfabf.
-  ///
-  /// In en, this message translates to:
-  /// **'IGNORED'**
-  String get vaultIgnoredfabf;
-
   /// No description provided for @vaultReview.
   ///
   /// In en, this message translates to:
@@ -8948,19 +8618,13 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'…and {p0} more'**
-  String vaultAndMore(String p0, String p1);
+  String vaultAndMore(String p0);
 
   /// No description provided for @vaultBeforeTarget.
   ///
   /// In en, this message translates to:
   /// **'Before / Target: {p0}'**
   String vaultBeforeTarget(String p0);
-
-  /// No description provided for @vaultNotecf40.
-  ///
-  /// In en, this message translates to:
-  /// **'Note: {p0}'**
-  String vaultNotecf40(String p0);
 
   /// No description provided for @vaultUnignore.
   ///
@@ -9003,12 +8667,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Decrypt & Export'**
   String get vaultDecryptExport;
-
-  /// No description provided for @vaultExportBackup84bf.
-  ///
-  /// In en, this message translates to:
-  /// **'Export Backup'**
-  String get vaultExportBackup84bf;
 
   /// No description provided for @vaultTargetItem.
   ///
@@ -9250,12 +8908,6 @@ abstract class AppLocalizations {
   /// **'Username'**
   String get connUsername;
 
-  /// No description provided for @connSavePasswordInOsKeychain8dda.
-  ///
-  /// In en, this message translates to:
-  /// **'Save password in OS Keychain (zero NAS writes)'**
-  String get connSavePasswordInOsKeychain8dda;
-
   /// No description provided for @connConnect.
   ///
   /// In en, this message translates to:
@@ -9357,12 +9009,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Locks write RPCs on connect until you explicitly unlock Full Management.'**
   String get connLocksWriteRpcsOnConnect;
-
-  /// No description provided for @connUsername84c2.
-  ///
-  /// In en, this message translates to:
-  /// **'Username'**
-  String get connUsername84c2;
 
   /// No description provided for @connStoredCredentialsCurrent.
   ///
@@ -10022,13 +9668,7 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'Send abort signal to TrueNAS for \"{p0}\". In-flight operations may stop partway.'**
-  String actSendAbortSignalToTruenas(String p0, String p1);
-
-  /// No description provided for @actAbortJobf0a8.
-  ///
-  /// In en, this message translates to:
-  /// **'Abort Job'**
-  String get actAbortJobf0a8;
+  String actSendAbortSignalToTruenas(String p0);
 
   /// No description provided for @actJustNow.
   ///
@@ -10293,12 +9933,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Copied Compose YAML'**
   String get appEdCopiedComposeYaml;
-
-  /// No description provided for @appEdInvalidComposeYamle119.
-  ///
-  /// In en, this message translates to:
-  /// **'Invalid Compose YAML'**
-  String get appEdInvalidComposeYamle119;
 
   /// No description provided for @appEdDetectedDockerComposeIncludeExternal.
   ///
@@ -10592,12 +10226,7 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'Switch to Optimal Zero-Waste Layout ({p0} matched drives • {p1} • {p2} usable)'**
-  String psWizSwitchToOptimalZeroWaste(
-    String p0,
-    String p1,
-    String p2,
-    String p3,
-  );
+  String psWizSwitchToOptimalZeroWaste(String p0, String p1, String p2);
 
   /// No description provided for @psWizAllSsdNvmePoolDetected.
   ///
@@ -10677,12 +10306,6 @@ abstract class AppLocalizations {
   /// **'Please enter the member display name.'**
   String get psWizPleaseEnterTheMemberDisplay;
 
-  /// No description provided for @psWizPasswordMustBeAtLeast3962.
-  ///
-  /// In en, this message translates to:
-  /// **'Password must be at least 4 characters.'**
-  String get psWizPasswordMustBeAtLeast3962;
-
   /// No description provided for @psWizPasswordsDoNotMatch.
   ///
   /// In en, this message translates to:
@@ -10730,12 +10353,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{p0} free'**
   String bayFree(String p0);
-
-  /// No description provided for @bayFree8195.
-  ///
-  /// In en, this message translates to:
-  /// **'{p0} free'**
-  String bayFree8195(String p0);
 
   /// No description provided for @bayResilvering.
   ///
@@ -10862,12 +10479,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Write Log (SLOG)'**
   String get bayWriteLogSlog;
-
-  /// No description provided for @bayWriteLogSlog4604.
-  ///
-  /// In en, this message translates to:
-  /// **'Write Log (SLOG)'**
-  String get bayWriteLogSlog4604;
 
   /// No description provided for @bayHotSparesSpare.
   ///
@@ -11118,7 +10729,7 @@ abstract class AppLocalizations {
   /// No description provided for @bayQuickWipeClearsPartitionTables.
   ///
   /// In en, this message translates to:
-  /// **'Quick Wipe clears partition tables and leftover ZFS labels on this unused drive so it can join a new pool. Requires Dry-Run confirmation.'**
+  /// **'Quick Wipe clears partition tables and leftover pool labels on this unused drive so it can join a new pool. Requires confirmation before running.'**
   String get bayQuickWipeClearsPartitionTables;
 
   /// No description provided for @bayQuickWipeUnusedDrive.
@@ -11328,7 +10939,7 @@ abstract class AppLocalizations {
   /// No description provided for @pdUiWaitingForTruenasMiddleware.
   ///
   /// In en, this message translates to:
-  /// **'Waiting for TrueNAS middleware...'**
+  /// **'Waiting for TrueNAS background task…'**
   String get pdUiWaitingForTruenasMiddleware;
 
   /// No description provided for @pdUiOk.
@@ -11420,18 +11031,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Create Space'**
   String get pdUiCreateSpace;
-
-  /// No description provided for @pdUiVmError.
-  ///
-  /// In en, this message translates to:
-  /// **'VM error: {p0}'**
-  String pdUiVmError(String p0);
-
-  /// No description provided for @pdUiVmErrors.
-  ///
-  /// In en, this message translates to:
-  /// **'VM errors: {p0}, {p1}'**
-  String pdUiVmErrors(String p0, String p1);
 
   /// No description provided for @pdUiTruenasIsOlderThanThe.
   ///
@@ -11696,12 +11295,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'New Folder'**
   String get fbrNewFolder;
-
-  /// No description provided for @fbrUpload8bdf.
-  ///
-  /// In en, this message translates to:
-  /// **'Upload'**
-  String get fbrUpload8bdf;
 
   /// No description provided for @fbrQuickViewerUploaderPreviewDownload.
   ///
@@ -12019,7 +11612,7 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'Viewing pro section \"{p0}\" via direct link while in Simple Mode.'**
-  String modeViewingProSectionViaDirect(String p0, String p1);
+  String modeViewingProSectionViaDirect(String p0);
 
   /// No description provided for @modeEnableProMode.
   ///
@@ -12087,12 +11680,6 @@ abstract class AppLocalizations {
   /// **'Shares & Apps'**
   String get deskSharesApps;
 
-  /// No description provided for @deskSharesAppsc5fa.
-  ///
-  /// In en, this message translates to:
-  /// **'{p0} Shares · {p1} Apps'**
-  String deskSharesAppsc5fa(String p0, String p1);
-
   /// No description provided for @deskVmsActive.
   ///
   /// In en, this message translates to:
@@ -12116,12 +11703,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Update {p0}'**
   String deskUpdate(String p0);
-
-  /// No description provided for @deskChecking820d.
-  ///
-  /// In en, this message translates to:
-  /// **'Checking…'**
-  String get deskChecking820d;
 
   /// No description provided for @deskUpToDate.
   ///
@@ -12219,12 +11800,6 @@ abstract class AppLocalizations {
   /// **'max {p0}°C'**
   String deskMaxC(String p0);
 
-  /// No description provided for @deskCrit3bd8.
-  ///
-  /// In en, this message translates to:
-  /// **'{p0} Crit'**
-  String deskCrit3bd8(String p0);
-
   /// No description provided for @deskWarn.
   ///
   /// In en, this message translates to:
@@ -12290,12 +11865,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{p0} on'**
   String deskOn(String p0);
-
-  /// No description provided for @deskNone.
-  ///
-  /// In en, this message translates to:
-  /// **'None'**
-  String get deskNone;
 
   /// No description provided for @desk321Protection.
   ///
@@ -12411,12 +11980,6 @@ abstract class AppLocalizations {
   /// **'Storage Auto-Care & Scheduled Disk Self-Tests ({p0} pending)'**
   String deskStorageAutoCareScheduledDisk(String p0);
 
-  /// No description provided for @deskManagebf58.
-  ///
-  /// In en, this message translates to:
-  /// **'Manage'**
-  String get deskManagebf58;
-
   /// No description provided for @deskChild.
   ///
   /// In en, this message translates to:
@@ -12474,7 +12037,7 @@ abstract class AppLocalizations {
   /// No description provided for @deskCouldNotLaunchOsSmb.
   ///
   /// In en, this message translates to:
-  /// **'Could not launch OS SMB mount'**
+  /// **'Could not launch OS SMB mount. Use \"Family Connection Card\" to connect manually.'**
   String get deskCouldNotLaunchOsSmb;
 
   /// No description provided for @deskBrowseFiles.
@@ -12630,13 +12193,13 @@ abstract class AppLocalizations {
   /// No description provided for @deskAlwaysPreviewLowRiskRpc.
   ///
   /// In en, this message translates to:
-  /// **'Always Preview Low-Risk RPC Calls'**
+  /// **'Always Confirm Low-Risk Actions'**
   String get deskAlwaysPreviewLowRiskRpc;
 
   /// No description provided for @deskWhenOffReversibleActionsRun.
   ///
   /// In en, this message translates to:
-  /// **'When off, reversible actions run directly with a \"View RPC\" SnackBar; turn on to confirm every call'**
+  /// **'When off, quick reversible actions run directly with a details button; turn on to confirm every change.'**
   String get deskWhenOffReversibleActionsRun;
 
   /// No description provided for @deskAutoRefreshFrequency.
@@ -12648,7 +12211,7 @@ abstract class AppLocalizations {
   /// No description provided for @deskLightPulseRefreshesCpuRam.
   ///
   /// In en, this message translates to:
-  /// **'Light pulse refreshes CPU/RAM/NIC (1 cheap RPC); pauses automatically in background'**
+  /// **'Light pulse refreshes CPU, memory & network traffic; pauses automatically in background.'**
   String get deskLightPulseRefreshesCpuRam;
 
   /// No description provided for @deskScreenCaptureProtection.
@@ -12921,29 +12484,11 @@ abstract class AppLocalizations {
   /// **'Family'**
   String get mobFamily;
 
-  /// No description provided for @mobAlertsUps.
-  ///
-  /// In en, this message translates to:
-  /// **'Alerts & UPS'**
-  String get mobAlertsUps;
-
-  /// No description provided for @mobAlertsUps4d9f.
-  ///
-  /// In en, this message translates to:
-  /// **'Alerts & UPS'**
-  String get mobAlertsUps4d9f;
-
   /// No description provided for @mobEmailAlertsUpsAutoShutdown.
   ///
   /// In en, this message translates to:
   /// **'Email alerts & UPS auto-shutdown'**
   String get mobEmailAlertsUpsAutoShutdown;
-
-  /// No description provided for @mobSecurityAudit.
-  ///
-  /// In en, this message translates to:
-  /// **'Security & Audit'**
-  String get mobSecurityAudit;
 
   /// No description provided for @mobSecurityAuditVault.
   ///
@@ -12969,12 +12514,6 @@ abstract class AppLocalizations {
   /// **'2FA TOTP login & TLS certificates'**
   String get mob2faTotpLoginTlsCertificates;
 
-  /// No description provided for @mobNetworkServices.
-  ///
-  /// In en, this message translates to:
-  /// **'Network & Services'**
-  String get mobNetworkServices;
-
   /// No description provided for @mobNetworkStaticIp.
   ///
   /// In en, this message translates to:
@@ -12993,12 +12532,6 @@ abstract class AppLocalizations {
   /// **'Start, stop & configure services'**
   String get mobStartStopConfigureServices;
 
-  /// No description provided for @mobSystemAutomation.
-  ///
-  /// In en, this message translates to:
-  /// **'System & Automation'**
-  String get mobSystemAutomation;
-
   /// No description provided for @mobCronJobsScriptsBootEnvs.
   ///
   /// In en, this message translates to:
@@ -13016,12 +12549,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Timezone, NTP, API keys & compat'**
   String get mobTimezoneNtpApiKeysCompat;
-
-  /// No description provided for @mobClientPreferences.
-  ///
-  /// In en, this message translates to:
-  /// **'Client Preferences'**
-  String get mobClientPreferences;
 
   /// No description provided for @mobReadOnlySafetyLock.
   ///
@@ -13044,7 +12571,7 @@ abstract class AppLocalizations {
   /// No description provided for @mobWhenOffReversibleActionsRun.
   ///
   /// In en, this message translates to:
-  /// **'When off, reversible actions run directly with a \"View RPC\" SnackBar'**
+  /// **'When off, quick reversible actions run directly with a details link.'**
   String get mobWhenOffReversibleActionsRun;
 
   /// No description provided for @mobPausesInBackgroundToSave.
@@ -13173,12 +12700,6 @@ abstract class AppLocalizations {
   /// **'Import'**
   String get mobImport;
 
-  /// No description provided for @mobImportd6fb.
-  ///
-  /// In en, this message translates to:
-  /// **'Import'**
-  String get mobImportd6fb;
-
   /// No description provided for @mobManage.
   ///
   /// In en, this message translates to:
@@ -13263,23 +12784,11 @@ abstract class AppLocalizations {
   /// **'Connected with a read-only / restricted TrueNAS account: core.get_methods omits write RPCs by RBAC policy. Items marked \"RBAC\" are NOT incompatible with {p0}; sign in as Full Admin to audit write schemas.'**
   String opsConnectedWithAReadOnly(String p0);
 
-  /// No description provided for @opsLocked7b43.
-  ///
-  /// In en, this message translates to:
-  /// **'Locked ({p0})'**
-  String opsLocked7b43(String p0);
-
   /// No description provided for @opsRbac.
   ///
   /// In en, this message translates to:
   /// **'RBAC ({p0})'**
   String opsRbac(String p0);
-
-  /// No description provided for @opsCompatible6c96.
-  ///
-  /// In en, this message translates to:
-  /// **'Compatible ({p0})'**
-  String opsCompatible6c96(String p0);
 
   /// No description provided for @opsReScanSchema.
   ///
@@ -13692,7 +13201,7 @@ abstract class AppLocalizations {
   /// No description provided for @opsMon.
   ///
   /// In en, this message translates to:
-  /// **'Mon'**
+  /// **'Month'**
   String get opsMon;
 
   /// No description provided for @opsDow.
@@ -13724,12 +13233,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Init/Shutdown script saved'**
   String get opsInitShutdownScriptSaved;
-
-  /// No description provided for @opsAddInitShutdownScript808d.
-  ///
-  /// In en, this message translates to:
-  /// **'Add Init / Shutdown Script'**
-  String get opsAddInitShutdownScript808d;
 
   /// No description provided for @opsEditInitShutdownScript.
   ///
@@ -13803,12 +13306,6 @@ abstract class AppLocalizations {
   /// **'Script File (SCRIPT)'**
   String get opsScriptFileScript;
 
-  /// No description provided for @opsShellCommandb1cc.
-  ///
-  /// In en, this message translates to:
-  /// **'Shell Command'**
-  String get opsShellCommandb1cc;
-
   /// No description provided for @opsRequired.
   ///
   /// In en, this message translates to:
@@ -13821,29 +13318,11 @@ abstract class AppLocalizations {
   /// **'Script Path'**
   String get opsScriptPath;
 
-  /// No description provided for @opsRequiredeed6.
-  ///
-  /// In en, this message translates to:
-  /// **'Required'**
-  String get opsRequiredeed6;
-
   /// No description provided for @opsComment.
   ///
   /// In en, this message translates to:
   /// **'Comment'**
   String get opsComment;
-
-  /// No description provided for @opsTimeoutS5584.
-  ///
-  /// In en, this message translates to:
-  /// **'Timeout (s)'**
-  String get opsTimeoutS5584;
-
-  /// No description provided for @opsEnableddf17.
-  ///
-  /// In en, this message translates to:
-  /// **'Enabled'**
-  String get opsEnableddf17;
 
   /// No description provided for @opsPleaseEnterAQuotaGreater.
   ///
@@ -14133,12 +13612,6 @@ abstract class AppLocalizations {
   /// **'No IP'**
   String get opsNoIp;
 
-  /// No description provided for @opsMgmtNic5f15.
-  ///
-  /// In en, this message translates to:
-  /// **'Mgmt NIC'**
-  String get opsMgmtNic5f15;
-
   /// No description provided for @opsEditInterface.
   ///
   /// In en, this message translates to:
@@ -14192,12 +13665,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Hostname'**
   String get opsHostname;
-
-  /// No description provided for @opsRequired2ee.
-  ///
-  /// In en, this message translates to:
-  /// **'Required'**
-  String get opsRequired2ee;
 
   /// No description provided for @opsDomain.
   ///
@@ -14304,7 +13771,7 @@ abstract class AppLocalizations {
   /// No description provided for @opsBridgeStagedClickTestChanges.
   ///
   /// In en, this message translates to:
-  /// **'Bridge {p0} staged! Click \"Test Changes (60s)\" at the top to apply'**
+  /// **'Bridge {p0} staged! Click \"Test Changes (60s Auto-Rollback)\" at the top to apply.'**
   String opsBridgeStagedClickTestChanges(String p0);
 
   /// No description provided for @opsVmBridgeBr0OneClick.
@@ -14348,12 +13815,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Bridge Static IPv4'**
   String get opsBridgeStaticIpv4;
-
-  /// No description provided for @opsRequired3ee.
-  ///
-  /// In en, this message translates to:
-  /// **'Required'**
-  String get opsRequired3ee;
 
   /// No description provided for @opsEnter60sAntiLockoutTest.
   ///
@@ -14414,12 +13875,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Interface Name'**
   String get opsInterfaceName;
-
-  /// No description provided for @opsDescription55f8.
-  ///
-  /// In en, this message translates to:
-  /// **'Description'**
-  String get opsDescription55f8;
 
   /// No description provided for @opsEnableIpv4Dhcp.
   ///
@@ -14493,23 +13948,11 @@ abstract class AppLocalizations {
   /// **'Destination (CIDR)'**
   String get opsDestinationCidr;
 
-  /// No description provided for @opsRequired4ee.
-  ///
-  /// In en, this message translates to:
-  /// **'Required'**
-  String get opsRequired4ee;
-
   /// No description provided for @opsGatewayIp.
   ///
   /// In en, this message translates to:
   /// **'Gateway IP'**
   String get opsGatewayIp;
-
-  /// No description provided for @opsRequired5ee.
-  ///
-  /// In en, this message translates to:
-  /// **'Required'**
-  String get opsRequired5ee;
 
   /// No description provided for @opsDescriptionOptional.
   ///
@@ -14564,12 +14007,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Immediately'**
   String get opsImmediately;
-
-  /// No description provided for @opsHourlyd936.
-  ///
-  /// In en, this message translates to:
-  /// **'Hourly'**
-  String get opsHourlyd936;
 
   /// No description provided for @opsDaily.
   ///
@@ -14811,12 +14248,6 @@ abstract class AppLocalizations {
   /// **'No external alert services configured yet.'**
   String get opsNoExternalAlertServicesConfigured;
 
-  /// No description provided for @opsEnabled2df.
-  ///
-  /// In en, this message translates to:
-  /// **'Enabled'**
-  String get opsEnabled2df;
-
   /// No description provided for @opsDisabled.
   ///
   /// In en, this message translates to:
@@ -14967,12 +14398,6 @@ abstract class AppLocalizations {
   /// **'Chat IDs (comma-separated)'**
   String get opsChatIdsCommaSeparated;
 
-  /// No description provided for @opsChannelNamed5eb.
-  ///
-  /// In en, this message translates to:
-  /// **'Channel Name'**
-  String get opsChannelNamed5eb;
-
   /// No description provided for @opsServiceAttributesJson.
   ///
   /// In en, this message translates to:
@@ -15081,29 +14506,11 @@ abstract class AppLocalizations {
   /// **'Threshold Days'**
   String get opsThresholdDays;
 
-  /// No description provided for @opsDescription255.
-  ///
-  /// In en, this message translates to:
-  /// **'Description'**
-  String get opsDescription255;
-
   /// No description provided for @opsHour.
   ///
   /// In en, this message translates to:
   /// **'Hour'**
   String get opsHour;
-
-  /// No description provided for @opsDom61f6.
-  ///
-  /// In en, this message translates to:
-  /// **'DOM'**
-  String get opsDom61f6;
-
-  /// No description provided for @opsDowc348.
-  ///
-  /// In en, this message translates to:
-  /// **'DOW'**
-  String get opsDowc348;
 
   /// No description provided for @opsCreateScrubSchedule.
   ///
@@ -15201,41 +14608,11 @@ abstract class AppLocalizations {
   /// **'All 4 core maintenance safeguards are already active!'**
   String get opsAll4CoreMaintenanceSafeguards;
 
-  /// No description provided for @opsActivea733.
-  ///
-  /// In en, this message translates to:
-  /// **'Active'**
-  String get opsActivea733;
-
   /// No description provided for @opsRecommended.
   ///
   /// In en, this message translates to:
   /// **'Recommended'**
   String get opsRecommended;
-
-  /// No description provided for @opsOneClickAutoCareSafeguard.
-  ///
-  /// In en, this message translates to:
-  /// **'One-Click Auto-Care ({p0} safeguard(s) recommended)'**
-  String opsOneClickAutoCareSafeguard(String p0);
-
-  /// No description provided for @opsSetTimezoneNtpHttpsMonthly.
-  ///
-  /// In en, this message translates to:
-  /// **'Set timezone, NTP, HTTPS, monthly Scrub, Auto-TRIM & SMART tests in one step'**
-  String get opsSetTimezoneNtpHttpsMonthly;
-
-  /// No description provided for @opsConfigure792c.
-  ///
-  /// In en, this message translates to:
-  /// **'Configure'**
-  String get opsConfigure792c;
-
-  /// No description provided for @opsDismiss.
-  ///
-  /// In en, this message translates to:
-  /// **'Dismiss'**
-  String get opsDismiss;
 
   /// No description provided for @opsNew2faTotpSecretIssued.
   ///
@@ -15290,12 +14667,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Global 2FA is currently OFF. Follow the 3-step anti-lockout guide below to enable it safely.'**
   String get opsGlobal2faIsCurrentlyOff;
-
-  /// No description provided for @opsOffe3de.
-  ///
-  /// In en, this message translates to:
-  /// **'Off'**
-  String get opsOffe3de;
 
   /// No description provided for @opsDisableGlobal2fa.
   ///
@@ -15687,12 +15058,6 @@ abstract class AppLocalizations {
   /// **'Workgroup'**
   String get opsWorkgroup;
 
-  /// No description provided for @opsDescription355.
-  ///
-  /// In en, this message translates to:
-  /// **'Description'**
-  String get opsDescription355;
-
   /// No description provided for @opsEnableAppleSmb23Extensions.
   ///
   /// In en, this message translates to:
@@ -15819,12 +15184,6 @@ abstract class AppLocalizations {
   /// **'Max Clients'**
   String get opsMaxClients;
 
-  /// No description provided for @opsTimeoutS255.
-  ///
-  /// In en, this message translates to:
-  /// **'Timeout (s)'**
-  String get opsTimeoutS255;
-
   /// No description provided for @opsAllowLocalUsersOnlyNo.
   ///
   /// In en, this message translates to:
@@ -15908,12 +15267,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Restart'**
   String get opsRestart;
-
-  /// No description provided for @opsConfigure279.
-  ///
-  /// In en, this message translates to:
-  /// **'Configure'**
-  String get opsConfigure279;
 
   /// No description provided for @opsStartAutomaticallyAtBoot.
   ///
@@ -16275,12 +15628,6 @@ abstract class AppLocalizations {
   /// **'Expired'**
   String get opsExpired;
 
-  /// No description provided for @opsDLeft.
-  ///
-  /// In en, this message translates to:
-  /// **'{p0}d left'**
-  String opsDLeft(String p0);
-
   /// No description provided for @opsCreateSelfSignedCert.
   ///
   /// In en, this message translates to:
@@ -16310,12 +15657,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **' · Expired {p0}d'**
   String opsExpiredD(String p0);
-
-  /// No description provided for @opsDLeft0a55.
-  ///
-  /// In en, this message translates to:
-  /// **' · {p0}d left'**
-  String opsDLeft0a55(String p0);
 
   /// No description provided for @opsUseForWebui.
   ///
@@ -16536,8 +15877,8 @@ abstract class AppLocalizations {
   /// No description provided for @protEnabled.
   ///
   /// In en, this message translates to:
-  /// **'{p0} ({p1} enabled)'**
-  String protEnabled(String p0, String p1, String p2);
+  /// **'{count, plural, =1{1 task} other{{count} tasks}} ({enabled} enabled)'**
+  String protEnabled(int count, int enabled);
 
   /// No description provided for @protNoPeriodicSnapshotTasksYet.
   ///
@@ -16566,8 +15907,8 @@ abstract class AppLocalizations {
   /// No description provided for @protS3B2WebdavSftp.
   ///
   /// In en, this message translates to:
-  /// **'S3 / B2 / WebDAV / SFTP • {p0}'**
-  String protS3B2WebdavSftp(String p0, String p1);
+  /// **'S3 / Aliyun OSS / B2 / WebDAV / SFTP • {count, plural, =1{1 task} other{{count} tasks}}'**
+  String protS3B2WebdavSftp(int count);
 
   /// No description provided for @protNoCloudSyncTasksConfigured.
   ///
@@ -16590,8 +15931,8 @@ abstract class AppLocalizations {
   /// No description provided for @protDeduplicatedEncryptedBackups.
   ///
   /// In en, this message translates to:
-  /// **'Deduplicated encrypted backups • {p0}'**
-  String protDeduplicatedEncryptedBackups(String p0, String p1);
+  /// **'Deduplicated encrypted backups • {count, plural, =1{1 task} other{{count} tasks}}'**
+  String protDeduplicatedEncryptedBackups(int count);
 
   /// No description provided for @protNoEncryptedCloudBackupTasks.
   ///
@@ -16614,8 +15955,8 @@ abstract class AppLocalizations {
   /// No description provided for @protLocalOrSshZfsReplication.
   ///
   /// In en, this message translates to:
-  /// **'Local or SSH ZFS replication • {p0}'**
-  String protLocalOrSshZfsReplication(String p0, String p1);
+  /// **'Local or SSH ZFS replication • {count, plural, =1{1 task} other{{count} tasks}}'**
+  String protLocalOrSshZfsReplication(int count);
 
   /// No description provided for @protNoZfsReplicationTasksConfigured.
   ///
@@ -16638,8 +15979,8 @@ abstract class AppLocalizations {
   /// No description provided for @protCrossNasFileSynchronization.
   ///
   /// In en, this message translates to:
-  /// **'Cross-NAS file synchronization • {p0}'**
-  String protCrossNasFileSynchronization(String p0, String p1);
+  /// **'Cross-NAS file synchronization • {count, plural, =1{1 task} other{{count} tasks}}'**
+  String protCrossNasFileSynchronization(int count);
 
   /// No description provided for @protNoRsyncTasksConfigured.
   ///
@@ -16664,12 +16005,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Saved Cloud Credentials'**
   String get protSavedCloudCredentials;
-
-  /// No description provided for @protCloudCredentialsSshKeychaind6da.
-  ///
-  /// In en, this message translates to:
-  /// **'{p0} Cloud Credentials • {p1} SSH Keychain'**
-  String protCloudCredentialsSshKeychaind6da(String p0, String p1);
 
   /// No description provided for @protSavedCloudAccountS.
   ///
@@ -16700,12 +16035,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'SSH Keychain'**
   String get protSshKeychain;
-
-  /// No description provided for @protAdd61cc.
-  ///
-  /// In en, this message translates to:
-  /// **'Add'**
-  String get protAdd61cc;
 
   /// No description provided for @protCopyPublicKey.
   ///
@@ -16767,12 +16096,6 @@ abstract class AppLocalizations {
   /// **'Cloud Sync completed'**
   String get protCloudSyncCompleted;
 
-  /// No description provided for @protPausedcd5d.
-  ///
-  /// In en, this message translates to:
-  /// **'PAUSED'**
-  String get protPausedcd5d;
-
   /// No description provided for @protSyncNow.
   ///
   /// In en, this message translates to:
@@ -16821,12 +16144,6 @@ abstract class AppLocalizations {
   /// **'Replication completed'**
   String get protReplicationCompleted;
 
-  /// No description provided for @protRunNow4ee8.
-  ///
-  /// In en, this message translates to:
-  /// **'Run Now'**
-  String get protRunNow4ee8;
-
   /// No description provided for @protReplicationDeleted.
   ///
   /// In en, this message translates to:
@@ -16838,12 +16155,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Rsync completed'**
   String get protRsyncCompleted;
-
-  /// No description provided for @protRunNow24e.
-  ///
-  /// In en, this message translates to:
-  /// **'Run Now'**
-  String get protRunNow24e;
 
   /// No description provided for @protRsyncTaskDeleted.
   ///
@@ -16969,7 +16280,7 @@ abstract class AppLocalizations {
   ///
   /// In en, this message translates to:
   /// **'Verified OK: {p0}'**
-  String protVerifiedOk(String p0, String p1);
+  String protVerifiedOk(String p0);
 
   /// No description provided for @protVerificationFailed.
   ///
@@ -17235,12 +16546,6 @@ abstract class AppLocalizations {
   /// **'Encryption Salt (optional)'**
   String get protEncryptionSaltOptional;
 
-  /// No description provided for @protTaskEnabledaa44.
-  ///
-  /// In en, this message translates to:
-  /// **'Task enabled'**
-  String get protTaskEnabledaa44;
-
   /// No description provided for @protResticBackupRequiresAnEncryption.
   ///
   /// In en, this message translates to:
@@ -17300,12 +16605,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Keep Last'**
   String get protKeepLast;
-
-  /// No description provided for @protEnableddf17.
-  ///
-  /// In en, this message translates to:
-  /// **'Enabled'**
-  String get protEnableddf17;
 
   /// No description provided for @protSshKeychainCredentialSaved.
   ///
@@ -17415,12 +16714,6 @@ abstract class AppLocalizations {
   /// **'LOCAL'**
   String get protLocal;
 
-  /// No description provided for @protDirectionfd8e.
-  ///
-  /// In en, this message translates to:
-  /// **'Direction'**
-  String get protDirectionfd8e;
-
   /// No description provided for @protPush.
   ///
   /// In en, this message translates to:
@@ -17433,23 +16726,11 @@ abstract class AppLocalizations {
   /// **'PULL'**
   String get protPull;
 
-  /// No description provided for @protSshConnectionffc7.
-  ///
-  /// In en, this message translates to:
-  /// **'SSH Connection'**
-  String get protSshConnectionffc7;
-
   /// No description provided for @protSourceDataset.
   ///
   /// In en, this message translates to:
   /// **'Source Dataset'**
   String get protSourceDataset;
-
-  /// No description provided for @protTargetDataseted3d.
-  ///
-  /// In en, this message translates to:
-  /// **'Target Dataset'**
-  String get protTargetDataseted3d;
 
   /// No description provided for @protBindPeriodicSnapshotTasksRecommended.
   ///
@@ -17487,12 +16768,6 @@ abstract class AppLocalizations {
   /// **'Recursive'**
   String get protRecursive;
 
-  /// No description provided for @protEnabled2df.
-  ///
-  /// In en, this message translates to:
-  /// **'Enabled'**
-  String get protEnabled2df;
-
   /// No description provided for @protRsyncTaskSaved.
   ///
   /// In en, this message translates to:
@@ -17528,12 +16803,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Manual Host + User Private Key'**
   String get protManualHostUserPrivateKey;
-
-  /// No description provided for @protRemoteHost857d.
-  ///
-  /// In en, this message translates to:
-  /// **'Remote Host'**
-  String get protRemoteHost857d;
 
   /// No description provided for @protSshPort.
   ///
@@ -17577,18 +16846,6 @@ abstract class AppLocalizations {
   /// **'Delete extra files on destination'**
   String get protDeleteExtraFilesOnDestination;
 
-  /// No description provided for @protEnabled3df.
-  ///
-  /// In en, this message translates to:
-  /// **'Enabled'**
-  String get protEnabled3df;
-
-  /// No description provided for @prot321BackupWizard05ab.
-  ///
-  /// In en, this message translates to:
-  /// **'3-2-1 Backup Wizard'**
-  String get prot321BackupWizard05ab;
-
   /// No description provided for @protGolden321Rule.
   ///
   /// In en, this message translates to:
@@ -17630,12 +16887,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Cloud Sync (S3 / B2 / WebDAV)'**
   String get protCloudSyncS3B2Webdav;
-
-  /// No description provided for @protEncryptedCloudBackup4bb7.
-  ///
-  /// In en, this message translates to:
-  /// **'Encrypted Cloud Backup'**
-  String get protEncryptedCloudBackup4bb7;
 
   /// No description provided for @protScheduledOffsiteCloudSync.
   ///
@@ -18116,12 +17367,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Read-Only Export'**
   String get shrReadOnlyExport;
-
-  /// No description provided for @shrEnableddf17.
-  ///
-  /// In en, this message translates to:
-  /// **'Enabled'**
-  String get shrEnableddf17;
 
   /// No description provided for @shrProUserGroupMapping.
   ///
@@ -18674,12 +17919,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Pool \"{p0}\" exported safely'**
   String stgPoolExportedSafely(String p0);
-
-  /// No description provided for @stgExportDisconnectPool.
-  ///
-  /// In en, this message translates to:
-  /// **'Export / Disconnect Pool \"{p0}\"'**
-  String stgExportDisconnectPool(String p0);
 
   /// No description provided for @stgDefaultSafeModeDestroyFalse.
   ///
@@ -19263,12 +18502,6 @@ abstract class AppLocalizations {
   /// **'Stopped LXC container \"{p0}\"'**
   String virtStoppedLxcContainer(String p0);
 
-  /// No description provided for @virtDeleteLxcContainer.
-  ///
-  /// In en, this message translates to:
-  /// **'Delete LXC Container \"{p0}\"'**
-  String virtDeleteLxcContainer(String p0);
-
   /// No description provided for @virtSafeDefaultKeepsRecursiveFalse.
   ///
   /// In en, this message translates to:
@@ -19400,12 +18633,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Updated global LXC settings'**
   String get virtUpdatedGlobalLxcSettings;
-
-  /// No description provided for @virtGlobalLxcSettings5f3a.
-  ///
-  /// In en, this message translates to:
-  /// **'Global LXC Settings'**
-  String get virtGlobalLxcSettings5f3a;
 
   /// No description provided for @virtPreferredPool.
   ///
@@ -19611,12 +18838,6 @@ abstract class AppLocalizations {
   /// **'Power Off'**
   String get virtPowerOff;
 
-  /// No description provided for @virtEdit5301.
-  ///
-  /// In en, this message translates to:
-  /// **'Edit'**
-  String get virtEdit5301;
-
   /// No description provided for @virtDevices.
   ///
   /// In en, this message translates to:
@@ -19628,12 +18849,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Attached Virtual Hardware'**
   String get virtAttachedVirtualHardware;
-
-  /// No description provided for @virtCloneVm.
-  ///
-  /// In en, this message translates to:
-  /// **'Clone VM \"{p0}\"'**
-  String virtCloneVm(String p0);
 
   /// No description provided for @virtNewVmName.
   ///
@@ -19845,42 +19060,6 @@ abstract class AppLocalizations {
   /// **'Edit Virtual Machine'**
   String get virtEditVirtualMachine;
 
-  /// No description provided for @virtVcpusad0b.
-  ///
-  /// In en, this message translates to:
-  /// **'vCPUs'**
-  String get virtVcpusad0b;
-
-  /// No description provided for @virtCores8c42.
-  ///
-  /// In en, this message translates to:
-  /// **'Cores'**
-  String get virtCores8c42;
-
-  /// No description provided for @virtThreadsbb12.
-  ///
-  /// In en, this message translates to:
-  /// **'Threads'**
-  String get virtThreadsbb12;
-
-  /// No description provided for @virtMemoryMib2406.
-  ///
-  /// In en, this message translates to:
-  /// **'Memory (MiB)'**
-  String get virtMemoryMib2406;
-
-  /// No description provided for @virtBootloaderc0d7.
-  ///
-  /// In en, this message translates to:
-  /// **'Bootloader'**
-  String get virtBootloaderc0d7;
-
-  /// No description provided for @virtAutostartOnBoota6db.
-  ///
-  /// In en, this message translates to:
-  /// **'Autostart on boot'**
-  String get virtAutostartOnBoota6db;
-
   /// No description provided for @virtVmDeviceSaved.
   ///
   /// In en, this message translates to:
@@ -19898,12 +19077,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'VM Hardware Devices'**
   String get virtVmHardwareDevices;
-
-  /// No description provided for @virtDevices7281.
-  ///
-  /// In en, this message translates to:
-  /// **'devices'**
-  String get virtDevices7281;
 
   /// No description provided for @virtNoVirtualDevicesAttachedYet.
   ///
@@ -20090,12 +19263,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Storage'**
   String get catLabelStorage;
-
-  /// No description provided for @catLabelBackup.
-  ///
-  /// In en, this message translates to:
-  /// **'Backup'**
-  String get catLabelBackup;
 
   /// No description provided for @catLabelDownloads.
   ///
@@ -20964,7 +20131,7 @@ abstract class AppLocalizations {
   /// No description provided for @acctUserSshNone.
   ///
   /// In en, this message translates to:
-  /// **'None'**
+  /// **'Not configured'**
   String get acctUserSshNone;
 
   /// No description provided for @acctUserLocked.
@@ -21164,12 +20331,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Run'**
   String get cmdHintRun;
-
-  /// No description provided for @cmdHintClose.
-  ///
-  /// In en, this message translates to:
-  /// **'Close'**
-  String get cmdHintClose;
 
   /// No description provided for @cmdMatchCount.
   ///
@@ -21794,6 +20955,1152 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'ON'**
   String get opsOn;
+
+  /// No description provided for @poolStatusSuspended.
+  ///
+  /// In en, this message translates to:
+  /// **'Suspended / I/O Halted'**
+  String get poolStatusSuspended;
+
+  /// No description provided for @jobProgressStreamInterrupted.
+  ///
+  /// In en, this message translates to:
+  /// **'The connection ended before TrueNAS reported a final result. Check Recent Activity or refresh to verify the task status.'**
+  String get jobProgressStreamInterrupted;
+
+  /// No description provided for @tofuKeychainUnavailableTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Keychain Unavailable — Verify Certificate'**
+  String get tofuKeychainUnavailableTitle;
+
+  /// No description provided for @tofuKeychainUnavailableBody.
+  ///
+  /// In en, this message translates to:
+  /// **'PoolDeck could not read the saved certificate fingerprint from your device keychain. To protect against interception, PoolDeck will not fall back to system root CAs. Verify the SHA-256 fingerprint below before continuing.'**
+  String get tofuKeychainUnavailableBody;
+
+  /// No description provided for @tofuKeychainLinuxHint.
+  ///
+  /// In en, this message translates to:
+  /// **'On Linux desktops, make sure your keyring service (for example gnome-keyring / Secret Service) is unlocked, then retry.'**
+  String get tofuKeychainLinuxHint;
+
+  /// No description provided for @tofuRetryKeychainButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry Keychain'**
+  String get tofuRetryKeychainButton;
+
+  /// No description provided for @tofuTrustSessionOnlyButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Trust for This Session Only'**
+  String get tofuTrustSessionOnlyButton;
+
+  /// No description provided for @vaultKeychainUnavailableTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Config Vault Locked (Keychain Unavailable)'**
+  String get vaultKeychainUnavailableTitle;
+
+  /// No description provided for @vaultKeychainUnavailableBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The OS keychain is currently unavailable, so PoolDeck cannot verify vault signatures or write new vault entries. Retry unlocking the keychain, or download a backup directly to a local file.'**
+  String get vaultKeychainUnavailableBody;
+
+  /// No description provided for @vaultDirectSaveBackupAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Download & Save Directly to File'**
+  String get vaultDirectSaveBackupAction;
+
+  /// No description provided for @vaultIntegrityRestoreFromFileAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Restore from Local .tar / .db File'**
+  String get vaultIntegrityRestoreFromFileAction;
+
+  /// No description provided for @vaultOpenFolderAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy Vault Folder Path'**
+  String get vaultOpenFolderAction;
+
+  /// No description provided for @protNoDatasetsAvailableHint.
+  ///
+  /// In en, this message translates to:
+  /// **'No storage pools or datasets are available yet. Create a storage pool first before adding this task.'**
+  String get protNoDatasetsAvailableHint;
+
+  /// No description provided for @vaultNoTargetsForNoteHint.
+  ///
+  /// In en, this message translates to:
+  /// **'No pools, spaces, or apps are available yet to attach a note.'**
+  String get vaultNoTargetsForNoteHint;
+
+  /// No description provided for @manageDeleteProfileConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete Saved Server Profile?'**
+  String get manageDeleteProfileConfirmTitle;
+
+  /// No description provided for @manageDeleteProfileConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'This permanently removes \"{p0}\", its saved API key in the keychain, and its local config vault data on this device. Your TrueNAS server data will not be affected.'**
+  String manageDeleteProfileConfirmBody(String p0);
+
+  /// No description provided for @tofuForgetPinConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Forget Trusted Certificate?'**
+  String get tofuForgetPinConfirmTitle;
+
+  /// No description provided for @tofuForgetPinConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Next time you connect to \"{p0}\", you will need to verify and trust its TLS SHA-256 fingerprint again.'**
+  String tofuForgetPinConfirmBody(String p0);
+
+  /// No description provided for @extStoreRemoveConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove External App Store?'**
+  String get extStoreRemoveConfirmTitle;
+
+  /// No description provided for @extStoreRemoveConfirmBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove \"{p0}\" from your synced catalog list? Already installed apps on TrueNAS are unaffected.'**
+  String extStoreRemoveConfirmBody(String p0);
+
+  /// No description provided for @copiedToClipboard.
+  ///
+  /// In en, this message translates to:
+  /// **'Copied to clipboard'**
+  String get copiedToClipboard;
+
+  /// No description provided for @opsNetmaskInvalidError.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid CIDR prefix length (1-32 for IPv4, 1-128 for IPv6).'**
+  String get opsNetmaskInvalidError;
+
+  /// No description provided for @vmInvalidNumericError.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid positive whole number.'**
+  String get vmInvalidNumericError;
+
+  /// No description provided for @bayReadCacheSimple.
+  ///
+  /// In en, this message translates to:
+  /// **'Read Cache'**
+  String get bayReadCacheSimple;
+
+  /// No description provided for @bayWriteLogSimple.
+  ///
+  /// In en, this message translates to:
+  /// **'Write Cache'**
+  String get bayWriteLogSimple;
+
+  /// No description provided for @bayDedupSimple.
+  ///
+  /// In en, this message translates to:
+  /// **'Dedup Table'**
+  String get bayDedupSimple;
+
+  /// No description provided for @bayHotSpareSimple.
+  ///
+  /// In en, this message translates to:
+  /// **'Hot Spare'**
+  String get bayHotSpareSimple;
+
+  /// No description provided for @mobNoDataLoaded.
+  ///
+  /// In en, this message translates to:
+  /// **'No data loaded yet'**
+  String get mobNoDataLoaded;
+
+  /// No description provided for @syncthingApiKeyRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Please enter the Syncthing REST API key.'**
+  String get syncthingApiKeyRequired;
+
+  /// No description provided for @syncthingHttpsTofu.
+  ///
+  /// In en, this message translates to:
+  /// **'HTTPS (Trusted Cert)'**
+  String get syncthingHttpsTofu;
+
+  /// No description provided for @syncthingActiveVaultsCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Active Vaults ({p0})'**
+  String syncthingActiveVaultsCount(String p0);
+
+  /// No description provided for @spaceCreatePoolFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Create a storage pool first.'**
+  String get spaceCreatePoolFirst;
+
+  /// No description provided for @appUpgradeTargetVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'Target version: {p0}'**
+  String appUpgradeTargetVersion(String p0);
+
+  /// No description provided for @driveIoErrorsSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'Read: {p0} • Write: {p1} • Checksum: {p2}'**
+  String driveIoErrorsSummary(String p0, String p1, String p2);
+
+  /// No description provided for @poolRawCapacityLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Raw {p0}'**
+  String poolRawCapacityLabel(String p0);
+
+  /// No description provided for @extStoreAppsCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{p0} apps · {p1}'**
+  String extStoreAppsCount(String p0, String p1);
+
+  /// No description provided for @datasetEncryptedLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'ENCRYPTED (LOCKED)'**
+  String get datasetEncryptedLocked;
+
+  /// No description provided for @datasetRecordSizeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Record size: {p0}'**
+  String datasetRecordSizeLabel(String p0);
+
+  /// No description provided for @lxcDatasetLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Dataset: {p0}'**
+  String lxcDatasetLabel(String p0);
+
+  /// No description provided for @poolDeckLogoSemantics.
+  ///
+  /// In en, this message translates to:
+  /// **'PoolDeck logo'**
+  String get poolDeckLogoSemantics;
+
+  /// No description provided for @demoServerDefaultName.
+  ///
+  /// In en, this message translates to:
+  /// **'Home TrueNAS (Demo)'**
+  String get demoServerDefaultName;
+
+  /// No description provided for @diskReplacementTooSmall.
+  ///
+  /// In en, this message translates to:
+  /// **'Too small ({p0} < required {p1})'**
+  String diskReplacementTooSmall(String p0, String p1);
+
+  /// No description provided for @svcSmbBrief.
+  ///
+  /// In en, this message translates to:
+  /// **'Apple: {p0} • Multi-channel: {p1}'**
+  String svcSmbBrief(String p0, String p1);
+
+  /// No description provided for @svcNfsBrief.
+  ///
+  /// In en, this message translates to:
+  /// **'Non-root mount: {p0}'**
+  String svcNfsBrief(String p0);
+
+  /// No description provided for @svcFtpBrief.
+  ///
+  /// In en, this message translates to:
+  /// **'Port {p0} • TLS: {p1}'**
+  String svcFtpBrief(String p0, String p1);
+
+  /// No description provided for @vmMaxSupportedVcpus.
+  ///
+  /// In en, this message translates to:
+  /// **'Max {p0} vCPU'**
+  String vmMaxSupportedVcpus(String p0);
+
+  /// No description provided for @tlsStatusValid.
+  ///
+  /// In en, this message translates to:
+  /// **'Valid'**
+  String get tlsStatusValid;
+
+  /// No description provided for @tlsDaysShort.
+  ///
+  /// In en, this message translates to:
+  /// **'{p0}d'**
+  String tlsDaysShort(String p0);
+
+  /// No description provided for @opsAwsAccessKeyId.
+  ///
+  /// In en, this message translates to:
+  /// **'AWS Access Key ID'**
+  String get opsAwsAccessKeyId;
+
+  /// No description provided for @opsOvhAppKey.
+  ///
+  /// In en, this message translates to:
+  /// **'OVH Application Key'**
+  String get opsOvhAppKey;
+
+  /// No description provided for @opsCloudflareApiToken.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloudflare API Token'**
+  String get opsCloudflareApiToken;
+
+  /// No description provided for @opsSecretAccessKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Secret Access Key / Application Secret'**
+  String get opsSecretAccessKey;
+
+  /// No description provided for @opsOvhConsumerKey.
+  ///
+  /// In en, this message translates to:
+  /// **'OVH Consumer Key'**
+  String get opsOvhConsumerKey;
+
+  /// No description provided for @opsSmtpSsl465.
+  ///
+  /// In en, this message translates to:
+  /// **'SSL / Implicit TLS (465)'**
+  String get opsSmtpSsl465;
+
+  /// No description provided for @opsSmtpTls587.
+  ///
+  /// In en, this message translates to:
+  /// **'STARTTLS / TLS (587)'**
+  String get opsSmtpTls587;
+
+  /// No description provided for @opsSmtpPlain25.
+  ///
+  /// In en, this message translates to:
+  /// **'Plain (25 — LAN Relay only)'**
+  String get opsSmtpPlain25;
+
+  /// No description provided for @opsWarningRecommended.
+  ///
+  /// In en, this message translates to:
+  /// **'WARNING (Recommended)'**
+  String get opsWarningRecommended;
+
+  /// No description provided for @opsIncomingWebhookUrl.
+  ///
+  /// In en, this message translates to:
+  /// **'Incoming Webhook URL'**
+  String get opsIncomingWebhookUrl;
+
+  /// No description provided for @opsDefaultLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'DEFAULT'**
+  String get opsDefaultLabel;
+
+  /// No description provided for @opsTotpWindowStrict.
+  ///
+  /// In en, this message translates to:
+  /// **'0 (Strict 30s)'**
+  String get opsTotpWindowStrict;
+
+  /// No description provided for @opsTotpWindowRecommended.
+  ///
+  /// In en, this message translates to:
+  /// **'1 (±30s, Recommended)'**
+  String get opsTotpWindowRecommended;
+
+  /// No description provided for @opsHttpPortLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'HTTP Port'**
+  String get opsHttpPortLabel;
+
+  /// No description provided for @opsHttpsPortLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'HTTPS Port'**
+  String get opsHttpsPortLabel;
+
+  /// No description provided for @opsNtpPreferPrefix.
+  ///
+  /// In en, this message translates to:
+  /// **'Prefer • '**
+  String get opsNtpPreferPrefix;
+
+  /// No description provided for @opsStandardLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Standard'**
+  String get opsStandardLabel;
+
+  /// No description provided for @opsGatewayPrefix.
+  ///
+  /// In en, this message translates to:
+  /// **'GW {p0}'**
+  String opsGatewayPrefix(String p0);
+
+  /// No description provided for @opsIpv4Dhcp.
+  ///
+  /// In en, this message translates to:
+  /// **'IPv4 DHCP'**
+  String get opsIpv4Dhcp;
+
+  /// No description provided for @s3AccessKeyIdLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Access Key ID'**
+  String get s3AccessKeyIdLabel;
+
+  /// No description provided for @s3SecretAccessKeyLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Secret Access Key'**
+  String get s3SecretAccessKeyLabel;
+
+  /// No description provided for @smbDefaultShareParams.
+  ///
+  /// In en, this message translates to:
+  /// **'Default share parameters'**
+  String get smbDefaultShareParams;
+
+  /// No description provided for @smbLegacyShareParams.
+  ///
+  /// In en, this message translates to:
+  /// **'Legacy share parameters'**
+  String get smbLegacyShareParams;
+
+  /// No description provided for @smbMultiUserTimeMachine.
+  ///
+  /// In en, this message translates to:
+  /// **'Multi-user Time Machine'**
+  String get smbMultiUserTimeMachine;
+
+  /// No description provided for @smbPermFull.
+  ///
+  /// In en, this message translates to:
+  /// **'Full Control'**
+  String get smbPermFull;
+
+  /// No description provided for @smbPermChange.
+  ///
+  /// In en, this message translates to:
+  /// **'Read & Write'**
+  String get smbPermChange;
+
+  /// No description provided for @tooltipShowPassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Show password'**
+  String get tooltipShowPassword;
+
+  /// No description provided for @tooltipHidePassword.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide password'**
+  String get tooltipHidePassword;
+
+  /// No description provided for @tooltipClearSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear search'**
+  String get tooltipClearSearch;
+
+  /// No description provided for @tooltipCopyDeviceId.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy Device ID'**
+  String get tooltipCopyDeviceId;
+
+  /// No description provided for @tooltipCloseSheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Close panel'**
+  String get tooltipCloseSheet;
+
+  /// No description provided for @opsActionFailedFallback.
+  ///
+  /// In en, this message translates to:
+  /// **'Operation failed'**
+  String get opsActionFailedFallback;
+
+  /// No description provided for @opsServiceDown.
+  ///
+  /// In en, this message translates to:
+  /// **'DOWN'**
+  String get opsServiceDown;
+
+  /// No description provided for @opsInterfacePhysical.
+  ///
+  /// In en, this message translates to:
+  /// **'PHYSICAL'**
+  String get opsInterfacePhysical;
+
+  /// No description provided for @acctDeleteAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get acctDeleteAction;
+
+  /// No description provided for @acctResetPasswordTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset Password: {p0}'**
+  String acctResetPasswordTitle(String p0);
+
+  /// No description provided for @actAbortJobConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Abort Job'**
+  String get actAbortJobConfirm;
+
+  /// No description provided for @appEdInvalidComposeYamlHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Invalid Compose YAML'**
+  String get appEdInvalidComposeYamlHint;
+
+  /// No description provided for @appHubCuratedTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Curated'**
+  String get appHubCuratedTab;
+
+  /// No description provided for @appHubOfficialTruenasCatalogBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Official TrueNAS Catalog'**
+  String get appHubOfficialTruenasCatalogBadge;
+
+  /// No description provided for @appHubStoresCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Stores ({p0})'**
+  String appHubStoresCount(String p0);
+
+  /// No description provided for @appHubSyncOfficialCatalogAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Sync Official Catalog'**
+  String get appHubSyncOfficialCatalogAction;
+
+  /// No description provided for @appHubTruenasOfficialCount.
+  ///
+  /// In en, this message translates to:
+  /// **'TrueNAS Official ({p0})'**
+  String appHubTruenasOfficialCount(String p0);
+
+  /// No description provided for @appWizDismissBanner.
+  ///
+  /// In en, this message translates to:
+  /// **'Dismiss'**
+  String get appWizDismissBanner;
+
+  /// No description provided for @appWizEnterAValidTailscaleMagicdnsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid Tailscale MagicDNS hostname or 100.x IP first.'**
+  String get appWizEnterAValidTailscaleMagicdnsHint;
+
+  /// No description provided for @auditCheckStatusActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Active'**
+  String get auditCheckStatusActive;
+
+  /// No description provided for @auditCheckActiveChannelsCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{p0} active'**
+  String auditCheckActiveChannelsCount(Object p0);
+
+  /// No description provided for @auditCheckHealthyVmsCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{p0} healthy'**
+  String auditCheckHealthyVmsCount(Object p0);
+
+  /// No description provided for @auditCheckHealthyAppsCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{p0} healthy'**
+  String auditCheckHealthyAppsCount(Object p0);
+
+  /// No description provided for @auditCheckUpToDateVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'Up to date ({p0})'**
+  String auditCheckUpToDateVersion(Object p0);
+
+  /// No description provided for @bayFreeAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'{p0} free'**
+  String bayFreeAmount(String p0);
+
+  /// No description provided for @connSavePasswordInOsKeychainZeroNas.
+  ///
+  /// In en, this message translates to:
+  /// **'Save password in OS Keychain (zero NAS writes)'**
+  String get connSavePasswordInOsKeychainZeroNas;
+
+  /// No description provided for @connLoginUsername.
+  ///
+  /// In en, this message translates to:
+  /// **'Username'**
+  String get connLoginUsername;
+
+  /// No description provided for @deskCheckingUpdates.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking…'**
+  String get deskCheckingUpdates;
+
+  /// No description provided for @deskCritCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{p0} Crit'**
+  String deskCritCount(String p0);
+
+  /// No description provided for @deskManageAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage'**
+  String get deskManageAction;
+
+  /// No description provided for @deskSharesAppsSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'{p0} Shares · {p1} Apps'**
+  String deskSharesAppsSummary(String p0, String p1);
+
+  /// No description provided for @fbrUploadFileAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Upload'**
+  String get fbrUploadFileAction;
+
+  /// No description provided for @mobAlertsUpsItem.
+  ///
+  /// In en, this message translates to:
+  /// **'Alerts & UPS'**
+  String get mobAlertsUpsItem;
+
+  /// No description provided for @mobImportPoolAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Import'**
+  String get mobImportPoolAction;
+
+  /// No description provided for @netPlanCloneBootEnvironmentStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Clone boot environment'**
+  String get netPlanCloneBootEnvironmentStep;
+
+  /// No description provided for @netPlanCreateCronJobStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Create cron job \"{p0}\"'**
+  String netPlanCreateCronJobStep(Object p0);
+
+  /// No description provided for @netPlanDeleteCronJobStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete cron job #{p0}'**
+  String netPlanDeleteCronJobStep(Object p0);
+
+  /// No description provided for @netPlanUpdateCronJobStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Update cron job #{p0}'**
+  String netPlanUpdateCronJobStep(Object p0);
+
+  /// No description provided for @opsStatusActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Active'**
+  String get opsStatusActive;
+
+  /// No description provided for @opsAddInitShutdownScriptAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Add Init / Shutdown Script'**
+  String get opsAddInitShutdownScriptAction;
+
+  /// No description provided for @opsAlertChannelName.
+  ///
+  /// In en, this message translates to:
+  /// **'Channel Name'**
+  String get opsAlertChannelName;
+
+  /// No description provided for @opsCompatibleCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Compatible ({p0})'**
+  String opsCompatibleCount(String p0);
+
+  /// No description provided for @opsConfigureParams.
+  ///
+  /// In en, this message translates to:
+  /// **'Configure'**
+  String get opsConfigureParams;
+
+  /// No description provided for @opsDaysLeftInline.
+  ///
+  /// In en, this message translates to:
+  /// **' · {p0}d left'**
+  String opsDaysLeftInline(String p0);
+
+  /// No description provided for @opsDescriptionNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Description'**
+  String get opsDescriptionNote;
+
+  /// No description provided for @opsDescriptionDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Description'**
+  String get opsDescriptionDetail;
+
+  /// No description provided for @opsDescriptionInterface.
+  ///
+  /// In en, this message translates to:
+  /// **'Description'**
+  String get opsDescriptionInterface;
+
+  /// No description provided for @opsDomShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Day of Month (DoM)'**
+  String get opsDomShort;
+
+  /// No description provided for @opsDowShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Day of Week (DoW)'**
+  String get opsDowShort;
+
+  /// No description provided for @opsEnabledStatus.
+  ///
+  /// In en, this message translates to:
+  /// **'Enabled'**
+  String get opsEnabledStatus;
+
+  /// No description provided for @opsEnabledScript.
+  ///
+  /// In en, this message translates to:
+  /// **'Enabled'**
+  String get opsEnabledScript;
+
+  /// No description provided for @opsHourlySummary.
+  ///
+  /// In en, this message translates to:
+  /// **'Hourly'**
+  String get opsHourlySummary;
+
+  /// No description provided for @opsLockedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Locked ({p0})'**
+  String opsLockedCount(String p0);
+
+  /// No description provided for @opsMgmtNicLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Mgmt NIC'**
+  String get opsMgmtNicLabel;
+
+  /// No description provided for @opsStatusOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get opsStatusOff;
+
+  /// No description provided for @opsPlanCreateAlertServiceStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Create alert service'**
+  String get opsPlanCreateAlertServiceStep;
+
+  /// No description provided for @opsPlanDeleteAlertServiceStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete alert service'**
+  String get opsPlanDeleteAlertServiceStep;
+
+  /// No description provided for @opsPlanDeleteNtpServerStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete NTP server'**
+  String get opsPlanDeleteNtpServerStep;
+
+  /// No description provided for @opsPlanUpdateAlertServiceStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Update alert service'**
+  String get opsPlanUpdateAlertServiceStep;
+
+  /// No description provided for @opsPlanUpdateNtpServerStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Update NTP server'**
+  String get opsPlanUpdateNtpServerStep;
+
+  /// No description provided for @opsFieldRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Required'**
+  String get opsFieldRequired;
+
+  /// No description provided for @opsStaticIpRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Required'**
+  String get opsStaticIpRequired;
+
+  /// No description provided for @opsTargetNetworkRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Required'**
+  String get opsTargetNetworkRequired;
+
+  /// No description provided for @opsGatewayIpRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Required'**
+  String get opsGatewayIpRequired;
+
+  /// No description provided for @opsScriptPathRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Required'**
+  String get opsScriptPathRequired;
+
+  /// No description provided for @opsShellCommandLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Shell Command'**
+  String get opsShellCommandLabel;
+
+  /// No description provided for @opsTimeoutSecondsShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Timeout (s)'**
+  String get opsTimeoutSecondsShort;
+
+  /// No description provided for @opsTimeoutSecondsLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Command Timeout (s)'**
+  String get opsTimeoutSecondsLabel;
+
+  /// No description provided for @prot321BackupWizardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'3-2-1 Backup Wizard'**
+  String get prot321BackupWizardTitle;
+
+  /// No description provided for @protAddSshCredential.
+  ///
+  /// In en, this message translates to:
+  /// **'Add'**
+  String get protAddSshCredential;
+
+  /// No description provided for @protCloudCredentialsSshKeychainSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'{p0} Cloud Credentials • {p1} SSH Keychain'**
+  String protCloudCredentialsSshKeychainSummary(String p0, String p1);
+
+  /// No description provided for @protReplicationDirection.
+  ///
+  /// In en, this message translates to:
+  /// **'Direction'**
+  String get protReplicationDirection;
+
+  /// No description provided for @protEnabledReplication.
+  ///
+  /// In en, this message translates to:
+  /// **'Enabled'**
+  String get protEnabledReplication;
+
+  /// No description provided for @protEnabledTask.
+  ///
+  /// In en, this message translates to:
+  /// **'Enabled'**
+  String get protEnabledTask;
+
+  /// No description provided for @protEnabledScheduled.
+  ///
+  /// In en, this message translates to:
+  /// **'Enabled'**
+  String get protEnabledScheduled;
+
+  /// No description provided for @protEncryptedCloudBackupOption.
+  ///
+  /// In en, this message translates to:
+  /// **'Encrypted Cloud Backup'**
+  String get protEncryptedCloudBackupOption;
+
+  /// No description provided for @protPausedBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'PAUSED'**
+  String get protPausedBadge;
+
+  /// No description provided for @protPlanCreateRsyncTaskStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Create rsync task \"{p0}\"'**
+  String protPlanCreateRsyncTaskStep(Object p0);
+
+  /// No description provided for @protPlanDeleteCloudCredentialStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete cloud credential #{p0}'**
+  String protPlanDeleteCloudCredentialStep(Object p0);
+
+  /// No description provided for @protPlanDeleteRsyncTaskStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete rsync task #{p0}'**
+  String protPlanDeleteRsyncTaskStep(Object p0);
+
+  /// No description provided for @protPlanUpdateRsyncTaskStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Update rsync task #{p0}'**
+  String protPlanUpdateRsyncTaskStep(Object p0);
+
+  /// No description provided for @protRemoteHostIp.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote Host'**
+  String get protRemoteHostIp;
+
+  /// No description provided for @protRunNowSync.
+  ///
+  /// In en, this message translates to:
+  /// **'Run Now'**
+  String get protRunNowSync;
+
+  /// No description provided for @protRunNowReplicate.
+  ///
+  /// In en, this message translates to:
+  /// **'Run Now'**
+  String get protRunNowReplicate;
+
+  /// No description provided for @protSshConnectionCred.
+  ///
+  /// In en, this message translates to:
+  /// **'SSH Connection'**
+  String get protSshConnectionCred;
+
+  /// No description provided for @protTargetDatasetPath.
+  ///
+  /// In en, this message translates to:
+  /// **'Target Dataset'**
+  String get protTargetDatasetPath;
+
+  /// No description provided for @protTaskEnabledSchedule.
+  ///
+  /// In en, this message translates to:
+  /// **'Schedule enabled'**
+  String get protTaskEnabledSchedule;
+
+  /// No description provided for @psWizPasswordMinLengthError.
+  ///
+  /// In en, this message translates to:
+  /// **'Password must be at least 4 characters.'**
+  String get psWizPasswordMinLengthError;
+
+  /// No description provided for @sharePlanCreateGroupStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Create group \"{p0}\"'**
+  String sharePlanCreateGroupStep(Object p0);
+
+  /// No description provided for @sharePlanCreateS3BucketStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Create S3 bucket'**
+  String get sharePlanCreateS3BucketStep;
+
+  /// No description provided for @sharePlanDeleteGroupStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete group #{p0}'**
+  String sharePlanDeleteGroupStep(Object p0);
+
+  /// No description provided for @sharePlanDeleteS3AccessKeyStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete S3 access key'**
+  String get sharePlanDeleteS3AccessKeyStep;
+
+  /// No description provided for @sharePlanDeregisterS3BucketStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Deregister S3 bucket'**
+  String get sharePlanDeregisterS3BucketStep;
+
+  /// No description provided for @sharePlanExpandPoolStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Expand pool \"{p0}\"'**
+  String sharePlanExpandPoolStep(Object p0);
+
+  /// No description provided for @sharePlanUpdateGroupStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Update group #{p0}'**
+  String sharePlanUpdateGroupStep(Object p0);
+
+  /// No description provided for @sharePlanUpdateS3BucketStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Update S3 bucket'**
+  String get sharePlanUpdateS3BucketStep;
+
+  /// No description provided for @sharePlanUpdateSmbShareStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Update SMB share #{p0}'**
+  String sharePlanUpdateSmbShareStep(Object p0);
+
+  /// No description provided for @sharePlanUpdateUserStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Update user \"{p0}\"'**
+  String sharePlanUpdateUserStep(Object p0);
+
+  /// No description provided for @shrEnabledShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Enabled'**
+  String get shrEnabledShare;
+
+  /// No description provided for @vaultExportBackupAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Export Backup'**
+  String get vaultExportBackupAction;
+
+  /// No description provided for @vaultIgnoredBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'IGNORED'**
+  String get vaultIgnoredBadge;
+
+  /// No description provided for @vaultNoteWithValue.
+  ///
+  /// In en, this message translates to:
+  /// **'Note: {p0}'**
+  String vaultNoteWithValue(String p0);
+
+  /// No description provided for @vaultUploadedToTruenasSystemWillReboot.
+  ///
+  /// In en, this message translates to:
+  /// **'Uploaded \"{p0}\" to TrueNAS; system will reboot to apply'**
+  String vaultUploadedToTruenasSystemWillReboot(String p0);
+
+  /// No description provided for @virtAutostartOnBootLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Autostart on boot'**
+  String get virtAutostartOnBootLabel;
+
+  /// No description provided for @virtBootloaderMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Bootloader'**
+  String get virtBootloaderMode;
+
+  /// No description provided for @virtCoresField.
+  ///
+  /// In en, this message translates to:
+  /// **'Cores'**
+  String get virtCoresField;
+
+  /// No description provided for @virtDevicesUnit.
+  ///
+  /// In en, this message translates to:
+  /// **'devices'**
+  String get virtDevicesUnit;
+
+  /// No description provided for @virtEditConfig.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit'**
+  String get virtEditConfig;
+
+  /// No description provided for @virtGlobalLxcSettingsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Global LXC Settings'**
+  String get virtGlobalLxcSettingsTitle;
+
+  /// No description provided for @virtMemoryMibField.
+  ///
+  /// In en, this message translates to:
+  /// **'Memory (MiB)'**
+  String get virtMemoryMibField;
+
+  /// No description provided for @virtThreadsField.
+  ///
+  /// In en, this message translates to:
+  /// **'Threads'**
+  String get virtThreadsField;
+
+  /// No description provided for @virtVcpusField.
+  ///
+  /// In en, this message translates to:
+  /// **'vCPUs'**
+  String get virtVcpusField;
+
+  /// No description provided for @vmPlanCloneVmStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Clone VM #{p0} -> {p1}'**
+  String vmPlanCloneVmStep(Object p0, Object p1);
+
+  /// No description provided for @vmPlanDeleteVmStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete VM #{p0}'**
+  String vmPlanDeleteVmStep(Object p0);
+
+  /// No description provided for @vmPlanForceKillContainerStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Force kill container'**
+  String get vmPlanForceKillContainerStep;
+
+  /// No description provided for @vmPlanGracefullyStopContainerStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Gracefully stop container'**
+  String get vmPlanGracefullyStopContainerStep;
+
+  /// No description provided for @vmPlanUpdateVmStep.
+  ///
+  /// In en, this message translates to:
+  /// **'Update VM #{p0}'**
+  String vmPlanUpdateVmStep(Object p0);
 }
 
 class _AppLocalizationsDelegate

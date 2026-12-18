@@ -2,7 +2,8 @@ import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
-import 'package:pooldeck/ui/core/widgets/config_vault_page.dart';
+import 'package:pooldeck/ui/config_vault/config_vault_page.dart';
+import 'package:pooldeck/ui/core/widgets/global_shell_banners.dart';
 import 'package:pooldeck/ui/desktop/desktop_dashboard_page.dart';
 import 'package:pooldeck/ui/desktop/desktop_onboarding_page.dart';
 import 'package:pooldeck/ui/desktop/desktop_secondary_pages.dart';
@@ -102,221 +103,233 @@ GoRouter createPoolDeckRouter({
             ? const MobileOnboardingPage()
             : const DesktopOnboardingPage(),
       ),
-      if (isMobile) ...[
-        GoRoute(
-          path: '/system',
-          redirect: (_, state) {
-            final parsed = SystemOpsTab.parse(state.uri.queryParameters['tab']);
-            if (parsed == SystemOpsTab.audit) return '/device/config-vault';
-            return '/device/ops/${parsed.name}';
-          },
-        ),
-        StatefulShellRoute.indexedStack(
-          builder: (context, state, navigationShell) =>
-              MobileShell(navigationShell: navigationShell),
-          branches: [
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/overview',
-                  builder: (_, _) => const MobileDashboardPage(),
+      if (isMobile)
+        ..._buildMobileRoutes(rootNavigatorKey)
+      else
+        _buildDesktopShellRoute(),
+    ],
+  );
+}
+
+List<RouteBase> _buildMobileRoutes(GlobalKey<NavigatorState> rootNavigatorKey) =>
+    [
+      GoRoute(
+        path: '/system',
+        redirect: (_, state) {
+          final parsed = SystemOpsTab.parse(state.uri.queryParameters['tab']);
+          if (parsed == SystemOpsTab.audit) return '/device/config-vault';
+          return '/device/ops/${parsed.name}';
+        },
+      ),
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, navigationShell) =>
+            MobileShell(navigationShell: navigationShell),
+        branches: [
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/overview',
+                builder: (_, _) => const MobileDashboardPage(),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/storage',
+                builder: (_, state) => MobileStoragePage(
+                  initialTab: state.uri.queryParameters['tab'],
+                  focusPool: state.uri.queryParameters['pool'],
                 ),
-              ],
-            ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/storage',
-                  builder: (_, state) => MobileStoragePage(
-                    initialTab: state.uri.queryParameters['tab'],
-                    focusPool: state.uri.queryParameters['pool'],
-                  ),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/spaces',
+                builder: (_, state) => MobileSpacesPage(
+                  initialTab: state.uri.queryParameters['tab'],
                 ),
-              ],
-            ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/spaces',
-                  builder: (_, state) => MobileSpacesPage(
-                    initialTab: state.uri.queryParameters['tab'],
-                  ),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/apps',
+                builder: (_, state) => MobileAppsPage(
+                  initialTab: state.uri.queryParameters['tab'],
                 ),
-              ],
-            ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/apps',
-                  builder: (_, state) => MobileAppsPage(
-                    initialTab: state.uri.queryParameters['tab'],
-                  ),
-                ),
-              ],
-            ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/device',
-                  builder: (_, _) => const MobileDevicePage(),
-                  routes: [
-                    GoRoute(
-                      path: 'config-vault',
-                      // Render on the root navigator so mobile Config Vault
-                      // displays ONE crisp AppBar with BackButton (no double 112dp AppBar).
-                      parentNavigatorKey: rootNavigatorKey,
-                      builder: (ctx, _) => Scaffold(
-                        appBar: AppBar(
-                          leading: BackButton(
-                            key: const Key('mobile_config_vault_back_btn'),
-                            onPressed: () {
-                              if (ctx.canPop()) {
-                                ctx.pop();
-                              } else {
-                                ctx.go('/device');
-                              }
-                            },
-                          ),
-                          title: Text(AppLocalizations.of(ctx).navConfigVault),
-                        ),
-                        body: const ConfigVaultPage(),
-                      ),
+              ),
+            ],
+          ),
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: '/device',
+                builder: (_, _) => const MobileDevicePage(),
+                routes: [
+                  GoRoute(
+                    path: 'config-vault',
+                    parentNavigatorKey: rootNavigatorKey,
+                    builder: (ctx, _) => _MobileSubRouteScaffold(
+                      backButtonKey: const Key('mobile_config_vault_back_btn'),
+                      fallbackRoute: '/device',
+                      title: AppLocalizations.of(ctx).navConfigVault,
+                      body: const ConfigVaultPage(),
                     ),
-                    GoRoute(
-                      path: 'protection',
-                      parentNavigatorKey: rootNavigatorKey,
-                      builder: (ctx, _) => Scaffold(
-                        appBar: AppBar(
-                          leading: BackButton(
-                            key: const Key('mobile_protection_back_btn'),
-                            onPressed: () {
-                              if (ctx.canPop()) {
-                                ctx.pop();
-                              } else {
-                                ctx.go('/storage?tab=protection');
-                              }
-                            },
-                          ),
-                          title: Text(
-                            AppLocalizations.of(ctx).storageTabProtection,
-                          ),
-                        ),
-                        body: const DataProtectionHubView(),
-                      ),
+                  ),
+                  GoRoute(
+                    path: 'protection',
+                    parentNavigatorKey: rootNavigatorKey,
+                    builder: (ctx, _) => _MobileSubRouteScaffold(
+                      backButtonKey: const Key('mobile_protection_back_btn'),
+                      fallbackRoute: '/storage?tab=protection',
+                      title: AppLocalizations.of(ctx).storageTabProtection,
+                      body: const DataProtectionHubView(),
                     ),
-                    GoRoute(
-                      path: 'ops/:tab',
-                      parentNavigatorKey: rootNavigatorKey,
-                      builder: (ctx, state) {
-                        final tab =
-                            SystemOpsTab.parse(state.pathParameters['tab']);
-                        return Scaffold(
-                          appBar: AppBar(
-                            leading: BackButton(
-                              key: Key('mobile_ops_${tab.name}_back_btn'),
-                              onPressed: () {
-                                if (ctx.canPop()) {
-                                  ctx.pop();
-                                } else {
-                                  ctx.go('/device');
-                                }
-                              },
-                            ),
-                            title: Text(
-                              MobileSingleSystemOpsBody.titleFor(ctx, tab),
-                            ),
-                          ),
-                          body: MobileSingleSystemOpsBody(tab: tab),
-                        );
-                      },
-                    ),
-                  ],
-                ),
-              ],
+                  ),
+                  GoRoute(
+                    path: 'ops/:tab',
+                    parentNavigatorKey: rootNavigatorKey,
+                    builder: (ctx, state) {
+                      final tab =
+                          SystemOpsTab.parse(state.pathParameters['tab']);
+                      return _MobileSubRouteScaffold(
+                        backButtonKey: Key('mobile_ops_${tab.name}_back_btn'),
+                        fallbackRoute: '/device',
+                        title: MobileSingleSystemOpsBody.titleFor(ctx, tab),
+                        body: MobileSingleSystemOpsBody(tab: tab),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    ];
+
+RouteBase _buildDesktopShellRoute() => StatefulShellRoute.indexedStack(
+      builder: (context, state, navigationShell) =>
+          DesktopShell(navigationShell: navigationShell),
+      branches: [
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/overview',
+              builder: (_, _) => const DesktopDashboardPage(),
             ),
           ],
         ),
-      ] else ...[
-        StatefulShellRoute.indexedStack(
-          builder: (context, state, navigationShell) =>
-              DesktopShell(navigationShell: navigationShell),
-          branches: [
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/overview',
-                  builder: (_, _) => const DesktopDashboardPage(),
-                ),
-              ],
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/storage',
+              builder: (_, state) => DesktopStoragePage(
+                initialTab: state.uri.queryParameters['tab'],
+                focusPool: state.uri.queryParameters['pool'],
+              ),
             ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/storage',
-                  builder: (_, state) => DesktopStoragePage(
-                    initialTab: state.uri.queryParameters['tab'],
-                    focusPool: state.uri.queryParameters['pool'],
-                  ),
-                ),
-              ],
+          ],
+        ),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/spaces',
+              builder: (_, state) => DesktopSpacesPage(
+                initialTab: state.uri.queryParameters['tab'],
+                focusShare: state.uri.queryParameters['share'],
+              ),
             ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/spaces',
-                  builder: (_, state) => DesktopSpacesPage(
-                    initialTab: state.uri.queryParameters['tab'],
-                    focusShare: state.uri.queryParameters['share'],
-                  ),
-                ),
-              ],
+          ],
+        ),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/apps',
+              builder: (_, state) => DesktopAppsPage(
+                initialTab: state.uri.queryParameters['tab'],
+                focusApp: state.uri.queryParameters['app'],
+              ),
             ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/apps',
-                  builder: (_, state) => DesktopAppsPage(
-                    initialTab: state.uri.queryParameters['tab'],
-                    focusApp: state.uri.queryParameters['app'],
-                  ),
-                ),
-              ],
+          ],
+        ),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/system',
+              builder: (_, state) => SystemOpsHubPage(
+                initialTab: state.uri.queryParameters['tab'],
+              ),
             ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/system',
-                  builder: (_, state) => SystemOpsHubPage(
-                    initialTab: state.uri.queryParameters['tab'],
-                  ),
-                ),
-              ],
+          ],
+        ),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/settings',
+              builder: (_, _) => const DesktopSettingsPage(),
             ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/settings',
-                  builder: (_, _) => const DesktopSettingsPage(),
+          ],
+        ),
+        StatefulShellBranch(
+          routes: [
+            GoRoute(
+              path: '/virtualization',
+              builder: (_, _) => const SingleChildScrollView(
+                padding: EdgeInsets.all(24),
+                child: PoolDeckFormConstrainedBody(
+                  maxWidth: 1040,
+                  child: VirtualMachinesView(),
                 ),
-              ],
-            ),
-            StatefulShellBranch(
-              routes: [
-                GoRoute(
-                  path: '/virtualization',
-                  builder: (_, _) => const SingleChildScrollView(
-                    padding: EdgeInsets.all(24),
-                    child: PoolDeckFormConstrainedBody(
-                      maxWidth: 1040,
-                      child: VirtualMachinesView(),
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ],
         ),
       ],
-    ],
-  );
+    );
+
+/// Shared root-navigator Scaffold for mobile sub-routes so global banners
+/// (reconnect status & 60s network anti-lockout Keep Changes / Rollback) stay
+/// permanently accessible even outside [MobileShell].
+class _MobileSubRouteScaffold extends StatelessWidget {
+  const _MobileSubRouteScaffold({
+    required this.backButtonKey,
+    required this.fallbackRoute,
+    required this.title,
+    required this.body,
+  });
+
+  final Key backButtonKey;
+  final String fallbackRoute;
+  final String title;
+  final Widget body;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        leading: BackButton(
+          key: backButtonKey,
+          onPressed: () {
+            if (context.canPop()) {
+              context.pop();
+            } else {
+              context.go(fallbackRoute);
+            }
+          },
+        ),
+        title: Text(title),
+      ),
+      body: Column(
+        children: [
+          const GlobalShellBanners(compact: true),
+          Expanded(child: body),
+        ],
+      ),
+    );
+  }
 }

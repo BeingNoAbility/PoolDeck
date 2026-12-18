@@ -8,38 +8,18 @@ on:
 
 jobs:
   analyze_and_test:
-    name: Analyze, Unit/Widget Tests & API Contracts
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v5
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.50.1'
-          channel: stable
-          cache: true
-      - name: Install dependencies
-        run: flutter pub get
-      - name: Static analysis (0 issues)
-        run: flutter analyze
-      - name: Architecture, Security & Design-System Guardrail Gate (AG-01..AG-10)
-        run: dart run tool/arch_guard/check_architecture.dart
-      - name: Full test suite (security, parity, l10n, multi-viewport UI)
-        run: flutter test
-      - name: TrueNAS 25.10.7 API contract & parameter schema verification
-        run: dart run tool/api_contract_test/check_contracts.dart --fixture test/fixtures/truenas_25_10_7_contracts_schema.json
-      - name: TrueNAS 27.0.0 API contract & parameter schema verification
-        run: dart run tool/api_contract_test/check_contracts.dart --fixture test/fixtures/truenas_27_0_0_contracts_schema.json
-      - name: Verify KVM Lab controller Python syntax
-        run: python3 -m py_compile tool/vm_lab/labctl.py
-      - name: Sandboxed security & domain mutation testing gate (100% kill rate)
-        run: dart run tool/mutation_test/run_mutations.dart --jobs 2
+    name: Analyze, Guardrails, Tests, Contracts & Mutations
+    uses: ./.github/workflows/reusable_verify_gates.yml
+    with:
+      flutter-version: '3.50.1'
+      mutation-jobs: 2
 
   build_linux:
     name: Build Linux Desktop (Release)
     needs: analyze_and_test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.50.1'
@@ -57,12 +37,12 @@ jobs:
     needs: analyze_and_test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
       - name: Configure Gradle pluginManagement repositories (Maven Central first)
         shell: bash
         run: |
@@ -136,7 +116,7 @@ jobs:
     needs: analyze_and_test
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
       - name: Ensure unzip is available for flutter-action on Windows
         shell: bash
         run: |
@@ -150,6 +130,8 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
+      - name: Run Windows security & Config Vault ACL unit tests
+        run: flutter test test/security/
       - run: flutter build windows --release
 
   build_macos:
@@ -157,7 +139,7 @@ jobs:
     needs: analyze_and_test
     runs-on: macos-15-intel
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v6
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.50.1'

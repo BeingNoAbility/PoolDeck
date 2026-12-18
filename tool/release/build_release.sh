@@ -15,27 +15,30 @@ VERSION="${1:-v${PUBSPEC_VER}}"
 OUT_DIR="$ROOT_DIR/dist/$VERSION"
 mkdir -p "$OUT_DIR"
 
-echo "==> [1/7] Static Analysis (flutter analyze)"
+echo "==> [1/8] Static Analysis (flutter analyze)"
 flutter analyze
 
-echo "==> [2/7] Full Automated Test Suite (flutter test)"
+echo "==> [2/8] Architecture, Security & Design-System Guardrail Gate (AG-01..AG-22)"
+dart run tool/arch_guard/check_architecture.dart
+
+echo "==> [3/8] Full Automated Test Suite (flutter test)"
 flutter test
 
-echo "==> [3/7] TrueNAS 25.10.7 & 27.0.0 API Contract & Parameter Schema Gates"
+echo "==> [4/8] TrueNAS 25.10.7 & 27.0.0 API Contract & Parameter Schema Gates"
 dart run tool/api_contract_test/check_contracts.dart \
   --fixture test/fixtures/truenas_25_10_7_contracts_schema.json
 dart run tool/api_contract_test/check_contracts.dart \
   --fixture test/fixtures/truenas_27_0_0_contracts_schema.json
 
-echo "==> [4/7] Sandboxed Security & Domain Mutation Gate"
+echo "==> [5/8] Sandboxed Security & Domain Mutation Gate (100% real kills)"
 dart run tool/mutation_test/run_mutations.dart --jobs 2
 
-echo "==> [5/7] Building Linux x64 Release Bundle"
+echo "==> [6/8] Building Linux x64 Release Bundle"
 flutter build linux --release
 tar -C build/linux/x64/release/bundle -czf "$OUT_DIR/pooldeck-${VERSION}-linux-x64.tar.gz" .
 
-echo "==> [6/7] Building Android Split-Per-ABI Release APKs (lean arm64-v8a primary)"
-flutter build apk --release --split-per-abi
+echo "==> [7/8] Building Android Split-Per-ABI Obfuscated Release APKs"
+flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols/android
 cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk \
   "$OUT_DIR/pooldeck-${VERSION}-android-arm64-v8a.apk"
 if [[ -f build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk ]]; then
@@ -43,7 +46,7 @@ if [[ -f build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk ]]; then
     "$OUT_DIR/pooldeck-${VERSION}-android-armeabi-v7a.apk"
 fi
 
-echo "==> [7/7] Generating SHA-256 Checksums"
+echo "==> [8/8] Generating SHA-256 Checksums"
 (
   cd "$OUT_DIR"
   sha256sum pooldeck-"${VERSION}"-* > SHA256SUMS.txt

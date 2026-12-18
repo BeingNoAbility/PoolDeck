@@ -8,7 +8,7 @@ import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
-import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/protection/protection_task_editors.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/data_protection_view_model.dart';
@@ -90,12 +90,11 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.watch<DataProtectionViewModel>();
-    final prefs = context.watch<AppPreferencesViewModel>();
-    final isPro = prefs.isProMode;
+    final isPro = context.watch<AppPreferencesViewModel>().isProMode;
     final theme = Theme.of(context);
     final colors = context.semanticColors;
+    final l10n = AppLocalizations.of(context);
     final ro = vm.isReadOnlySession;
     // Smart Presence Auto-Reveal: even in Simple Mode, never hide existing
     // Restic / ZFS Replication / Rsync tasks already configured on the server.
@@ -121,522 +120,429 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: colors.critical.withValues(alpha: 0.35)),
             ),
-            child: Text(
-              vm.loadError!,
-              style: TextStyle(color: colors.critical, fontSize: 12),
-            ),
+            child: Text(vm.loadError!, style: TextStyle(color: colors.critical, fontSize: 12)),
           ),
-
-        // ── Top 3-2-1 Posture Strip + One-Click Backup Wizard ──
-        Container(
-          key: const Key('protection_321_posture_strip'),
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: theme.colorScheme.outlineVariant.withValues(alpha: 0.65),
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: double.infinity,
-                child: Wrap(
-                  spacing: 12,
-                  runSpacing: 10,
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.verified_user_rounded,
-                          color: theme.colorScheme.primary,
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            isPro
-                                ? (AppLocalizations.of(context).prot321DataProtection)
-                                : (AppLocalizations.of(context).protBackupCloudSync),
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        FilledButton.icon(
-                          key: const Key('protection_321_wizard_btn'),
-                          onPressed: ro ? null : () => _openWizard(context),
-                          icon:
-                              const Icon(Icons.auto_fix_high_rounded, size: 18),
-                          label: Text(
-                            isPro
-                                ? (AppLocalizations.of(context).prot321BackupWizard)
-                                : (AppLocalizations.of(context).protBackupWizard),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 10,
-                runSpacing: 10,
-                children: [
-                  _PosturePill(
-                    icon: Icons.history_rounded,
-                    label: AppLocalizations.of(context).protLocalSnapshots((vm.activeLocalSnapshotCount).toString()),
-                    healthy: vm.activeLocalSnapshotCount > 0,
-                  ),
-                  _PosturePill(
-                    icon: Icons.cloud_upload_rounded,
-                    label: isPro
-                        ? (AppLocalizations.of(context).protCloudSyncRestic((vm.activeOffsiteCloudCount).toString()))
-                        : (AppLocalizations.of(context).protCloudBackup((vm.activeOffsiteCloudCount).toString())),
-                    healthy: vm.activeOffsiteCloudCount > 0,
-                  ),
-                  if (showReplication || showRsync)
-                    _PosturePill(
-                      icon: Icons.sync_alt_rounded,
-                      label: AppLocalizations.of(context).protReplicationRsync((vm.activeReplicationAndRsyncCount).toString()),
-                      healthy: vm.activeReplicationAndRsyncCount > 0,
-                    ),
-                ],
-              ),
-            ],
-          ),
-        ),
+        _buildPostureStrip(context, vm, isPro, ro, showReplication, showRsync),
         const SizedBox(height: 16),
-
-        // ── 1. Periodic Snapshots (`pool.snapshottask.*`) ──
-        PoolDeckCollapsibleCard(
-          key: const Key('protection_card_snapshots'),
-          title: isPro
-              ? (AppLocalizations.of(context).protPeriodicSnapshotTasks)
-              : (AppLocalizations.of(context).protLocalUndoSnapshots),
-          summaryText: AppLocalizations.of(context).protEnabled((_taskCountEn(vm.snapshotTasks.length)).toString(), (vm.activeLocalSnapshotCount).toString(), (vm.snapshotTasks.length).toString()),
+        _buildTaskSectionCard(
+          context: context,
+          cardKey: const Key('protection_card_snapshots'),
+          title: isPro ? l10n.protPeriodicSnapshotTasks : l10n.protLocalUndoSnapshots,
+          summaryText: l10n.protEnabled(vm.snapshotTasks.length, vm.activeLocalSnapshotCount),
           leadingIcon: Icons.history_toggle_off_rounded,
-          accentColor: vm.activeLocalSnapshotCount > 0
-              ? colors.healthy
-              : colors.attention,
-          trailingBadge: SoftBadgePill(
-            label: '${vm.snapshotTasks.length}',
-            color: vm.activeLocalSnapshotCount > 0
-                ? colors.healthy
-                : colors.attention,
-          ),
+          accentColor: vm.activeLocalSnapshotCount > 0 ? colors.healthy : colors.attention,
+          badgeCount: vm.snapshotTasks.length,
+          badgeColor: vm.activeLocalSnapshotCount > 0 ? colors.healthy : colors.attention,
           initiallyExpanded: true,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (vm.snapshotTasks.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Text(
-                    AppLocalizations.of(context).protNoPeriodicSnapshotTasksYet,
-                    style: theme.textTheme.bodySmall,
+          emptyText: l10n.protNoPeriodicSnapshotTasksYet,
+          rows: [for (final t in vm.snapshotTasks) _buildSnapshotRow(context, vm, t, ro, isPro)],
+          addButtonKey: const Key('protection_add_snapshot_btn'),
+          addLabel: l10n.protAddSnapshotTask,
+          onAdd: ro
+              ? null
+              : () => showPoolDeckActionSheet<bool>(
+                    context: context,
+                    desktopWidth: 520,
+                    builder: (_) => const SnapshotTaskEditorSheet(),
                   ),
-                ),
-              for (final task in vm.snapshotTasks) ...[
-                _buildSnapshotRow(context, vm, task, isZh, ro, isPro),
-                const SizedBox(height: 8),
-              ],
-              const SizedBox(height: 4),
-              OutlinedButton.icon(
-                key: const Key('protection_add_snapshot_btn'),
-                onPressed: ro
-                    ? null
-                    : () => showPoolDeckActionSheet<bool>(
-                          context: context,
-                          desktopWidth: 520,
-                          builder: (_) => const SnapshotTaskEditorSheet(),
-                        ),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: Text(AppLocalizations.of(context).protAddSnapshotTask),
-              ),
-            ],
-          ),
         ),
         const SizedBox(height: 12),
-
-        // ── 2. Cloud Sync (`cloudsync.*`) ──
-        PoolDeckCollapsibleCard(
-          key: const Key('protection_card_cloudsync'),
-          title: isPro
-              ? (AppLocalizations.of(context).protCloudSyncTasks)
-              : (AppLocalizations.of(context).protEncryptedCloudBackup),
-          summaryText: AppLocalizations.of(context).protS3B2WebdavSftp((_taskCountEn(vm.cloudSyncTasks.length)).toString(), (vm.cloudSyncTasks.length).toString()),
+        _buildTaskSectionCard(
+          context: context,
+          cardKey: const Key('protection_card_cloudsync'),
+          title: isPro ? l10n.protCloudSyncTasks : l10n.protEncryptedCloudBackup,
+          summaryText: l10n.protS3B2WebdavSftp(vm.cloudSyncTasks.length),
           leadingIcon: Icons.cloud_sync_rounded,
           accentColor: theme.colorScheme.primary,
-          trailingBadge: SoftBadgePill(
-            label: '${vm.cloudSyncTasks.length}',
-            color: vm.cloudSyncTasks.isNotEmpty
-                ? colors.healthy
-                : theme.colorScheme.outline,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (vm.cloudSyncTasks.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Text(
-                    AppLocalizations.of(context).protNoCloudSyncTasksConfigured,
-                    style: theme.textTheme.bodySmall,
+          badgeCount: vm.cloudSyncTasks.length,
+          badgeColor: vm.cloudSyncTasks.isNotEmpty ? colors.healthy : theme.colorScheme.outline,
+          emptyText: l10n.protNoCloudSyncTasksConfigured,
+          rows: [for (final t in vm.cloudSyncTasks) _buildCloudSyncRow(context, vm, t, ro, isPro)],
+          addButtonKey: const Key('protection_add_cloudsync_btn'),
+          addLabel: l10n.protAddCloudSyncTask,
+          onAdd: ro
+              ? null
+              : () => showPoolDeckActionSheet<bool>(
+                    context: context,
+                    desktopWidth: 540,
+                    builder: (_) => const CloudSyncTaskEditorSheet(),
                   ),
-                ),
-              for (final task in vm.cloudSyncTasks) ...[
-                _buildCloudSyncRow(context, vm, task, isZh, ro, isPro),
-                const SizedBox(height: 8),
-              ],
-              const SizedBox(height: 4),
-              OutlinedButton.icon(
-                key: const Key('protection_add_cloudsync_btn'),
-                onPressed: ro
-                    ? null
-                    : () => showPoolDeckActionSheet<bool>(
-                          context: context,
-                          desktopWidth: 540,
-                          builder: (_) => const CloudSyncTaskEditorSheet(),
-                        ),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: Text(AppLocalizations.of(context).protAddCloudSyncTask),
-              ),
-            ],
-          ),
         ),
         const SizedBox(height: 12),
-
-        // ── 3. Encrypted Cloud Backup / Restic (`cloud_backup.*`) ──
         if (showRestic) ...[
-        PoolDeckCollapsibleCard(
-          key: const Key('protection_card_cloudbackup'),
-          title: AppLocalizations.of(context).protEncryptedCloudBackupRestic,
-          summaryText: AppLocalizations.of(context).protDeduplicatedEncryptedBackups((_taskCountEn(vm.cloudBackupTasks.length)).toString(), (vm.cloudBackupTasks.length).toString()),
-          leadingIcon: Icons.enhanced_encryption_rounded,
-          accentColor: colors.healthy,
-          trailingBadge: SoftBadgePill(
-            label: '${vm.cloudBackupTasks.length}',
-            color: vm.cloudBackupTasks.isNotEmpty
-                ? colors.healthy
-                : theme.colorScheme.outline,
+          _buildTaskSectionCard(
+            context: context,
+            cardKey: const Key('protection_card_cloudbackup'),
+            title: l10n.protEncryptedCloudBackupRestic,
+            summaryText: l10n.protDeduplicatedEncryptedBackups(vm.cloudBackupTasks.length),
+            leadingIcon: Icons.enhanced_encryption_rounded,
+            accentColor: colors.healthy,
+            badgeCount: vm.cloudBackupTasks.length,
+            badgeColor: vm.cloudBackupTasks.isNotEmpty ? colors.healthy : theme.colorScheme.outline,
+            emptyText: l10n.protNoEncryptedCloudBackupTasks,
+            rows: [for (final t in vm.cloudBackupTasks) _buildCloudBackupRow(context, vm, t, ro)],
+            addButtonKey: const Key('protection_add_cloudbackup_btn'),
+            addLabel: l10n.protAddEncryptedBackup,
+            onAdd: ro
+                ? null
+                : () => showPoolDeckActionSheet<bool>(
+                      context: context,
+                      desktopWidth: 540,
+                      builder: (_) => const CloudBackupTaskEditorSheet(),
+                    ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (vm.cloudBackupTasks.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Text(
-                    AppLocalizations.of(context).protNoEncryptedCloudBackupTasks,
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ),
-              for (final task in vm.cloudBackupTasks) ...[
-                _buildCloudBackupRow(context, vm, task, isZh, ro),
-                const SizedBox(height: 8),
-              ],
-              const SizedBox(height: 4),
-              OutlinedButton.icon(
-                key: const Key('protection_add_cloudbackup_btn'),
-                onPressed: ro
-                    ? null
-                    : () => showPoolDeckActionSheet<bool>(
-                          context: context,
-                          desktopWidth: 540,
-                          builder: (_) => const CloudBackupTaskEditorSheet(),
-                        ),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: Text(AppLocalizations.of(context).protAddEncryptedBackup),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
+          const SizedBox(height: 12),
         ],
-
-        // ── 4. ZFS Replication (`replication.*`) ──
         if (showReplication) ...[
-        PoolDeckCollapsibleCard(
-          key: const Key('protection_card_replication'),
-          title: AppLocalizations.of(context).protZfsReplicationTasks,
-          summaryText: AppLocalizations.of(context).protLocalOrSshZfsReplication((_taskCountEn(vm.replicationTasks.length)).toString(), (vm.replicationTasks.length).toString()),
-          leadingIcon: Icons.compare_arrows_rounded,
-          accentColor: theme.colorScheme.tertiary,
-          trailingBadge: SoftBadgePill(
-            label: '${vm.replicationTasks.length}',
-            color: vm.replicationTasks.isNotEmpty
-                ? colors.healthy
-                : theme.colorScheme.outline,
+          _buildTaskSectionCard(
+            context: context,
+            cardKey: const Key('protection_card_replication'),
+            title: l10n.protZfsReplicationTasks,
+            summaryText: l10n.protLocalOrSshZfsReplication(vm.replicationTasks.length),
+            leadingIcon: Icons.compare_arrows_rounded,
+            accentColor: theme.colorScheme.tertiary,
+            badgeCount: vm.replicationTasks.length,
+            badgeColor: vm.replicationTasks.isNotEmpty ? colors.healthy : theme.colorScheme.outline,
+            emptyText: l10n.protNoZfsReplicationTasksConfigured,
+            rows: [for (final t in vm.replicationTasks) _buildReplicationRow(context, vm, t, ro)],
+            addButtonKey: const Key('protection_add_replication_btn'),
+            addLabel: l10n.protAddReplicationTask,
+            onAdd: ro
+                ? null
+                : () => showPoolDeckActionSheet<bool>(
+                      context: context,
+                      desktopWidth: 540,
+                      builder: (_) => const ReplicationTaskEditorSheet(),
+                    ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (vm.replicationTasks.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Text(
-                    AppLocalizations.of(context).protNoZfsReplicationTasksConfigured,
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ),
-              for (final task in vm.replicationTasks) ...[
-                _buildReplicationRow(context, vm, task, isZh, ro),
-                const SizedBox(height: 8),
-              ],
-              const SizedBox(height: 4),
-              OutlinedButton.icon(
-                key: const Key('protection_add_replication_btn'),
-                onPressed: ro
-                    ? null
-                    : () => showPoolDeckActionSheet<bool>(
-                          context: context,
-                          desktopWidth: 540,
-                          builder: (_) => const ReplicationTaskEditorSheet(),
-                        ),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: Text(AppLocalizations.of(context).protAddReplicationTask),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
+          const SizedBox(height: 12),
         ],
-
-        // ── 5. Rsync Tasks (`rsynctask.*`) ──
         if (showRsync) ...[
-        PoolDeckCollapsibleCard(
-          key: const Key('protection_card_rsync'),
-          title: AppLocalizations.of(context).protRsyncSynchronizationTasks,
-          summaryText: AppLocalizations.of(context).protCrossNasFileSynchronization((_taskCountEn(vm.rsyncTasks.length)).toString(), (vm.rsyncTasks.length).toString()),
-          leadingIcon: Icons.sync_rounded,
-          accentColor: theme.colorScheme.secondary,
-          trailingBadge: SoftBadgePill(
-            label: '${vm.rsyncTasks.length}',
-            color: theme.colorScheme.secondary,
+          _buildTaskSectionCard(
+            context: context,
+            cardKey: const Key('protection_card_rsync'),
+            title: l10n.protRsyncSynchronizationTasks,
+            summaryText: l10n.protCrossNasFileSynchronization(vm.rsyncTasks.length),
+            leadingIcon: Icons.sync_rounded,
+            accentColor: theme.colorScheme.secondary,
+            badgeCount: vm.rsyncTasks.length,
+            badgeColor: theme.colorScheme.secondary,
+            emptyText: l10n.protNoRsyncTasksConfigured,
+            rows: [for (final t in vm.rsyncTasks) _buildRsyncRow(context, vm, t, ro)],
+            addButtonKey: const Key('protection_add_rsync_btn'),
+            addLabel: l10n.protAddRsyncTask,
+            onAdd: ro
+                ? null
+                : () => showPoolDeckActionSheet<bool>(
+                      context: context,
+                      desktopWidth: 540,
+                      builder: (_) => const RsyncTaskEditorSheet(),
+                    ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (vm.rsyncTasks.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Text(
-                    AppLocalizations.of(context).protNoRsyncTasksConfigured,
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ),
-              for (final task in vm.rsyncTasks) ...[
-                _buildRsyncRow(context, vm, task, isZh, ro),
-                const SizedBox(height: 8),
-              ],
-              const SizedBox(height: 4),
-              OutlinedButton.icon(
-                key: const Key('protection_add_rsync_btn'),
-                onPressed: ro
-                    ? null
-                    : () => showPoolDeckActionSheet<bool>(
-                          context: context,
-                          desktopWidth: 540,
-                          builder: (_) => const RsyncTaskEditorSheet(),
-                        ),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: Text(AppLocalizations.of(context).protAddRsyncTask),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
+          const SizedBox(height: 12),
         ],
-
-        // ── 6. Saved Cloud Credentials (Simple + Pro) & SSH Keychain (Pro) ──
-        PoolDeckCollapsibleCard(
-          key: const Key('protection_card_credentials'),
-          title: isPro
-              ? (AppLocalizations.of(context).protCloudCredentialsSshKeychain)
-              : (AppLocalizations.of(context).protSavedCloudCredentials),
-          summaryText: isPro
-              ? (AppLocalizations.of(context).protCloudCredentialsSshKeychaind6da((vm.cloudCredentials.length).toString(), (vm.keychainCredentials.length).toString()))
-              : (AppLocalizations.of(context).protSavedCloudAccountS((vm.cloudCredentials.length).toString())),
-          leadingIcon: Icons.vpn_key_rounded,
-          accentColor: theme.colorScheme.primary,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      AppLocalizations.of(context).protCloudCredentials,
-                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  TextButton.icon(
-                    key: const Key('protection_add_cloud_cred_btn'),
-                    onPressed: ro
-                        ? null
-                        : () => showPoolDeckActionSheet<bool>(
-                              context: context,
-                              desktopWidth: 520,
-                              builder: (_) => const CloudCredentialEditorSheet(),
-                            ),
-                    icon: const Icon(Icons.add_rounded, size: 16),
-                    label: Text(AppLocalizations.of(context).protAdd),
-                  ),
-                ],
-              ),
-              for (final cred in vm.cloudCredentials)
-                ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.cloud_done_outlined, size: 18),
-                  title: Text(cred.name),
-                  subtitle: Text(cred.providerType),
-                  trailing: ro
-                      ? null
-                      : Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            IconButton(
-                              tooltip: AppLocalizations.of(context).acctEdit,
-                              icon: const Icon(Icons.edit_outlined, size: 18),
-                              onPressed: () => showPoolDeckActionSheet<bool>(
-                                context: context,
-                                desktopWidth: 520,
-                                builder: (_) =>
-                                    CloudCredentialEditorSheet(existing: cred),
-                              ),
-                            ),
-                            IconButton(
-                              tooltip: AppLocalizations.of(context).acctDeletef6fd,
-                              icon: Icon(
-                                Icons.delete_outline_rounded,
-                                size: 18,
-                                color: colors.critical,
-                              ),
-                              onPressed: () => confirmAndRunOpsAction(
-                                context,
-                                plan: vm.planDeleteCloudCredential(
-                                  credential: cred,
-                                  isZh: isZh,
-                                ),
-                                action: () async {
-                                  final ok = await vm.deleteCloudCredential(cred.id);
-                                  if (!ok) {
-                                    throw Exception(vm.lastActionError ?? 'Delete failed');
-                                  }
-                                },
-                                successMessage: AppLocalizations.of(context).protCredentialDeleted,
-                              ),
-                            ),
-                          ],
-                        ),
-                ),
-              if (isPro) ...[
-              const Divider(height: 20),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      AppLocalizations.of(context).protSshKeychain,
-                      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  TextButton.icon(
-                    key: const Key('protection_add_ssh_kc_btn'),
-                    onPressed: ro
-                        ? null
-                        : () => showPoolDeckActionSheet<bool>(
-                              context: context,
-                              desktopWidth: 520,
-                              builder: (_) => const SshKeychainEditorSheet(),
-                            ),
-                    icon: const Icon(Icons.add_rounded, size: 16),
-                    label: Text(AppLocalizations.of(context).protAdd61cc),
-                  ),
-                ],
-              ),
-              for (final kc in vm.keychainCredentials)
-                ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    kc.isSshConnection ? Icons.link_rounded : Icons.key_rounded,
-                    size: 18,
-                  ),
-                  title: Text(kc.name),
-                  subtitle: Text(
-                    kc.isSshConnection
-                        ? '${kc.username}@${kc.host}:${kc.port}'
-                        : 'SSH Key Pair',
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (kc.publicKey.isNotEmpty)
-                        IconButton(
-                          tooltip: AppLocalizations.of(context).protCopyPublicKey,
-                          icon: const Icon(Icons.copy_rounded, size: 18),
-                          onPressed: () {
-                            Clipboard.setData(ClipboardData(text: kc.publicKey));
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(AppLocalizations.of(context).protPublicKeyCopied),
-                                behavior: SnackBarBehavior.floating,
-                              ),
-                            );
-                          },
-                        ),
-                      if (!ro)
-                        IconButton(
-                          tooltip: AppLocalizations.of(context).acctDeletef6fd,
-                          icon: Icon(
-                            Icons.delete_outline_rounded,
-                            size: 18,
-                            color: colors.critical,
-                          ),
-                          onPressed: () => confirmAndRunOpsAction(
-                            context,
-                            plan: vm.planDeleteKeychainCredential(
-                              credential: kc,
-                              isZh: isZh,
-                            ),
-                            action: () async {
-                              final ok = await vm.deleteKeychainCredential(kc.id);
-                              if (!ok) {
-                                throw Exception(vm.lastActionError ?? 'Delete failed');
-                              }
-                            },
-                            successMessage: AppLocalizations.of(context).protSshCredentialDeleted,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
+        _buildCredentialsCard(context, vm, isPro, ro),
         ProModeSignpostBanner(
           signpostId: 'protection_pro',
-          message: AppLocalizations.of(context).signpostProtectionPro,
+          message: l10n.signpostProtectionPro,
         ),
       ],
     );
   }
 
-  String _taskCountEn(int n) => n == 1 ? '1 task' : '$n tasks';
+  Widget _buildPostureStrip(
+    BuildContext context,
+    DataProtectionViewModel vm,
+    bool isPro,
+    bool ro,
+    bool showReplication,
+    bool showRsync,
+  ) {
+    final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context);
+    return Container(
+      key: const Key('protection_321_posture_strip'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.65),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 10,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.verified_user_rounded, color: theme.colorScheme.primary),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        isPro ? l10n.prot321DataProtection : l10n.protBackupCloudSync,
+                        style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                    ),
+                  ],
+                ),
+                FilledButton.icon(
+                  key: const Key('protection_321_wizard_btn'),
+                  onPressed: ro ? null : () => _openWizard(context),
+                  icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
+                  label: Text(isPro ? l10n.prot321BackupWizard : l10n.protBackupWizard),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              _PosturePill(
+                icon: Icons.history_rounded,
+                label: l10n.protLocalSnapshots('${vm.activeLocalSnapshotCount}'),
+                healthy: vm.activeLocalSnapshotCount > 0,
+              ),
+              _PosturePill(
+                icon: Icons.cloud_upload_rounded,
+                label: isPro
+                    ? l10n.protCloudSyncRestic('${vm.activeOffsiteCloudCount}')
+                    : l10n.protCloudBackup('${vm.activeOffsiteCloudCount}'),
+                healthy: vm.activeOffsiteCloudCount > 0,
+              ),
+              if (showReplication || showRsync)
+                _PosturePill(
+                  icon: Icons.sync_alt_rounded,
+                  label: l10n.protReplicationRsync('${vm.activeReplicationAndRsyncCount}'),
+                  healthy: vm.activeReplicationAndRsyncCount > 0,
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTaskSectionCard({
+    required BuildContext context,
+    required Key cardKey,
+    required String title,
+    required String summaryText,
+    required IconData leadingIcon,
+    required Color accentColor,
+    required int badgeCount,
+    required Color badgeColor,
+    required String emptyText,
+    required List<Widget> rows,
+    required Key addButtonKey,
+    required String addLabel,
+    required VoidCallback? onAdd,
+    bool initiallyExpanded = false,
+  }) {
+    return PoolDeckCollapsibleCard(
+      key: cardKey,
+      title: title,
+      summaryText: summaryText,
+      leadingIcon: leadingIcon,
+      accentColor: accentColor,
+      trailingBadge: SoftBadgePill(label: '$badgeCount', color: badgeColor),
+      initiallyExpanded: initiallyExpanded,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (rows.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text(emptyText, style: Theme.of(context).textTheme.bodySmall),
+            ),
+          for (final row in rows) ...[row, const SizedBox(height: 8)],
+          const SizedBox(height: 4),
+          OutlinedButton.icon(
+            key: addButtonKey,
+            onPressed: onAdd,
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: Text(addLabel),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCredentialsCard(
+    BuildContext context,
+    DataProtectionViewModel vm,
+    bool isPro,
+    bool ro,
+  ) {
+    final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context);
+    return PoolDeckCollapsibleCard(
+      key: const Key('protection_card_credentials'),
+      title: isPro ? l10n.protCloudCredentialsSshKeychain : l10n.protSavedCloudCredentials,
+      summaryText: isPro
+          ? l10n.protCloudCredentialsSshKeychainSummary(
+              '${vm.cloudCredentials.length}',
+              '${vm.keychainCredentials.length}',
+            )
+          : l10n.protSavedCloudAccountS('${vm.cloudCredentials.length}'),
+      leadingIcon: Icons.vpn_key_rounded,
+      accentColor: theme.colorScheme.primary,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  l10n.protCloudCredentials,
+                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              TextButton.icon(
+                key: const Key('protection_add_cloud_cred_btn'),
+                onPressed: ro
+                    ? null
+                    : () => showPoolDeckActionSheet<bool>(
+                          context: context,
+                          desktopWidth: 520,
+                          builder: (_) => const CloudCredentialEditorSheet(),
+                        ),
+                icon: const Icon(Icons.add_rounded, size: 16),
+                label: Text(l10n.protAdd),
+              ),
+            ],
+          ),
+          for (final cred in vm.cloudCredentials) _buildCloudCredentialTile(context, vm, cred, ro),
+          if (isPro) ...[
+            const Divider(height: 20),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    l10n.protSshKeychain,
+                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                TextButton.icon(
+                  key: const Key('protection_add_ssh_kc_btn'),
+                  onPressed: ro
+                      ? null
+                      : () => showPoolDeckActionSheet<bool>(
+                            context: context,
+                            desktopWidth: 520,
+                            builder: (_) => const SshKeychainEditorSheet(),
+                          ),
+                  icon: const Icon(Icons.add_rounded, size: 16),
+                  label: Text(l10n.protAddSshCredential),
+                ),
+              ],
+            ),
+            for (final kc in vm.keychainCredentials) _buildSshKeychainTile(context, vm, kc, ro),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCloudCredentialTile(
+    BuildContext context,
+    DataProtectionViewModel vm,
+    CloudSyncCredentialDto cred,
+    bool ro,
+  ) {
+    final l10n = AppLocalizations.of(context);
+    final colors = context.semanticColors;
+    return ListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      leading: const Icon(Icons.cloud_done_outlined, size: 18),
+      title: Text(cred.name),
+      subtitle: Text(cred.providerType),
+      trailing: ro
+          ? null
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: l10n.acctEdit,
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  onPressed: () => showPoolDeckActionSheet<bool>(
+                    context: context,
+                    desktopWidth: 520,
+                    builder: (_) => CloudCredentialEditorSheet(existing: cred),
+                  ),
+                ),
+                IconButton(
+                  tooltip: l10n.acctDeleteAction,
+                  icon: Icon(Icons.delete_outline_rounded, size: 18, color: colors.critical),
+                  onPressed: () => PoolDeckActionRunner.of(context).runOperationAction(
+                    context,
+                    operation: vm.repository.deleteCloudCredentialOp(credential: cred),
+                    execute: (o) => vm.executeOperation(o, refreshDashboard: false),
+                    successMessage: l10n.protCredentialDeleted,
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+
+  Widget _buildSshKeychainTile(
+    BuildContext context,
+    DataProtectionViewModel vm,
+    KeychainCredentialDto kc,
+    bool ro,
+  ) {
+    final l10n = AppLocalizations.of(context);
+    final colors = context.semanticColors;
+    return ListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(kc.isSshConnection ? Icons.link_rounded : Icons.key_rounded, size: 18),
+      title: Text(kc.name),
+      subtitle: Text(kc.isSshConnection ? '${kc.username}@${kc.host}:${kc.port}' : 'SSH Key Pair'),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (kc.publicKey.isNotEmpty)
+            IconButton(
+              tooltip: l10n.protCopyPublicKey,
+              icon: const Icon(Icons.copy_rounded, size: 18),
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: kc.publicKey));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(l10n.protPublicKeyCopied),
+                    behavior: SnackBarBehavior.floating,
+                  ),
+                );
+              },
+            ),
+          if (!ro)
+            IconButton(
+              tooltip: l10n.acctDeleteAction,
+              icon: Icon(Icons.delete_outline_rounded, size: 18, color: colors.critical),
+              onPressed: () => PoolDeckActionRunner.of(context).runOperationAction(
+                context,
+                operation: vm.repository.deleteKeychainCredentialOp(credential: kc),
+                execute: (o) => vm.executeOperation(o, refreshDashboard: false),
+                successMessage: l10n.protSshCredentialDeleted,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 
 }
 

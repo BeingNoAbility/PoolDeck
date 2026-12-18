@@ -4,7 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pooldeck/data/models/scrutiny_dtos.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/apps_and_catalog_repository.dart';
+import 'package:pooldeck/data/repositories/dashboard_snapshot_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
+import 'package:pooldeck/data/repositories/storage_and_spaces_repository.dart';
 import 'package:pooldeck/data/services/apps/scrutiny_rest_client.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
@@ -16,6 +19,8 @@ import 'package:pooldeck/domain/guardrails/guardrail_evaluator.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/domain/use_cases/system_health_aggregator.dart';
 import 'package:pooldeck/ui/shared_view_models/scrutiny_view_model.dart';
+
+import '../../fakes/strict_demo_server.dart';
 
 class _ScriptedScrutinyClient implements ScrutinyRestClient {
   _ScriptedScrutinyClient({
@@ -313,14 +318,14 @@ void main() {
 
   group('Pillar 2 — ScrutinyViewModel lifecycle & strict serial matching', () {
     late EmbeddedDemoTrueNasServer demo;
-    late NasRepository repo;
+    late SessionRepository repo;
     late InMemorySecureVaultService vault;
 
     setUp(() async {
-      demo = EmbeddedDemoTrueNasServer();
+      demo = createStrictDemoServer(versionString: 'TrueNAS-25.10.7').server;
       await demo.start();
       vault = InMemorySecureVaultService();
-      repo = NasRepository(
+      repo = SessionRepository(
         rpcClient: TrueNasRpcClient(),
         vaultService: vault,
         endpointResolver: EndpointResolver(),
@@ -363,7 +368,7 @@ void main() {
           onFetchSummary: () async => const [sdaOld],
         );
         final vm = ScrutinyViewModel(
-          nasRepository: repo,
+          sessionRepository: repo,
           clientOverride: client,
         );
         await vm.refreshSummary();
@@ -420,7 +425,7 @@ void main() {
           },
         );
         final vm = ScrutinyViewModel(
-          nasRepository: repo,
+          sessionRepository: repo,
           clientOverride: client,
           clock: () => now,
         );
@@ -480,7 +485,7 @@ void main() {
           ),
         );
         final vm = ScrutinyViewModel(
-          nasRepository: repo,
+          sessionRepository: repo,
           clientOverride: client,
           syncTtl: const Duration(minutes: 5),
           clock: () => now,
@@ -510,7 +515,10 @@ void main() {
     test(
       'Demo server includes nvme1n1, nvme2n1, and nvme3n1 with full capacity & thermal metadata',
       () async {
-        final snap = await repo.fetchDashboardSnapshot();
+        final storage = StorageAndSpacesRepository(sessionRepository: repo);
+        final apps = AppsAndCatalogRepository(sessionRepository: repo, storageRepository: storage);
+        final snapRepo = DashboardSnapshotRepository(sessionRepository: repo, storageRepository: storage, appsRepository: apps);
+        final snap = await snapRepo.fetchDashboardSnapshot();
         final byName = {for (final d in snap.physicalDisks) d.name: d};
         for (final name in ['nvme0n1', 'nvme1n1', 'nvme2n1', 'nvme3n1']) {
           expect(byName[name], isNotNull, reason: 'Missing demo disk $name');
@@ -545,7 +553,7 @@ void main() {
           },
         );
         final vm = ScrutinyViewModel(
-          nasRepository: repo,
+          sessionRepository: repo,
           clientOverride: client,
         );
         final okFirst = await vm.refreshSummary();

@@ -1,4 +1,8 @@
-part of 'config_vault_service.dart';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
+import 'package:pooldeck/domain/models/config_backup_models.dart';
 
 /// Deterministic in-memory Config Vault for automated unit & widget tests.
 class InMemoryConfigVaultService implements ConfigVaultService {
@@ -84,6 +88,21 @@ class InMemoryConfigVaultService implements ConfigVaultService {
       serverId: serverId,
       backupId: backupId,
     );
+    return writeExportedBackupFile(
+      serverId: serverId,
+      destinationPath: destinationPath,
+      bytes: bytes,
+      containsSecrets: false,
+    );
+  }
+
+  @override
+  Future<File> writeExportedBackupFile({
+    required String serverId,
+    required String destinationPath,
+    required List<int> bytes,
+    required bool containsSecrets,
+  }) async {
     final file = File(destinationPath);
     if (!file.parent.existsSync()) {
       file.parent.createSync(recursive: true);
@@ -183,4 +202,8 @@ class InMemoryConfigVaultService implements ConfigVaultService {
     _customAppUrls.remove(serverId);
     _apiCompatCaches.removeWhere((k, _) => k.startsWith('$serverId|'));
   }
+
+  @override
+  Future<String?> resolveServerVaultDirectoryPath(String serverId) async =>
+      null;
 }

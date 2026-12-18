@@ -1,45 +1,39 @@
-import 'dart:io';
 
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/domain/guardrails/guardrail_evaluator.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/domain/models/domain_messages.dart';
 import 'package:pooldeck/domain/use_cases/share_space_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/accounts/users_and_groups_view.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
+import 'package:pooldeck/ui/core/controllers/spaces_action_coordinator.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/core/widgets/app_center_hub.dart';
-import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
-import 'package:pooldeck/ui/core/widgets/first_launch_welcome_view.dart';
-import 'package:pooldeck/ui/core/widgets/pool_and_space_wizards.dart';
-import 'package:pooldeck/ui/core/widgets/time_machine_and_replace_wizards.dart';
+import 'package:pooldeck/ui/storage/pool_and_space_wizards.dart';
+import 'package:pooldeck/ui/storage/time_machine_and_replace_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
-import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_swipe_tab_bar.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_swipeable_tabs.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
-import 'package:pooldeck/ui/core/widgets/space_file_browser_sheet.dart';
-import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
+import 'package:pooldeck/ui/storage/space_file_browser_sheet.dart';
 import 'package:pooldeck/ui/ops/dataset_edit_and_unlock_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
-import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:pooldeck/ui/sharing/nfs_and_block_shares_view.dart';
+import 'package:pooldeck/ui/sharing/shared_space_components.dart';
 import 'package:pooldeck/ui/sharing/smb_live_sessions_card.dart';
-import 'package:pooldeck/ui/sharing/smb_share_edit_sheet.dart';
 import 'package:pooldeck/ui/sharing/webshare_card.dart';
 import 'package:provider/provider.dart';
 
+export 'mobile_apps_and_device_pages.dart';
+
 part 'mobile_spaces_tree_and_actions.dart';
 part 'mobile_spaces_content.dart';
-part 'mobile_apps_and_device_pages.dart';
 
 /// Dedicated Mobile Spaces view with quick Create Space, Family Member add,
 /// Shared-First / Tree / NFS & Block / Users & Groups tabs, Family Connection
@@ -79,8 +73,25 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
   void initState() {
     super.initState();
     _activeTab = _normalizeSpacesTab(widget.initialTab);
+    final isPro =
+        Provider.of<AppPreferencesViewModel?>(context, listen: false)
+            ?.isProMode ??
+            false;
+    final sharingVm =
+        Provider.of<SharingAndPoolViewModel?>(context, listen: false);
+    final showNfs = isPro ||
+        (sharingVm?.nfsShares.isNotEmpty ?? false) ||
+        (sharingVm?.s3Buckets.isNotEmpty ?? false) ||
+        _activeTab == 'nfs';
+    final tabs = <String>[
+      'smb',
+      if (showNfs) 'nfs',
+      'accounts',
+    ];
+    final normalized = _activeTab == 'tree' ? 'smb' : _activeTab;
+    final initialIdx = tabs.indexOf(normalized);
     _pageController = PageController(
-      initialPage: _activeTab == 'smb' || _activeTab == 'tree' ? 0 : 1,
+      initialPage: initialIdx >= 0 ? initialIdx : 0,
     );
   }
 

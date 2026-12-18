@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
-import 'package:pooldeck/data/services/apps/syncthing_rest_client.dart';
+import 'package:pooldeck/domain/models/syncthing_models.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/domain/models/localized_message.dart';
 
@@ -121,9 +121,6 @@ class SyncthingPeerBackupUseCase {
     final peer = req.peerName.trim();
     final folder = req.folderLabel.trim();
     return ExecutionPlan(
-      title: isSender
-          ? 'Pair Encrypted Off-site Backup → $peer'
-          : 'Host Encrypted Vault for $peer',
       titleMessage: isSender
           ? LocalizedMessage(
               UseCasePlanL10nKey.ucPlanSyncthingPairTitle,
@@ -133,9 +130,6 @@ class SyncthingPeerBackupUseCase {
               UseCasePlanL10nKey.ucPlanSyncthingHostTitle,
               {'p0': peer},
             ),
-      summary: isSender
-          ? 'Pairs your friend\'s NAS as an UNTRUSTED encrypted vault. Both file contents and filenames are encrypted before leaving your NAS.'
-          : 'Creates a Receive-Encrypted vault folder so your friend can store encrypted backups on your NAS without exposing any filenames or files to you.',
       summaryMessage: isSender
           ? LocalizedMessage(
               UseCasePlanL10nKey.ucPlanSyncthingPairSummary,
@@ -147,8 +141,6 @@ class SyncthingPeerBackupUseCase {
             ),
       steps: [
         ExecutionStep(
-          plainTitle:
-              'Register friend device "$peer" (untrusted encrypted: $isSender)',
           plainTitleMessage: LocalizedMessage(
             UseCasePlanL10nKey.ucPlanSyncthingAddDeviceStep,
             {'p0': peer},
@@ -163,8 +155,6 @@ class SyncthingPeerBackupUseCase {
           ],
         ),
         ExecutionStep(
-          plainTitle:
-              'Configure ${req.syncthingFolderType} folder "$folder" (${req.containerSubPath})',
           plainTitleMessage: LocalizedMessage(
             UseCasePlanL10nKey.ucPlanSyncthingShareFolderStep,
             {'p0': folder},
@@ -182,12 +172,16 @@ class SyncthingPeerBackupUseCase {
           ],
         ),
       ],
-      warnings: isSender
+      warningMessages: isSender
           ? const [
-              'Save your encryption passphrase safely! Your friend CANNOT recover your files without this passphrase.',
+              LocalizedMessage.literal(
+                'Save your encryption passphrase safely! Your friend CANNOT recover your files without this passphrase.',
+              ),
             ]
           : const [
-              'Your friend will configure their own encryption password on their NAS; files stored here appear as encrypted unreadable blocks.',
+              LocalizedMessage.literal(
+                'Your friend will configure their own encryption password on their NAS; files stored here appear as encrypted unreadable blocks.',
+              ),
             ],
     );
   }

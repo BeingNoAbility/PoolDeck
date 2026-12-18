@@ -1,21 +1,15 @@
-import 'package:flutter/services.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
-import 'package:pooldeck/domain/models/transport_models.dart';
 import 'package:pooldeck/domain/guardrails/guardrail_evaluator.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
-import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
-import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
-import 'package:pooldeck/ui/core/widgets/jq_json_preview.dart';
-import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
-import 'package:provider/provider.dart';
 
-part 'pooldeck_security_and_dry_run_dialogs.dart';
-part 'pooldeck_onboarding_and_session_widgets.dart';
+export 'pooldeck_security_and_dry_run_dialogs.dart';
+export 'pooldeck_job_progress_dialog.dart';
+export 'pooldeck_onboarding_and_session_widgets.dart';
+
 
 /// Confirmation dialog required before removing any saved TrueNAS server
 /// profile (preventing accidental one-tap deletion of credentials & pins).
@@ -23,33 +17,34 @@ Future<bool> confirmDeleteServerProfileDialog(
   BuildContext context,
   NasServerProfile profile,
 ) async {
-  final colors = context.semanticColors;
   final result = await showDialog<bool>(
     context: context,
-    builder: (ctx) => AlertDialog(
-      key: const Key('confirm_delete_server_dialog'),
-      title: Text(
-        AppLocalizations.of(context).pdUiDelete((profile.name).toString()),
-      ),
-      content: Text(
-        AppLocalizations.of(context).pdUiRemovesThisSavedServerProfile,
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(ctx).pop(false),
-          child: Text(AppLocalizations.of(context).tofuCancel),
+    builder: (dialogCtx) {
+      final l10n = AppLocalizations.of(dialogCtx);
+      final colors = dialogCtx.semanticColors;
+      return AlertDialog(
+        key: const Key('confirm_delete_server_dialog'),
+        title: Text(l10n.pdUiDelete((profile.name).toString())),
+        content: SingleChildScrollView(
+          child: Text(l10n.pdUiRemovesThisSavedServerProfile),
         ),
-        FilledButton(
-          key: const Key('confirm_delete_server_btn'),
-          style: FilledButton.styleFrom(
-            backgroundColor: colors.critical,
-            foregroundColor: Colors.white,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: Text(l10n.tofuCancel),
           ),
-          onPressed: () => Navigator.of(ctx).pop(true),
-          child: Text(AppLocalizations.of(context).vaultDelete),
-        ),
-      ],
-    ),
+          FilledButton(
+            key: const Key('confirm_delete_server_btn'),
+            style: FilledButton.styleFrom(
+              backgroundColor: colors.criticalFill,
+              foregroundColor: colors.onCriticalFill,
+            ),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: Text(l10n.vaultDelete),
+          ),
+        ],
+      );
+    },
   );
   return result == true;
 }
@@ -437,111 +432,17 @@ class HealthStatusBanner extends StatelessWidget {
 
     final innerContent = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      child: Row(
-        children: [
-          Container(
-            width: 4,
-            height: 24,
-            decoration: BoxDecoration(
-              color: accentColor,
-              borderRadius: BorderRadius.circular(4),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Icon(icon, color: accentColor, size: 19),
-          const SizedBox(width: 9),
-          Expanded(
-            child: LayoutBuilder(
-              builder: (ctx, c) {
-                final inlineSub = c.maxWidth >= 480;
-                if (inlineSub) {
-                  return Row(
-                    children: [
-                      Flexible(
-                        flex: 0,
-                        child: Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.1,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-                }
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-          ),
-          if (canTapAlerts) ...[
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-              decoration: BoxDecoration(
-                color: accentColor.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: accentColor.withValues(alpha: 0.3)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    AppLocalizations.of(context).pdUiViewAlertS((alertCount).toString()),
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: accentColor,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(width: 2),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: 14,
-                    color: accentColor,
-                  ),
-                ],
-              ),
-            ),
-          ],
-          if (trailing != null) ...[
-            const SizedBox(width: 10),
-            trailing!,
-          ],
-        ],
+      child: LayoutBuilder(
+        builder: (ctx, outerConstraints) => _buildBannerContent(
+          ctx,
+          outerConstraints: outerConstraints,
+          theme: theme,
+          title: title,
+          subtitle: subtitle,
+          accentColor: accentColor,
+          icon: icon,
+          canTapAlerts: canTapAlerts,
+        ),
       ),
     );
 
@@ -569,6 +470,155 @@ class HealthStatusBanner extends StatelessWidget {
               ),
             )
           : innerContent,
+    );
+  }
+
+  Widget _buildBannerContent(
+    BuildContext ctx, {
+    required BoxConstraints outerConstraints,
+    required ThemeData theme,
+    required String title,
+    required String subtitle,
+    required Color accentColor,
+    required IconData icon,
+    required bool canTapAlerts,
+  }) {
+    final isNarrow = outerConstraints.maxWidth < 380;
+    final alertPill = canTapAlerts
+        ? Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+            decoration: BoxDecoration(
+              color: accentColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: accentColor.withValues(alpha: 0.3)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    AppLocalizations.of(ctx)
+                        .pdUiViewAlertS((alertCount).toString()),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: accentColor,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 2),
+                Icon(Icons.chevron_right_rounded, size: 14, color: accentColor),
+              ],
+            ),
+          )
+        : null;
+
+    final headerRow = Row(
+      children: [
+        Container(
+          width: 4,
+          height: 24,
+          decoration: BoxDecoration(
+            color: accentColor,
+            borderRadius: BorderRadius.circular(4),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Icon(icon, color: accentColor, size: 19),
+        const SizedBox(width: 9),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (_, c) => _buildTitleSubtitle(
+              theme: theme,
+              title: title,
+              subtitle: subtitle,
+              inlineSub: c.maxWidth >= 480,
+            ),
+          ),
+        ),
+        if (!isNarrow && alertPill != null) ...[
+          const SizedBox(width: 8),
+          alertPill,
+        ],
+        if (!isNarrow && trailing != null) ...[
+          const SizedBox(width: 10),
+          trailing!,
+        ],
+      ],
+    );
+
+    if (!isNarrow || (alertPill == null && trailing == null)) return headerRow;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        headerRow,
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [?alertPill, ?trailing],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTitleSubtitle({
+    required ThemeData theme,
+    required String title,
+    required String subtitle,
+    required bool inlineSub,
+  }) {
+    if (inlineSub) {
+      return Row(
+        children: [
+          Flexible(
+            flex: 0,
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.1,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+        ),
+        Text(
+          subtitle,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -705,9 +755,10 @@ class GuardrailBadge extends StatelessWidget {
     );
 
     if (assessment.isReadOnly) {
+      final resolvedReasons = l10n.resolveMessages(assessment.reasonMessages);
       return Tooltip(
-        message: assessment.reasons.isNotEmpty
-            ? '${l10n.guardrailReadOnlyTooltip}\n• ${assessment.reasons.join('\n• ')}'
+        message: resolvedReasons.isNotEmpty
+            ? '${l10n.guardrailReadOnlyTooltip}\n• ${resolvedReasons.join('\n• ')}'
             : l10n.guardrailReadOnlyTooltip,
         child: badge,
       );

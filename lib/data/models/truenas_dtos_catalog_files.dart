@@ -1,4 +1,3 @@
-part of 'truenas_dtos.dart';
 
 /// Lightweight read-only filesystem entry returned by TrueNAS `filesystem.listdir`.
 class FileEntryDto {
@@ -77,14 +76,23 @@ class CatalogAppSummaryDto {
   final int popularityRank;
   final List<String> risks;
 
-  factory CatalogAppSummaryDto.fromJson(Map<String, dynamic> json) {
+  factory CatalogAppSummaryDto.fromJson(
+    Map<String, dynamic> json, {
+    String? fallbackTrain,
+  }) {
     final rawCats = json['categories'];
     final rawTags = json['tags'];
     final rawRisks = json['risks'];
+    final rawTrain = json['train']?.toString().trim();
+    final effectiveTrain = (rawTrain != null && rawTrain.isNotEmpty)
+        ? rawTrain
+        : (fallbackTrain != null && fallbackTrain.trim().isNotEmpty
+            ? fallbackTrain.trim()
+            : 'stable');
     return CatalogAppSummaryDto(
       name: json['name']?.toString() ?? '',
       title: json['title']?.toString() ?? json['name']?.toString() ?? '',
-      train: json['train']?.toString() ?? 'stable',
+      train: effectiveTrain,
       latestVersion: json['latest_version']?.toString() ?? '',
       latestAppVersion: json['latest_app_version']?.toString() ?? '',
       latestHumanVersion: json['latest_human_version']?.toString() ??
@@ -193,8 +201,14 @@ class CatalogAppDetailsDto {
   final List<CatalogQuestionDto> questions;
   final Map<String, dynamic> defaultValues;
 
-  factory CatalogAppDetailsDto.fromJson(Map<String, dynamic> json) {
-    final summary = CatalogAppSummaryDto.fromJson(json);
+  factory CatalogAppDetailsDto.fromJson(
+    Map<String, dynamic> json, {
+    String? fallbackTrain,
+  }) {
+    final summary = CatalogAppSummaryDto.fromJson(
+      json,
+      fallbackTrain: fallbackTrain,
+    );
     final versions = json['versions'] is Map
         ? Map<String, dynamic>.from(json['versions'] as Map)
         : const <String, dynamic>{};

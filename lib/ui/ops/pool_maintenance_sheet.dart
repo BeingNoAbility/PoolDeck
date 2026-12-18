@@ -5,7 +5,7 @@ import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
-import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:pooldeck/ui/storage/pool_lifecycle_sheets.dart';
@@ -154,7 +154,6 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
   }
 
   Future<void> _saveScrub(BuildContext context, SystemOpsViewModel vm) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final threshold = int.tryParse(_thresholdCtrl.text.trim()) ?? 35;
     final spec = ScrubScheduleSpec(
       poolId: widget.pool.dto.id,
@@ -168,19 +167,15 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
       dow: _dowCtrl.text.trim().isEmpty ? '*' : _dowCtrl.text.trim(),
       description: _descCtrl.text.trim(),
     );
-    final plan = vm.planSaveScrubTask(
-      existingTaskId: widget.scrubTask?.id,
-      spec: spec,
-      isZh: isZh,
-    );
-    final ok = await confirmAndRunOpsAction(
+    final ok = await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () => vm.executeSaveScrubTask(
+      operation: vm.repository.saveScrubTaskOp(
         existingTaskId: widget.scrubTask?.id,
         spec: spec,
       ),
-      successMessage: AppLocalizations.of(context).opsScrubScheduleForSaved((widget.pool.dto.name).toString()),
+      execute: (op) => vm.executeOperation(op, refreshDashboard: true),
+      successMessage: AppLocalizations.of(context)
+          .opsScrubScheduleForSaved(widget.pool.dto.name),
     );
     if (ok && context.mounted) {
       Navigator.of(context).pop();
@@ -190,13 +185,12 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
   Future<void> _deleteScrub(BuildContext context, SystemOpsViewModel vm) async {
     final task = widget.scrubTask;
     if (task == null) return;
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final plan = vm.planDeleteScrubTask(task: task, isZh: isZh);
-    final ok = await confirmAndRunOpsAction(
+    final ok = await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () => vm.executeDeleteScrubTask(task.id),
-      successMessage: AppLocalizations.of(context).opsRemovedScrubScheduleFor((widget.pool.dto.name).toString()),
+      operation: vm.repository.deleteScrubTaskOp(task: task),
+      execute: (op) => vm.executeOperation(op, refreshDashboard: true),
+      successMessage: AppLocalizations.of(context)
+          .opsRemovedScrubScheduleFor(widget.pool.dto.name),
     );
     if (ok && context.mounted) {
       Navigator.of(context).pop();
@@ -208,25 +202,17 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
     SystemOpsViewModel vm,
     bool enable,
   ) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final plan = vm.planUpdatePoolAutoTrim(
-      pool: widget.pool.dto,
-      enable: enable,
-      isZh: isZh,
-    );
-    final ok = await confirmAndRunOpsAction(
+    final ok = await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      riskTier: OperationRiskTier.low,
-      action: () => vm.executeUpdatePoolAutoTrim(
-        poolId: widget.pool.dto.id,
+      operation: vm.repository.updatePoolAutoTrimOp(
+        pool: widget.pool.dto,
         enable: enable,
       ),
+      riskTier: OperationRiskTier.low,
+      execute: (op) => vm.executeOperation(op, refreshDashboard: true),
       successMessage: enable
-          ? AppLocalizations.of(context)
-              .poolAutoTrimOnToast(widget.pool.dto.name)
-          : AppLocalizations.of(context)
-              .poolAutoTrimOffToast(widget.pool.dto.name),
+          ? AppLocalizations.of(context).poolAutoTrimOnToast(widget.pool.dto.name)
+          : AppLocalizations.of(context).poolAutoTrimOffToast(widget.pool.dto.name),
     );
     if (ok && mounted) {
       setState(() => _autoTrimOn = enable);
@@ -235,6 +221,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final vm = context.watch<SystemOpsViewModel>();
     final prefs = context.watch<AppPreferencesViewModel>();
     final colors = context.semanticColors;
@@ -243,239 +230,17 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
 
     return PoolDeckSheetScaffold(
       icon: Icons.build_circle_outlined,
-      title: AppLocalizations.of(context).opsPoolMaintenance((widget.pool.dto.name).toString()),
-      subtitle: AppLocalizations.of(context).opsScheduledScrubChecksSsdAuto,
+      title: l10n.opsPoolMaintenance(widget.pool.dto.name),
+      subtitle: l10n.opsScheduledScrubChecksSsdAuto,
       body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
-
-          // 1. Periodic Scrub Schedule Card
-          PoolDeckCollapsibleCard(
-            key: const Key('pool_maint_scrub_card'),
-            leadingIcon: Icons.health_and_safety_outlined,
-            title: AppLocalizations.of(context).opsScheduledIntegrityCheckZfsScrub,
-            summaryText: widget.scrubTask != null
-                ? '${widget.scrubTask!.scheduleSummary} (${widget.scrubTask!.thresholdDays}d)'
-                : (AppLocalizations.of(context).opsNoScheduleConfiguredYet),
-            trailingBadge: SoftBadgePill(
-              label: widget.scrubTask?.enabled == true
-                  ? (AppLocalizations.of(context).auditCheckActivea733)
-                  : (AppLocalizations.of(context).opsScrubNotConfigured),
-              color: widget.scrubTask?.enabled == true
-                  ? colors.healthy
-                  : colors.attention,
-            ),
-            accentColor: widget.scrubTask?.enabled == true
-                ? colors.healthy
-                : colors.attention,
-            initiallyExpanded: true,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Material(
-                  type: MaterialType.transparency,
-                  child: SwitchListTile(
-                    key: const Key('pool_maint_scrub_enabled_switch'),
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(AppLocalizations.of(context).opsEnableScheduledScrub),
-                    subtitle: Text(
-                      AppLocalizations.of(context).opsAutomaticallyVerifiesChecksumsAndRepairs,
-                    ),
-                    value: _scrubEnabled,
-                    onChanged: vm.isReadOnlySession
-                        ? null
-                        : (v) => setState(() => _scrubEnabled = v),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    ChoiceChip(
-                      key: const Key('scrub_preset_monthly'),
-                      label: Text(AppLocalizations.of(context).opsMonthly1st0300Rec),
-                      selected: _presetId == 'monthly',
-                      onSelected: vm.isReadOnlySession
-                          ? null
-                          : (_) => _applyScrubPreset('monthly'),
-                    ),
-                    ChoiceChip(
-                      key: const Key('scrub_preset_biweekly'),
-                      label: Text(AppLocalizations.of(context).opsBiWeeklySun0300),
-                      selected: _presetId == 'biweekly',
-                      onSelected: vm.isReadOnlySession
-                          ? null
-                          : (_) => _applyScrubPreset('biweekly'),
-                    ),
-                    ChoiceChip(
-                      key: const Key('scrub_preset_weekly'),
-                      label: Text(AppLocalizations.of(context).opsWeeklySun0300),
-                      selected: _presetId == 'weekly',
-                      onSelected: vm.isReadOnlySession
-                          ? null
-                          : (_) => _applyScrubPreset('weekly'),
-                    ),
-                    if (prefs.isProMode)
-                      ChoiceChip(
-                        key: const Key('scrub_preset_custom'),
-                        label: Text(AppLocalizations.of(context).opsCustomCron),
-                        selected: _presetId == 'custom',
-                        onSelected: vm.isReadOnlySession
-                            ? null
-                            : (_) => setState(() => _presetId = 'custom'),
-                      ),
-                  ],
-                ),
-                if (prefs.isProMode || _presetId == 'custom') ...[
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _thresholdCtrl,
-                          enabled: !vm.isReadOnlySession,
-                          keyboardType: TextInputType.number,
-                          decoration: InputDecoration(
-                            labelText: AppLocalizations.of(context).opsThresholdDays,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextField(
-                          controller: _descCtrl,
-                          enabled: !vm.isReadOnlySession,
-                          decoration: InputDecoration(
-                            labelText: AppLocalizations.of(context).opsDescription255,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _minuteCtrl,
-                          enabled: !vm.isReadOnlySession,
-                          decoration: InputDecoration(labelText: AppLocalizations.of(context).opsMin),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: TextField(
-                          controller: _hourCtrl,
-                          enabled: !vm.isReadOnlySession,
-                          decoration: InputDecoration(labelText: AppLocalizations.of(context).opsHour),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: TextField(
-                          controller: _domCtrl,
-                          enabled: !vm.isReadOnlySession,
-                          decoration: InputDecoration(labelText: AppLocalizations.of(context).opsDom61f6),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: TextField(
-                          controller: _dowCtrl,
-                          enabled: !vm.isReadOnlySession,
-                          decoration: InputDecoration(labelText: AppLocalizations.of(context).opsDowc348),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  children: [
-                    FilledButton.icon(
-                      key: const Key('pool_maint_scrub_save_btn'),
-                      onPressed: (vm.isReadOnlySession || vm.isBusy)
-                          ? null
-                          : () => _saveScrub(context, vm),
-                      icon: const Icon(Icons.save_rounded, size: 18),
-                      label: Text(
-                        widget.scrubTask == null
-                            ? (AppLocalizations.of(context).opsCreateScrubSchedule)
-                            : (AppLocalizations.of(context).opsSaveScrubSchedule),
-                      ),
-                    ),
-                    if (widget.scrubTask != null)
-                      OutlinedButton.icon(
-                        key: const Key('pool_maint_scrub_delete_btn'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: colors.critical,
-                        ),
-                        onPressed: (vm.isReadOnlySession || vm.isBusy)
-                            ? null
-                            : () => _deleteScrub(context, vm),
-                        icon: const Icon(Icons.delete_outline_rounded, size: 18),
-                        label: Text(AppLocalizations.of(context).opsDeleteSchedule),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
+          _buildScrubScheduleCard(context, l10n, vm, prefs, colors),
           const SizedBox(height: 12),
-
-          // 2. SSD Auto-TRIM Toggle Card
-          PoolDeckCollapsibleCard(
-            key: const Key('pool_maint_autotrim_card'),
-            leadingIcon: Icons.bolt_rounded,
-            title: AppLocalizations.of(context).opsSsdAutoTrimZfsAutotrim,
-            summaryText: _autoTrimOn
-                ? (AppLocalizations.of(context).opsEnabledOnReclaimsFreedSsd)
-                : (AppLocalizations.of(context).opsDisabledOff),
-            trailingBadge: SoftBadgePill(
-              label: _autoTrimOn ? 'ON' : 'OFF',
-              color: _autoTrimOn ? colors.healthy : theme.colorScheme.primary,
-            ),
-            accentColor: _autoTrimOn ? colors.healthy : theme.colorScheme.primary,
-            initiallyExpanded: true,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  media.allSsd
-                      ? (AppLocalizations.of(context).opsAllSsdNvmePoolDetected((media.ssdCount).toString()))
-                      : media.allHdd
-                          ? (AppLocalizations.of(context).opsAllHddPoolDetectedDrive((media.hddCount).toString()))
-                          : (AppLocalizations.of(context).opsManagesSsdTrimNativelyVia),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Material(
-                  type: MaterialType.transparency,
-                  child: SwitchListTile(
-                    key: const Key('pool_maint_autotrim_switch'),
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      AppLocalizations.of(context).opsEnablePoolAutoTrimAutotrim,
-                    ),
-                    value: _autoTrimOn,
-                    onChanged: (vm.isReadOnlySession || vm.isBusy)
-                        ? null
-                        : (v) => _applyAutoTrim(context, vm, v),
-                  ),
-                ),
-              ],
-            ),
-          ),
+          _buildAutoTrimCard(context, l10n, vm, theme, colors, media),
           const SizedBox(height: 12),
-
-          // 3. Storage Pool Lifecycle Operations (Expand / Attach / ZFS Upgrade / Export)
           PoolLifecycleSectionCard(
             pool: widget.pool.dto,
             allDisks: widget.allDisks,
@@ -485,9 +250,245 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
       actions: [
         FilledButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(AppLocalizations.of(context).extStDone),
+          child: Text(l10n.extStDone),
         ),
       ],
+    );
+  }
+
+  Widget _buildScrubScheduleCard(
+    BuildContext context,
+    AppLocalizations l10n,
+    SystemOpsViewModel vm,
+    AppPreferencesViewModel prefs,
+    PoolDeckSemanticColors colors,
+  ) {
+    final enabled = widget.scrubTask?.enabled == true;
+    return PoolDeckCollapsibleCard(
+      key: const Key('pool_maint_scrub_card'),
+      leadingIcon: Icons.health_and_safety_outlined,
+      title: l10n.opsScheduledIntegrityCheckZfsScrub,
+      summaryText: widget.scrubTask != null
+          ? '${widget.scrubTask!.scheduleSummary} (${widget.scrubTask!.thresholdDays}d)'
+          : l10n.opsNoScheduleConfiguredYet,
+      trailingBadge: SoftBadgePill(
+        label: enabled ? l10n.auditCheckStatusActive : l10n.opsScrubNotConfigured,
+        color: enabled ? colors.healthy : colors.attention,
+      ),
+      accentColor: enabled ? colors.healthy : colors.attention,
+      initiallyExpanded: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Material(
+            type: MaterialType.transparency,
+            child: SwitchListTile(
+              key: const Key('pool_maint_scrub_enabled_switch'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.opsEnableScheduledScrub),
+              subtitle: Text(l10n.opsAutomaticallyVerifiesChecksumsAndRepairs),
+              value: _scrubEnabled,
+              onChanged: vm.isReadOnlySession
+                  ? null
+                  : (v) => setState(() => _scrubEnabled = v),
+            ),
+          ),
+          const SizedBox(height: 8),
+          _buildScrubPresetChips(l10n, vm, prefs),
+          if (prefs.isProMode || _presetId == 'custom')
+            ..._buildScrubCronFields(l10n, vm),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                key: const Key('pool_maint_scrub_save_btn'),
+                onPressed: (vm.isReadOnlySession || vm.isBusy)
+                    ? null
+                    : () => _saveScrub(context, vm),
+                icon: const Icon(Icons.save_rounded, size: 18),
+                label: Text(
+                  widget.scrubTask == null
+                      ? l10n.opsCreateScrubSchedule
+                      : l10n.opsSaveScrubSchedule,
+                ),
+              ),
+              if (widget.scrubTask != null)
+                OutlinedButton.icon(
+                  key: const Key('pool_maint_scrub_delete_btn'),
+                  style: OutlinedButton.styleFrom(foregroundColor: colors.critical),
+                  onPressed: (vm.isReadOnlySession || vm.isBusy)
+                      ? null
+                      : () => _deleteScrub(context, vm),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                  label: Text(l10n.opsDeleteSchedule),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildScrubPresetChips(
+    AppLocalizations l10n,
+    SystemOpsViewModel vm,
+    AppPreferencesViewModel prefs,
+  ) =>
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          ChoiceChip(
+            key: const Key('scrub_preset_monthly'),
+            label: Text(l10n.opsMonthly1st0300Rec),
+            selected: _presetId == 'monthly',
+            onSelected: vm.isReadOnlySession
+                ? null
+                : (_) => _applyScrubPreset('monthly'),
+          ),
+          ChoiceChip(
+            key: const Key('scrub_preset_biweekly'),
+            label: Text(l10n.opsBiWeeklySun0300),
+            selected: _presetId == 'biweekly',
+            onSelected: vm.isReadOnlySession
+                ? null
+                : (_) => _applyScrubPreset('biweekly'),
+          ),
+          ChoiceChip(
+            key: const Key('scrub_preset_weekly'),
+            label: Text(l10n.opsWeeklySun0300),
+            selected: _presetId == 'weekly',
+            onSelected: vm.isReadOnlySession
+                ? null
+                : (_) => _applyScrubPreset('weekly'),
+          ),
+          if (prefs.isProMode)
+            ChoiceChip(
+              key: const Key('scrub_preset_custom'),
+              label: Text(l10n.opsCustomCron),
+              selected: _presetId == 'custom',
+              onSelected: vm.isReadOnlySession
+                  ? null
+                  : (_) => setState(() => _presetId = 'custom'),
+            ),
+        ],
+      );
+
+  List<Widget> _buildScrubCronFields(
+    AppLocalizations l10n,
+    SystemOpsViewModel vm,
+  ) =>
+      [
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _thresholdCtrl,
+                enabled: !vm.isReadOnlySession,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(labelText: l10n.opsThresholdDays),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: TextField(
+                controller: _descCtrl,
+                enabled: !vm.isReadOnlySession,
+                decoration: InputDecoration(labelText: l10n.opsDescriptionNote),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _minuteCtrl,
+                enabled: !vm.isReadOnlySession,
+                decoration: InputDecoration(labelText: l10n.opsMin),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: TextField(
+                controller: _hourCtrl,
+                enabled: !vm.isReadOnlySession,
+                decoration: InputDecoration(labelText: l10n.opsHour),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: TextField(
+                controller: _domCtrl,
+                enabled: !vm.isReadOnlySession,
+                decoration: InputDecoration(labelText: l10n.opsDomShort),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: TextField(
+                controller: _dowCtrl,
+                enabled: !vm.isReadOnlySession,
+                decoration: InputDecoration(labelText: l10n.opsDowShort),
+              ),
+            ),
+          ],
+        ),
+      ];
+
+  Widget _buildAutoTrimCard(
+    BuildContext context,
+    AppLocalizations l10n,
+    SystemOpsViewModel vm,
+    ThemeData theme,
+    PoolDeckSemanticColors colors,
+    ({bool allSsd, bool allHdd, int ssdCount, int hddCount}) media,
+  ) {
+    return PoolDeckCollapsibleCard(
+      key: const Key('pool_maint_autotrim_card'),
+      leadingIcon: Icons.bolt_rounded,
+      title: l10n.opsSsdAutoTrimZfsAutotrim,
+      summaryText: _autoTrimOn
+          ? l10n.opsEnabledOnReclaimsFreedSsd
+          : l10n.opsDisabledOff,
+      trailingBadge: SoftBadgePill(
+        label: _autoTrimOn ? 'ON' : 'OFF',
+        color: _autoTrimOn ? colors.healthy : theme.colorScheme.primary,
+      ),
+      accentColor: _autoTrimOn ? colors.healthy : theme.colorScheme.primary,
+      initiallyExpanded: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            media.allSsd
+                ? l10n.opsAllSsdNvmePoolDetected(media.ssdCount.toString())
+                : media.allHdd
+                    ? l10n.opsAllHddPoolDetectedDrive(media.hddCount.toString())
+                    : l10n.opsManagesSsdTrimNativelyVia,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Material(
+            type: MaterialType.transparency,
+            child: SwitchListTile(
+              key: const Key('pool_maint_autotrim_switch'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.opsEnablePoolAutoTrimAutotrim),
+              value: _autoTrimOn,
+              onChanged: (vm.isReadOnlySession || vm.isBusy)
+                  ? null
+                  : (v) => _applyAutoTrim(context, vm, v),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

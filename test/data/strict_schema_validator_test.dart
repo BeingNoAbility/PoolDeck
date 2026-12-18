@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pooldeck/data/services/demo/truenas_schema_validator.dart';
-
 import '../fakes/strict_demo_server.dart';
+import '../fakes/truenas_schema_validator.dart';
 
 /// Mutant-kill self-tests for [StrictTrueNasSchemaValidator].
 ///

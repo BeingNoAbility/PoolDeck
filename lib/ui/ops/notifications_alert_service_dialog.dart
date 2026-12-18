@@ -1,7 +1,14 @@
-part of 'notifications_ops_view.dart';
+import 'dart:convert';
+import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/data/models/system_ops_dtos.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
+import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
+import 'package:provider/provider.dart';
 
-class _PipelineStepPill extends StatelessWidget {
-  const _PipelineStepPill({
+class PipelineStepPill extends StatelessWidget {
+  const PipelineStepPill({super.key, 
     required this.step,
     required this.label,
     required this.ok,
@@ -50,8 +57,8 @@ class _PipelineStepPill extends StatelessWidget {
   }
 }
 
-class _AlertServiceEditorDialog extends StatefulWidget {
-  const _AlertServiceEditorDialog({
+class AlertServiceEditorDialog extends StatefulWidget {
+  const AlertServiceEditorDialog({super.key, 
     this.existing,
     this.defaultEmail = '',
   });
@@ -60,11 +67,11 @@ class _AlertServiceEditorDialog extends StatefulWidget {
   final String defaultEmail;
 
   @override
-  State<_AlertServiceEditorDialog> createState() =>
+  State<AlertServiceEditorDialog> createState() =>
       _AlertServiceEditorDialogState();
 }
 
-class _AlertServiceEditorDialogState extends State<_AlertServiceEditorDialog> {
+class _AlertServiceEditorDialogState extends State<AlertServiceEditorDialog> {
   late final TextEditingController _nameCtrl;
   late final TextEditingController _emailCtrl;
   late final TextEditingController _botTokenCtrl;
@@ -76,6 +83,7 @@ class _AlertServiceEditorDialogState extends State<_AlertServiceEditorDialog> {
   String _type = 'Mail';
   String _level = 'WARNING';
   bool _enabled = true;
+  bool _submitting = false;
 
   @override
   void initState() {
@@ -120,7 +128,7 @@ class _AlertServiceEditorDialogState extends State<_AlertServiceEditorDialog> {
     super.dispose();
   }
 
-  Map<String, dynamic>? _buildAttributes(bool isZh) {
+  Map<String, dynamic>? _buildAttributes() {
     switch (_type) {
       case 'Mail':
         return <String, dynamic>{
@@ -163,7 +171,7 @@ class _AlertServiceEditorDialogState extends State<_AlertServiceEditorDialog> {
   }
 
   Future<void> _submit() async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    if (_submitting) return;
     final name = _nameCtrl.text.trim();
     if (name.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -173,7 +181,7 @@ class _AlertServiceEditorDialogState extends State<_AlertServiceEditorDialog> {
       );
       return;
     }
-    final attrs = _buildAttributes(isZh);
+    final attrs = _buildAttributes();
     if (attrs == null) return;
 
     final payload = <String, dynamic>{
@@ -187,22 +195,26 @@ class _AlertServiceEditorDialogState extends State<_AlertServiceEditorDialog> {
     };
 
     final vm = context.read<SystemOpsViewModel>();
-    final plan = vm.planSaveAlertService(
-      existingId: widget.existing?.id,
-      payload: payload,
-      isZh: isZh,
-    );
-    final ok = await confirmAndRunOpsAction(
-      context,
-      plan: plan,
-      action: () => vm.executeSaveAlertService(
-        existingId: widget.existing?.id,
-        payload: payload,
-      ),
-      successMessage: AppLocalizations.of(context).opsAlertChannelSaved((name).toString()),
-    );
-    if (ok && mounted) {
-      Navigator.of(context).pop(true);
+    setState(() => _submitting = true);
+    try {
+      final ok = await PoolDeckActionRunner.of(context).runOperationAction<void>(
+        context,
+        operation: vm.repository.saveAlertServiceOp(
+          existingId: widget.existing?.id,
+          payload: payload,
+        ),
+        execute: (op) => vm.executeOperation(
+          op,
+          reloadNotifications: true,
+          refreshDashboard: true,
+        ),
+        successMessage: AppLocalizations.of(context).opsAlertChannelSaved(name),
+      );
+      if (ok && mounted) {
+        Navigator.of(context).pop(true);
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
     }
   }
 
@@ -257,12 +269,20 @@ class _AlertServiceEditorDialogState extends State<_AlertServiceEditorDialog> {
                 decoration: InputDecoration(
                   labelText: AppLocalizations.of(context).opsMinimumAlertLevel,
                 ),
-                items: const [
-                  DropdownMenuItem(value: 'INFO', child: Text('INFO')),
-                  DropdownMenuItem(value: 'NOTICE', child: Text('NOTICE')),
-                  DropdownMenuItem(value: 'WARNING', child: Text('WARNING (Recommended)')),
-                  DropdownMenuItem(value: 'ERROR', child: Text('ERROR')),
-                  DropdownMenuItem(value: 'CRITICAL', child: Text('CRITICAL')),
+                items: [
+                  const DropdownMenuItem(value: 'INFO', child: Text('INFO')),
+                  const DropdownMenuItem(value: 'NOTICE', child: Text('NOTICE')),
+                  DropdownMenuItem(
+                    value: 'WARNING',
+                    child: Text(
+                      AppLocalizations.of(context).opsWarningRecommended,
+                    ),
+                  ),
+                  const DropdownMenuItem(value: 'ERROR', child: Text('ERROR')),
+                  const DropdownMenuItem(
+                    value: 'CRITICAL',
+                    child: Text('CRITICAL'),
+                  ),
                 ],
                 onChanged: (v) {
                   if (v != null) setState(() => _level = v);
@@ -312,7 +332,7 @@ class _AlertServiceEditorDialogState extends State<_AlertServiceEditorDialog> {
                   key: const Key('alert_svc_webhook_input'),
                   controller: _webhookUrlCtrl,
                   decoration: InputDecoration(
-                    labelText: 'Incoming Webhook URL',
+                    labelText: AppLocalizations.of(context).opsIncomingWebhookUrl,
                     hintText: 'https://hooks.slack.com/services/...',
                   ),
                 ),
@@ -321,7 +341,7 @@ class _AlertServiceEditorDialogState extends State<_AlertServiceEditorDialog> {
                   TextField(
                     controller: _channelCtrl,
                     decoration: InputDecoration(
-                      labelText: AppLocalizations.of(context).opsChannelNamed5eb,
+                      labelText: AppLocalizations.of(context).opsAlertChannelName,
                     ),
                   ),
                 ],
@@ -340,12 +360,14 @@ class _AlertServiceEditorDialogState extends State<_AlertServiceEditorDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(false),
           child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('alert_svc_save_btn'),
-          onPressed: _submit,
+          onPressed: (_submitting || isPoolDeckReadOnly(context))
+              ? null
+              : _submit,
           child: Text(AppLocalizations.of(context).bayPreviewSave),
         ),
       ],

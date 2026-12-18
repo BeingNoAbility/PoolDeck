@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
@@ -16,9 +16,9 @@ import 'package:pooldeck/domain/models/config_backup_models.dart';
 import 'package:pooldeck/domain/use_cases/config_audit_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/core/widgets/app_center_hub.dart';
-import 'package:pooldeck/ui/core/widgets/config_vault_page.dart';
-import 'package:pooldeck/ui/core/widgets/connection_form_sheet.dart';
+import 'package:pooldeck/ui/apps/app_center_hub.dart';
+import 'package:pooldeck/ui/config_vault/config_vault_page.dart';
+import 'package:pooldeck/ui/connection/connection_form_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/desktop/desktop_secondary_pages.dart';
 import 'package:pooldeck/ui/mobile/mobile_onboarding_page.dart';
@@ -168,7 +168,7 @@ void main() {
         await server.start();
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final repo = NasRepository(
+        final repo = SessionRepository(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
@@ -281,7 +281,7 @@ void main() {
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService()
           ..simulateVolatileFallback = true;
-        final repo = NasRepository(
+        final repo = SessionRepository(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
@@ -292,7 +292,7 @@ void main() {
           vaultService: vault,
           discoveryService: _NoOpDiscoveryService(),
         );
-        final dashVm = DashboardViewModel(repository: repo);
+        final dashVm = DashboardViewModel(sessionRepository: repo);
         addTearDown(() async {
           connVm.dispose();
           await rpc.dispose();
@@ -368,7 +368,7 @@ void main() {
         );
         await vault.saveProfile(sessionProfile);
 
-        final repo = NasRepository(
+        final repo = SessionRepository(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
@@ -380,7 +380,7 @@ void main() {
           prefsStore: prefsStore,
         );
         final dashVm = DashboardViewModel(
-          repository: repo,
+          sessionRepository: repo,
           prefsStore: prefsStore,
         );
         final connVm = ConnectionViewModel(
@@ -546,7 +546,7 @@ void main() {
         await tester.runAsync(() => server.start());
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final repo = NasRepository(
+        final repo = SessionRepository(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
@@ -558,7 +558,7 @@ void main() {
           prefsStore: prefsStore,
         );
         final dashVm = DashboardViewModel(
-          repository: repo,
+          sessionRepository: repo,
           prefsStore: prefsStore,
         );
         addTearDown(() async {
@@ -684,7 +684,7 @@ void main() {
         await tester.runAsync(() => server.start());
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final repo = NasRepository(
+        final repo = SessionRepository(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
@@ -696,7 +696,7 @@ void main() {
           prefsStore: prefsStore,
         );
         final dashVm = DashboardViewModel(
-          repository: repo,
+          sessionRepository: repo,
           prefsStore: prefsStore,
         );
         addTearDown(() async {
@@ -854,7 +854,7 @@ void main() {
         );
 
         // 1. All 4 domains & 18+ checks evaluated with rich target details
-        final checks = useCase.evaluateBaselineChecklist(curr, isChinese: true);
+        final checks = useCase.evaluateBaselineChecklist(curr);
         expect(checks.length, greaterThanOrEqualTo(18));
         final domains = checks.map((c) => c.domain).toSet();
         expect(
@@ -902,7 +902,6 @@ void main() {
         final diffs = useCase.diffSnapshots(
           previous: prev,
           current: curr,
-          isChinese: true,
         );
         final diffKeys = diffs.map((d) => d.targetKey).toSet();
         expect(diffKeys, contains('vm:ubuntu-lab'));
@@ -933,7 +932,7 @@ void main() {
           rootDirectory: tempDir,
           masterKeyProvider: vault.getOrCreateVaultMasterKey,
         );
-        final repo = NasRepository(
+        final repo = SessionRepository(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
@@ -945,7 +944,7 @@ void main() {
           prefsStore: prefsStore,
         );
         final dashVm = DashboardViewModel(
-          repository: repo,
+          sessionRepository: repo,
           prefsStore: prefsStore,
         );
         addTearDown(() async {
@@ -1029,7 +1028,7 @@ void main() {
 
         // Simulate app restart with a fresh DashboardViewModel reading same UiPreferencesStore
         final reloadedDashVm = DashboardViewModel(
-          repository: repo,
+          sessionRepository: repo,
           prefsStore: prefsStore,
         );
         await tester.runAsync(() => reloadedDashVm.reloadConfigVault());

@@ -7,6 +7,7 @@ import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/ui_preferences_store.dart';
 import 'package:pooldeck/data/services/os_bridge/vault_read_result.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/shared_view_models/session_scoped_view_model.dart';
 
 /// Two-tier PoolDeck workspace complexity mode:
 /// - [WorkspaceMode.simple] (default): Calm, plain-language consumer NAS deck
@@ -89,7 +90,7 @@ enum DashboardRefreshPreset {
 ///   1 async read on cold boot, 400ms debounced atomic writes).
 /// - Biometric lock authoritative state lives strictly in [vaultService]
 ///   (OS Keychain/Keystore) with tri-state Fail-Closed boot evaluation.
-class AppPreferencesViewModel extends ChangeNotifier {
+class AppPreferencesViewModel extends ChangeNotifier with SafeChangeNotifier {
   AppPreferencesViewModel({
     required this.vaultService,
     UiPreferencesStore? prefsStore,
@@ -214,7 +215,7 @@ class AppPreferencesViewModel extends ChangeNotifier {
     unawaited(
       prefsStore.setString(_prefCardExpansionStates, '', immediate: true),
     );
-    notifyListeners();
+    safeNotifyListeners();
   }
 
   /// Removes persisted fold memory and audit ignore keys for a deleted server.
@@ -229,7 +230,7 @@ class AppPreferencesViewModel extends ChangeNotifier {
         _cardExpansionStates.isEmpty ? '' : jsonEncode(_cardExpansionStates),
         immediate: true,
       );
-      notifyListeners();
+      safeNotifyListeners();
     }
     await prefsStore.setString('ignored_audit_$serverId', '', immediate: true);
   }
@@ -343,7 +344,7 @@ class AppPreferencesViewModel extends ChangeNotifier {
       _screenCaptureProtectionEnabled,
     );
     _initialized = true;
-    notifyListeners();
+    safeNotifyListeners();
   }
 
   /// Re-evaluates biometric lock state from OS Keychain after a transient
@@ -354,16 +355,16 @@ class AppPreferencesViewModel extends ChangeNotifier {
       case VaultFound<bool>(:final value):
         _biometricLockEnabled = value;
         _biometricLockUnavailable = false;
-        notifyListeners();
+        safeNotifyListeners();
         return !value;
       case VaultAbsent<bool>():
         _biometricLockEnabled = false;
         _biometricLockUnavailable = false;
-        notifyListeners();
+        safeNotifyListeners();
         return true;
       case VaultUnavailable<bool>():
         _biometricLockUnavailable = true;
-        notifyListeners();
+        safeNotifyListeners();
         return false;
     }
   }
@@ -372,7 +373,7 @@ class AppPreferencesViewModel extends ChangeNotifier {
     if (_themeMode == mode) return;
     _themeMode = mode;
     unawaited(prefsStore.setString(_prefTheme, mode.name, immediate: true));
-    notifyListeners();
+    safeNotifyListeners();
   }
 
   void setLocale(Locale? locale) {
@@ -381,7 +382,7 @@ class AppPreferencesViewModel extends ChangeNotifier {
     unawaited(
       prefsStore.setString(_prefLocale, locale?.languageCode, immediate: true),
     );
-    notifyListeners();
+    safeNotifyListeners();
   }
 
   void setWorkspaceMode(WorkspaceMode mode) {
@@ -390,7 +391,7 @@ class AppPreferencesViewModel extends ChangeNotifier {
     unawaited(
       prefsStore.setString(_prefWorkspaceMode, mode.name, immediate: true),
     );
-    notifyListeners();
+    safeNotifyListeners();
   }
 
   void setProMode(bool enabled) {
@@ -409,7 +410,7 @@ class AppPreferencesViewModel extends ChangeNotifier {
           _dismissedSignposts.join(','),
         ),
       );
-      notifyListeners();
+      safeNotifyListeners();
     }
   }
 
@@ -417,7 +418,7 @@ class AppPreferencesViewModel extends ChangeNotifier {
     if (_dismissedSignposts.isEmpty) return;
     _dismissedSignposts.clear();
     unawaited(prefsStore.setString(_prefDismissedSignposts, '', immediate: true));
-    notifyListeners();
+    safeNotifyListeners();
   }
 
   Future<void> setBiometricLockEnabled(bool value) async {
@@ -429,7 +430,7 @@ class AppPreferencesViewModel extends ChangeNotifier {
       value ? 'true' : 'false',
       immediate: true,
     );
-    notifyListeners();
+    safeNotifyListeners();
   }
 
   void setAutoReconnectLastServer(bool value) {
@@ -442,7 +443,7 @@ class AppPreferencesViewModel extends ChangeNotifier {
         immediate: true,
       ),
     );
-    notifyListeners();
+    safeNotifyListeners();
   }
 
   Future<void> setScreenCaptureProtectionEnabled(bool value) async {
@@ -454,7 +455,7 @@ class AppPreferencesViewModel extends ChangeNotifier {
       immediate: true,
     );
     await AndroidPlatformSecurityBridge.setFlagSecure(value);
-    notifyListeners();
+    safeNotifyListeners();
   }
 
   void setRefreshPreset(DashboardRefreshPreset preset) {
@@ -463,7 +464,7 @@ class AppPreferencesViewModel extends ChangeNotifier {
     unawaited(
       prefsStore.setString(_prefRefreshPreset, preset.name, immediate: true),
     );
-    notifyListeners();
+    safeNotifyListeners();
   }
 
   void completeWelcomeGuide() {
@@ -472,7 +473,7 @@ class AppPreferencesViewModel extends ChangeNotifier {
     unawaited(
       prefsStore.setString(_prefWelcomeGuideCompleted, 'true', immediate: true),
     );
-    notifyListeners();
+    safeNotifyListeners();
   }
 
   void resetWelcomeGuide() {
@@ -481,7 +482,7 @@ class AppPreferencesViewModel extends ChangeNotifier {
     unawaited(
       prefsStore.setString(_prefWelcomeGuideCompleted, 'false', immediate: true),
     );
-    notifyListeners();
+    safeNotifyListeners();
   }
 
   void dismissBiometricPrompt() {
@@ -494,7 +495,7 @@ class AppPreferencesViewModel extends ChangeNotifier {
         immediate: true,
       ),
     );
-    notifyListeners();
+    safeNotifyListeners();
   }
 
   void dismissOnboardingChecklist() {
@@ -507,7 +508,7 @@ class AppPreferencesViewModel extends ChangeNotifier {
         immediate: true,
       ),
     );
-    notifyListeners();
+    safeNotifyListeners();
   }
 
   void setAlwaysPreviewLowRiskRpc(bool value) {
@@ -520,7 +521,7 @@ class AppPreferencesViewModel extends ChangeNotifier {
         immediate: true,
       ),
     );
-    notifyListeners();
+    safeNotifyListeners();
   }
 
   void setDesktopSidebarCollapsed(bool value) {
@@ -532,7 +533,7 @@ class AppPreferencesViewModel extends ChangeNotifier {
         value ? 'true' : 'false',
       ),
     );
-    notifyListeners();
+    safeNotifyListeners();
   }
 
   void dismissRemoteBanner() {
@@ -541,7 +542,7 @@ class AppPreferencesViewModel extends ChangeNotifier {
     unawaited(
       prefsStore.setString(_prefRemoteBannerDismissed, 'true', immediate: true),
     );
-    notifyListeners();
+    safeNotifyListeners();
   }
 
   @override

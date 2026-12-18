@@ -15,7 +15,7 @@ import 'package:pooldeck/domain/models/localized_message.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/core/widgets/pool_capacity_bays_card.dart';
+import 'package:pooldeck/ui/storage/pool_capacity_bays_card.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/router/app_router.dart';
 
@@ -44,6 +44,11 @@ Future<void> _pumpUntil(
       return;
     }
   }
+  expect(
+    predicate(),
+    isTrue,
+    reason: 'Timed out after $maxSteps pumps waiting for predicate.',
+  );
 }
 
 void main() {
@@ -161,20 +166,14 @@ void main() {
       (tester) async {
     bool? dialogResult;
     const plan = ExecutionPlan(
-      title: 'Delete Shared Space "Photos"',
       titleMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanDeleteSpaceTitle,
         {'p0': 'Photos'},
       ),
-      summary:
-          'Unpublishes attached SMB share(s) and permanently deletes ZFS dataset "tank/photos" and all files inside it.',
       summaryMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanDeleteSpaceSummary,
         {'p0': 'tank/photos'},
       ),
-      warnings: [
-        'This permanently erases all data inside tank/photos.',
-      ],
       warningMessages: [
         LocalizedMessage(
           UseCasePlanL10nKey.ucPlanDeleteSpaceWarn,
@@ -183,7 +182,6 @@ void main() {
       ],
       steps: [
         ExecutionStep(
-          plainTitle: 'Permanently delete ZFS dataset tank/photos',
           plainTitleMessage: LocalizedMessage(
             UseCasePlanL10nKey.ucPlanDeleteSpaceStepDs,
             {'p0': 'tank/photos'},

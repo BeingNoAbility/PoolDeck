@@ -698,7 +698,12 @@ def cmd_verify(
     ensure_dirs()
     if full_matrix:
         if ACTIVE_VERSION.startswith("27."):
-            matrix = [("snap-01-configured", "v27_0")]
+            matrix = [
+                ("snap-01-configured", "v27_0"),
+                ("snap-01-mixed", "v27_0"),
+                ("snap-02-degraded", "degraded"),
+                ("snap-03-cert-rotated", "cert_rotated"),
+            ]
         else:
             matrix = [
                 ("snap-00-fresh", "fresh"),

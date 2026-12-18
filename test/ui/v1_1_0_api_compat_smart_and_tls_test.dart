@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/app.dart';
 import 'package:pooldeck/data/models/network_and_automation_dtos.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/repositories/network_and_automation_repository.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
@@ -234,14 +234,14 @@ void main() {
       );
       await server.start();
       final rpc = TrueNasRpcClient();
-      final nasRepo = NasRepository(
+      final nasRepo = SessionRepository(
         rpcClient: rpc,
         vaultService: InMemorySecureVaultService(),
         endpointResolver: EndpointResolver(),
       );
       final compatVm = ApiCompatibilityViewModel(
         rpcClient: rpc,
-        nasRepository: nasRepo,
+        sessionRepository: nasRepo,
       );
       addTearDown(() async {
         compatVm.dispose();
@@ -338,14 +338,14 @@ void main() {
       final server = EmbeddedDemoTrueNasServer();
       await server.start();
       final rpc = TrueNasRpcClient();
-      final nasRepo = NasRepository(
+      final nasRepo = SessionRepository(
         rpcClient: rpc,
         vaultService: InMemorySecureVaultService(),
         endpointResolver: EndpointResolver(),
       );
       final netAutoRepo = NetworkAndAutomationRepository(
         rpcClient: rpc,
-        nasRepository: nasRepo,
+        sessionRepository: nasRepo,
       );
       addTearDown(() async {
         await nasRepo.disconnect();
@@ -371,15 +371,21 @@ void main() {
         schedule: smartUc.recommendSchedule(SmartTestMode.conveyance),
         customLabel: 'New HDD Check',
       );
-      await netAutoRepo.saveCronJob(payload: payload);
+      await netAutoRepo.runOperation(
+        netAutoRepo.saveCronJobOp(payload: payload),
+      );
       final smartTasks = smartUc.extractSmartTasks(
         await netAutoRepo.fetchCronJobs(),
       );
       expect(smartTasks.length, 1);
       expect(smartTasks.first.mode, SmartTestMode.conveyance);
 
-      await netAutoRepo.runCronJob(smartTasks.first.id);
-      await netAutoRepo.deleteCronJob(smartTasks.first.id);
+      await netAutoRepo.runOperation(
+        netAutoRepo.runCronJobOp(job: smartTasks.first.cronJob),
+      );
+      await netAutoRepo.runOperation(
+        netAutoRepo.deleteCronJobOp(job: smartTasks.first.cronJob),
+      );
       expect(
         smartUc.extractSmartTasks(await netAutoRepo.fetchCronJobs()),
         isEmpty,
@@ -392,12 +398,12 @@ void main() {
       final server = EmbeddedDemoTrueNasServer();
       await server.start();
       final rpc = TrueNasRpcClient();
-      final nasRepo = NasRepository(
+      final nasRepo = SessionRepository(
         rpcClient: rpc,
         vaultService: InMemorySecureVaultService(),
         endpointResolver: EndpointResolver(),
       );
-      final opsRepo = SystemOpsRepository(rpcClient: rpc, nasRepository: nasRepo);
+      final opsRepo = SystemOpsRepository(rpcClient: rpc, sessionRepository: nasRepo);
       addTearDown(() async {
         await nasRepo.disconnect();
         await rpc.dispose();
@@ -416,63 +422,78 @@ void main() {
         apiKey: '1-demo-pooldeck-key',
       );
 
-      final certs0 = await opsRepo.fetchCertificates();
+      final certs0 = await opsRepo.security.fetchCertificates();
       expect(certs0.length, 2);
-      expect((await opsRepo.fetchUiCertificateChoices()).length, 2);
-      expect((await opsRepo.fetchAcmeServerChoices()).isNotEmpty, isTrue);
+      expect((await opsRepo.security.fetchUiCertificateChoices()).length, 2);
+      expect((await opsRepo.security.fetchAcmeServerChoices()).isNotEmpty, isTrue);
 
-      await opsRepo.executeCreateSelfSignedCertificate(
-        name: 'pooldeck_2026_cert',
-        commonName: 'nas.local',
-        sanList: ['nas.local'],
-        lifetimeDays: 825,
-        setAsActiveWebUiCert: true,
+      await opsRepo.runOperation(
+        opsRepo.security.createSelfSignedCertificateOp(
+          name: 'pooldeck_2026_cert',
+          commonName: 'nas.local',
+          sanList: ['nas.local'],
+          lifetimeDays: 825,
+          setAsActiveWebUiCert: true,
+        ),
       );
-      final certs1 = await opsRepo.fetchCertificates();
+      final certs1 = await opsRepo.security.fetchCertificates();
       final created = certs1.firstWhere((c) => c.name == 'pooldeck_2026_cert');
-      final gen = await opsRepo.fetchSystemGeneralConfig();
+      final gen = await opsRepo.security.fetchSystemGeneralConfig();
       expect(gen.uiCertificateId, created.id);
 
       // Active cert cannot be deleted; older unused cert #2 can be deleted
       await expectLater(
-        () => opsRepo.executeDeleteCertificate(
-          certId: created.id,
-          activeUiCertificateId: gen.uiCertificateId,
+        () => opsRepo.runOperation(
+          opsRepo.security.deleteCertificateOp(
+            cert: created,
+            activeUiCertificateId: gen.uiCertificateId,
+          ),
         ),
         throwsA(isA<StateError>()),
       );
-      await opsRepo.executeDeleteCertificate(
-        certId: 2,
-        activeUiCertificateId: gen.uiCertificateId,
+      final cert2 = certs1.firstWhere((c) => c.id == 2);
+      await opsRepo.runOperation(
+        opsRepo.security.deleteCertificateOp(
+          cert: cert2,
+          activeUiCertificateId: gen.uiCertificateId,
+        ),
       );
 
       // ACME DNS authenticator CRUD
-      await opsRepo.executeSaveAcmeAuthenticator(
-        payload: {
-          'name': 'Route53-Prod',
-          'authenticator': 'route53',
-          'attributes': {'access_key_id': 'AKIA123', 'secret_access_key': 'sec'},
-        },
+      await opsRepo.runOperation(
+        opsRepo.security.saveAcmeAuthenticatorOp(
+          payload: {
+            'name': 'Route53-Prod',
+            'authenticator': 'route53',
+            'attributes': {'access_key_id': 'AKIA123', 'secret_access_key': 'sec'},
+          },
+        ),
       );
-      final acmes = await opsRepo.fetchAcmeAuthenticators();
+      final acmes = await opsRepo.security.fetchAcmeAuthenticators();
       final added = acmes.firstWhere((a) => a.name == 'Route53-Prod');
-      await opsRepo.executeDeleteAcmeAuthenticator(added.id);
+      await opsRepo.runOperation(
+        opsRepo.security.deleteAcmeAuthenticatorOp(auth: added),
+      );
 
       // Read-Only lock blocks writes while allowing reads
       nasRepo.setClientReadOnly(true);
-      expect(await opsRepo.fetchCertificates(), isNotEmpty);
-      expect(await opsRepo.fetchAcmeAuthenticators(), isNotEmpty);
+      expect(await opsRepo.security.fetchCertificates(), isNotEmpty);
+      expect(await opsRepo.security.fetchAcmeAuthenticators(), isNotEmpty);
       await expectLater(
-        () => opsRepo.executeCreateSelfSignedCertificate(
-          name: 'blocked',
-          commonName: 'x',
-          sanList: ['x'],
+        () => opsRepo.runOperation(
+          opsRepo.security.createSelfSignedCertificateOp(
+            name: 'blocked',
+            commonName: 'x',
+            sanList: ['x'],
+          ),
         ),
         throwsA(isA<ReadOnlySessionException>()),
       );
       await expectLater(
-        () => opsRepo.executeSaveAcmeAuthenticator(
-          payload: {'name': 'blocked', 'authenticator': 'cloudflare', 'attributes': {}},
+        () => opsRepo.runOperation(
+          opsRepo.security.saveAcmeAuthenticatorOp(
+            payload: {'name': 'blocked', 'authenticator': 'cloudflare', 'attributes': {}},
+          ),
         ),
         throwsA(isA<ReadOnlySessionException>()),
       );
@@ -504,7 +525,6 @@ void main() {
       );
       final checks = const ConfigAuditUseCase().evaluateBaselineChecklist(
         snap,
-        isChinese: true,
       );
       final certCheck =
           checks.firstWhere((c) => c.targetKey == 'baseline:cert_expiry');

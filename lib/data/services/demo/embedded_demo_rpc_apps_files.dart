@@ -1,8 +1,29 @@
-part of 'embedded_demo_truenas_server.dart';
 
-extension _EmbeddedDemoRpcAppsFiles on EmbeddedDemoTrueNasServer {
-  bool _tryHandleAppsAndFilesRpc(
-    _DemoPeerChannel socket,
+import 'package:pooldeck/data/services/demo/embedded_demo_catalog_and_jobs.dart';
+import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
+import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
+
+extension DemoRpcAppsFilesExtension on EmbeddedDemoTrueNasServer {
+  bool tryHandleAppsAndFilesRpc(
+    DemoPeerChannel socket,
+    String method,
+    List<dynamic> params,
+    void Function(dynamic result) replyOk,
+    void Function(int code, String message) replyErr,
+  ) {
+    if (_tryHandleDockerAndCatalogRpc(method, params, replyOk, replyErr)) {
+      return true;
+    }
+    if (_tryHandleAppLifecycleRpc(method, params, replyOk, replyErr)) {
+      return true;
+    }
+    if (_tryHandleAppMutationRpc(method, params, replyOk, replyErr)) {
+      return true;
+    }
+    return _tryHandleFilesAndReportingRpc(method, params, replyOk, replyErr);
+  }
+
+  bool _tryHandleDockerAndCatalogRpc(
     String method,
     List<dynamic> params,
     void Function(dynamic result) replyOk,
@@ -13,44 +34,44 @@ extension _EmbeddedDemoRpcAppsFiles on EmbeddedDemoTrueNasServer {
         replyOk({
           'id': 1,
           'enable_image_updates': true,
-          'pool': _dockerPool,
-          'dataset': _dockerPool != null ? '$_dockerPool/ix-apps' : null,
+          'pool': state.dockerPool,
+          'dataset': state.dockerPool != null ? '${state.dockerPool}/ix-apps' : null,
           'nvidia': false,
         });
       case 'docker.status':
         replyOk({
-          'status': _dockerPool != null ? 'RUNNING' : 'UNCONFIGURED',
-          'description': _dockerPool != null
+          'status': state.dockerPool != null ? 'RUNNING' : 'UNCONFIGURED',
+          'description': state.dockerPool != null
               ? 'Docker service is running'
               : 'Application(s) are not configured',
         });
       case 'docker.update':
         final payload = Map<String, dynamic>.from(params.first as Map);
-        _dockerPool = payload['pool']?.toString();
-        final jobId = _nextJobId++;
-        _jobs[jobId] = {
+        state.dockerPool = payload['pool']?.toString();
+        final jobId = state.nextJobId++;
+        state.jobs[jobId] = {
           'id': jobId,
           'method': 'docker.update',
           'state': 'RUNNING',
           'progress': {
             'percent': 35,
-            'description': 'Initializing Docker Apps engine on "$_dockerPool"...',
+            'description': 'Initializing Docker Apps engine on "${state.dockerPool}"...',
           },
           'result': null,
           'error': null,
         };
         replyOk(jobId);
-        _simulateJobLifecycle(
+        simulateJobLifecycle(
           jobId,
           method: 'docker.update',
           midDesc: 'Starting container runtime...',
-          doneDesc: 'Docker Apps engine is ready on "$_dockerPool".',
+          doneDesc: 'Docker Apps engine is ready on "${state.dockerPool}".',
         );
       case 'app.query':
-        replyOk(List<Map<String, dynamic>>.from(_apps));
+        replyOk(List<Map<String, dynamic>>.from(state.apps));
       case 'app.used_ports':
         final used = <Map<String, dynamic>>[];
-        for (final app in _apps) {
+        for (final app in state.apps) {
           final aw = app['active_workloads'];
           if (aw is Map && aw['used_ports'] is List) {
             for (final up in aw['used_ports'] as List) {
@@ -68,141 +89,56 @@ extension _EmbeddedDemoRpcAppsFiles on EmbeddedDemoTrueNasServer {
       case 'app.categories':
         replyOk(['media', 'storage', 'networking', 'productivity', 'utilities']);
       case 'app.available':
-        final installedCatalogNames = _apps
+        final installedCatalogNames = state.apps
             .map((a) => (a['metadata'] is Map ? (a['metadata'] as Map)['name'] : null) ?? a['name'])
             .map((e) => e.toString())
             .toSet();
-        replyOk(_buildDemoCatalogApps(installedCatalogNames));
+        replyOk(buildDemoCatalogApps(installedCatalogNames));
       case 'catalog.get_app_details':
         final appName = params.isNotEmpty ? params.first.toString() : '';
         final opts = params.length >= 2 && params[1] is Map
             ? Map<String, dynamic>.from(params[1] as Map)
             : const <String, dynamic>{};
         final train = opts['train']?.toString() ?? 'stable';
-        replyOk(_buildDemoCatalogDetails(appName, train: train));
+        final catalogEntry = buildDemoCatalogApps(const {})
+            .where((a) => a['name'] == appName)
+            .firstOrNull;
+        if (catalogEntry != null && catalogEntry['train'] != train) {
+          replyErr(
+            -32000,
+            '[ENOENT] Unable to locate "$appName" at /mnt/.ix-apps/truenas_catalog/trains/$train/$appName',
+          );
+          break;
+        }
+        replyOk(buildDemoCatalogDetails(appName, train: train));
       case 'catalog.sync':
-        final jobId = _nextJobId++;
-        _jobs[jobId] = {
-          'id': jobId,
-          'method': 'catalog.sync',
-          'state': 'SUCCESS',
-          'progress': {'percent': 100, 'description': 'Official TrueNAS catalog synced.'},
-          'result': null,
-          'error': null,
-        };
-        replyOk(jobId);
+        replyOk(
+          state.completeInstantJob(
+            'catalog.sync',
+            'Official TrueNAS catalog synced.',
+            result: null,
+          ),
+        );
       case 'app.gpu_choices':
         replyOk(<String, dynamic>{});
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  bool _tryHandleAppLifecycleRpc(
+    String method,
+    List<dynamic> params,
+    void Function(dynamic result) replyOk,
+    void Function(int code, String message) replyErr,
+  ) {
+    switch (method) {
       case 'app.create':
-        final payload = Map<String, dynamic>.from(params.first as Map);
-        final appName = payload['app_name'].toString();
-        final isCustom = payload['custom_app'] as bool? ?? true;
-        final List<int> hostPorts = [];
-        final List<String> images = [];
-        String humanVersion = 'custom-compose';
-        String? catalogAppName;
-        String? train;
-
-        if (!isCustom) {
-          catalogAppName = payload['catalog_app']?.toString() ?? appName;
-          train = payload['train']?.toString() ?? 'stable';
-          final values = payload['values'] is Map
-              ? Map<String, dynamic>.from(payload['values'] as Map)
-              : const <String, dynamic>{};
-          final net = values['network'];
-          if (net is Map) {
-            for (final v in net.values) {
-              if (v is Map && v['port_number'] is num) {
-                hostPorts.add((v['port_number'] as num).toInt());
-              }
-            }
-          }
-          humanVersion = switch (catalogAppName) {
-            'jellyfin' => '10.10.7_1.3.27',
-            'qbittorrent' => '5.3.1_1.4.25',
-            'immich' => 'v1.132.3_1.14.78',
-            _ => '1.2.0',
-          };
-          images.add('$catalogAppName/$catalogAppName:official');
-          _appRollbackVersions[appName] = ['1.1.0', '1.0.5'];
-        } else {
-          final yaml = payload['custom_compose_config_string']?.toString() ?? '';
-          final portMatches =
-              RegExp(r'["\x27]?(\d{2,5}):\d{2,5}["\x27]?').allMatches(yaml);
-          hostPorts.addAll(
-            portMatches.map((m) => int.tryParse(m.group(1) ?? '')).whereType<int>(),
-          );
-          final imageMatches = RegExp(r'image:\s*([^\s#]+)').allMatches(yaml);
-          images.addAll(
-            imageMatches
-                .map((m) => m.group(1)?.trim() ?? '')
-                .where((s) => s.isNotEmpty),
-          );
-        }
-
-        final primaryPort = hostPorts.isNotEmpty ? hostPorts.first : null;
-        _apps.removeWhere((a) => a['name'] == appName);
-        final appRecord = <String, dynamic>{
-          'id': appName,
-          'name': appName,
-          'state': 'RUNNING',
-          'custom_app': isCustom,
-          'human_version': humanVersion,
-          'upgrade_available': !isCustom,
-          if (!isCustom)
-            'metadata': {
-              'name': catalogAppName,
-              'train': train,
-              'icon': '',
-            },
-          'portals': primaryPort != null
-              ? {'Web UI': 'http://127.0.0.1:$primaryPort'}
-              : const <String, String>{},
-          'active_workloads': {
-            'container_details': images.map((img) => {'image': img}).toList(),
-            'used_ports': [
-              {
-                'host_ports': hostPorts.map((p) => {'host_port': p}).toList(),
-              },
-            ],
-          },
-        };
-        _apps.add(appRecord);
-        _appConfigs[appName] = isCustom
-            ? <String, dynamic>{
-                'custom_compose_config_string':
-                    payload['custom_compose_config_string']?.toString() ?? '',
-              }
-            : Map<String, dynamic>.from(
-                payload['values'] is Map
-                    ? payload['values'] as Map
-                    : const <String, dynamic>{},
-              );
-        final jobId = _nextJobId++;
-        _jobs[jobId] = {
-          'id': jobId,
-          'method': 'app.create',
-          'state': 'RUNNING',
-          'progress': {
-            'percent': 30,
-            'description': 'Pulling container image for "$appName"...',
-          },
-          'result': null,
-          'error': null,
-        };
-        replyOk(jobId);
-        _simulateJobLifecycle(
-          jobId,
-          method: 'app.create',
-          midDesc: isCustom
-              ? 'Starting Docker Compose stack "$appName"...'
-              : 'Deploying official TrueNAS app "$appName"...',
-          doneDesc: 'App "$appName" is running!',
-          result: appRecord,
-        );
+        _handleAppCreateRpc(params, replyOk, replyErr);
       case 'app.upgrade_summary':
         final appName = params.isNotEmpty ? params.first.toString() : '';
-        final existing = _apps.cast<Map<String, dynamic>?>().firstWhere(
+        final existing = state.apps.cast<Map<String, dynamic>?>().firstWhere(
               (a) => a != null && a['name'] == appName,
               orElse: () => null,
             );
@@ -220,144 +156,248 @@ extension _EmbeddedDemoRpcAppsFiles on EmbeddedDemoTrueNasServer {
         });
       case 'app.rollback_versions':
         final appName = params.isNotEmpty ? params.first.toString() : '';
-        replyOk(List<String>.from(_appRollbackVersions[appName] ?? const <String>[]));
+        replyOk(List<String>.from(state.appRollbackVersions[appName] ?? const <String>[]));
       case 'app.rollback':
         final appName = params.isNotEmpty ? params.first.toString() : '';
         final opts = params.length >= 2 && params[1] is Map
             ? Map<String, dynamic>.from(params[1] as Map)
             : const <String, dynamic>{};
         final targetVer = opts['app_version']?.toString() ?? '1.0.0';
-        for (final app in _apps) {
+        for (final app in state.apps) {
           if (app['name'] == appName) {
             app['human_version'] = targetVer;
             app['upgrade_available'] = true;
             app['state'] = 'RUNNING';
           }
         }
-        final jobId = _nextJobId++;
-        _jobs[jobId] = {
-          'id': jobId,
-          'method': 'app.rollback',
-          'state': 'SUCCESS',
-          'progress': {
-            'percent': 100,
-            'description': 'Rolled back "$appName" to $targetVer.',
-          },
-          'result': null,
-          'error': null,
-        };
-        replyOk(jobId);
+        replyOk(
+          state.completeInstantJob(
+            'app.rollback',
+            'Rolled back "$appName" to $targetVer.',
+            result: null,
+          ),
+        );
       case 'app.convert_to_custom':
         final appName = params.isNotEmpty ? params.first.toString() : '';
-        for (final app in _apps) {
+        for (final app in state.apps) {
           if (app['name'] == appName) {
             app['custom_app'] = true;
             app['upgrade_available'] = false;
             app['human_version'] = 'custom-compose';
-            _appConfigs[appName] = <String, dynamic>{
+            state.appConfigs[appName] = <String, dynamic>{
               'custom_compose_config_string':
                   'services:\n  $appName:\n    image: $appName/$appName:1.0\n    restart: unless-stopped\n',
             };
           }
         }
-        _appRollbackVersions.remove(appName);
-        final jobId = _nextJobId++;
-        _jobs[jobId] = {
-          'id': jobId,
-          'method': 'app.convert_to_custom',
-          'state': 'SUCCESS',
-          'progress': {
-            'percent': 100,
-            'description': 'Converted "$appName" to Custom Compose.',
-          },
-          'result': null,
-          'error': null,
-        };
-        replyOk(jobId);
+        state.appRollbackVersions.remove(appName);
+        replyOk(
+          state.completeInstantJob(
+            'app.convert_to_custom',
+            'Converted "$appName" to Custom Compose.',
+            result: null,
+          ),
+        );
       case 'app.outdated_docker_images':
-        // Match real TrueNAS 25.10 requirement: app_name argument is required!
-        if (params.isEmpty || params.first.toString().trim().isEmpty) {
-          replyErr(-32602, '[EINVAL] app_name: Field required');
-          return true;
-        }
-        final appName = params.first.toString();
-        if (_upToDateImageApps.contains(appName)) {
-          replyOk(<String, dynamic>{});
-          return true;
-        }
-        final existing = _apps.cast<Map<String, dynamic>?>().firstWhere(
-              (a) => a != null && a['name'] == appName,
-              orElse: () => null,
-            );
-        final out = <String, dynamic>{};
-        if (existing != null && existing['custom_app'] == true) {
-          final aw = existing['active_workloads'];
-          if (aw is Map && aw['container_details'] is List) {
-            for (final c in (aw['container_details'] as List).whereType<Map>()) {
-              final img = c['image']?.toString() ?? '';
-              if (img.isNotEmpty) {
-                out[img] = true;
-              }
-            }
-          }
-        }
-        replyOk(out);
+        _handleOutdatedDockerImagesRpc(params, replyOk, replyErr);
       case 'app.pull_images':
         final appName = params.isNotEmpty ? params.first.toString() : '';
-        _upToDateImageApps.add(appName);
-        for (final app in _apps) {
+        state.upToDateImageApps.add(appName);
+        for (final app in state.apps) {
           if (app['name'] == appName) app['state'] = 'RUNNING';
         }
-        final jobId = _nextJobId++;
-        _jobs[jobId] = {
-          'id': jobId,
-          'method': 'app.pull_images',
-          'state': 'SUCCESS',
-          'progress': {
-            'percent': 100,
-            'description': 'Pulled latest container images for "$appName".',
-          },
-          'result': null,
-          'error': null,
-        };
-        replyOk(jobId);
+        replyOk(
+          state.completeInstantJob(
+            'app.pull_images',
+            'Pulled latest container images for "$appName".',
+            result: null,
+          ),
+        );
       case 'app.start':
         final appName = params.first.toString();
-        for (final app in _apps) {
+        for (final app in state.apps) {
           if (app['name'] == appName) app['state'] = 'RUNNING';
         }
-        final jobId = _nextJobId++;
-        _jobs[jobId] = {
-          'id': jobId,
-          'method': 'app.start',
-          'state': 'SUCCESS',
-          'progress': {'percent': 100, 'description': 'Started "$appName".'},
-          'result': null,
-          'error': null,
-        };
-        replyOk(jobId);
+        replyOk(
+          state.completeInstantJob('app.start', 'Started "$appName".', result: null),
+        );
       case 'app.stop':
         final appName = params.first.toString();
-        for (final app in _apps) {
+        for (final app in state.apps) {
           if (app['name'] == appName) app['state'] = 'STOPPED';
         }
-        final jobId = _nextJobId++;
-        _jobs[jobId] = {
-          'id': jobId,
-          'method': 'app.stop',
-          'state': 'SUCCESS',
-          'progress': {'percent': 100, 'description': 'Stopped "$appName".'},
-          'result': null,
-          'error': null,
-        };
-        replyOk(jobId);
+        replyOk(
+          state.completeInstantJob('app.stop', 'Stopped "$appName".', result: null),
+        );
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  void _handleOutdatedDockerImagesRpc(
+    List<dynamic> params,
+    void Function(dynamic result) replyOk,
+    void Function(int code, String message) replyErr,
+  ) {
+    if (params.isEmpty || params.first.toString().trim().isEmpty) {
+      replyErr(-32602, '[EINVAL] app_name: Field required');
+      return;
+    }
+    final appName = params.first.toString();
+    if (state.upToDateImageApps.contains(appName)) {
+      replyOk(<String, dynamic>{});
+      return;
+    }
+    final existing = state.apps.cast<Map<String, dynamic>?>().firstWhere(
+          (a) => a != null && a['name'] == appName,
+          orElse: () => null,
+        );
+    final out = <String, dynamic>{};
+    if (existing != null && existing['custom_app'] == true) {
+      final aw = existing['active_workloads'];
+      if (aw is Map && aw['container_details'] is List) {
+        for (final c in (aw['container_details'] as List).whereType<Map>()) {
+          final img = c['image']?.toString() ?? '';
+          if (img.isNotEmpty) out[img] = true;
+        }
+      }
+    }
+    replyOk(out);
+  }
+
+  void _handleAppCreateRpc(
+    List<dynamic> params,
+    void Function(dynamic result) replyOk,
+    void Function(int code, String message) replyErr,
+  ) {
+    final payload = Map<String, dynamic>.from(params.first as Map);
+    final appName = payload['app_name'].toString();
+    final isCustom = payload['custom_app'] as bool? ?? true;
+    final hostPorts = <int>[];
+    final images = <String>[];
+    var humanVersion = 'custom-compose';
+    String? catalogAppName;
+    String? train;
+
+    if (!isCustom) {
+      catalogAppName = payload['catalog_app']?.toString() ?? appName;
+      train = payload['train']?.toString() ?? 'stable';
+      final catalogEntry = buildDemoCatalogApps(const {})
+          .where((a) => a['name'] == catalogAppName)
+          .firstOrNull;
+      if (catalogEntry != null && catalogEntry['train'] != train) {
+        replyErr(
+          -32000,
+          '[ENOENT] Unable to locate "$catalogAppName" at /mnt/.ix-apps/truenas_catalog/trains/$train/$catalogAppName',
+        );
+        return;
+      }
+      final values = payload['values'] is Map
+          ? Map<String, dynamic>.from(payload['values'] as Map)
+          : const <String, dynamic>{};
+      final net = values['network'];
+      if (net is Map) {
+        for (final v in net.values) {
+          if (v is Map && v['port_number'] is num) {
+            hostPorts.add((v['port_number'] as num).toInt());
+          }
+        }
+      }
+      humanVersion = switch (catalogAppName) {
+        'jellyfin' => '10.10.7_1.3.27',
+        'qbittorrent' => '5.3.1_1.4.25',
+        'immich' => 'v1.132.3_1.14.78',
+        _ => '1.2.0',
+      };
+      images.add('$catalogAppName/$catalogAppName:official');
+      state.appRollbackVersions[appName] = ['1.1.0', '1.0.5'];
+    } else {
+      final yaml = payload['custom_compose_config_string']?.toString() ?? '';
+      hostPorts.addAll(
+        RegExp(r'["\x27]?(\d{2,5}):\d{2,5}["\x27]?')
+            .allMatches(yaml)
+            .map((m) => int.tryParse(m.group(1) ?? ''))
+            .whereType<int>(),
+      );
+      images.addAll(
+        RegExp(r'image:\s*([^\s#]+)')
+            .allMatches(yaml)
+            .map((m) => m.group(1)?.trim() ?? '')
+            .where((s) => s.isNotEmpty),
+      );
+    }
+
+    final primaryPort = hostPorts.isNotEmpty ? hostPorts.first : null;
+    state.apps.removeWhere((a) => a['name'] == appName);
+    final appRecord = <String, dynamic>{
+      'id': appName,
+      'name': appName,
+      'state': 'RUNNING',
+      'custom_app': isCustom,
+      'human_version': humanVersion,
+      'upgrade_available': !isCustom,
+      if (!isCustom)
+        'metadata': {'name': catalogAppName, 'train': train, 'icon': ''},
+      'portals': primaryPort != null
+          ? {'Web UI': 'http://127.0.0.1:$primaryPort'}
+          : const <String, String>{},
+      'active_workloads': {
+        'container_details': images.map((img) => {'image': img}).toList(),
+        'used_ports': [
+          {'host_ports': hostPorts.map((p) => {'host_port': p}).toList()},
+        ],
+      },
+    };
+    state.apps.add(appRecord);
+    state.appConfigs[appName] = isCustom
+        ? <String, dynamic>{
+            'custom_compose_config_string':
+                payload['custom_compose_config_string']?.toString() ?? '',
+          }
+        : Map<String, dynamic>.from(
+            payload['values'] is Map
+                ? payload['values'] as Map
+                : const <String, dynamic>{},
+          );
+    final jobId = state.nextJobId++;
+    state.jobs[jobId] = {
+      'id': jobId,
+      'method': 'app.create',
+      'state': 'RUNNING',
+      'progress': {
+        'percent': 30,
+        'description': 'Pulling container image for "$appName"...',
+      },
+      'result': null,
+      'error': null,
+    };
+    replyOk(jobId);
+    simulateJobLifecycle(
+      jobId,
+      method: 'app.create',
+      midDesc: isCustom
+          ? 'Starting Docker Compose stack "$appName"...'
+          : 'Deploying official TrueNAS app "$appName"...',
+      doneDesc: 'App "$appName" is running!',
+      result: appRecord,
+    );
+  }
+
+  bool _tryHandleAppMutationRpc(
+    String method,
+    List<dynamic> params,
+    void Function(dynamic result) replyOk,
+    void Function(int code, String message) replyErr,
+  ) {
+    switch (method) {
       case 'app.config':
         final appName = params.isNotEmpty ? params.first.toString() : '';
-        final existing = _appConfigs[appName];
+        final existing = state.appConfigs[appName];
         if (existing != null) {
           replyOk(Map<String, dynamic>.from(existing));
         } else {
-          final found = _apps.where((a) => a['name'] == appName).firstOrNull;
+          final found = state.apps.where((a) => a['name'] == appName).firstOrNull;
           final isCustom = found?['custom_app'] as bool? ?? false;
           if (isCustom) {
             replyOk(<String, dynamic>{
@@ -379,134 +419,36 @@ extension _EmbeddedDemoRpcAppsFiles on EmbeddedDemoTrueNasServer {
           }
         }
       case 'app.update':
-        final appName = params.isNotEmpty ? params.first.toString() : '';
-        final updatePayload = params.length >= 2 && params[1] is Map
-            ? Map<String, dynamic>.from(params[1] as Map)
-            : const <String, dynamic>{};
-        final nextYaml =
-            updatePayload['custom_compose_config_string']?.toString();
-        if (nextYaml != null && nextYaml.trim().isNotEmpty) {
-          _appConfigs[appName] = <String, dynamic>{
-            'custom_compose_config_string': nextYaml,
-          };
-          final portMatches =
-              RegExp(r'["\x27]?(\d{2,5}):\d{2,5}["\x27]?').allMatches(nextYaml);
-          final hostPorts = portMatches
-              .map((m) => int.tryParse(m.group(1) ?? ''))
-              .whereType<int>()
-              .toList();
-          final imageMatches = RegExp(r'image:\s*([^\s#]+)').allMatches(nextYaml);
-          final images = imageMatches
-              .map((m) => m.group(1)?.trim() ?? '')
-              .where((s) => s.isNotEmpty)
-              .toList();
-          for (final app in _apps) {
-            if (app['name'] == appName) {
-              app['state'] = 'RUNNING';
-              app['active_workloads'] = {
-                'container_details': images.map((img) => {'image': img}).toList(),
-                'used_ports': [
-                  {
-                    'host_ports':
-                        hostPorts.map((p) => {'host_port': p}).toList(),
-                  },
-                ],
-              };
-            }
-          }
-        } else if (updatePayload['values'] is Map) {
-          _appConfigs[appName] =
-              Map<String, dynamic>.from(updatePayload['values'] as Map);
-        }
-        final jobId = _nextJobId++;
-        _jobs[jobId] = {
-          'id': jobId,
-          'method': 'app.update',
-          'state': 'SUCCESS',
-          'progress': {
-            'percent': 100,
-            'description': 'Updated configuration for "$appName".',
-          },
-          'result': null,
-          'error': null,
-        };
-        replyOk(jobId);
+        _handleAppUpdateRpc(params, replyOk);
       case 'app.redeploy':
         final appName = params.first.toString();
-        for (final app in _apps) {
+        for (final app in state.apps) {
           if (app['name'] == appName) app['state'] = 'RUNNING';
         }
-        final jobId = _nextJobId++;
-        _jobs[jobId] = {
-          'id': jobId,
-          'method': 'app.redeploy',
-          'state': 'SUCCESS',
-          'progress': {'percent': 100, 'description': 'Restarted "$appName".'},
-          'result': null,
-          'error': null,
-        };
-        replyOk(jobId);
+        replyOk(
+          state.completeInstantJob(
+            'app.redeploy',
+            'Restarted "$appName".',
+            result: null,
+          ),
+        );
       case 'app.upgrade':
         final appName = params.first.toString();
-        for (final app in _apps) {
+        for (final app in state.apps) {
           if (app['name'] == appName) {
             app['upgrade_available'] = false;
             app['state'] = 'RUNNING';
           }
         }
-        final jobId = _nextJobId++;
-        _jobs[jobId] = {
-          'id': jobId,
-          'method': 'app.upgrade',
-          'state': 'SUCCESS',
-          'progress': {'percent': 100, 'description': 'Upgraded "$appName".'},
-          'result': null,
-          'error': null,
-        };
-        replyOk(jobId);
+        replyOk(
+          state.completeInstantJob(
+            'app.upgrade',
+            'Upgraded "$appName".',
+            result: null,
+          ),
+        );
       case 'app.upgrade_bulk':
-        if (!isV27OrNewer) {
-          replyErr(-32601, 'Method "app.upgrade_bulk" does not exist');
-          return true;
-        }
-        final reqApps = params.isNotEmpty && params.first is List
-            ? params.first as List
-            : const [];
-        final upgradedNames = <String>[];
-        final results = <Map<String, dynamic>>[];
-        for (final entry in reqApps) {
-          if (entry is! Map) continue;
-          final name = entry['app_name']?.toString() ?? '';
-          if (name.isEmpty) continue;
-          upgradedNames.add(name);
-          Map<String, dynamic>? matched;
-          for (final app in _apps) {
-            if (app['name'] == name) {
-              app['upgrade_available'] = false;
-              app['state'] = 'RUNNING';
-              matched = Map<String, dynamic>.from(app);
-            }
-          }
-          results.add({
-            'app_name': name,
-            'error': null,
-            'result': matched,
-          });
-        }
-        lastBulkUpgradeCount = upgradedNames.length;
-        final bulkJobId = _nextJobId++;
-        _jobs[bulkJobId] = {
-          'id': bulkJobId,
-          'method': 'app.upgrade_bulk',
-          'state': 'SUCCESS',
-          'progress': {
-            'percent': 100,
-            'description': 'Upgraded ${upgradedNames.length} app(s).',
-          },
-          'result': results,
-          'error': null,
-        };
-        replyOk(bulkJobId);
+        _handleAppUpgradeBulkRpc(params, replyOk, replyErr);
       case 'app.container_ids':
         // Match real TrueNAS 25.10 wire shape: JSON Map keyed by container ID.
         final appName = params.isNotEmpty ? params.first.toString() : 'app';
@@ -518,6 +460,130 @@ extension _EmbeddedDemoRpcAppsFiles on EmbeddedDemoTrueNasServer {
             'state': 'running',
           },
         });
+      case 'app.delete':
+        final appName = params.first.toString();
+        final opts = params.length > 1 && params[1] is Map
+            ? Map<String, dynamic>.from(params[1] as Map)
+            : const <String, dynamic>{};
+        final existing = state.apps.where((a) => a['name'] == appName).firstOrNull;
+        final isCustom = existing?['custom_app'] == true;
+        if (opts['force_remove_custom_app'] == true && !isCustom) {
+          final jobId = state.nextJobId++;
+          state.jobs[jobId] = {
+            'id': jobId,
+            'method': 'app.delete',
+            'state': 'FAILED',
+            'progress': {'percent': 0, 'description': ''},
+            'result': null,
+            'error':
+                '[EINVAL] `force_remove_custom_app` flag is only valid for a custom app',
+          };
+          replyOk(jobId);
+          return true;
+        }
+        state.apps.removeWhere((a) => a['name'] == appName);
+        replyOk(
+          state.completeInstantJob('app.delete', 'Removed "$appName".', result: null),
+        );
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  void _handleAppUpdateRpc(
+    List<dynamic> params,
+    void Function(dynamic result) replyOk,
+  ) {
+    final appName = params.isNotEmpty ? params.first.toString() : '';
+    final updatePayload = params.length >= 2 && params[1] is Map
+        ? Map<String, dynamic>.from(params[1] as Map)
+        : const <String, dynamic>{};
+    final nextYaml = updatePayload['custom_compose_config_string']?.toString();
+    if (nextYaml != null && nextYaml.trim().isNotEmpty) {
+      state.appConfigs[appName] = <String, dynamic>{
+        'custom_compose_config_string': nextYaml,
+      };
+      final hostPorts = RegExp(r'["\x27]?(\d{2,5}):\d{2,5}["\x27]?')
+          .allMatches(nextYaml)
+          .map((m) => int.tryParse(m.group(1) ?? ''))
+          .whereType<int>()
+          .toList();
+      final images = RegExp(r'image:\s*([^\s#]+)')
+          .allMatches(nextYaml)
+          .map((m) => m.group(1)?.trim() ?? '')
+          .where((s) => s.isNotEmpty)
+          .toList();
+      for (final app in state.apps) {
+        if (app['name'] == appName) {
+          app['state'] = 'RUNNING';
+          app['active_workloads'] = {
+            'container_details': images.map((img) => {'image': img}).toList(),
+            'used_ports': [
+              {'host_ports': hostPorts.map((p) => {'host_port': p}).toList()},
+            ],
+          };
+        }
+      }
+    } else if (updatePayload['values'] is Map) {
+      state.appConfigs[appName] =
+          Map<String, dynamic>.from(updatePayload['values'] as Map);
+    }
+    replyOk(
+      state.completeInstantJob(
+        'app.update',
+        'Updated configuration for "$appName".',
+        result: null,
+      ),
+    );
+  }
+
+  void _handleAppUpgradeBulkRpc(
+    List<dynamic> params,
+    void Function(dynamic result) replyOk,
+    void Function(int code, String message) replyErr,
+  ) {
+    if (!isV27OrNewer) {
+      replyErr(-32601, 'Method "app.upgrade_bulk" does not exist');
+      return;
+    }
+    final reqApps = params.isNotEmpty && params.first is List
+        ? params.first as List
+        : const [];
+    final upgradedNames = <String>[];
+    final results = <Map<String, dynamic>>[];
+    for (final entry in reqApps) {
+      if (entry is! Map) continue;
+      final name = entry['app_name']?.toString() ?? '';
+      if (name.isEmpty) continue;
+      upgradedNames.add(name);
+      Map<String, dynamic>? matched;
+      for (final app in state.apps) {
+        if (app['name'] == name) {
+          app['upgrade_available'] = false;
+          app['state'] = 'RUNNING';
+          matched = Map<String, dynamic>.from(app);
+        }
+      }
+      results.add({'app_name': name, 'error': null, 'result': matched});
+    }
+    lastBulkUpgradeCount = upgradedNames.length;
+    replyOk(
+      state.completeInstantJob(
+        'app.upgrade_bulk',
+        'Upgraded ${upgradedNames.length} app(s).',
+        result: results,
+      ),
+    );
+  }
+
+  bool _tryHandleFilesAndReportingRpc(
+    String method,
+    List<dynamic> params,
+    void Function(dynamic result) replyOk,
+    void Function(int code, String message) replyErr,
+  ) {
+    switch (method) {
       case 'reporting.graphs':
         // Match real TrueNAS 25.10 wire shape: vertical_label + multi-NIC list.
         replyOk([
@@ -532,8 +598,8 @@ extension _EmbeddedDemoRpcAppsFiles on EmbeddedDemoTrueNasServer {
         ]);
       case 'filesystem.stat':
         final target = params.isNotEmpty ? params.first.toString().trim() : '';
-        if (_demoFiles.containsKey(target)) {
-          final bytes = _demoFiles[target]!;
+        if (state.demoFiles.containsKey(target)) {
+          final bytes = state.demoFiles[target]!;
           replyOk({
             'realpath': target,
             'type': 'FILE',
@@ -543,8 +609,8 @@ extension _EmbeddedDemoRpcAppsFiles on EmbeddedDemoTrueNasServer {
             'group': 'root',
             'acl': true,
           });
-        } else if (_demoDirs.contains(target) ||
-            _datasets.any((d) => d['mountpoint'] == target)) {
+        } else if (state.demoDirs.contains(target) ||
+            state.datasets.any((d) => d['mountpoint'] == target)) {
           replyOk({
             'realpath': target,
             'type': 'DIRECTORY',
@@ -577,7 +643,7 @@ extension _EmbeddedDemoRpcAppsFiles on EmbeddedDemoTrueNasServer {
           replyErr(-32602, '[EINVAL] Directory must stay inside /mnt/');
           return true;
         }
-        _demoDirs.add(dirPath);
+        state.demoDirs.add(dirPath);
         final baseName = dirPath.split('/').where((s) => s.isNotEmpty).last;
         replyOk({
           'name': baseName,
@@ -588,134 +654,14 @@ extension _EmbeddedDemoRpcAppsFiles on EmbeddedDemoTrueNasServer {
           'acl': true,
         });
       case 'filesystem.listdir':
-        // Match real TrueNAS 25.10 wire shape (no `mtime` field emitted by API).
-        final rawDirPath = params.isNotEmpty ? params.first.toString() : '/mnt';
-        final dirPath = rawDirPath.endsWith('/') && rawDirPath.length > 1
-            ? rawDirPath.substring(0, rawDirPath.length - 1)
-            : rawDirPath;
-        final entriesByName = <String, Map<String, dynamic>>{};
-        final prefix = '$dirPath/';
-        for (final d in _demoDirs) {
-          if (d.startsWith(prefix)) {
-            final rest = d.substring(prefix.length);
-            if (rest.isNotEmpty && !rest.contains('/')) {
-              entriesByName[rest] = {
-                'name': rest,
-                'path': d,
-                'realpath': d,
-                'type': 'DIRECTORY',
-                'size': 4096,
-              };
-            }
-          }
-        }
-        for (final f in _demoFiles.entries) {
-          if (f.key.startsWith(prefix)) {
-            final rest = f.key.substring(prefix.length);
-            if (rest.isNotEmpty && !rest.contains('/')) {
-              entriesByName[rest] = {
-                'name': rest,
-                'path': f.key,
-                'realpath': f.key,
-                'type': 'FILE',
-                'size': f.value.length,
-              };
-            }
-          }
-        }
-        replyOk(entriesByName.values.toList());
+        _handleListdirRpc(params, replyOk);
       case 'reporting.get_data':
-        // Match real TrueNAS 25.10 wire shape: NO inline `units` field; memory
-        // and arcsize in Bytes; interfaces in Kilobits/s (with idle enp0s5 and
-        // active enp1s0 so multi-NIC active-interface selection is always tested).
-        final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-        final cpuSamples = [12, 16, 14, 21, 19, 26, 22, 18, 15, 20, 17, 14];
-        const gib = 1024.0 * 1024.0 * 1024.0;
-        replyOk([
-          {
-            'name': 'cpu',
-            'identifier': 'cpu',
-            'aggregations': null,
-            'legend': ['time', 'user', 'system', 'idle'],
-            'data': [
-              for (var i = 0; i < cpuSamples.length; i++)
-                [
-                  nowSec - (cpuSamples.length - i) * 30,
-                  cpuSamples[i] * 0.7,
-                  cpuSamples[i] * 0.3,
-                  100.0 - cpuSamples[i],
-                ],
-            ],
-          },
-          {
-            'name': 'memory',
-            'identifier': 'memory',
-            'aggregations': null,
-            'legend': ['time', 'available'],
-            'data': [
-              [nowSec - 30, 12.5 * gib],
-              [nowSec, 11.75 * gib],
-            ],
-          },
-          {
-            'name': 'arcsize',
-            'identifier': 'arcsize',
-            'aggregations': null,
-            'legend': ['time', 'arc_size'],
-            'data': [
-              [nowSec - 30, 11.5 * gib],
-              [nowSec, 12.0 * gib],
-            ],
-          },
-          {
-            'name': 'interface',
-            'identifier': 'enp0s5',
-            'aggregations': null,
-            'legend': ['time', 'received', 'sent'],
-            'data': [
-              [nowSec - 30, 0.0, 0.0],
-              [nowSec, 0.0, 0.0],
-            ],
-          },
-          {
-            'name': 'interface',
-            'identifier': 'enp1s0',
-            'aggregations': null,
-            'legend': ['time', 'received', 'sent'],
-            'data': [
-              [nowSec - 30, 102400.0, 33600.0], // 12.8 MB/s rx, 4.2 MB/s tx
-              [nowSec, 147200.0, 48800.0], // 18.4 MB/s rx, 6.1 MB/s tx
-            ],
-          },
-        ]);
-      case 'app.delete':
-        final appName = params.first.toString();
-        _apps.removeWhere((a) => a['name'] == appName);
-        final jobId = _nextJobId++;
-        _jobs[jobId] = {
-          'id': jobId,
-          'method': 'app.delete',
-          'state': 'SUCCESS',
-          'progress': {'percent': 100, 'description': 'Removed "$appName".'},
-          'result': null,
-          'error': null,
-        };
-        replyOk(jobId);
+        replyOk(_buildDemoReportingData());
       case 'pool.scrub':
         final poolId = params.isNotEmpty ? params.first : 1;
-        final jobId = _nextJobId++;
-        _jobs[jobId] = {
-          'id': jobId,
-          'method': 'pool.scrub',
-          'state': 'SUCCESS',
-          'progress': {
-            'percent': 100,
-            'description': 'Scrub started for pool #$poolId.',
-          },
-          'result': true,
-          'error': null,
-        };
-        replyOk(jobId);
+        replyOk(
+          state.completeInstantJob('pool.scrub', 'Scrub started for pool #$poolId.'),
+        );
       case 'system.reboot':
         replyOk(null);
       case 'system.shutdown':
@@ -724,5 +670,112 @@ extension _EmbeddedDemoRpcAppsFiles on EmbeddedDemoTrueNasServer {
         return false;
     }
     return true;
+  }
+
+  void _handleListdirRpc(
+    List<dynamic> params,
+    void Function(dynamic result) replyOk,
+  ) {
+    final rawDirPath = params.isNotEmpty ? params.first.toString() : '/mnt';
+    final dirPath = rawDirPath.endsWith('/') && rawDirPath.length > 1
+        ? rawDirPath.substring(0, rawDirPath.length - 1)
+        : rawDirPath;
+    final entriesByName = <String, Map<String, dynamic>>{};
+    final prefix = '$dirPath/';
+    for (final d in state.demoDirs) {
+      if (d.startsWith(prefix)) {
+        final rest = d.substring(prefix.length);
+        if (rest.isNotEmpty && !rest.contains('/')) {
+          entriesByName[rest] = {
+            'name': rest,
+            'path': d,
+            'realpath': d,
+            'type': 'DIRECTORY',
+            'size': 4096,
+          };
+        }
+      }
+    }
+    for (final f in state.demoFiles.entries) {
+      if (f.key.startsWith(prefix)) {
+        final rest = f.key.substring(prefix.length);
+        if (rest.isNotEmpty && !rest.contains('/')) {
+          entriesByName[rest] = {
+            'name': rest,
+            'path': f.key,
+            'realpath': f.key,
+            'type': 'FILE',
+            'size': f.value.length,
+          };
+        }
+      }
+    }
+    replyOk(entriesByName.values.toList());
+  }
+
+  List<Map<String, dynamic>> _buildDemoReportingData() {
+    // Match real TrueNAS 25.10 wire shape: NO inline `units` field; memory
+    // and arcsize in Bytes; interfaces in Kilobits/s (with idle enp0s5 and
+    // active enp1s0 so multi-NIC active-interface selection is always tested).
+    final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    const cpuSamples = [12, 16, 14, 21, 19, 26, 22, 18, 15, 20, 17, 14];
+    const gib = 1024.0 * 1024.0 * 1024.0;
+    return [
+      {
+        'name': 'cpu',
+        'identifier': 'cpu',
+        'aggregations': null,
+        'legend': ['time', 'user', 'system', 'idle'],
+        'data': [
+          for (var i = 0; i < cpuSamples.length; i++)
+            [
+              nowSec - (cpuSamples.length - i) * 30,
+              cpuSamples[i] * 0.7,
+              cpuSamples[i] * 0.3,
+              100.0 - cpuSamples[i],
+            ],
+        ],
+      },
+      {
+        'name': 'memory',
+        'identifier': 'memory',
+        'aggregations': null,
+        'legend': ['time', 'available'],
+        'data': [
+          [nowSec - 30, 12.5 * gib],
+          [nowSec, 11.75 * gib],
+        ],
+      },
+      {
+        'name': 'arcsize',
+        'identifier': 'arcsize',
+        'aggregations': null,
+        'legend': ['time', 'arc_size'],
+        'data': [
+          [nowSec - 30, 11.5 * gib],
+          [nowSec, 12.0 * gib],
+        ],
+      },
+      {
+        'name': 'interface',
+        'identifier': 'enp0s5',
+        'aggregations': null,
+        'legend': ['time', 'received', 'sent'],
+        'data': [
+          [nowSec - 30, 0.0, 0.0],
+          [nowSec, 0.0, 0.0],
+        ],
+      },
+      {
+        'name': 'interface',
+        'identifier': 'enp1s0',
+        'aggregations': null,
+        'legend': ['time', 'received', 'sent'],
+        'data': [
+          [nowSec - 30, 102400.0, 33600.0],
+          [nowSec, 147200.0, 48800.0],
+        ],
+      },
+    ];
   }
 }

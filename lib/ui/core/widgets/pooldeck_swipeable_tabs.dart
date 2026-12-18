@@ -43,13 +43,22 @@ class _PoolDeckSwipeableTabsState<T> extends State<PoolDeckSwipeableTabs<T>> {
   @override
   void initState() {
     super.initState();
+    final initialIdx = _resolveIndex(widget.values, widget.activeValue);
     if (widget.controller != null) {
       _controller = widget.controller!;
       _ownsController = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_controller.hasClients || widget.values.isEmpty) return;
+        final target = _resolveIndex(widget.values, widget.activeValue);
+        final current = (_controller.page ?? _controller.initialPage).round();
+        if (current != target) {
+          _programmaticTarget = target;
+          _controller.jumpToPage(target);
+          _programmaticTarget = null;
+        }
+      });
     } else {
-      _controller = PageController(
-        initialPage: _resolveIndex(widget.values, widget.activeValue),
-      );
+      _controller = PageController(initialPage: initialIdx);
       _ownsController = true;
     }
   }
@@ -57,6 +66,20 @@ class _PoolDeckSwipeableTabsState<T> extends State<PoolDeckSwipeableTabs<T>> {
   @override
   void didUpdateWidget(covariant PoolDeckSwipeableTabs<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.controller != oldWidget.controller) {
+      if (_ownsController) {
+        _controller.dispose();
+      }
+      if (widget.controller != null) {
+        _controller = widget.controller!;
+        _ownsController = false;
+      } else {
+        _controller = PageController(
+          initialPage: _resolveIndex(widget.values, widget.activeValue),
+        );
+        _ownsController = true;
+      }
+    }
     if (widget.values.isEmpty) return;
     final targetIdx = _resolveIndex(widget.values, widget.activeValue);
     final valuesChanged = oldWidget.values.length != widget.values.length ||

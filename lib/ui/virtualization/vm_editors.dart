@@ -1,14 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/virtualization_dtos.dart';
 import 'package:pooldeck/data/repositories/virtualization_repository.dart';
-import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
-import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/virtualization_view_model.dart';
 import 'package:provider/provider.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
-part 'vm_edit_and_devices_sheets.dart';
+export 'vm_edit_and_devices_sheets.dart';
+
 
 class _VmPreset {
   const _VmPreset({
@@ -206,7 +206,6 @@ class _VmCreateWizardSheetState extends State<VmCreateWizardSheet> {
 
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.read<VirtualizationViewModel>();
     final name = _nameCtrl.text.trim();
     final vcpus = int.tryParse(_vcpusCtrl.text.trim()) ?? 1;
@@ -279,23 +278,14 @@ class _VmCreateWizardSheetState extends State<VmCreateWizardSheet> {
       });
     }
 
-    final plan = vm.planSaveVm(
+    final op = vm.repository.saveVmOp(
       payload: payload,
       initialDevices: initialDevices,
-      isZh: isZh,
     );
-    final ok = await confirmAndRunOpsAction(
+    final ok = await PoolDeckActionRunner.of(context).runOperationAction(
       context,
-      plan: plan,
-      action: () async {
-        final saved = await vm.saveVm(
-          payload: payload,
-          initialDevices: initialDevices,
-        );
-        if (!saved) {
-          throw Exception(vm.lastActionError ?? 'Failed to create VM');
-        }
-      },
+      operation: op,
+      execute: (o) => vm.executeOperation(o, refreshDashboard: true),
       successMessage: AppLocalizations.of(context).virtVmCreatedWithDeviceS((name).toString(), (initialDevices.length).toString()),
     );
     if (ok && mounted) {
@@ -305,21 +295,14 @@ class _VmCreateWizardSheetState extends State<VmCreateWizardSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final vm = context.watch<VirtualizationViewModel>();
     final caps = vm.capabilities;
-    final activePreset = _kVmPresets.firstWhere(
-      (p) => p.id == _selectedPresetId,
-      orElse: () => _kVmPresets.first,
-    );
-
-    final bootloaderItems = caps.bootloaders.isEmpty
-        ? const {'UEFI': 'UEFI', 'UEFI_CSM': 'UEFI-CSM'}
-        : caps.bootloaders;
 
     return PoolDeckSheetScaffold(
-      title: AppLocalizations.of(context).virtCreateKvmVirtualMachine,
-      subtitle: AppLocalizations.of(context).virtStartFromAPlainLanguage,
+      title: l10n.virtCreateKvmVirtualMachine,
+      subtitle: l10n.virtStartFromAPlainLanguage,
       icon: Icons.computer_rounded,
       iconColor: theme.colorScheme.primary,
       body: Form(
@@ -327,315 +310,330 @@ class _VmCreateWizardSheetState extends State<VmCreateWizardSheet> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              AppLocalizations.of(context).virtQuickOsPresets,
-              style: theme.textTheme.labelLarge?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: _kVmPresets
-                  .map(
-                    (preset) => ChoiceChip(
-                      key: Key('vm_preset_${preset.id}'),
-                      label: Text(preset.title(AppLocalizations.of(context))),
-                      selected: _selectedPresetId == preset.id,
-                      onSelected: (_) => _applyPreset(preset),
-                    ),
-                  )
-                  .toList(growable: false),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              activePreset.hint(AppLocalizations.of(context)),
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 16),
-            TextFormField(
-              key: const Key('vm_create_name_field'),
-              controller: _nameCtrl,
-              decoration: InputDecoration(
-                labelText: AppLocalizations.of(context).virtVmName,
-                hintText: 'Ubuntu-Server',
-              ),
-              validator: (v) {
-                final text = v?.trim() ?? '';
-                if (text.isEmpty) {
-                  return AppLocalizations.of(context).virtPleaseEnterAVmName;
-                }
-                if (!RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(text)) {
-                  return AppLocalizations.of(context).virtLettersDigitsHyphensAndUnderscores;
-                }
-                return null;
-              },
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _descCtrl,
-              decoration: InputDecoration(
-                labelText: AppLocalizations.of(context).virtDescriptionOptional,
-              ),
-            ),
+            ..._buildPresetAndIdentityFields(context, l10n),
             const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: TextFormField(
-                    key: const Key('vm_create_vcpus_field'),
-                    controller: _vcpusCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: AppLocalizations.of(context).virtVcpus,
-                    ),
-                    validator: (v) {
-                      final n = int.tryParse(v?.trim() ?? '');
-                      if (n == null || n < 1) {
-                        return AppLocalizations.of(context).virtMin1;
-                      }
-                      return null;
-                    },
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: TextFormField(
-                    key: const Key('vm_create_cores_field'),
-                    controller: _coresCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: AppLocalizations.of(context).virtCores,
-                    ),
-                    validator: (v) {
-                      final n = int.tryParse(v?.trim() ?? '');
-                      if (n == null || n < 1) {
-                        return AppLocalizations.of(context).virtMin1;
-                      }
-                      final vcpus = int.tryParse(_vcpusCtrl.text.trim()) ?? 1;
-                      final threads = int.tryParse(_threadsCtrl.text.trim()) ?? 1;
-                      if (vcpus * n * threads > caps.maxSupportedVcpus) {
-                        return AppLocalizations.of(context).virtMax((caps.maxSupportedVcpus).toString());
-                      }
-                      return null;
-                    },
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: TextFormField(
-                    controller: _threadsCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: InputDecoration(
-                      labelText: AppLocalizations.of(context).virtThreads,
-                    ),
-                    validator: (v) {
-                      final n = int.tryParse(v?.trim() ?? '');
-                      if (n == null || n < 1) {
-                        return AppLocalizations.of(context).virtMin1;
-                      }
-                      return null;
-                    },
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              key: const Key('vm_create_memory_field'),
-              controller: _memoryCtrl,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                labelText: AppLocalizations.of(context).virtMemoryMib,
-                helperText: caps.availableMemoryMiB > 0
-                    ? (AppLocalizations.of(context).virtHostAvailableRamGibMib(((caps.availableMemoryMiB / 1024).toStringAsFixed(1)).toString(), (caps.availableMemoryMiB).toString()))
-                    : null,
-              ),
-              validator: (v) {
-                final n = int.tryParse(v?.trim() ?? '');
-                if (n == null || n < 256) {
-                  return AppLocalizations.of(context).virtMinimum256Mib;
-                }
-                if (caps.availableMemoryMiB > 0 && n > caps.availableMemoryMiB) {
-                  return AppLocalizations.of(context).virtExceedsHostAvailableRamMib((caps.availableMemoryMiB).toString());
-                }
-                return null;
-              },
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              initialValue: bootloaderItems.containsKey(_bootloader)
-                  ? _bootloader
-                  : bootloaderItems.keys.first,
-              isExpanded: true,
-              decoration: InputDecoration(
-                labelText: AppLocalizations.of(context).virtBootloader,
-              ),
-              items: bootloaderItems.entries
-                  .map(
-                    (e) => DropdownMenuItem<String>(
-                      value: e.key,
-                      child: Text(e.value, overflow: TextOverflow.ellipsis),
-                    ),
-                  )
-                  .toList(growable: false),
-              onChanged: (v) {
-                if (v != null) setState(() => _bootloader = v);
-              },
-            ),
-            const SizedBox(height: 8),
-            Material(
-              type: MaterialType.transparency,
-              child: SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  AppLocalizations.of(context).virtStartAutomaticallyOnNasBoot,
-                ),
-                value: _autostart,
-                onChanged: (v) => setState(() => _autostart = v),
-              ),
-            ),
+            ..._buildComputeAndBootFields(l10n, caps),
             const Divider(height: 22),
-            Text(
-              AppLocalizations.of(context).virtInitialVirtualHardware,
-              style: theme.textTheme.labelLarge?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 10),
-            DropdownButtonFormField<String>(
-              initialValue: _selectedDiskPath,
-              isExpanded: true,
-              decoration: InputDecoration(
-                labelText: AppLocalizations.of(context).virtAttachExistingZvolDiskOptional,
-              ),
-              items: [
-                DropdownMenuItem<String>(
-                  value: '',
-                  child: Text(
-                    AppLocalizations.of(context).virtNoneForNowAttachLater,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                ...caps.diskChoices.entries.map(
-                  (e) => DropdownMenuItem<String>(
-                    value: e.key,
-                    child: Text(
-                      '${e.value} (${e.key})',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ),
-              ],
-              onChanged: (v) => setState(() => _selectedDiskPath = v ?? ''),
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _isoPathCtrl,
-              decoration: InputDecoration(
-                labelText: AppLocalizations.of(context).virtInstallationIsoPathOptional,
-                hintText: '/mnt/tank/iso/ubuntu-24.04-live-server-amd64.iso',
-              ),
-            ),
-            const SizedBox(height: 8),
-            Material(
-              type: MaterialType.transparency,
-              child: SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  AppLocalizations.of(context).virtAttachVirtioNetworkAdapter,
-                ),
-                value: _attachNic,
-                onChanged: (v) => setState(() => _attachNic = v),
-              ),
-            ),
-            if (_attachNic) ...[
-              if (caps.nicAttachChoices.isNotEmpty) ...[
-                DropdownButtonFormField<String>(
-                  initialValue: caps.nicAttachChoices.containsKey(_selectedNicAttach)
-                      ? _selectedNicAttach
-                      : caps.nicAttachChoices.keys.first,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: AppLocalizations.of(context).virtAttachToHostNicBridge,
-                    helperText: AppLocalizations.of(context).virtRecommendedAttachToBr0Bridge,
-                  ),
-                  items: caps.nicAttachChoices.entries
-                      .map(
-                        (e) => DropdownMenuItem<String>(
-                          value: e.key,
-                          child: Text(e.value, overflow: TextOverflow.ellipsis),
-                        ),
-                      )
-                      .toList(growable: false),
-                  onChanged: (v) {
-                    if (v != null) setState(() => _selectedNicAttach = v);
-                  },
-                ),
-                const SizedBox(height: 10),
-              ],
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: TextFormField(
-                      key: const Key('vm_create_mac_field'),
-                      controller: _macCtrl,
-                      decoration: InputDecoration(
-                        labelText: AppLocalizations.of(context).virtMacAddressAutoIfEmpty,
-                        hintText: '00:a0:98:xx:xx:xx',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: OutlinedButton.icon(
-                      key: const Key('vm_random_mac_btn'),
-                      onPressed: (vm.isReadOnlySession || _generatingMac)
-                          ? null
-                          : _generateMac,
-                      icon: const Icon(Icons.casino_outlined, size: 16),
-                      label: Text(AppLocalizations.of(context).virtRandom),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 6),
-            Material(
-              type: MaterialType.transparency,
-              child: SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(
-                  AppLocalizations.of(context).virtAttachNovncWebDisplayDevice,
-                ),
-                subtitle: Text(
-                  AppLocalizations.of(context).virtAllowsOpeningTheLiveWeb,
-                ),
-                value: _attachDisplay,
-                onChanged: (v) => setState(() => _attachDisplay = v),
-              ),
-            ),
+            ..._buildInitialHardwareFields(context, l10n, vm, caps),
           ],
         ),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(AppLocalizations.of(context).tofuCancel),
+          child: Text(l10n.tofuCancel),
         ),
         FilledButton.icon(
           key: const Key('vm_create_submit_btn'),
           onPressed: (vm.isReadOnlySession || vm.isBusy) ? null : _submit,
           icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
-          label: Text(AppLocalizations.of(context).virtPreviewCreateVm),
+          label: Text(l10n.virtPreviewCreateVm),
         ),
       ],
     );
+  }
+
+  List<Widget> _buildPresetAndIdentityFields(
+    BuildContext context,
+    AppLocalizations l10n,
+  ) {
+    final theme = Theme.of(context);
+    final activePreset = _kVmPresets.firstWhere(
+      (p) => p.id == _selectedPresetId,
+      orElse: () => _kVmPresets.first,
+    );
+    return [
+      Text(
+        l10n.virtQuickOsPresets,
+        style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+      ),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: _kVmPresets
+            .map(
+              (preset) => ChoiceChip(
+                key: Key('vm_preset_${preset.id}'),
+                label: Text(preset.title(l10n)),
+                selected: _selectedPresetId == preset.id,
+                onSelected: (_) => _applyPreset(preset),
+              ),
+            )
+            .toList(growable: false),
+      ),
+      const SizedBox(height: 6),
+      Text(
+        activePreset.hint(l10n),
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+      const SizedBox(height: 16),
+      TextFormField(
+        key: const Key('vm_create_name_field'),
+        controller: _nameCtrl,
+        decoration: InputDecoration(
+          labelText: l10n.virtVmName,
+          hintText: 'Ubuntu-Server',
+        ),
+        validator: (v) {
+          final text = v?.trim() ?? '';
+          if (text.isEmpty) return l10n.virtPleaseEnterAVmName;
+          if (!RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(text)) {
+            return l10n.virtLettersDigitsHyphensAndUnderscores;
+          }
+          return null;
+        },
+      ),
+      const SizedBox(height: 12),
+      TextFormField(
+        controller: _descCtrl,
+        decoration: InputDecoration(labelText: l10n.virtDescriptionOptional),
+      ),
+    ];
+  }
+
+  List<Widget> _buildComputeAndBootFields(
+    AppLocalizations l10n,
+    VmHostCapabilitiesDto caps,
+  ) {
+    final bootloaderItems = caps.bootloaders.isEmpty
+        ? const {'UEFI': 'UEFI', 'UEFI_CSM': 'UEFI-CSM'}
+        : caps.bootloaders;
+    return [
+      Row(
+        children: [
+          Expanded(
+            child: TextFormField(
+              key: const Key('vm_create_vcpus_field'),
+              controller: _vcpusCtrl,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(labelText: l10n.virtVcpus),
+              validator: (v) {
+                final n = int.tryParse(v?.trim() ?? '');
+                return (n == null || n < 1) ? l10n.virtMin1 : null;
+              },
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: TextFormField(
+              key: const Key('vm_create_cores_field'),
+              controller: _coresCtrl,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(labelText: l10n.virtCores),
+              validator: (v) {
+                final n = int.tryParse(v?.trim() ?? '');
+                if (n == null || n < 1) return l10n.virtMin1;
+                final vcpus = int.tryParse(_vcpusCtrl.text.trim()) ?? 1;
+                final threads = int.tryParse(_threadsCtrl.text.trim()) ?? 1;
+                if (vcpus * n * threads > caps.maxSupportedVcpus) {
+                  return l10n.virtMax(caps.maxSupportedVcpus.toString());
+                }
+                return null;
+              },
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: TextFormField(
+              controller: _threadsCtrl,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(labelText: l10n.virtThreads),
+              validator: (v) {
+                final n = int.tryParse(v?.trim() ?? '');
+                return (n == null || n < 1) ? l10n.virtMin1 : null;
+              },
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      TextFormField(
+        key: const Key('vm_create_memory_field'),
+        controller: _memoryCtrl,
+        keyboardType: TextInputType.number,
+        decoration: InputDecoration(
+          labelText: l10n.virtMemoryMib,
+          helperText: caps.availableMemoryMiB > 0
+              ? l10n.virtHostAvailableRamGibMib(
+                  (caps.availableMemoryMiB / 1024).toStringAsFixed(1),
+                  caps.availableMemoryMiB.toString(),
+                )
+              : null,
+        ),
+        validator: (v) {
+          final n = int.tryParse(v?.trim() ?? '');
+          if (n == null || n < 256) return l10n.virtMinimum256Mib;
+          if (caps.availableMemoryMiB > 0 && n > caps.availableMemoryMiB) {
+            return l10n.virtExceedsHostAvailableRamMib(
+              caps.availableMemoryMiB.toString(),
+            );
+          }
+          return null;
+        },
+      ),
+      const SizedBox(height: 12),
+      DropdownButtonFormField<String>(
+        initialValue: bootloaderItems.containsKey(_bootloader)
+            ? _bootloader
+            : bootloaderItems.keys.first,
+        isExpanded: true,
+        decoration: InputDecoration(labelText: l10n.virtBootloader),
+        items: bootloaderItems.entries
+            .map(
+              (e) => DropdownMenuItem<String>(
+                value: e.key,
+                child: Text(e.value, overflow: TextOverflow.ellipsis),
+              ),
+            )
+            .toList(growable: false),
+        onChanged: (v) {
+          if (v != null) setState(() => _bootloader = v);
+        },
+      ),
+      const SizedBox(height: 8),
+      Material(
+        type: MaterialType.transparency,
+        child: SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(l10n.virtStartAutomaticallyOnNasBoot),
+          value: _autostart,
+          onChanged: (v) => setState(() => _autostart = v),
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _buildInitialHardwareFields(
+    BuildContext context,
+    AppLocalizations l10n,
+    VirtualizationViewModel vm,
+    VmHostCapabilitiesDto caps,
+  ) {
+    final theme = Theme.of(context);
+    return [
+      Text(
+        l10n.virtInitialVirtualHardware,
+        style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+      ),
+      const SizedBox(height: 10),
+      DropdownButtonFormField<String>(
+        initialValue: _selectedDiskPath,
+        isExpanded: true,
+        decoration:
+            InputDecoration(labelText: l10n.virtAttachExistingZvolDiskOptional),
+        items: [
+          DropdownMenuItem<String>(
+            value: '',
+            child: Text(
+              l10n.virtNoneForNowAttachLater,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          ...caps.diskChoices.entries.map(
+            (e) => DropdownMenuItem<String>(
+              value: e.key,
+              child: Text(
+                '${e.value} (${e.key})',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+        ],
+        onChanged: (v) => setState(() => _selectedDiskPath = v ?? ''),
+      ),
+      const SizedBox(height: 12),
+      TextFormField(
+        controller: _isoPathCtrl,
+        decoration: InputDecoration(
+          labelText: l10n.virtInstallationIsoPathOptional,
+          hintText: '/mnt/tank/iso/ubuntu-24.04-live-server-amd64.iso',
+        ),
+      ),
+      const SizedBox(height: 8),
+      Material(
+        type: MaterialType.transparency,
+        child: SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(l10n.virtAttachVirtioNetworkAdapter),
+          value: _attachNic,
+          onChanged: (v) => setState(() => _attachNic = v),
+        ),
+      ),
+      if (_attachNic) ..._buildNicConfigFields(l10n, vm, caps),
+      const SizedBox(height: 6),
+      Material(
+        type: MaterialType.transparency,
+        child: SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(l10n.virtAttachNovncWebDisplayDevice),
+          subtitle: Text(l10n.virtAllowsOpeningTheLiveWeb),
+          value: _attachDisplay,
+          onChanged: (v) => setState(() => _attachDisplay = v),
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _buildNicConfigFields(
+    AppLocalizations l10n,
+    VirtualizationViewModel vm,
+    VmHostCapabilitiesDto caps,
+  ) {
+    return [
+      if (caps.nicAttachChoices.isNotEmpty) ...[
+        DropdownButtonFormField<String>(
+          initialValue: caps.nicAttachChoices.containsKey(_selectedNicAttach)
+              ? _selectedNicAttach
+              : caps.nicAttachChoices.keys.first,
+          isExpanded: true,
+          decoration: InputDecoration(
+            labelText: l10n.virtAttachToHostNicBridge,
+            helperText: l10n.virtRecommendedAttachToBr0Bridge,
+          ),
+          items: caps.nicAttachChoices.entries
+              .map(
+                (e) => DropdownMenuItem<String>(
+                  value: e.key,
+                  child: Text(e.value, overflow: TextOverflow.ellipsis),
+                ),
+              )
+              .toList(growable: false),
+          onChanged: (v) {
+            if (v != null) setState(() => _selectedNicAttach = v);
+          },
+        ),
+        const SizedBox(height: 10),
+      ],
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: TextFormField(
+              key: const Key('vm_create_mac_field'),
+              controller: _macCtrl,
+              decoration: InputDecoration(
+                labelText: l10n.virtMacAddressAutoIfEmpty,
+                hintText: '00:a0:98:xx:xx:xx',
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: OutlinedButton.icon(
+              key: const Key('vm_random_mac_btn'),
+              onPressed:
+                  (vm.isReadOnlySession || _generatingMac) ? null : _generateMac,
+              icon: const Icon(Icons.casino_outlined, size: 16),
+              label: Text(l10n.virtRandom),
+            ),
+          ),
+        ],
+      ),
+    ];
   }
 }
 

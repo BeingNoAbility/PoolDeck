@@ -1,4 +1,27 @@
-part of 'desktop_secondary_pages.dart';
+import 'dart:io';
+import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
+import 'package:pooldeck/domain/use_cases/recommended_care_pack_use_case.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/apps/app_center_hub.dart';
+import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
+import 'package:pooldeck/ui/connection/first_launch_welcome_view.dart';
+import 'package:pooldeck/ui/storage/pool_and_space_wizards.dart';
+import 'package:pooldeck/ui/storage/pool_capacity_bays_card.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
+import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
+import 'package:pooldeck/ui/ops/recommended_care_pack_sheet.dart';
+import 'package:pooldeck/ui/protection/data_protection_hub_view.dart';
+import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
+import 'package:pooldeck/ui/storage/pool_lifecycle_sheets.dart';
+import 'package:pooldeck/ui/storage/smart_self_tests_card.dart';
+import 'package:pooldeck/ui/storage/storage_datasets_and_zvols_view.dart';
+import 'package:provider/provider.dart';
 
 class DesktopStoragePage extends StatefulWidget {
   const DesktopStoragePage({
@@ -45,7 +68,6 @@ class _DesktopStoragePageState extends State<DesktopStoragePage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.watch<DashboardViewModel>();
     final prefs = context.watch<AppPreferencesViewModel>();
     final snapshot = vm.snapshot;
@@ -62,7 +84,8 @@ class _DesktopStoragePageState extends State<DesktopStoragePage> {
             generalConfig: opsVm.generalConfig,
             ntpServers: opsVm.ntpServers,
             cronJobs: netAutoVm.cronJobs,
-            isZh: isZh,
+            preferChinaRegion:
+                Localizations.localeOf(context).languageCode == 'zh',
           )
         : null;
 
@@ -151,130 +174,150 @@ class _DesktopStoragePageState extends State<DesktopStoragePage> {
           child: switch (_activeTab) {
             'datasets' => const StorageDatasetsAndZvolsView(),
             'protection' => const DataProtectionHubView(),
-            _ => SingleChildScrollView(
-                padding: const EdgeInsets.all(26),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (hasSharingPoolVm && exportedZpoolDisks.isNotEmpty) ...[
-                      Container(
-                        key: const Key('desktop_exported_zpool_smart_banner'),
-                        margin: const EdgeInsets.only(bottom: 14),
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.primaryContainer
-                              .withValues(alpha: 0.45),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: theme.colorScheme.primary
-                                .withValues(alpha: 0.35),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.drive_folder_upload_rounded,
-                              color: theme.colorScheme.primary,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                AppLocalizations.of(context).deskDriveSCarryAnExisting((exportedZpoolDisks.length).toString()),
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            FilledButton.tonalIcon(
-                              onPressed: () => PoolImportWizardSheet.show(context),
-                              icon: const Icon(Icons.drive_folder_upload_rounded, size: 17),
-                              label: Text(AppLocalizations.of(context).deskImportPool),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                    Text(
-                      l10n.dashboardPoolsTitle,
-                      style: theme.textTheme.titleMedium
-                          ?.copyWith(fontWeight: FontWeight.w800),
-                    ),
-                    const SizedBox(height: 14),
-                    for (var i = 0; i < snapshot.pools.length; i++) ...[
-                      PoolCapacityAndBaysCard(
-                        pool: snapshot.pools[i],
-                        allDisks: snapshot.physicalDisks,
-                        scrubTask:
-                            snapshot.scrubTaskForPool(snapshot.pools[i].dto.name),
-                        faultyCandidates:
-                            vm.faultyDisksForPool(snapshot.pools[i].dto.id),
-                        isProMode: prefs.isProMode,
-                        showGuardrailReasons: true,
-                        expandBaysByDefault: widget.focusPool != null
-                            ? snapshot.pools[i].dto.name == widget.focusPool
-                            : (i == 0 ? null : false),
-                        onRunScrub: vm.isReadOnlySession
-                            ? null
-                            : () => runPoolScrubFlow(
-                                  context,
-                                  vm,
-                                  snapshot.pools[i].dto,
-                                  prefs.isProMode,
-                                ),
-                        onOpenNativeWebUi: snapshot.pools[i].guardrail.isReadOnly
-                            ? () => vm.openNativeWebUi(
-                                  snapshot.pools[i].guardrail.nativeWebUiUri,
-                                )
-                            : null,
-                      ),
-                      const SizedBox(height: 16),
-                    ],
-                    if (snapshot.unusedDisks.isNotEmpty) ...[
-                      UnusedDriveBaysTray(
-                        unusedDisks: snapshot.unusedDisks,
-                        onCreatePool: vm.canCreatePool
-                            ? () => _openCreatePoolSheet(context)
-                            : null,
-                        onWipeDisk: vm.canWipeUnusedDisks
-                            ? (disk) => runWipeUnusedDiskFlow(
-                                  context,
-                                  vm,
-                                  disk,
-                                  prefs.isProMode,
-                                )
-                            : null,
-                      ),
-                      const SizedBox(height: 20),
-                    ],
-                    if (isPro) ...[
-                      const SmartSelfTestsCard(),
-                      const SizedBox(height: 16),
-                    ] else if (snapshot.pools.isNotEmpty) ...[
-                      StorageAutoCareChip(
-                        isHealthyAndConfigured:
-                            careAssessment?.isFullyCovered ?? false,
-                        summaryText: (careAssessment?.isFullyCovered ?? false)
-                            ? (AppLocalizations.of(context).deskStorageAutoCareActiveScrub)
-                            : (AppLocalizations.of(context).deskStorageAutoCareScheduledDisk((careAssessment?.pendingCount ?? 1).toString())),
-                        actionLabel: AppLocalizations.of(context).deskManagebf58,
-                        onTap: () => RecommendedCarePackSheet.show(context),
-                      ),
-                      const SizedBox(height: 16),
-                    ],
-                    ProModeSignpostBanner(
-                      signpostId: 'storage_pro',
-                      message:
-                          AppLocalizations.of(context).signpostStoragePro,
-                    ),
-                  ],
-                ),
+            _ => _buildPoolsTabBody(
+                context,
+                l10n: l10n,
+                vm: vm,
+                prefs: prefs,
+                snapshot: snapshot,
+                theme: theme,
+                isPro: isPro,
+                hasSharingPoolVm: hasSharingPoolVm,
+                careAssessment: careAssessment,
+                exportedZpoolDisks: exportedZpoolDisks,
               ),
           },
         ),
       ],
     );
   }
+
+  Widget _buildPoolsTabBody(
+    BuildContext context, {
+    required AppLocalizations l10n,
+    required DashboardViewModel vm,
+    required AppPreferencesViewModel prefs,
+    required DashboardSnapshot snapshot,
+    required ThemeData theme,
+    required bool isPro,
+    required bool hasSharingPoolVm,
+    required CarePackAssessment? careAssessment,
+    required List<DiskDto> exportedZpoolDisks,
+  }) =>
+      SingleChildScrollView(
+        padding: const EdgeInsets.all(26),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (hasSharingPoolVm && exportedZpoolDisks.isNotEmpty)
+              Container(
+                key: const Key('desktop_exported_zpool_smart_banner'),
+                margin: const EdgeInsets.only(bottom: 14),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primaryContainer.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.drive_folder_upload_rounded,
+                      color: theme.colorScheme.primary,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        AppLocalizations.of(context).deskDriveSCarryAnExisting(
+                          (exportedZpoolDisks.length).toString(),
+                        ),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    FilledButton.tonalIcon(
+                      onPressed: () => PoolImportWizardSheet.show(context),
+                      icon: const Icon(Icons.drive_folder_upload_rounded, size: 17),
+                      label: Text(AppLocalizations.of(context).deskImportPool),
+                    ),
+                  ],
+                ),
+              ),
+            Text(
+              l10n.dashboardPoolsTitle,
+              style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 14),
+            for (var i = 0; i < snapshot.pools.length; i++) ...[
+              PoolCapacityAndBaysCard(
+                pool: snapshot.pools[i],
+                allDisks: snapshot.physicalDisks,
+                scrubTask: snapshot.scrubTaskForPool(snapshot.pools[i].dto.name),
+                faultyCandidates: vm.faultyDisksForPool(snapshot.pools[i].dto.id),
+                isProMode: prefs.isProMode,
+                showGuardrailReasons: true,
+                expandBaysByDefault: widget.focusPool != null
+                    ? snapshot.pools[i].dto.name == widget.focusPool
+                    : (i == 0 ? null : false),
+                onRunScrub: vm.isReadOnlySession
+                    ? null
+                    : () => runPoolScrubFlow(
+                          context,
+                          vm,
+                          snapshot.pools[i].dto,
+                          prefs.isProMode,
+                        ),
+                onOpenNativeWebUi: snapshot.pools[i].guardrail.isReadOnly
+                    ? () => vm.openNativeWebUi(
+                          snapshot.pools[i].guardrail.nativeWebUiUri,
+                        )
+                    : null,
+              ),
+              const SizedBox(height: 16),
+            ],
+            if (snapshot.unusedDisks.isNotEmpty) ...[
+              UnusedDriveBaysTray(
+                unusedDisks: snapshot.unusedDisks,
+                onCreatePool:
+                    vm.canCreatePool ? () => _openCreatePoolSheet(context) : null,
+                onWipeDisk: vm.canWipeUnusedDisks
+                    ? (disk) => runWipeUnusedDiskFlow(
+                          context,
+                          vm,
+                          disk,
+                          prefs.isProMode,
+                        )
+                    : null,
+              ),
+              const SizedBox(height: 20),
+            ],
+            if (isPro) ...[
+              const SmartSelfTestsCard(),
+              const SizedBox(height: 16),
+            ] else if (snapshot.pools.isNotEmpty) ...[
+              StorageAutoCareChip(
+                isHealthyAndConfigured: careAssessment?.isFullyCovered ?? false,
+                summaryText: (careAssessment?.isFullyCovered ?? false)
+                    ? (AppLocalizations.of(context).deskStorageAutoCareActiveScrub)
+                    : (AppLocalizations.of(context).deskStorageAutoCareScheduledDisk(
+                        (careAssessment?.pendingCount ?? 1).toString(),
+                      )),
+                actionLabel: AppLocalizations.of(context).deskManageAction,
+                onTap: () => RecommendedCarePackSheet.show(context),
+              ),
+              const SizedBox(height: 16),
+            ],
+            ProModeSignpostBanner(
+              signpostId: 'storage_pro',
+              message: AppLocalizations.of(context).signpostStoragePro,
+            ),
+          ],
+        ),
+      );
 }
 
 
@@ -315,193 +358,8 @@ class DesktopSettingsPage extends StatelessWidget {
           child: Card(
             child: Column(
               children: [
-                ListTile(
-                  key: const Key('settings_workspace_mode_tile'),
-                  leading: const Icon(Icons.layers_outlined),
-                  title: Text(
-                    AppLocalizations.of(context).deskWorkspaceMode,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: Text(
-                    prefs.isProMode
-                        ? (AppLocalizations.of(context).deskProModeAllTruenasAdmin)
-                        : (AppLocalizations.of(context).deskSimpleModeCalmPlainLanguage),
-                  ),
-                  trailing: const WorkspaceModeSwitcher(compact: true),
-                ),
-                if (prefs.isProMode) ...[
-                  const Divider(height: 1),
-                  SwitchListTile(
-                    key: const Key('settings_always_preview_rpc_switch'),
-                    secondary: const Icon(Icons.code_rounded),
-                    title: Text(
-                      AppLocalizations.of(context).deskAlwaysPreviewLowRiskRpc,
-                    ),
-                    subtitle: Text(
-                      AppLocalizations.of(context).deskWhenOffReversibleActionsRun,
-                    ),
-                    value: prefs.alwaysPreviewLowRiskRpc,
-                    onChanged: prefs.setAlwaysPreviewLowRiskRpc,
-                  ),
-                ],
-                const Divider(height: 1),
-                ListTile(
-                  key: const Key('settings_refresh_preset_tile'),
-                  leading: const Icon(Icons.autorenew_rounded),
-                  title: Text(
-                    AppLocalizations.of(context).deskAutoRefreshFrequency,
-                  ),
-                  subtitle: Text(
-                    AppLocalizations.of(context).deskLightPulseRefreshesCpuRam,
-                  ),
-                  trailing: DropdownButton<DashboardRefreshPreset>(
-                    key: const Key('settings_refresh_preset_dropdown'),
-                    value: prefs.refreshPreset,
-                    underline: const SizedBox.shrink(),
-                    items: [
-                      for (final p in DashboardRefreshPreset.values)
-                        DropdownMenuItem(
-                          value: p,
-                          child: Text(
-                            p.shortBadge(AppLocalizations.of(context)),
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                    ],
-                    onChanged: (p) {
-                      if (p == null) return;
-                      prefs.setRefreshPreset(p);
-                      dash.setRefreshPreset(p);
-                    },
-                  ),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  title: Text(l10n.settingsLanguage),
-                  trailing: SegmentedButton<String>(
-                    segments: [
-                      ButtonSegment(
-                        value: 'system',
-                        label: Text(l10n.settingsThemeSystem),
-                      ),
-                      const ButtonSegment(value: 'en', label: Text('English')),
-                      ButtonSegment(
-                        value: 'zh',
-                        label: Text(
-                          AppLocalizations.of(context).langOptionChinese,
-                        ),
-                      ),
-                    ],
-                    selected: {prefs.locale?.languageCode ?? 'system'},
-                    onSelectionChanged: (s) {
-                      final code = s.first;
-                      prefs.setLocale(code == 'system' ? null : Locale(code));
-                    },
-                  ),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  title: Text(l10n.settingsAppearance),
-                  trailing: SegmentedButton<ThemeMode>(
-                    segments: [
-                      ButtonSegment(
-                        value: ThemeMode.system,
-                        label: Text(l10n.settingsThemeSystem),
-                      ),
-                      ButtonSegment(
-                        value: ThemeMode.light,
-                        label: Text(l10n.settingsThemeLight),
-                      ),
-                      ButtonSegment(
-                        value: ThemeMode.dark,
-                        label: Text(l10n.settingsThemeDark),
-                      ),
-                    ],
-                    selected: {prefs.themeMode},
-                    onSelectionChanged: (s) => prefs.setThemeMode(s.first),
-                  ),
-                ),
-                if (prefs.biometricSupported) ...[
-                  const Divider(height: 1),
-                  SwitchListTile(
-                    title: Text(l10n.settingsBiometricLock),
-                    value: prefs.biometricLockEnabled,
-                    onChanged: prefs.setBiometricLockEnabled,
-                  ),
-                ],
-                if (Platform.isAndroid) ...[
-                  const Divider(height: 1),
-                  SwitchListTile(
-                    key: const Key('desktop_flag_secure_switch'),
-                    title: Text(
-                      AppLocalizations.of(context).deskScreenCaptureProtection,
-                    ),
-                    subtitle: Text(
-                      AppLocalizations.of(context).deskBlockScreenshotsScreenRecordingAnd,
-                    ),
-                    value: prefs.screenCaptureProtectionEnabled,
-                    onChanged: prefs.setScreenCaptureProtectionEnabled,
-                  ),
-                ],
-                const Divider(height: 1),
-                ListTile(
-                  key: const Key('open_servers_tofu_manager_btn'),
-                  leading: const Icon(Icons.verified_user_outlined),
-                  title: Text(
-                    prefs.isProMode
-                        ? (AppLocalizations.of(context).devOpsSavedServersTrustedTlsCertificates)
-                        : (AppLocalizations.of(context).devOpsSavedServersTrustedCertificates),
-                  ),
-                  subtitle: Text(
-                    AppLocalizations.of(context).deskInspectOrClearSavedNas,
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => openSavedServersAndTofuSheet(
-                    context,
-                    desktopWidth: 580,
-                  ),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  key: const Key('settings_reset_card_folds_btn'),
-                  leading: const Icon(Icons.unfold_less_double_rounded),
-                  title: Text(
-                    AppLocalizations.of(context).deskResetAllCardFoldStates,
-                  ),
-                  subtitle: Text(
-                    AppLocalizations.of(context).deskClearRememberedExpandCollapseStates,
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () {
-                    prefs.clearCardExpansionStates();
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          AppLocalizations.of(context).deskAllCardFoldStatesHave,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  key: const Key('settings_reopen_welcome_guide_btn'),
-                  leading: const Icon(Icons.menu_book_outlined),
-                  title: Text(
-                    AppLocalizations.of(context).deskReopenQuickStartGuide,
-                  ),
-                  subtitle: Text(
-                    AppLocalizations.of(context).deskReviewThe3StepTruenas,
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => TrueNasInstallGuideSheet.show(context),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const PoolDeckLogo(size: 32),
-                  title: Text(l10n.settingsAbout),
-                  subtitle: Text(l10n.settingsAboutBody),
-                ),
+                ..._buildPreferencesTiles(context, l10n, prefs, dash),
+                ..._buildSecurityAndMaintenanceTiles(context, l10n, prefs),
               ],
             ),
           ),
@@ -509,4 +367,173 @@ class DesktopSettingsPage extends StatelessWidget {
       ],
     );
   }
+
+  List<Widget> _buildPreferencesTiles(
+    BuildContext context,
+    AppLocalizations l10n,
+    AppPreferencesViewModel prefs,
+    DashboardViewModel dash,
+  ) =>
+      [
+        ListTile(
+          key: const Key('settings_workspace_mode_tile'),
+          leading: const Icon(Icons.layers_outlined),
+          title: Text(
+            AppLocalizations.of(context).deskWorkspaceMode,
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          subtitle: Text(
+            prefs.isProMode
+                ? (AppLocalizations.of(context).deskProModeAllTruenasAdmin)
+                : (AppLocalizations.of(context).deskSimpleModeCalmPlainLanguage),
+          ),
+          trailing: const WorkspaceModeSwitcher(compact: true),
+        ),
+        if (prefs.isProMode) ...[
+          const Divider(height: 1),
+          SwitchListTile(
+            key: const Key('settings_always_preview_rpc_switch'),
+            secondary: const Icon(Icons.code_rounded),
+            title: Text(AppLocalizations.of(context).deskAlwaysPreviewLowRiskRpc),
+            subtitle: Text(
+              AppLocalizations.of(context).deskWhenOffReversibleActionsRun,
+            ),
+            value: prefs.alwaysPreviewLowRiskRpc,
+            onChanged: prefs.setAlwaysPreviewLowRiskRpc,
+          ),
+        ],
+        const Divider(height: 1),
+        ListTile(
+          key: const Key('settings_refresh_preset_tile'),
+          leading: const Icon(Icons.autorenew_rounded),
+          title: Text(AppLocalizations.of(context).deskAutoRefreshFrequency),
+          subtitle: Text(AppLocalizations.of(context).deskLightPulseRefreshesCpuRam),
+          trailing: DropdownButton<DashboardRefreshPreset>(
+            key: const Key('settings_refresh_preset_dropdown'),
+            value: prefs.refreshPreset,
+            underline: const SizedBox.shrink(),
+            items: [
+              for (final p in DashboardRefreshPreset.values)
+                DropdownMenuItem(
+                  value: p,
+                  child: Text(
+                    p.shortBadge(AppLocalizations.of(context)),
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+            ],
+            onChanged: (p) {
+              if (p == null) return;
+              prefs.setRefreshPreset(p);
+              dash.setRefreshPreset(p);
+            },
+          ),
+        ),
+        const Divider(height: 1),
+        ListTile(
+          title: Text(l10n.settingsLanguage),
+          trailing: SegmentedButton<String>(
+            segments: [
+              ButtonSegment(value: 'system', label: Text(l10n.settingsThemeSystem)),
+              const ButtonSegment(value: 'en', label: Text('English')),
+              ButtonSegment(
+                value: 'zh',
+                label: Text(AppLocalizations.of(context).langOptionChinese),
+              ),
+            ],
+            selected: {prefs.locale?.languageCode ?? 'system'},
+            onSelectionChanged: (s) {
+              final code = s.first;
+              prefs.setLocale(code == 'system' ? null : Locale(code));
+            },
+          ),
+        ),
+        const Divider(height: 1),
+        ListTile(
+          title: Text(l10n.settingsAppearance),
+          trailing: SegmentedButton<ThemeMode>(
+            segments: [
+              ButtonSegment(value: ThemeMode.system, label: Text(l10n.settingsThemeSystem)),
+              ButtonSegment(value: ThemeMode.light, label: Text(l10n.settingsThemeLight)),
+              ButtonSegment(value: ThemeMode.dark, label: Text(l10n.settingsThemeDark)),
+            ],
+            selected: {prefs.themeMode},
+            onSelectionChanged: (s) => prefs.setThemeMode(s.first),
+          ),
+        ),
+      ];
+
+  List<Widget> _buildSecurityAndMaintenanceTiles(
+    BuildContext context,
+    AppLocalizations l10n,
+    AppPreferencesViewModel prefs,
+  ) =>
+      [
+        if (prefs.biometricSupported) ...[
+          const Divider(height: 1),
+          SwitchListTile(
+            title: Text(l10n.settingsBiometricLock),
+            value: prefs.biometricLockEnabled,
+            onChanged: prefs.setBiometricLockEnabled,
+          ),
+        ],
+        if (Platform.isAndroid) ...[
+          const Divider(height: 1),
+          SwitchListTile(
+            key: const Key('desktop_flag_secure_switch'),
+            title: Text(AppLocalizations.of(context).deskScreenCaptureProtection),
+            subtitle: Text(
+              AppLocalizations.of(context).deskBlockScreenshotsScreenRecordingAnd,
+            ),
+            value: prefs.screenCaptureProtectionEnabled,
+            onChanged: prefs.setScreenCaptureProtectionEnabled,
+          ),
+        ],
+        const Divider(height: 1),
+        ListTile(
+          key: const Key('open_servers_tofu_manager_btn'),
+          leading: const Icon(Icons.verified_user_outlined),
+          title: Text(
+            prefs.isProMode
+                ? (AppLocalizations.of(context).devOpsSavedServersTrustedTlsCertificates)
+                : (AppLocalizations.of(context).devOpsSavedServersTrustedCertificates),
+          ),
+          subtitle: Text(AppLocalizations.of(context).deskInspectOrClearSavedNas),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => openSavedServersAndTofuSheet(context, desktopWidth: 580),
+        ),
+        const Divider(height: 1),
+        ListTile(
+          key: const Key('settings_reset_card_folds_btn'),
+          leading: const Icon(Icons.unfold_less_double_rounded),
+          title: Text(AppLocalizations.of(context).deskResetAllCardFoldStates),
+          subtitle: Text(
+            AppLocalizations.of(context).deskClearRememberedExpandCollapseStates,
+          ),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () {
+            prefs.clearCardExpansionStates();
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(AppLocalizations.of(context).deskAllCardFoldStatesHave),
+              ),
+            );
+          },
+        ),
+        const Divider(height: 1),
+        ListTile(
+          key: const Key('settings_reopen_welcome_guide_btn'),
+          leading: const Icon(Icons.menu_book_outlined),
+          title: Text(AppLocalizations.of(context).deskReopenQuickStartGuide),
+          subtitle: Text(AppLocalizations.of(context).deskReviewThe3StepTruenas),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => TrueNasInstallGuideSheet.show(context),
+        ),
+        const Divider(height: 1),
+        ListTile(
+          leading: const PoolDeckLogo(size: 32),
+          title: Text(l10n.settingsAbout),
+          subtitle: Text(l10n.settingsAboutBody),
+        ),
+      ];
 }

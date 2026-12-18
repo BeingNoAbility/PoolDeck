@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/app.dart';
 import 'package:pooldeck/data/models/scrutiny_dtos.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/services/apps/scrutiny_rest_client.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
@@ -14,11 +14,12 @@ import 'package:pooldeck/data/services/os_bridge/ui_preferences_store.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
+import 'package:pooldeck/domain/models/localized_message.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/core/widgets/app_center_hub.dart';
+import 'package:pooldeck/ui/apps/app_center_hub.dart';
 import 'package:pooldeck/ui/core/widgets/jq_json_preview.dart';
-import 'package:pooldeck/ui/core/widgets/pool_capacity_bays_card.dart';
+import 'package:pooldeck/ui/storage/pool_capacity_bays_card.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -140,7 +141,7 @@ void main() {
           prefsStore: prefsStore,
         );
         final rpc = TrueNasRpcClient();
-        final repo = NasRepository(
+        final repo = SessionRepository(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
@@ -364,11 +365,14 @@ void main() {
           await tester.tap(find.text('系统'));
           await _pumpBrief(tester, ticks: 8);
           final proBtn = find.byKey(const Key('workspace_mode_pro'));
-          if (proBtn.evaluate().isNotEmpty) {
-            await tester.ensureVisible(proBtn);
-            await tester.tap(proBtn);
-            await _pumpBrief(tester, ticks: 8);
-          }
+          await tester.scrollUntilVisible(
+            proBtn,
+            240,
+            scrollable: find.byType(Scrollable).first,
+          );
+          expect(proBtn, findsOneWidget);
+          await tester.tap(proBtn);
+          await _pumpBrief(tester, ticks: 8);
 
           // A. Storage tab: swipe left from Pools -> Datasets -> Protection
           await tester.tap(find.text('存储'));
@@ -461,12 +465,12 @@ void main() {
           prefsStore: prefsStore,
         );
         final rpc = TrueNasRpcClient();
-        final repo = NasRepository(
+        final repo = SessionRepository(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
         );
-        final dashVm = DashboardViewModel(repository: repo);
+        final dashVm = DashboardViewModel(sessionRepository: repo);
 
         try {
           await tester.runAsync(() async {
@@ -584,12 +588,12 @@ void main() {
           prefsStore: prefsStore,
         );
         final rpc = TrueNasRpcClient();
-        final repo = NasRepository(
+        final repo = SessionRepository(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
         );
-        final dashVm = DashboardViewModel(repository: repo);
+        final dashVm = DashboardViewModel(sessionRepository: repo);
         ScrutinyViewModel? scrutinyVm;
 
         try {
@@ -646,7 +650,7 @@ void main() {
           );
 
           scrutinyVm = ScrutinyViewModel(
-            nasRepository: repo,
+            sessionRepository: repo,
             clientOverride: _FakeScrutinyClient(
               summaries: [warnSummary],
               detailsByKey: {'crc-warn-key': warnDetails},
@@ -752,19 +756,18 @@ void main() {
               findsOneWidget,
             );
 
-            // Tap a drive brick in the matrix -> opens Drive Hardware Detail sheet
-            final firstBrick = find.byKey(const Key('overview_drive_brick_sda'));
-            if (firstBrick.evaluate().isNotEmpty) {
-              await tester.ensureVisible(firstBrick);
-              await tester.tap(firstBrick);
-              await _pumpBrief(tester, ticks: 8);
-              expect(
-                find.byKey(const Key('drive_native_health_card')),
-                findsOneWidget,
-              );
-              await tester.tap(find.text('关闭'));
-              await tester.pumpAndSettle();
-            }
+            // Tap a real drive brick (sdb — demo server drives start at sdb) -> opens Drive Hardware Detail sheet
+            final firstBrick = find.byKey(const Key('overview_drive_brick_sdb'));
+            expect(firstBrick, findsOneWidget);
+            await tester.ensureVisible(firstBrick);
+            await tester.tap(firstBrick);
+            await _pumpBrief(tester, ticks: 8);
+            expect(
+              find.byKey(const Key('drive_native_health_card')),
+              findsOneWidget,
+            );
+            await tester.tap(find.text('关闭'));
+            await tester.pumpAndSettle();
 
             await _cleanupApp(tester);
           }
@@ -840,18 +843,18 @@ void main() {
         FlutterError.onError = (d) => uiErrors.add(d.exceptionAsString());
 
         const samplePlan = ExecutionPlan(
-          title: '创建 ZFS 存储池',
-          summary: '使用 2 块盘创建镜像池',
+          titleMessage: LocalizedMessage.literal('创建 ZFS 存储池'),
+          summaryMessage: LocalizedMessage.literal('使用 2 块盘创建镜像池'),
           steps: [
             ExecutionStep(
-              plainTitle: '安全快速擦除空盘',
+              plainTitleMessage: LocalizedMessage.literal('安全快速擦除空盘'),
               rpcMethod: 'disk.wipe',
               rpcParamsPreview: ['sdb', 'QUICK', true],
               isDestructive: true,
               isJob: true,
             ),
             ExecutionStep(
-              plainTitle: '创建存储池 tank',
+              plainTitleMessage: LocalizedMessage.literal('创建存储池 tank'),
               rpcMethod: 'pool.create',
               rpcParamsPreview: [
                 {

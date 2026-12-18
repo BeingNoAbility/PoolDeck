@@ -5,11 +5,20 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/app.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/system_ops_dtos.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/nas_operation.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
+import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/ops/notifications_ops_view.dart';
+import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
+import 'package:provider/provider.dart';
 
 import '../fakes/strict_demo_server.dart';
+import '../fakes/test_repository_bundle.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
@@ -28,6 +37,50 @@ class _NoopDiscoveryService implements LanDiscoveryService {
 
 class _LoopbackHttpOverrides extends HttpOverrides {}
 
+class _FailingAlertTestOpsViewModel extends SystemOpsViewModel {
+  _FailingAlertTestOpsViewModel({
+    required super.repository,
+    required super.dashboardViewModel,
+  });
+
+  @override
+  bool get notificationsLoaded => true;
+
+  @override
+  bool get servicesLoaded => true;
+
+  @override
+  List<AlertServiceDto> get alertServices => const [
+        AlertServiceDto(
+          id: 99,
+          name: 'Broken Webhook',
+          type: 'Slack',
+          level: 'WARNING',
+          enabled: true,
+          attributes: {'url': 'https://hooks.slack.com/services/T0/B0/XX'},
+        ),
+      ];
+
+  @override
+  Future<void> loadNotifications({bool force = false}) async {}
+
+  @override
+  Future<void> loadServices({bool force = false}) async {}
+
+  @override
+  Future<T> executeOperation<T>(
+    NasOperation<T> operation, {
+    bool reloadNotifications = false,
+    bool reloadServices = false,
+    bool reloadSecurity = false,
+    bool reloadGeneral = false,
+    bool refreshDashboard = false,
+    void Function(T result)? onResult,
+  }) async {
+    return false as T;
+  }
+}
+
 Future<void> _pumpUntilFound(
   WidgetTester tester,
   Finder finder, {
@@ -40,6 +93,7 @@ Future<void> _pumpUntilFound(
       () => Future<void>.delayed(const Duration(milliseconds: 25)),
     );
   }
+  expect(finder, findsAtLeastNWidgets(1));
 }
 
 Future<void> _cleanupApp(WidgetTester tester) async {
@@ -97,14 +151,15 @@ void main() {
         await server.start();
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final nasRepo = NasRepository(
+        final bundle = TestRepositoryBundle(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
         );
+        final nasRepo = bundle.session;
         final opsRepo = SystemOpsRepository(
           rpcClient: rpc,
-          nasRepository: nasRepo,
+          sessionRepository: nasRepo,
         );
         addTearDown(() async {
           expect(
@@ -129,134 +184,163 @@ void main() {
         await nasRepo.connect(profile: profile, apiKey: '1-demo-pooldeck-key');
 
         // 1. Notifications: SMTP + Admin Email + Test Mail + AlertService + AlertClasses
-        await opsRepo.executeUpdateMailConfig(
-          mailPayload: {
-            'fromemail': 'nas@qq.com',
-            'fromname': 'Home TrueNAS',
-            'outgoingserver': 'smtp.qq.com',
-            'port': 465,
-            'security': 'SSL',
-            'smtp': true,
-            'user': 'nas@qq.com',
-            'pass': 'secret-auth-code',
-          },
-          adminUserId: 33,
-          adminEmail: 'owner@qq.com',
+        await opsRepo.runOperation(
+          opsRepo.updateMailConfigOp(
+            mailPayload: {
+              'fromemail': 'nas@qq.com',
+              'fromname': 'Home TrueNAS',
+              'outgoingserver': 'smtp.qq.com',
+              'port': 465,
+              'security': 'SSL',
+              'smtp': true,
+              'user': 'nas@qq.com',
+              'pass': 'secret-auth-code',
+            },
+            adminUserId: 33,
+            adminEmail: 'owner@qq.com',
+          ),
         );
         final mail = await opsRepo.fetchMailConfig();
         expect(mail.isConfigured, isTrue);
         expect(mail.outgoingServer, 'smtp.qq.com');
         expect(mail.port, 465);
 
-        await opsRepo.executeSendTestMail(toEmail: 'owner@qq.com', isZh: true);
+        await opsRepo.runOperation(
+          opsRepo.sendTestMailOp(toEmail: 'owner@qq.com'),
+        );
 
-        await opsRepo.executeSaveAlertService(
-          payload: {
-            'name': 'Home Telegram',
-            'type': 'Telegram',
-            'level': 'WARNING',
-            'enabled': true,
-            'attributes': {
-              'bot_token': '12345:SECRET',
-              'chat_ids': [987654321],
+        await opsRepo.runOperation(
+          opsRepo.saveAlertServiceOp(
+            payload: {
+              'name': 'Home Telegram',
+              'type': 'Telegram',
+              'level': 'WARNING',
+              'enabled': true,
+              'attributes': {
+                'bot_token': '12345:SECRET',
+                'chat_ids': [987654321],
+              },
             },
-          },
+          ),
         );
         final alertSvcs = await opsRepo.fetchAlertServices();
         expect(alertSvcs.any((a) => a.name == 'Home Telegram'), isTrue);
         final tg = alertSvcs.firstWhere((a) => a.name == 'Home Telegram');
         expect(
-          await opsRepo.executeTestAlertService({
-            'name': tg.name,
-            'type': tg.type,
-            'level': tg.level,
-            'enabled': tg.enabled,
-            'attributes': tg.attributes,
-          }),
+          await opsRepo.runOperation(
+            opsRepo.testAlertServiceOp(
+              payload: {
+                'name': tg.name,
+                'type': tg.type,
+                'level': tg.level,
+                'enabled': tg.enabled,
+                'attributes': tg.attributes,
+              },
+            ),
+          ),
           isTrue,
         );
-        await opsRepo.executeDeleteAlertService(tg.id);
+        await opsRepo.runOperation(opsRepo.deleteAlertServiceOp(service: tg));
         expect(
           (await opsRepo.fetchAlertServices()).any((a) => a.id == tg.id),
           isFalse,
         );
 
-        await opsRepo.executeUpdateAlertClasses({
-          'ScrubFinished': {'level': 'INFO', 'policy': 'NEVER'},
-        });
+        await opsRepo.runOperation(
+          opsRepo.updateAlertClassesOp(
+            classesPayload: {
+              'ScrubFinished': {'level': 'INFO', 'policy': 'NEVER'},
+            },
+          ),
+        );
         final classes = await opsRepo.fetchAlertClasses();
         expect(classes.rules['ScrubFinished']?.policy, 'NEVER');
 
         // 2. Storage Maintenance: Scrub CRUD, Auto-TRIM, Disk Power, Dataset Edit & Unlock/Lock
-        await opsRepo.executeSaveScrubTask(
-          spec: const ScrubScheduleSpec(
-            poolId: 2,
-            poolName: 'pro-vault',
-            thresholdDays: 14,
-            enabled: true,
-            minute: '00',
-            hour: '03',
-            dom: '*',
-            month: '*',
-            dow: 'sun',
+        await opsRepo.runOperation(
+          opsRepo.saveScrubTaskOp(
+            spec: const ScrubScheduleSpec(
+              poolId: 2,
+              poolName: 'pro-vault',
+              thresholdDays: 14,
+              enabled: true,
+              minute: '00',
+              hour: '03',
+              dom: '*',
+              month: '*',
+              dow: 'sun',
+            ),
           ),
         );
-        final snap1 = await nasRepo.fetchDashboardSnapshot();
+        final snap1 = await bundle.snapshot.fetchDashboardSnapshot();
         expect(snap1.scrubTaskForPool('pro-vault')?.thresholdDays, 14);
 
-        await opsRepo.executeUpdatePoolAutoTrim(poolId: 1, enable: true);
-        final snap2 = await nasRepo.fetchDashboardSnapshot();
+        final tankPool = snap1.pools.firstWhere((p) => p.dto.name == 'tank').dto;
+        await opsRepo.runOperation(
+          opsRepo.updatePoolAutoTrimOp(pool: tankPool, enable: true),
+        );
+        final snap2 = await bundle.snapshot.fetchDashboardSnapshot();
         expect(
           snap2.pools.firstWhere((p) => p.dto.name == 'tank').dto.isAutoTrimEnabled,
           isTrue,
         );
 
-        await opsRepo.executeUpdateDiskPower(
-          const DiskUpdateSpec(
-            identifier: 'sdb',
-            diskName: 'sdb',
-            hddStandby: '30',
-            advPowerMgmt: '127',
-            description: 'Bay 1 Front',
+        await opsRepo.runOperation(
+          opsRepo.updateDiskPowerOp(
+            spec: const DiskUpdateSpec(
+              identifier: 'sdb',
+              diskName: 'sdb',
+              hddStandby: '30',
+              advPowerMgmt: '127',
+              description: 'Bay 1 Front',
+            ),
           ),
         );
-        final snap3 = await nasRepo.fetchDashboardSnapshot();
+        final snap3 = await bundle.snapshot.fetchDashboardSnapshot();
         final sdb = snap3.physicalDisks.firstWhere((d) => d.name == 'sdb');
         expect(sdb.hddStandby, '30');
         expect(sdb.description, 'Bay 1 Front');
 
         // Dataset edit + encrypted dataset unlock/lock
-        await opsRepo.executeUpdateDataset(
-          const DatasetUpdateSpec(
-            datasetId: 'tank/photos',
-            comments: 'Updated Photos Comment',
-            quotaBytes: 500 * 1024 * 1024 * 1024,
-            compression: 'ZSTD',
-            recordSize: '1M',
+        await opsRepo.runOperation(
+          opsRepo.updateDatasetOp(
+            spec: const DatasetUpdateSpec(
+              datasetId: 'tank/photos',
+              comments: 'Updated Photos Comment',
+              quotaBytes: 500 * 1024 * 1024 * 1024,
+              compression: 'ZSTD',
+              recordSize: '1M',
+            ),
           ),
         );
-        // Wrong passphrase must fail
+        // Wrong passphrase must fail with an explicit job-failure exception
         await expectLater(
-          () => opsRepo.executeUnlockDataset(
-            datasetId: 'tank/PrivateVault',
-            passphrase: 'wrong-password',
+          () => opsRepo.runOperation(
+            opsRepo.unlockDatasetOp(
+              datasetId: 'tank/PrivateVault',
+              passphrase: 'wrong-password',
+            ),
           ),
-          throwsA(isA<TrueNasConnectionException>()),
+          throwsA(isA<TrueNasJobFailedException>()),
         );
         // Correct passphrase unlocks cleanly
-        await opsRepo.executeUnlockDataset(
-          datasetId: 'tank/PrivateVault',
-          passphrase: 'demo-unlock-123',
+        await opsRepo.runOperation(
+          opsRepo.unlockDatasetOp(
+            datasetId: 'tank/PrivateVault',
+            passphrase: 'demo-unlock-123',
+          ),
         );
-        final snapUnlocked = await nasRepo.fetchDashboardSnapshot();
+        final snapUnlocked = await bundle.snapshot.fetchDashboardSnapshot();
         final pv = snapUnlocked.datasets
             .firstWhere((s) => s.dataset.id == 'tank/PrivateVault')
             .dataset;
         expect(pv.locked, isFalse);
         expect(pv.keyLoaded, isTrue);
 
-        await opsRepo.executeLockDataset(datasetId: 'tank/PrivateVault');
-        final snapLocked = await nasRepo.fetchDashboardSnapshot();
+        await opsRepo.runOperation(
+          opsRepo.lockDatasetOp(datasetId: 'tank/PrivateVault'),
+        );
+        final snapLocked = await bundle.snapshot.fetchDashboardSnapshot();
         expect(
           snapLocked.datasets
               .firstWhere((s) => s.dataset.id == 'tank/PrivateVault')
@@ -266,10 +350,14 @@ void main() {
         );
 
         // 3. Services & Core Configs
-        await opsRepo.executeToggleService(serviceName: 'ssh', start: true);
+        final svcs0 = await opsRepo.fetchServices();
+        final sshSvc0 = svcs0.firstWhere((s) => s.service == 'ssh');
+        await opsRepo.runOperation(
+          opsRepo.toggleServiceOp(service: sshSvc0, start: true),
+        );
         final svcs = await opsRepo.fetchServices();
         expect(svcs.firstWhere((s) => s.service == 'ssh').isRunning, isTrue);
-        await opsRepo.executeSetServiceAutostart(
+        await opsRepo.setServiceAutostart(
           service: svcs.firstWhere((s) => s.service == 'ssh'),
           enable: true,
         );
@@ -279,73 +367,111 @@ void main() {
               .enabled,
           isTrue,
         );
-        await opsRepo.executeUpdateUpsConfig(
-          payload: {
-            'mode': 'MASTER',
-            'driver': 'nutdrv_qx\$Santak MP series',
-            'port': 'auto',
-            'shutdown': 'BATT',
-            'shutdowntimer': 120,
-          },
-          enableAndStartService: true,
+        await opsRepo.runOperation(
+          opsRepo.updateUpsConfigOp(
+            payload: {
+              'mode': 'MASTER',
+              'driver': 'nutdrv_qx\$Santak MP series',
+              'port': 'auto',
+              'shutdown': 'BATT',
+              'shutdowntimer': 120,
+            },
+            enableAndStartService: true,
+          ),
         );
         expect(
           (await opsRepo.fetchUpsConfig()).driver,
           'nutdrv_qx\$Santak MP series',
         );
-        await opsRepo.executeUpdateSshConfig({'tcpport': 2222, 'passwordauth': false, 'rootlogin': false});
+        await opsRepo.runOperation(
+          opsRepo.updateSshConfigOp(
+            payload: {'tcpport': 2222, 'passwordauth': false, 'rootlogin': false},
+          ),
+        );
         expect((await opsRepo.fetchSshConfig()).tcpPort, 2222);
-        await opsRepo.executeUpdateSmbGlobalConfig({'multichannel': true});
+        await opsRepo.runOperation(
+          opsRepo.updateSmbGlobalConfigOp(payload: {'multichannel': true}),
+        );
         expect((await opsRepo.fetchSmbGlobalConfig()).multichannel, isTrue);
-        await opsRepo.executeUpdateNfsGlobalConfig({'allow_nonroot': true});
+        await opsRepo.runOperation(
+          opsRepo.updateNfsGlobalConfigOp(payload: {'allow_nonroot': true}),
+        );
         expect((await opsRepo.fetchNfsGlobalConfig()).allowNonRoot, isTrue);
-        await opsRepo.executeUpdateFtpGlobalConfig({
-          'tls': true,
-          'ssltls_certificate': 1,
-          'port': 2121,
-        });
+        await opsRepo.runOperation(
+          opsRepo.updateFtpGlobalConfigOp(
+            payload: {
+              'tls': true,
+              'ssltls_certificate': 1,
+              'port': 2121,
+            },
+          ),
+        );
         expect((await opsRepo.fetchFtpGlobalConfig()).tls, isTrue);
 
         // 4. 2FA + General + NTP + API Keys
-        final secret = await opsRepo.executeRenewUser2faSecret(
-          username: 'truenas_admin',
-          hostname: 'home-truenas-demo',
+        final secret = await opsRepo.runOperation(
+          opsRepo.security.renewUser2faSecretOp(
+            username: 'truenas_admin',
+            hostname: 'home-truenas-demo',
+          ),
         );
         final liveOtp = TotpVerifier.generateCode(base32Secret: secret.secret);
         expect(
           TotpVerifier.verifyCode(base32Secret: secret.secret, code: liveOtp),
           isTrue,
         );
-        await opsRepo.executeUpdateGlobal2fa(
-          enabled: true,
-          window: 1,
-          sshEnabled: false,
+        await opsRepo.runOperation(
+          opsRepo.security.updateGlobal2faOp(
+            enabled: true,
+            window: 1,
+            sshEnabled: false,
+          ),
         );
-        expect((await opsRepo.fetchTwoFactorConfig()).enabled, isTrue);
+        expect((await opsRepo.security.fetchTwoFactorConfig()).enabled, isTrue);
 
-        await opsRepo.executeUpdateSystemGeneral({
-          'timezone': 'Asia/Tokyo',
-          'ui_httpsredirect': true,
-        });
-        expect((await opsRepo.fetchSystemGeneralConfig()).timezone, 'Asia/Tokyo');
-
-        await opsRepo.executeSaveNtpServer(
-          payload: {'address': 'time.cloudflare.com', 'iburst': true},
+        await opsRepo.runOperation(
+          opsRepo.security.updateSystemGeneralOp(
+            payload: {
+              'timezone': 'Asia/Tokyo',
+              'ui_httpsredirect': true,
+            },
+          ),
         );
         expect(
-          (await opsRepo.fetchNtpServers())
+          (await opsRepo.security.fetchSystemGeneralConfig()).timezone,
+          'Asia/Tokyo',
+        );
+
+        await opsRepo.runOperation(
+          opsRepo.security.saveNtpServerOp(
+            payload: {'address': 'time.cloudflare.com', 'iburst': true},
+          ),
+        );
+        expect(
+          (await opsRepo.security.fetchNtpServers())
               .any((n) => n.address == 'time.cloudflare.com'),
           isTrue,
         );
 
-        final createdKey = await opsRepo.executeCreateApiKey(
-          name: 'Homepage Widget',
-          username: 'truenas_admin',
+        final createdKey = await opsRepo.runOperation(
+          opsRepo.security.createApiKeyOp(
+            name: 'Homepage Widget',
+            username: 'truenas_admin',
+          ),
         );
         expect(createdKey.keySecret, isNotEmpty);
-        await opsRepo.executeDeleteApiKey(createdKey.id);
+        await opsRepo.runOperation(
+          opsRepo.security.deleteApiKeyOp(
+            key: ApiKeyDto(
+              id: createdKey.id,
+              name: createdKey.name,
+              username: 'truenas_admin',
+            ),
+          ),
+        );
         expect(
-          (await opsRepo.fetchApiKeys()).any((k) => k.id == createdKey.id),
+          (await opsRepo.security.fetchApiKeys())
+              .any((k) => k.id == createdKey.id),
           isFalse,
         );
       },
@@ -360,14 +486,15 @@ void main() {
         await server.start();
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final nasRepo = NasRepository(
+        final bundle = TestRepositoryBundle(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
         );
+        final nasRepo = bundle.session;
         final opsRepo = SystemOpsRepository(
           rpcClient: rpc,
-          nasRepository: nasRepo,
+          sessionRepository: nasRepo,
         );
         addTearDown(() async {
           expect(
@@ -405,9 +532,9 @@ void main() {
         expect(await opsRepo.fetchSmbGlobalConfig(), isA<SmbGlobalConfigDto>());
         expect(await opsRepo.fetchNfsGlobalConfig(), isA<NfsGlobalConfigDto>());
         expect(await opsRepo.fetchFtpGlobalConfig(), isA<FtpGlobalConfigDto>());
-        expect(await opsRepo.fetchTimezoneChoices(), isNotEmpty);
-        expect(await opsRepo.fetchNtpServers(), isNotEmpty);
-        expect(await opsRepo.fetchApiKeys(), isNotEmpty);
+        expect(await opsRepo.security.fetchTimezoneChoices(), isNotEmpty);
+        expect(await opsRepo.security.fetchNtpServers(), isNotEmpty);
+        expect(await opsRepo.security.fetchApiKeys(), isNotEmpty);
         expect((await opsRepo.fetchDatasetChoices()).compressions, isNotEmpty);
 
         // Mutating RPCs MUST throw ReadOnlySessionException even if invoked directly on rpcClient
@@ -680,6 +807,75 @@ void main() {
         await tester.pumpAndSettle();
 
         await _cleanupApp(tester);
+      },
+    );
+
+    testWidgets(
+      '5. NotificationsOpsView surfaces an error SnackBar (NOT false green success) when alertservice.test returns false',
+      (tester) async {
+        final rpc = TrueNasRpcClient();
+        addTearDown(rpc.dispose);
+        final bundle = TestRepositoryBundle(
+          rpcClient: rpc,
+          vaultService: InMemorySecureVaultService(),
+        );
+        final dashVm = DashboardViewModel(sessionRepository: bundle.session);
+        addTearDown(dashVm.dispose);
+        final opsVm = _FailingAlertTestOpsViewModel(
+          repository: SystemOpsRepository(
+            rpcClient: rpc,
+            sessionRepository: bundle.session,
+          ),
+          dashboardViewModel: dashVm,
+        );
+        addTearDown(opsVm.dispose);
+        final prefsVm = AppPreferencesViewModel(
+          vaultService: InMemorySecureVaultService(),
+        );
+        addTearDown(prefsVm.dispose);
+
+        await tester.pumpWidget(
+          MultiProvider(
+            providers: [
+              Provider<PoolDeckActionRunner>.value(value: PoolDeckActionRunner()),
+              ChangeNotifierProvider<AppPreferencesViewModel>.value(value: prefsVm),
+              ChangeNotifierProvider<DashboardViewModel>.value(value: dashVm),
+              ChangeNotifierProvider<SystemOpsViewModel>.value(value: opsVm),
+            ],
+            child: MaterialApp(
+              locale: const Locale('en'),
+              theme: PoolDeckTheme.light(),
+              localizationsDelegates: const [
+                AppLocalizations.delegate,
+                ...GlobalMaterialLocalizations.delegates,
+              ],
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: const Scaffold(body: NotificationsOpsView()),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final svcRow = find.byKey(const Key('alert_service_row_99'));
+        await tester.scrollUntilVisible(
+          svcRow,
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.tap(svcRow);
+        await tester.pumpAndSettle();
+
+        final testBtn = find.byKey(const Key('alert_service_test_99'));
+        await tester.ensureVisible(testBtn);
+        await tester.tap(testBtn);
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('dry_run_confirm_btn')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('dry_run_confirm_btn')));
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('Test alert delivered'), findsNothing);
+        expect(find.textContaining('Operation failed'), findsOneWidget);
       },
     );
   });

@@ -7,10 +7,10 @@ import 'package:pooldeck/app.dart';
 import 'package:pooldeck/data/adapters/truenas_api_dialect.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/repositories/data_protection_repository.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
 import 'package:pooldeck/data/repositories/sharing_and_pool_repository.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
 import '../fakes/strict_demo_server.dart';
+import '../fakes/test_repository_bundle.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
@@ -92,19 +92,20 @@ void main() {
       });
       final vault = InMemorySecureVaultService();
       final rpc = TrueNasRpcClient();
-      final nasRepo = NasRepository(
+      final bundle = TestRepositoryBundle(
         rpcClient: rpc,
         vaultService: vault,
         endpointResolver: EndpointResolver(),
       );
-      final opsRepo = SystemOpsRepository(rpcClient: rpc, nasRepository: nasRepo);
+      final nasRepo = bundle.session;
+      final opsRepo = SystemOpsRepository(rpcClient: rpc, sessionRepository: nasRepo);
       final protectionRepo = DataProtectionRepository(
         rpcClient: rpc,
-        nasRepository: nasRepo,
+        sessionRepository: nasRepo,
       );
       final sharingRepo = SharingAndPoolRepository(
         rpcClient: rpc,
-        nasRepository: nasRepo,
+        sessionRepository: nasRepo,
       );
       final connVm = ConnectionViewModel(
         repository: nasRepo,
@@ -113,7 +114,7 @@ void main() {
       );
       final compatVm = ApiCompatibilityViewModel(
         rpcClient: rpc,
-        nasRepository: nasRepo,
+        sessionRepository: nasRepo,
       );
 
       addTearDown(() async {
@@ -162,7 +163,7 @@ void main() {
       );
 
       // 3. Managed spaces preserved via user_properties.comments on 27.0
-      final snap = await nasRepo.fetchDashboardSnapshot();
+      final snap = await bundle.snapshot.fetchDashboardSnapshot();
       final photosDs =
           snap.datasets.firstWhere((d) => d.dataset.name == 'tank/photos');
       expect(photosDs.dataset.comments, contains('[PoolDeck]'));
@@ -197,20 +198,24 @@ void main() {
       );
       expect(smbPayload['minimum_protocol'], 'SMB3');
       expect(smbPayload.containsKey('enable_smb1'), isFalse);
-      await opsRepo.executeUpdateSmbGlobalConfig(smbPayload);
+      await opsRepo.runOperation(
+        opsRepo.updateSmbGlobalConfigOp(payload: smbPayload),
+      );
       final updatedSmb = await opsRepo.fetchSmbGlobalConfig();
       expect(updatedSmb.minimumProtocol, 'SMB3');
 
       // 7. replication.run sends 2-arg [id, {}] cleanly on 27.0
       final replTasks = await protectionRepo.fetchReplicationTasks();
       expect(replTasks, isNotEmpty);
-      await protectionRepo.runReplicationTask(replTasks.first.id);
+      await protectionRepo.runOperation(
+        protectionRepo.runReplicationTaskOp(task: replTasks.first),
+      );
 
       // 8. app.upgrade_bulk upgrades upgradable apps cleanly
-      final bulkProgress = await nasRepo.upgradeAppsBulk(['immich']).toList();
+      final bulkProgress = await bundle.apps.upgradeAppsBulk(['immich']).toList();
       expect(bulkProgress.last.isSuccess, isTrue);
       expect(server.lastBulkUpgradeCount, 1);
-      final snapAfterUpgrade = await nasRepo.fetchDashboardSnapshot();
+      final snapAfterUpgrade = await bundle.snapshot.fetchDashboardSnapshot();
       expect(
         snapAfterUpgrade.installedApps
             .firstWhere((a) => a.name == 'immich')

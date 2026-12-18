@@ -1,12 +1,11 @@
 import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/domain/models/localized_message.dart';
-import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
 import 'package:pooldeck/domain/guardrails/host_path_security_policy.dart';
-import 'package:yaml/yaml.dart';
+import 'package:pooldeck/domain/use_cases/compose_adapter_analyzer.dart';
+import 'package:pooldeck/domain/use_cases/compose_adapter_models.dart';
+import 'package:pooldeck/domain/use_cases/compose_adapter_transformer.dart';
 
-part 'compose_adapter_models.dart';
-part 'compose_adapter_analyzer.dart';
-part 'compose_adapter_transformer.dart';
+export 'package:pooldeck/domain/use_cases/compose_adapter_models.dart';
 
 /// Universal 4-rule TrueNAS Docker Compose Adapter & Red/Yellow Security Linter.
 ///
@@ -19,7 +18,7 @@ part 'compose_adapter_transformer.dart';
 class ComposeAdapterAndLinter {
   const ComposeAdapterAndLinter();
 
-  static final RegExp _validAppNameRegex =
+  static final RegExp validAppNameRegex =
       RegExp(r'^[a-z][a-z0-9-]{0,38}[a-z0-9]$|^[a-z]$');
 
   /// Matches either an escaped `$$` literal sequence (preserved verbatim for
@@ -37,7 +36,7 @@ class ComposeAdapterAndLinter {
     'PGID',
   };
 
-  static const Set<String> _weakPasswords = {
+  static const Set<String> weakPasswords = {
     'admin',
     'password',
     '123456',
@@ -49,7 +48,7 @@ class ComposeAdapterAndLinter {
     'pass',
   };
 
-  static const List<String> _userDataKeywords = [
+  static const List<String> userDataKeywords = [
     '/media',
     '/downloads',
     '/download',
@@ -66,11 +65,28 @@ class ComposeAdapterAndLinter {
     '/data/gallery',
   ];
 
+  static const int _maxYamlNodes = 10000;
+  static const int _maxYamlDepth = 32;
+  static int get maxYamlNodes => _maxYamlNodes;
+  static int get maxYamlDepth => _maxYamlDepth;
+
+  /// Validates that a decoded YAML graph does not exceed safe alias-expansion
+  /// node or nesting budgets (blocking Billion-Laughs YAML anchor bombs).
+  static void validateYamlBudget(dynamic decoded) {
+    final budget = YamlBudget();
+    _toPlainValue(decoded, budget: budget, depth: 0);
+  }
+
   /// Extracts optional `x-casaos` metadata from any Compose YAML map.
   static CasaOsAppMetadata? extractCasaOsMetadata(Map<String, dynamic> root) {
     final raw = root['x-casaos'];
     if (raw is! Map) return null;
-    final meta = _toPlainMap(raw);
+    final Map<String, dynamic> meta;
+    try {
+      meta = toPlainMap(raw);
+    } on YamlBudgetExceededException {
+      return null;
+    }
     String pickLang(dynamic field, List<String> keys) {
       if (field is String) return field.trim();
       if (field is Map) {
@@ -125,7 +141,7 @@ class ComposeAdapterAndLinter {
     Set<int> usedPorts = const {},
     String? appNameHint,
   }) {
-    return _analyzeImpl(
+    return analyzeComposeYaml(
       rawYaml,
       usedPorts: usedPorts,
       appNameHint: appNameHint,
@@ -142,7 +158,7 @@ class ComposeAdapterAndLinter {
     bool convertPermissionsToApps568 = false,
     String timezone = 'Asia/Shanghai',
   }) {
-    return _adaptImpl(
+    return adaptComposeYaml(
       rawYaml: rawYaml,
       appName: appName,
       usedPorts: usedPorts,
@@ -164,7 +180,6 @@ class ComposeAdapterAndLinter {
     final steps = <ExecutionStep>[
       for (final p in adapted.grantAclMountPaths)
         ExecutionStep(
-          plainTitle: 'Grant app service account (UID 568) access to $p',
           plainTitleMessage: LocalizedMessage(
             UseCasePlanL10nKey.ucPlanGrantAppAclStep,
             {'p0': p},
@@ -175,8 +190,6 @@ class ComposeAdapterAndLinter {
           ],
         ),
       ExecutionStep(
-        plainTitle:
-            'Deploy adapted Custom Compose app "${adapted.sanitizedAppName}"',
         plainTitleMessage: LocalizedMessage(
           UseCasePlanL10nKey.ucPlanDeployComposeStep,
           {'p0': adapted.sanitizedAppName},
@@ -193,46 +206,44 @@ class ComposeAdapterAndLinter {
       ),
     ];
 
-    final warnings = <String>[
-      for (final r in adapted.risks)
-        '${r.code.name} (${r.serviceName})${r.detail.isNotEmpty ? ': ${r.detail}' : ''}',
-    ];
     final warningMessages = <LocalizedMessage>[
       for (final r in adapted.risks) r.descriptionMessage,
     ];
 
     return ExecutionPlan(
-      title: 'Deploy Custom Compose "$label"',
       titleMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanDeployComposeTitle,
         {'p0': label},
       ),
-      summary:
-          'Deploys your TrueNAS-adapted Docker Compose stack "${adapted.sanitizedAppName}" via official TrueNAS middleware.',
       summaryMessage: const LocalizedMessage(
         UseCasePlanL10nKey.ucPlanDeployComposeSummary,
       ),
       steps: steps,
-      warnings: warnings,
       warningMessages: warningMessages,
     );
   }
 
   // --- Internal Parsing & Clean YAML Emitter Helpers ---
 
-  static Map<String, dynamic> _toPlainMap(Map raw) {
+  static Map<String, dynamic> toPlainMap(
+    Map raw, {
+    YamlBudget? budget,
+    int depth = 0,
+  }) {
+    final b = budget ?? YamlBudget();
+    b.consume(depth);
     final out = <String, dynamic>{};
     // Apply explicit keys first so they take precedence over YAML 1.1 merge
     // keys (`<<: *anchor` or `<<: [*a, *b]`), matching Docker Compose semantics.
     for (final entry in raw.entries) {
       final key = entry.key.toString();
       if (key == '<<') continue;
-      out[key] = _toPlainValue(entry.value);
+      out[key] = _toPlainValue(entry.value, budget: b, depth: depth + 1);
     }
     if (raw.containsKey('<<')) {
       final mergeVal = raw['<<'];
       void mergeMap(Map m) {
-        final plain = _toPlainMap(m);
+        final plain = toPlainMap(m, budget: b, depth: depth + 1);
         for (final e in plain.entries) {
           out.putIfAbsent(e.key, () => e.value);
         }
@@ -249,13 +260,37 @@ class ComposeAdapterAndLinter {
     return out;
   }
 
-  static dynamic _toPlainValue(dynamic value) {
-    if (value is Map) return _toPlainMap(value);
-    if (value is List) return value.map(_toPlainValue).toList();
+  static dynamic _toPlainValue(
+    dynamic value, {
+    YamlBudget? budget,
+    int depth = 0,
+  }) {
+    final b = budget ?? YamlBudget();
+    b.consume(depth);
+    if (value is Map) return toPlainMap(value, budget: b, depth: depth + 1);
+    if (value is List) {
+      return [
+        for (final item in value)
+          _toPlainValue(item, budget: b, depth: depth + 1),
+      ];
+    }
     return value;
   }
 
-  static Map<String, String> _parseEnvMap(dynamic rawEnv) {
+  static List<String> splitColonOutsideBraces(String input) =>
+      splitComposeColonOutsideBraces(input);
+
+  static String expandVarDefaultsForAudit(String input) =>
+      expandComposeVarDefaultsForAudit(input, _composeVarRegex);
+
+  static bool containsNonBuiltinComposeVar(String input) =>
+      containsNonBuiltinComposeVarHelper(
+        input,
+        _composeVarRegex,
+        _builtinComposeVars,
+      );
+
+  static Map<String, String> parseEnvMap(dynamic rawEnv) {
     final out = <String, String>{};
     if (rawEnv is List) {
       for (final item in rawEnv) {
@@ -273,11 +308,11 @@ class ComposeAdapterAndLinter {
     return out;
   }
 
-  static ({String source, String target, bool readOnly})? _parseVolumeItem(
+  static ({String source, String target, bool readOnly})? parseVolumeItem(
     dynamic item,
   ) {
     if (item is String) {
-      final parts = item.split(':');
+      final parts = splitColonOutsideBraces(item);
       if (parts.length < 2) return null;
       final source = parts[0].trim();
       final target = parts[1].trim();
@@ -293,7 +328,11 @@ class ComposeAdapterAndLinter {
       final src = item['source']?.toString().trim() ?? '';
       final dst = item['target']?.toString().trim() ?? '';
       if (src.isEmpty || dst.isEmpty) return null;
-      if (type != 'bind' && !_isHostBindPath(src)) return null;
+      if (type != 'bind' &&
+          !isHostBindPath(src) &&
+          !containsNonBuiltinComposeVar(src)) {
+        return null;
+      }
       return (
         source: src,
         target: dst,
@@ -303,18 +342,18 @@ class ComposeAdapterAndLinter {
     return null;
   }
 
-  static dynamic _substituteInVolumeRaw(
+  static dynamic substituteInVolumeRaw(
     dynamic item,
     String appId,
     String timezone,
   ) {
     if (item is String) {
-      return _substituteBuiltinVars(item, appId: appId, timezone: timezone);
+      return substituteBuiltinVars(item, appId: appId, timezone: timezone);
     }
     if (item is Map) {
-      final m = _toPlainMap(item);
+      final m = toPlainMap(item);
       if (m['source'] is String) {
-        m['source'] = _substituteBuiltinVars(
+        m['source'] = substituteBuiltinVars(
           m['source'] as String,
           appId: appId,
           timezone: timezone,
@@ -326,7 +365,7 @@ class ComposeAdapterAndLinter {
   }
 
   static ({int? hostPort, String containerPort, String? protocol})?
-      _parsePortItem(dynamic item) {
+      parsePortItem(dynamic item) {
     if (item is String || item is num) {
       var raw = item.toString().trim();
       String? proto;
@@ -360,7 +399,7 @@ class ComposeAdapterAndLinter {
     return null;
   }
 
-  static String _substituteAppId(String input, String appId) {
+  static String substituteAppId(String input, String appId) {
     if (!input.contains(r'$')) return input;
     return input.replaceAllMapped(_composeVarRegex, (m) {
       final full = m.group(0)!;
@@ -371,7 +410,7 @@ class ComposeAdapterAndLinter {
     });
   }
 
-  static String _substituteBuiltinVars(
+  static String substituteBuiltinVars(
     String input, {
     required String appId,
     required String timezone,
@@ -391,18 +430,18 @@ class ComposeAdapterAndLinter {
     });
   }
 
-  static dynamic _substituteBuiltinVarsInValue(
+  static dynamic substituteBuiltinVarsInValue(
     dynamic value, {
     required String appId,
     required String timezone,
   }) {
     if (value is String) {
-      return _substituteBuiltinVars(value, appId: appId, timezone: timezone);
+      return substituteBuiltinVars(value, appId: appId, timezone: timezone);
     }
     if (value is List) {
       return value
           .map(
-            (e) => _substituteBuiltinVarsInValue(
+            (e) => substituteBuiltinVarsInValue(
               e,
               appId: appId,
               timezone: timezone,
@@ -413,7 +452,7 @@ class ComposeAdapterAndLinter {
     if (value is Map) {
       final out = <String, dynamic>{};
       for (final e in value.entries) {
-        out[e.key.toString()] = _substituteBuiltinVarsInValue(
+        out[e.key.toString()] = substituteBuiltinVarsInValue(
           e.value,
           appId: appId,
           timezone: timezone,
@@ -424,7 +463,7 @@ class ComposeAdapterAndLinter {
     return value;
   }
 
-  static void _collectUnresolvedPlaceholders(
+  static void collectUnresolvedPlaceholders(
     dynamic value,
     Set<String> out,
   ) {
@@ -444,7 +483,7 @@ class ComposeAdapterAndLinter {
     }
     if (value is List) {
       for (final item in value) {
-        _collectUnresolvedPlaceholders(item, out);
+        collectUnresolvedPlaceholders(item, out);
       }
       return;
     }
@@ -452,25 +491,43 @@ class ComposeAdapterAndLinter {
       for (final entry in value.entries) {
         final key = entry.key.toString();
         if (key == 'x-casaos') continue;
-        _collectUnresolvedPlaceholders(entry.value, out);
+        collectUnresolvedPlaceholders(entry.value, out);
       }
     }
   }
 
-  static bool _isHostBindPath(String source) =>
-      source.startsWith('/') || source.startsWith('./') || source.startsWith('~/');
+  static bool isHostBindPath(String source) {
+    final s = source.trim();
+    if (s.isEmpty) return false;
+    return s.startsWith('/') ||
+        s.startsWith('./') ||
+        s.startsWith('../') ||
+        s.startsWith('~/') ||
+        s == '.' ||
+        s == '..' ||
+        s.contains('/');
+  }
 
-  static bool _isDockerSock(String path) =>
+  static bool isRelativeOrTraversalBindPath(String source) {
+    final norm = source.trim().replaceAll(r'\', '/');
+    return norm == '.' ||
+        norm == './' ||
+        norm == '..' ||
+        norm.startsWith('../') ||
+        norm.split('/').contains('..');
+  }
+
+  static bool isDockerSock(String path) =>
       HostPathSecurityPolicy.isDockerSocketPath(path);
 
-  static bool _isSensitiveHostRootPath(String path) =>
+  static bool isSensitiveHostRootPath(String path) =>
       HostPathSecurityPolicy.isSensitiveHostSystemPath(path);
 
-  static bool _isSystemSafeWhitelist(String path) =>
+  static bool isSystemSafeWhitelist(String path) =>
       HostPathSecurityPolicy.isReadOnlyTimeFile(path) ||
       HostPathSecurityPolicy.isSafeScopedVirtualDevice(path);
 
-  static String _buildNamedVolumeName(
+  static String buildNamedVolumeName(
     String appName,
     String containerTarget,
     Set<String> usedNames,
@@ -491,7 +548,7 @@ class ComposeAdapterAndLinter {
     return cand;
   }
 
-  static int _nextFreePort(int preferred, Set<int> reserved) {
+  static int nextFreePort(int preferred, Set<int> reserved) {
     var cand = preferred;
     while (reserved.contains(cand) && cand < 65000) {
       cand++;
@@ -513,29 +570,20 @@ class ComposeAdapterAndLinter {
     required String composeYaml,
     List<ComposeRiskFinding> risks = const [],
   }) {
-    final warnings = <String>[
-      for (final r in risks)
-        '${r.code.name} (${r.serviceName})${r.detail.isNotEmpty ? ': ${r.detail}' : ''}',
-      'Updating "$appName" will recreate its containers using the new Compose YAML (persistent volumes stay intact).',
-    ];
     final warningMessages = <LocalizedMessage>[
       for (final r in risks) r.descriptionMessage,
     ];
     return ExecutionPlan(
-      title: 'Update Custom Compose: $appName',
       titleMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanUpdateComposeTitle,
         {'p0': appName},
       ),
-      summary:
-          'Apply edited Compose YAML to "$appName" via official TrueNAS app.update',
       summaryMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanUpdateComposeSummary,
         {'p0': appName},
       ),
       steps: [
         ExecutionStep(
-          plainTitle: 'Update Docker Compose configuration and redeploy "$appName"',
           plainTitleMessage: LocalizedMessage(
             UseCasePlanL10nKey.ucPlanUpdateComposeStep,
             {'p0': appName},
@@ -548,12 +596,11 @@ class ComposeAdapterAndLinter {
           isDestructive: risks.any((r) => r.isHigh),
         ),
       ],
-      warnings: warnings,
       warningMessages: warningMessages,
     );
   }
 
-  static String _emitYamlDocument(Map<String, dynamic> root) {
+  static String emitYamlDocument(Map<String, dynamic> root) {
     final buf = StringBuffer('# adapted-by: pooldeck (TrueNAS Compose Adapter)\n');
     _writeMap(buf, root, 0);
     return buf.toString();
@@ -567,7 +614,7 @@ class ComposeAdapterAndLinter {
       if (v == null) {
         buf.writeln('$pad$k:');
       } else if (v is Map) {
-        final plain = _toPlainMap(v);
+        final plain = toPlainMap(v);
         if (plain.isEmpty) {
           buf.writeln('$pad$k: {}');
         } else {
@@ -591,7 +638,7 @@ class ComposeAdapterAndLinter {
     final pad = '  ' * indent;
     for (final item in list) {
       if (item is Map) {
-        final plain = _toPlainMap(item);
+        final plain = toPlainMap(item);
         if (plain.isEmpty) {
           buf.writeln('$pad- {}');
         } else {
@@ -600,7 +647,7 @@ class ComposeAdapterAndLinter {
           if (first.value is Map || first.value is List) {
             buf.writeln('$pad- ${first.key}:');
             if (first.value is Map) {
-              _writeMap(buf, _toPlainMap(first.value as Map), indent + 2);
+              _writeMap(buf, toPlainMap(first.value as Map), indent + 2);
             } else {
               _writeList(buf, first.value as List, indent + 2);
             }
@@ -620,7 +667,7 @@ class ComposeAdapterAndLinter {
     }
   }
 
-  static List<String> _extractIncludePaths(dynamic rawInclude) {
+  static List<String> extractIncludePaths(dynamic rawInclude) {
     if (rawInclude is! List) return const [];
     final paths = <String>[];
     for (final item in rawInclude) {
@@ -643,7 +690,7 @@ class ComposeAdapterAndLinter {
     return paths;
   }
 
-  static String _inferAppNameFromIncludePaths(List<String> includedPaths) {
+  static String inferAppNameFromIncludePaths(List<String> includedPaths) {
     if (includedPaths.isEmpty) return 'custom-stack';
     final segs = includedPaths.first
         .replaceAll(r'\', '/')

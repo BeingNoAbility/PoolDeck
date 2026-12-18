@@ -1,6 +1,7 @@
 import 'dart:developer' as developer;
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// Native OS bridge for desktop 1-click SMB mounting and opening the
@@ -11,8 +12,42 @@ class OsBridgeService {
   bool get supportsOneClickSmbMount =>
       Platform.isMacOS || Platform.isWindows || Platform.isLinux;
 
+  /// Strict HTTP/HTTPS allowlist enforced before handing any URI to the OS.
+  static bool isSafeHttpUri(Uri? uri) =>
+      uri != null &&
+      (uri.scheme == 'http' || uri.scheme == 'https') &&
+      uri.host.trim().isNotEmpty;
+
+  static bool isSafeHttpUrlString(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return false;
+    return isSafeHttpUri(Uri.tryParse(raw.trim()));
+  }
+
   Future<bool> openNativeWebUi(Uri url) async {
-    return launchUrl(url, mode: LaunchMode.externalApplication);
+    if (!isSafeHttpUri(url)) {
+      developer.log(
+        'Blocked external URI with disallowed scheme "${url.scheme}".',
+        name: 'pooldeck.os_bridge',
+      );
+      return false;
+    }
+    try {
+      return await launchUrl(url, mode: LaunchMode.externalApplication);
+    } on PlatformException catch (e) {
+      developer.log(
+        'PlatformException launching external browser URL.',
+        name: 'pooldeck.os_bridge',
+        error: e,
+      );
+      return false;
+    } on MissingPluginException catch (e) {
+      developer.log(
+        'MissingPluginException launching external browser URL.',
+        name: 'pooldeck.os_bridge',
+        error: e,
+      );
+      return false;
+    }
   }
 
   static final RegExp _safeHostRe =

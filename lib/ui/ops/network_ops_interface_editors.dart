@@ -1,22 +1,30 @@
-part of 'network_ops_view.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/data/models/network_and_automation_dtos.dart';
+import 'package:pooldeck/domain/models/execution_plan.dart';
+import 'package:pooldeck/domain/models/localized_message.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
+import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
+import 'package:provider/provider.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// One-Click VM Bridge (`br0`) Migration Wizard.
-class _VmBridgeWizardSheet extends StatefulWidget {
-  const _VmBridgeWizardSheet();
+class VmBridgeWizardSheet extends StatefulWidget {
+  const VmBridgeWizardSheet({super.key});
 
   static Future<void> show(BuildContext context) {
     return showPoolDeckActionSheet<void>(
       context: context,
       desktopWidth: 540,
-      builder: (_) => const _VmBridgeWizardSheet(),
+      builder: (_) => const VmBridgeWizardSheet(),
     );
   }
 
   @override
-  State<_VmBridgeWizardSheet> createState() => _VmBridgeWizardSheetState();
+  State<VmBridgeWizardSheet> createState() => _VmBridgeWizardSheetState();
 }
 
-class _VmBridgeWizardSheetState extends State<_VmBridgeWizardSheet> {
+class _VmBridgeWizardSheetState extends State<VmBridgeWizardSheet> {
   final _formKey = GlobalKey<FormState>();
   String? _selectedNicId;
   final _bridgeNameCtrl = TextEditingController(text: 'br0');
@@ -69,9 +77,11 @@ class _VmBridgeWizardSheetState extends State<_VmBridgeWizardSheet> {
 
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.read<NetworkAndAutomationViewModel>();
-    final nic = vm.interfaces.firstWhere((i) => i.id == _selectedNicId);
+    final nic = vm.interfaces
+        .where((i) => i.id == _selectedNicId)
+        .firstOrNull;
+    if (nic == null) return;
     final bridgeName = _bridgeNameCtrl.text.trim();
     final alias = NetworkAliasDto(
       type: 'INET',
@@ -79,49 +89,49 @@ class _VmBridgeWizardSheetState extends State<_VmBridgeWizardSheet> {
       netmask: int.tryParse(_prefixCtrl.text.trim()) ?? 24,
     );
 
-    final stagePlan = vm.planCreateVmBridgeWizard(
+    final stageOp = vm.repository.createVmBridgeWizardOp(
       physicalNic: nic,
       bridgeName: bridgeName,
       bridgeAlias: alias,
-      isZh: isZh,
     );
-    final commitPlan = _autoCommitTest
-        ? vm.planCommitNetworkChanges(checkinTimeoutSeconds: 60, isZh: isZh)
+    final commitOp = _autoCommitTest
+        ? vm.repository.commitNetworkChangesOp(checkinTimeoutSeconds: 60)
         : null;
+    final stagePlan = stageOp.toExecutionPlan();
+    final commitPlan = commitOp?.toExecutionPlan();
     final combinedPlan = commitPlan == null
         ? stagePlan
         : ExecutionPlan(
-            title: AppLocalizations.of(context).opsStageBridgeEnter60sTest((bridgeName).toString()),
-            summary: AppLocalizations.of(context).opsStagesBridgeOnAndStarts((bridgeName).toString(), (nic.name).toString()),
+            titleMessage: LocalizedMessage.literal(
+              AppLocalizations.of(context)
+                  .opsStageBridgeEnter60sTest(bridgeName),
+            ),
+            summaryMessage: LocalizedMessage.literal(
+              AppLocalizations.of(context)
+                  .opsStagesBridgeOnAndStarts(bridgeName, nic.name),
+            ),
             steps: [...stagePlan.steps, ...commitPlan.steps],
-            warnings: [...stagePlan.warnings, ...commitPlan.warnings],
+            warningMessages: [
+              ...stagePlan.warningMessages,
+              ...commitPlan.warningMessages,
+            ],
           );
 
-    final ok = await confirmAndRunOpsAction(
+    final ok = await PoolDeckActionRunner.of(context).runAction(
       context,
       plan: combinedPlan,
       riskTier: OperationRiskTier.medium,
       action: () async {
-        final staged = await vm.executeCreateVmBridgeWizard(
-          physicalNic: nic,
-          bridgeName: bridgeName,
-          bridgeAlias: alias,
-        );
-        if (!staged) {
-          throw Exception(vm.lastActionError ?? 'Bridge staging failed');
-        }
-        if (_autoCommitTest) {
-          final committed = await vm.commitNetworkChanges(
-            checkinTimeoutSeconds: 60,
-          );
-          if (!committed) {
-            throw Exception(vm.lastActionError ?? 'Commit failed');
-          }
+        await vm.executeOperation(stageOp, reloadNetwork: true);
+        if (commitOp != null) {
+          await vm.executeOperation(commitOp, reloadNetwork: true);
         }
       },
       successMessage: _autoCommitTest
-          ? (AppLocalizations.of(context).opsBridgeEntered60sTestWindow((bridgeName).toString()))
-          : (AppLocalizations.of(context).opsBridgeStagedClickTestChanges((bridgeName).toString())),
+          ? AppLocalizations.of(context)
+              .opsBridgeEntered60sTestWindow(bridgeName)
+          : AppLocalizations.of(context)
+              .opsBridgeStagedClickTestChanges(bridgeName),
     );
     if (ok && mounted) Navigator.of(context).pop();
   }
@@ -201,7 +211,7 @@ class _VmBridgeWizardSheetState extends State<_VmBridgeWizardSheet> {
                             hintText: '192.168.1.50',
                           ),
                           validator: (v) => (v?.trim().isEmpty ?? true)
-                              ? (AppLocalizations.of(context).opsRequired3ee)
+                              ? (AppLocalizations.of(context).opsStaticIpRequired)
                               : null,
                         ),
                       ),
@@ -214,6 +224,14 @@ class _VmBridgeWizardSheetState extends State<_VmBridgeWizardSheet> {
                             labelText: 'CIDR',
                             hintText: '24',
                           ),
+                          validator: (v) {
+                            final parsed = int.tryParse(v?.trim() ?? '');
+                            if (parsed == null || parsed < 1 || parsed > 32) {
+                              return AppLocalizations.of(context)
+                                  .opsNetmaskInvalidError;
+                            }
+                            return null;
+                          },
                         ),
                       ),
                     ],
@@ -264,8 +282,8 @@ class _VmBridgeWizardSheetState extends State<_VmBridgeWizardSheet> {
 }
 
 /// Create or edit a network interface (`interface.create` / `interface.update`).
-class _NetworkInterfaceEditorSheet extends StatefulWidget {
-  const _NetworkInterfaceEditorSheet({this.existing});
+class NetworkInterfaceEditorSheet extends StatefulWidget {
+  const NetworkInterfaceEditorSheet({super.key, this.existing});
 
   final NetworkInterfaceFullDto? existing;
 
@@ -276,17 +294,17 @@ class _NetworkInterfaceEditorSheet extends StatefulWidget {
     return showPoolDeckActionSheet<void>(
       context: context,
       desktopWidth: 540,
-      builder: (_) => _NetworkInterfaceEditorSheet(existing: existing),
+      builder: (_) => NetworkInterfaceEditorSheet(existing: existing),
     );
   }
 
   @override
-  State<_NetworkInterfaceEditorSheet> createState() =>
+  State<NetworkInterfaceEditorSheet> createState() =>
       _NetworkInterfaceEditorSheetState();
 }
 
 class _NetworkInterfaceEditorSheetState
-    extends State<_NetworkInterfaceEditorSheet> {
+    extends State<NetworkInterfaceEditorSheet> {
   final _formKey = GlobalKey<FormState>();
   late String _type;
   late final TextEditingController _nameCtrl;
@@ -366,7 +384,6 @@ class _NetworkInterfaceEditorSheetState
 
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.read<NetworkAndAutomationViewModel>();
     final name = _nameCtrl.text.trim();
     final payload = <String, dynamic>{
@@ -388,31 +405,23 @@ class _NetworkInterfaceEditorSheetState
     final isWsNic = vm.pendingState.websocketInterface.isNotEmpty &&
         vm.pendingState.websocketInterface == name;
 
-    final plan = vm.planSaveInterface(
-      interfaceId: widget.existing?.id,
-      payload: payload,
-      isCurrentWebsocketNic: isWsNic,
-      isZh: isZh,
-    );
-    final ok = await confirmAndRunOpsAction(
+    final ok = await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () async {
-        final saved = await vm.saveInterface(
-          interfaceId: widget.existing?.id,
-          payload: payload,
-        );
-        if (!saved) {
-          throw Exception(vm.lastActionError ?? 'Save interface failed');
-        }
-      },
-      successMessage: AppLocalizations.of(context).opsStagedClickTestChangesAt((name).toString()),
+      operation: vm.repository.saveInterfaceOp(
+        interfaceId: widget.existing?.id,
+        payload: payload,
+        isCurrentWebsocketNic: isWsNic,
+      ),
+      execute: (op) => vm.executeOperation(op, reloadNetwork: true),
+      successMessage:
+          AppLocalizations.of(context).opsStagedClickTestChangesAt(name),
     );
     if (ok && mounted) Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final vm = context.watch<NetworkAndAutomationViewModel>();
     final memberOptions = vm.bridgeMemberChoices.isNotEmpty
         ? vm.bridgeMemberChoices
@@ -423,67 +432,27 @@ class _NetworkInterfaceEditorSheetState
 
     return PoolDeckSheetScaffold(
       title: _isEdit
-          ? (AppLocalizations.of(context).opsEdit((widget.existing!.name).toString()))
-          : (AppLocalizations.of(context).opsCreateVirtualInterface),
-      subtitle: AppLocalizations.of(context).opsChangesAreStagedSafelyBefore,
+          ? l10n.opsEdit(widget.existing!.name)
+          : l10n.opsCreateVirtualInterface,
+      subtitle: l10n.opsChangesAreStagedSafelyBefore,
       icon: Icons.settings_ethernet_rounded,
       body: Form(
         key: _formKey,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (!_isEdit) ...[
-              DropdownButtonFormField<String>(
-                initialValue: _type,
-                isExpanded: true,
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context).opsInterfaceType,
-                ),
-                items: const ['BRIDGE', 'VLAN']
-                    .map(
-                      (t) => DropdownMenuItem<String>(
-                        value: t,
-                        child: Text(t, overflow: TextOverflow.ellipsis),
-                      ),
-                    )
-                    .toList(growable: false),
-                onChanged: (v) {
-                  if (v == null) return;
-                  setState(() {
-                    _type = v;
-                    if (v == 'VLAN' && _nameCtrl.text.startsWith('br')) {
-                      _nameCtrl.text = 'vlan${_vlanTagCtrl.text.trim()}';
-                    } else if (v == 'BRIDGE' && _nameCtrl.text.startsWith('vlan')) {
-                      _nameCtrl.text = 'br0';
-                    }
-                  });
-                },
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: _nameCtrl,
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context).opsInterfaceName,
-                  hintText: _type == 'BRIDGE' ? 'br0' : 'vlan10',
-                ),
-                validator: (v) => (v?.trim().isEmpty ?? true)
-                    ? (AppLocalizations.of(context).opsRequired2ee)
-                    : null,
-              ),
-              const SizedBox(height: 12),
-            ],
+            if (!_isEdit) ..._buildCreateTypeAndNameFields(l10n),
             TextFormField(
               controller: _descCtrl,
-              decoration: InputDecoration(
-                labelText: AppLocalizations.of(context).opsDescription55f8,
-              ),
+              decoration:
+                  InputDecoration(labelText: l10n.opsDescriptionInterface),
             ),
             const SizedBox(height: 10),
             Material(
               type: MaterialType.transparency,
               child: SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text(AppLocalizations.of(context).opsEnableIpv4Dhcp),
+                title: Text(l10n.opsEnableIpv4Dhcp),
                 value: _ipv4Dhcp,
                 onChanged: (v) => setState(() => _ipv4Dhcp = v),
               ),
@@ -492,7 +461,7 @@ class _NetworkInterfaceEditorSheetState
               type: MaterialType.transparency,
               child: SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text(AppLocalizations.of(context).opsEnableIpv6AutoSlaac),
+                title: Text(l10n.opsEnableIpv6AutoSlaac),
                 value: _ipv6Auto,
                 onChanged: (v) => setState(() => _ipv6Auto = v),
               ),
@@ -504,7 +473,7 @@ class _NetworkInterfaceEditorSheetState
                 controller: _aliasesCtrl,
                 maxLines: 3,
                 decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context).opsStaticIpAliasesOneCidr,
+                  labelText: l10n.opsStaticIpAliasesOneCidr,
                   hintText: '192.168.1.50/24',
                 ),
               ),
@@ -515,95 +484,148 @@ class _NetworkInterfaceEditorSheetState
               keyboardType: TextInputType.number,
               decoration: InputDecoration(
                 labelText: 'MTU',
-                helperText: AppLocalizations.of(context).opsStandard1500Jumbo9000,
+                helperText: l10n.opsStandard1500Jumbo9000,
               ),
             ),
-            if (_type == 'VLAN') ...[
-              const SizedBox(height: 12),
-              if (vm.interfaces.where((i) => i.isPhysical).isNotEmpty)
-                DropdownButtonFormField<String>(
-                  key: const Key('iface_vlan_parent_dropdown'),
-                  initialValue: _vlanParentInterface,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    labelText: AppLocalizations.of(context).opsVlanParentInterface,
-                  ),
-                  items: vm.interfaces
-                      .where((i) => i.isPhysical)
-                      .map(
-                        (nic) => DropdownMenuItem<String>(
-                          value: nic.name,
-                          child: Text(nic.name, overflow: TextOverflow.ellipsis),
-                        ),
-                      )
-                      .toList(growable: false),
-                  onChanged: (v) {
-                    if (v != null) setState(() => _vlanParentInterface = v);
-                  },
-                ),
-              const SizedBox(height: 12),
-              TextFormField(
-                key: const Key('iface_vlan_tag_field'),
-                controller: _vlanTagCtrl,
-                keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context).opsVlanTag14094,
-                  hintText: '10',
-                ),
-                validator: (v) {
-                  final parsed = int.tryParse(v?.trim() ?? '');
-                  if (parsed == null || parsed < 1 || parsed > 4094) {
-                    return AppLocalizations.of(context).opsEnterAValidVlanTag;
-                  }
-                  return null;
-                },
-              ),
-            ],
-            if (_type == 'BRIDGE' && memberOptions.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(
-                AppLocalizations.of(context).opsBridgeMembers,
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-              ),
-              const SizedBox(height: 6),
-              ...memberOptions.entries.map(
-                (entry) => Material(
-                  type: MaterialType.transparency,
-                  child: CheckboxListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    value: _selectedBridgeMembers.contains(entry.key),
-                    title: Text(entry.value),
-                    onChanged: (v) {
-                      setState(() {
-                        if (v == true) {
-                          _selectedBridgeMembers.add(entry.key);
-                        } else {
-                          _selectedBridgeMembers.remove(entry.key);
-                        }
-                      });
-                    },
-                  ),
-                ),
-              ),
-            ],
+            ..._buildVlanAndBridgeFields(context, l10n, vm, memberOptions),
           ],
         ),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(AppLocalizations.of(context).tofuCancel),
+          child: Text(l10n.tofuCancel),
         ),
         FilledButton(
           key: const Key('iface_editor_save_btn'),
           onPressed: (vm.isReadOnlySession || vm.isBusy) ? null : _submit,
-          child: Text(AppLocalizations.of(context).opsPreviewStage),
+          child: Text(l10n.opsPreviewStage),
         ),
       ],
     );
+  }
+
+  List<Widget> _buildCreateTypeAndNameFields(AppLocalizations l10n) {
+    return [
+      DropdownButtonFormField<String>(
+        initialValue: _type,
+        isExpanded: true,
+        decoration: InputDecoration(labelText: l10n.opsInterfaceType),
+        items: const ['BRIDGE', 'VLAN']
+            .map(
+              (t) => DropdownMenuItem<String>(
+                value: t,
+                child: Text(t, overflow: TextOverflow.ellipsis),
+              ),
+            )
+            .toList(growable: false),
+        onChanged: (v) {
+          if (v == null) return;
+          setState(() {
+            _type = v;
+            if (v == 'VLAN' && _nameCtrl.text.startsWith('br')) {
+              _nameCtrl.text = 'vlan${_vlanTagCtrl.text.trim()}';
+            } else if (v == 'BRIDGE' && _nameCtrl.text.startsWith('vlan')) {
+              _nameCtrl.text = 'br0';
+            }
+          });
+        },
+      ),
+      const SizedBox(height: 12),
+      TextFormField(
+        controller: _nameCtrl,
+        decoration: InputDecoration(
+          labelText: l10n.opsInterfaceName,
+          hintText: _type == 'BRIDGE' ? 'br0' : 'vlan10',
+        ),
+        validator: (v) =>
+            (v?.trim().isEmpty ?? true) ? l10n.opsFieldRequired : null,
+      ),
+      const SizedBox(height: 12),
+    ];
+  }
+
+  List<Widget> _buildVlanAndBridgeFields(
+    BuildContext context,
+    AppLocalizations l10n,
+    NetworkAndAutomationViewModel vm,
+    Map<String, String> memberOptions,
+  ) {
+    if (_type == 'VLAN') {
+      final physicalNics = vm.interfaces.where((i) => i.isPhysical).toList();
+      return [
+        const SizedBox(height: 12),
+        if (physicalNics.isNotEmpty)
+          DropdownButtonFormField<String>(
+            key: const Key('iface_vlan_parent_dropdown'),
+            initialValue: _vlanParentInterface,
+            isExpanded: true,
+            decoration: InputDecoration(labelText: l10n.opsVlanParentInterface),
+            items: physicalNics
+                .map(
+                  (nic) => DropdownMenuItem<String>(
+                    value: nic.name,
+                    child: Text(nic.name, overflow: TextOverflow.ellipsis),
+                  ),
+                )
+                .toList(growable: false),
+            onChanged: (v) {
+              if (v != null) setState(() => _vlanParentInterface = v);
+            },
+          ),
+        const SizedBox(height: 12),
+        TextFormField(
+          key: const Key('iface_vlan_tag_field'),
+          controller: _vlanTagCtrl,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(
+            labelText: l10n.opsVlanTag14094,
+            hintText: '10',
+          ),
+          validator: (v) {
+            final parsed = int.tryParse(v?.trim() ?? '');
+            if (parsed == null || parsed < 1 || parsed > 4094) {
+              return l10n.opsEnterAValidVlanTag;
+            }
+            return null;
+          },
+        ),
+      ];
+    }
+    if (_type == 'BRIDGE' && memberOptions.isNotEmpty) {
+      return [
+        const SizedBox(height: 12),
+        Text(
+          l10n.opsBridgeMembers,
+          style: Theme.of(context)
+              .textTheme
+              .labelMedium
+              ?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 6),
+        ...memberOptions.entries.map(
+          (entry) => Material(
+            type: MaterialType.transparency,
+            child: CheckboxListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              value: _selectedBridgeMembers.contains(entry.key),
+              title: Text(entry.value),
+              onChanged: (v) {
+                setState(() {
+                  if (v == true) {
+                    _selectedBridgeMembers.add(entry.key);
+                  } else {
+                    _selectedBridgeMembers.remove(entry.key);
+                  }
+                });
+              },
+            ),
+          ),
+        ),
+      ];
+    }
+    return const [];
   }
 }
 

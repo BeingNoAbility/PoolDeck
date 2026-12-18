@@ -30,14 +30,22 @@ class TrueNasJobRunner {
     List<dynamic> params = const [],
     Duration timeout = const Duration(seconds: 90),
     Duration pollInterval = const Duration(milliseconds: 800),
+    bool allowDisconnectAsReboot = false,
   ]) async {
-    final raw = await rpcClient.call(method, params);
+    final dynamic raw;
+    try {
+      raw = await rpcClient.call(method, params);
+    } on TrueNasConnectionException {
+      if (allowDisconnectAsReboot) return null;
+      rethrow;
+    }
     if (raw is! num) return raw;
     return awaitJobById(
       raw.toInt(),
       methodLabel: method,
       timeout: timeout,
       pollInterval: pollInterval,
+      allowDisconnectAsReboot: allowDisconnectAsReboot,
     );
   }
 
@@ -64,8 +72,11 @@ class TrueNasJobRunner {
         last = progress;
         if (progress.isSuccess) return progress.result;
         if (progress.isFailed) {
-          throw TrueNasConnectionException(
+          throw TrueNasJobFailedException(
             progress.error ?? 'Job $methodLabel (#$jobId) ${progress.state}',
+            jobId: jobId,
+            method: methodLabel,
+            state: progress.state,
           );
         }
       }
@@ -152,9 +163,12 @@ class TrueNasJobRunner {
             } else if (progress.isFailed) {
               unawaited(
                 finishErr(
-                  TrueNasConnectionException(
+                  TrueNasJobFailedException(
                     progress.error ??
                         'Job $method (#$jobId) ${progress.state}',
+                    jobId: jobId,
+                    method: method,
+                    state: progress.state,
                   ),
                 ),
               );

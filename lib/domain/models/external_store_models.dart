@@ -176,15 +176,15 @@ class ExternalStoreAppEntry {
   final String portMap;
   final String composeYaml;
 
-  String displayTitle({required bool isZh}) {
-    if (isZh && titleZh.isNotEmpty) return titleZh;
+  String displayTitle({required bool preferChineseMetadata}) {
+    if (preferChineseMetadata && titleZh.isNotEmpty) return titleZh;
     if (titleEn.isNotEmpty) return titleEn;
     if (titleZh.isNotEmpty) return titleZh;
     return appKey;
   }
 
-  String displayTagline({required bool isZh}) {
-    if (isZh && taglineZh.isNotEmpty) return taglineZh;
+  String displayTagline({required bool preferChineseMetadata}) {
+    if (preferChineseMetadata && taglineZh.isNotEmpty) return taglineZh;
     if (taglineEn.isNotEmpty) return taglineEn;
     return taglineZh;
   }

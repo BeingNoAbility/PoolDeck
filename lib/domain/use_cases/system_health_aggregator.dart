@@ -102,12 +102,15 @@ class SystemHealthAggregator {
 
   final DiskNativeHealthEvaluator diskEvaluator;
 
-  /// Strips Linux partition suffixes (`nvme3n1p1` -> `nvme3n1`, `sda2` -> `sda`)
-  /// so pool topology leaf names always correlate cleanly with `disk.query`.
+  /// Strips optional `/dev/` prefixes and Linux partition suffixes
+  /// (`/dev/nvme3n1p1` -> `nvme3n1`, `nvme0c0n1p1` -> `nvme0c0n1`,
+  /// `/dev/sda2` -> `sda`) so pool topology leaf names always correlate cleanly
+  /// with `disk.query`.
   static String stripPartitionSuffix(String rawName) {
-    final trimmed = rawName.trim();
+    final trimmed = rawName.trim().replaceFirst(RegExp(r'^/dev/'), '');
     if (trimmed.isEmpty) return '';
-    final nvmeMatch = RegExp(r'^(nvme\d+n\d+)p\d+$').firstMatch(trimmed);
+    final nvmeMatch =
+        RegExp(r'^(nvme\d+(?:c\d+)?n\d+)p\d+$').firstMatch(trimmed);
     if (nvmeMatch != null) return nvmeMatch.group(1)!;
     final sdMatch = RegExp(r'^([a-z]+)\d+$').firstMatch(trimmed);
     if (sdMatch != null && !trimmed.startsWith('nvme')) {
@@ -179,23 +182,12 @@ class SystemHealthAggregator {
         lookupScrutinyDetails,
   }) {
     final physDisks = snapshot.physicalDisks;
-    final diskByName = <String, DiskDto>{
-      for (final d in physDisks) d.name: d,
-    };
+    final diskByName = <String, DiskDto>{for (final d in physDisks) d.name: d};
     final diskBySerial = <String, DiskDto>{
       for (final d in physDisks)
         if (d.serial.trim().isNotEmpty) d.serial.trim().toUpperCase(): d,
     };
-
     final allAssessments = <String, DiskNativeHealthSummary>{};
-    var healthyCount = 0;
-    var attentionCount = 0;
-    var criticalCount = 0;
-    String? hottestName;
-    int? hottestTemp;
-    String? topAlertName;
-    int? topAlertTemp;
-    DiskNativeHealthTier topAlertTier = DiskNativeHealthTier.healthy;
 
     DiskNativeHealthSummary assessDisk({
       required String deviceName,
@@ -223,134 +215,216 @@ class SystemHealthAggregator {
     }
 
     // 1. Evaluate every pool's member topology and compute orthogonal verdicts
-    final poolsByName = <String, PoolHealthVerdict>{};
+    final poolsByName = <String, PoolHealthVerdict>{
+      for (final pool in snapshot.pools)
+        pool.dto.name: _evaluatePoolVerdict(
+          pool: pool,
+          physDisks: physDisks,
+          diskByName: diskByName,
+          diskBySerial: diskBySerial,
+          allAssessments: allAssessments,
+          assessDisk: assessDisk,
+        ),
+    };
 
-    for (final pool in snapshot.pools) {
-      final statusUpper = pool.dto.status.toUpperCase();
-      final zfsTier = (statusUpper == 'FAULTED' ||
-              statusUpper == 'UNAVAIL' ||
-              statusUpper == 'OFFLINE')
-          ? PoolOrthogonalTier.critical
-          : (statusUpper == 'DEGRADED' || !pool.dto.healthy)
-              ? PoolOrthogonalTier.attention
-              : PoolOrthogonalTier.healthy;
+    // 2. Evaluate all physical disks + offline/missing pool members
+    final summary = _summarizeDiskHealth(
+      physDisks: physDisks,
+      diskByName: diskByName,
+      poolsByName: poolsByName,
+      allAssessments: allAssessments,
+      assessDisk: assessDisk,
+    );
 
-      final ratio = pool.usedRatio.clamp(0.0, 1.0);
-      final capTier = ratio >= 0.92
-          ? PoolOrthogonalTier.critical
-          : (ratio >= 0.80
-              ? PoolOrthogonalTier.attention
-              : PoolOrthogonalTier.healthy);
+    // 3. Fuse overall system health posture: NEVER report healthy when ANY
+    //    physical disk (Layer-1 or Layer-2 Scrutiny) or missing vdev member is
+    //    critical/attention!
+    var overall = snapshot.overallHealth;
+    final attentionCount = summary.attentionCount;
+    final totalCriticalDisks = summary.criticalCount + summary.missingCritical;
+    if (totalCriticalDisks > 0 ||
+        poolsByName.values
+            .any((p) => p.zfsPoolTier == PoolOrthogonalTier.critical)) {
+      overall = OverallHealthLevel.critical;
+    } else if (attentionCount > 0 && overall == OverallHealthLevel.healthy) {
+      overall = OverallHealthLevel.attention;
+    }
 
-      final poolDiskAssessments = <String, DiskNativeHealthSummary>{};
-      final seenInPool = <String>{};
-      var poolAttention = 0;
-      var poolCritical = 0;
-      var memberCount = 0;
-      int? poolHot;
+    return SystemHealthReport(
+      overallHealth: overall,
+      poolsByName: Map.unmodifiable(poolsByName),
+      diskAssessmentsByDevice: Map.unmodifiable(allAssessments),
+      totalPhysicalDisks: physDisks.length,
+      healthyDiskCount: summary.healthyCount,
+      attentionDiskCount: summary.attentionCount,
+      criticalDiskCount: totalCriticalDisks,
+      hottestDiskName: summary.hottestName,
+      hottestDiskCelsius: summary.hottestTemp,
+      topAlertingDiskName: summary.topAlertName,
+      topAlertingDiskCelsius: summary.topAlertTemp,
+    );
+  }
 
-      void recordMember({
-        required String canonicalName,
-        required DiskDto? matched,
-        required String vdevStatus,
-        int readErrors = 0,
-        int writeErrors = 0,
-        int checksumErrors = 0,
-      }) {
-        final dedupKey = canonicalName.toLowerCase();
-        if (!seenInPool.add(dedupKey)) return;
-        memberCount++;
-        final assessment = assessDisk(
-          deviceName: canonicalName,
-          disk: matched,
-          vdevStatus: vdevStatus,
-          readErrors: readErrors,
-          writeErrors: writeErrors,
-          checksumErrors: checksumErrors,
-        );
-        poolDiskAssessments[canonicalName] = assessment;
-        if (matched != null) {
-          allAssessments[matched.name] = assessment;
-        }
-        final temp = assessment.temperatureCelsius;
-        if (temp != null && temp > 0 && (poolHot == null || temp > poolHot!)) {
-          poolHot = temp;
-        }
-        if (assessment.tier == DiskNativeHealthTier.critical) {
-          poolCritical++;
-        } else if (assessment.tier == DiskNativeHealthTier.attention) {
-          poolAttention++;
-        }
+  PoolHealthVerdict _evaluatePoolVerdict({
+    required PoolSummary pool,
+    required List<DiskDto> physDisks,
+    required Map<String, DiskDto> diskByName,
+    required Map<String, DiskDto> diskBySerial,
+    required Map<String, DiskNativeHealthSummary> allAssessments,
+    required DiskNativeHealthSummary Function({
+      required String deviceName,
+      DiskDto? disk,
+      String vdevStatus,
+      int readErrors,
+      int writeErrors,
+      int checksumErrors,
+    }) assessDisk,
+  }) {
+    final statusUpper = pool.dto.status.toUpperCase();
+    final zfsTier = (statusUpper == 'FAULTED' ||
+            statusUpper == 'UNAVAIL' ||
+            statusUpper == 'OFFLINE' ||
+            statusUpper == 'SUSPENDED' ||
+            statusUpper == 'REMOVED')
+        ? PoolOrthogonalTier.critical
+        : (statusUpper == 'DEGRADED' || !pool.dto.healthy)
+            ? PoolOrthogonalTier.attention
+            : PoolOrthogonalTier.healthy;
+    final ratio = pool.usedRatio.clamp(0.0, 1.0);
+    final capTier = ratio >= 0.92
+        ? PoolOrthogonalTier.critical
+        : (ratio >= 0.80
+            ? PoolOrthogonalTier.attention
+            : PoolOrthogonalTier.healthy);
+
+    final poolDiskAssessments = <String, DiskNativeHealthSummary>{};
+    final seenInPool = <String>{};
+    var poolAttention = 0;
+    var poolCritical = 0;
+    var memberCount = 0;
+    int? poolHot;
+
+    void recordMember({
+      required String canonicalName,
+      required DiskDto? matched,
+      required String vdevStatus,
+      int readErrors = 0,
+      int writeErrors = 0,
+      int checksumErrors = 0,
+    }) {
+      if (!seenInPool.add(canonicalName.toLowerCase())) return;
+      memberCount++;
+      final assessment = assessDisk(
+        deviceName: canonicalName,
+        disk: matched,
+        vdevStatus: vdevStatus,
+        readErrors: readErrors,
+        writeErrors: writeErrors,
+        checksumErrors: checksumErrors,
+      );
+      poolDiskAssessments[canonicalName] = assessment;
+      if (matched != null) allAssessments[matched.name] = assessment;
+      final temp = assessment.temperatureCelsius;
+      if (temp != null && temp > 0 && (poolHot == null || temp > poolHot!)) {
+        poolHot = temp;
       }
-
-      final allVdevs = <VdevTopologyDto>[
-        ...pool.dto.dataVdevs,
-        ...pool.dto.specialVdevs,
-        ...pool.dto.dedupVdevs,
-        ...pool.dto.cacheVdevs,
-        ...pool.dto.logVdevs,
-        ...pool.dto.spareVdevs,
-      ];
-
-      for (final vdev in allVdevs) {
-        if (vdev.members.isNotEmpty) {
-          for (final m in vdev.members) {
-            final matched = matchDiskForMember(
-              member: m,
-              bySerial: diskBySerial,
-              byName: diskByName,
-            );
-            final canonicalName = matched?.name ?? m.displayDiskName;
-            recordMember(
-              canonicalName: canonicalName,
-              matched: matched,
-              vdevStatus: m.status,
-              readErrors: m.readErrors,
-              writeErrors: m.writeErrors,
-              checksumErrors: m.checksumErrors,
-            );
-          }
-        } else {
-          for (final rawName in vdev.diskNames) {
-            final matched = matchDiskByName(
-              rawName: rawName,
-              byName: diskByName,
-            );
-            final canonicalName = matched?.name ?? rawName;
-            recordMember(
-              canonicalName: canonicalName,
-              matched: matched,
-              vdevStatus: vdev.status,
-            );
-          }
-        }
+      if (assessment.tier == DiskNativeHealthTier.critical) {
+        poolCritical++;
+      } else if (assessment.tier == DiskNativeHealthTier.attention) {
+        poolAttention++;
       }
+    }
 
-      // Include any physical disks explicitly tagged with this pool name if
-      // topology omitted them.
-      for (final disk in physDisks) {
-        if (disk.pool == pool.dto.name) {
+    final allVdevs = <VdevTopologyDto>[
+      ...pool.dto.dataVdevs,
+      ...pool.dto.specialVdevs,
+      ...pool.dto.dedupVdevs,
+      ...pool.dto.cacheVdevs,
+      ...pool.dto.logVdevs,
+      ...pool.dto.spareVdevs,
+    ];
+    for (final vdev in allVdevs) {
+      if (vdev.members.isNotEmpty) {
+        for (final m in vdev.members) {
+          final matched = matchDiskForMember(
+            member: m,
+            bySerial: diskBySerial,
+            byName: diskByName,
+          );
           recordMember(
-            canonicalName: disk.name,
-            matched: disk,
-            vdevStatus: 'ONLINE',
+            canonicalName: matched?.name ?? m.displayDiskName,
+            matched: matched,
+            vdevStatus: m.status,
+            readErrors: m.readErrors,
+            writeErrors: m.writeErrors,
+            checksumErrors: m.checksumErrors,
+          );
+        }
+      } else {
+        for (final rawName in vdev.diskNames) {
+          final matched = matchDiskByName(rawName: rawName, byName: diskByName);
+          recordMember(
+            canonicalName: matched?.name ?? rawName,
+            matched: matched,
+            vdevStatus: vdev.status,
           );
         }
       }
-
-      poolsByName[pool.dto.name] = PoolHealthVerdict(
-        poolName: pool.dto.name,
-        capacityTier: capTier,
-        zfsPoolTier: zfsTier,
-        driveAttentionCount: poolAttention,
-        driveCriticalCount: poolCritical,
-        memberDiskCount: memberCount,
-        hottestCelsius: poolHot,
-        diskAssessments: Map.unmodifiable(poolDiskAssessments),
-      );
+    }
+    for (final disk in physDisks) {
+      if (disk.pool == pool.dto.name) {
+        recordMember(
+          canonicalName: disk.name,
+          matched: disk,
+          vdevStatus: 'ONLINE',
+        );
+      }
     }
 
-    // 2. Evaluate all physical disks (pool members + unused/boot drives)
+    return PoolHealthVerdict(
+      poolName: pool.dto.name,
+      capacityTier: capTier,
+      zfsPoolTier: zfsTier,
+      driveAttentionCount: poolAttention,
+      driveCriticalCount: poolCritical,
+      memberDiskCount: memberCount,
+      hottestCelsius: poolHot,
+      diskAssessments: Map.unmodifiable(poolDiskAssessments),
+    );
+  }
+
+  ({
+    int healthyCount,
+    int attentionCount,
+    int criticalCount,
+    int missingCritical,
+    String? hottestName,
+    int? hottestTemp,
+    String? topAlertName,
+    int? topAlertTemp,
+  }) _summarizeDiskHealth({
+    required List<DiskDto> physDisks,
+    required Map<String, DiskDto> diskByName,
+    required Map<String, PoolHealthVerdict> poolsByName,
+    required Map<String, DiskNativeHealthSummary> allAssessments,
+    required DiskNativeHealthSummary Function({
+      required String deviceName,
+      DiskDto? disk,
+      String vdevStatus,
+      int readErrors,
+      int writeErrors,
+      int checksumErrors,
+    }) assessDisk,
+  }) {
+    var healthyCount = 0;
+    var attentionCount = 0;
+    var criticalCount = 0;
+    String? hottestName;
+    int? hottestTemp;
+    String? topAlertName;
+    int? topAlertTemp;
+    var topAlertTier = DiskNativeHealthTier.healthy;
+
     for (final disk in physDisks) {
       final assessment = allAssessments[disk.name] ??
           assessDisk(deviceName: disk.name, disk: disk);
@@ -380,39 +454,30 @@ class SystemHealthAggregator {
       }
     }
 
-    // Also include offline/missing pool members (which are no longer in `physDisks`)
     var missingCritical = 0;
     for (final verdict in poolsByName.values) {
       for (final entry in verdict.diskAssessments.entries) {
         if (!diskByName.containsKey(entry.key) &&
             entry.value.tier == DiskNativeHealthTier.critical) {
           missingCritical++;
+          if (topAlertTier != DiskNativeHealthTier.critical) {
+            topAlertTier = DiskNativeHealthTier.critical;
+            topAlertName = entry.key;
+            topAlertTemp = entry.value.temperatureCelsius;
+          }
         }
       }
     }
 
-    // 3. Fuse overall system health posture: NEVER report healthy when ANY
-    //    physical disk (Layer-1 or Layer-2 Scrutiny) or missing vdev member is
-    //    critical/attention!
-    var overall = snapshot.overallHealth;
-    if (criticalCount > 0 || missingCritical > 0) {
-      overall = OverallHealthLevel.critical;
-    } else if (attentionCount > 0 && overall == OverallHealthLevel.healthy) {
-      overall = OverallHealthLevel.attention;
-    }
-
-    return SystemHealthReport(
-      overallHealth: overall,
-      poolsByName: Map.unmodifiable(poolsByName),
-      diskAssessmentsByDevice: Map.unmodifiable(allAssessments),
-      totalPhysicalDisks: physDisks.length,
-      healthyDiskCount: healthyCount,
-      attentionDiskCount: attentionCount,
-      criticalDiskCount: criticalCount,
-      hottestDiskName: hottestName,
-      hottestDiskCelsius: hottestTemp,
-      topAlertingDiskName: topAlertName,
-      topAlertingDiskCelsius: topAlertTemp,
+    return (
+      healthyCount: healthyCount,
+      attentionCount: attentionCount,
+      criticalCount: criticalCount,
+      missingCritical: missingCritical,
+      hottestName: hottestName,
+      hottestTemp: hottestTemp,
+      topAlertName: topAlertName,
+      topAlertTemp: topAlertTemp,
     );
   }
 }

@@ -4,7 +4,7 @@ import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
-import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
@@ -26,13 +26,16 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
     SystemOpsViewModel vm,
     TlsCertificateDto cert,
   ) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final plan = vm.planSwitchWebUiCertificate(cert: cert, isZh: isZh);
-    await confirmAndRunOpsAction(
+    await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () => vm.executeSwitchWebUiCertificate(cert.id),
-      successMessage: AppLocalizations.of(context).opsSwitchedWebuiCertificateTo((cert.name).toString()),
+      operation: vm.repository.security.switchWebUiCertificateOp(cert: cert),
+      execute: (op) => vm.executeOperation(
+        op,
+        reloadSecurity: true,
+        refreshDashboard: true,
+      ),
+      successMessage:
+          AppLocalizations.of(context).opsSwitchedWebuiCertificateTo(cert.name),
     );
   }
 
@@ -42,13 +45,15 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
     TlsCertificateDto cert,
   ) async {
     if (cert.id == vm.activeUiCertificateId) return;
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final plan = vm.planDeleteCertificate(cert: cert, isZh: isZh);
-    await confirmAndRunOpsAction(
+    await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () => vm.executeDeleteCertificate(cert.id),
-      successMessage: AppLocalizations.of(context).opsDeletedUnusedCertificate((cert.name).toString()),
+      operation: vm.repository.security.deleteCertificateOp(
+        cert: cert,
+        activeUiCertificateId: vm.activeUiCertificateId,
+      ),
+      execute: (op) => vm.executeOperation(op, reloadSecurity: true),
+      successMessage:
+          AppLocalizations.of(context).opsDeletedUnusedCertificate(cert.name),
     );
   }
 
@@ -57,13 +62,12 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
     SystemOpsViewModel vm,
     AcmeDnsAuthenticatorDto auth,
   ) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final plan = vm.planDeleteAcmeAuthenticator(auth: auth, isZh: isZh);
-    await confirmAndRunOpsAction(
+    await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () => vm.executeDeleteAcmeAuthenticator(auth.id),
-      successMessage: AppLocalizations.of(context).opsDeletedAcmeDnsAuthenticator((auth.name).toString()),
+      operation: vm.repository.security.deleteAcmeAuthenticatorOp(auth: auth),
+      execute: (op) => vm.executeOperation(op, reloadSecurity: true),
+      successMessage:
+          AppLocalizations.of(context).opsDeletedAcmeDnsAuthenticator(auth.name),
     );
   }
 
@@ -139,239 +143,267 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
                 ? (AppLocalizations.of(context).opsText((vm.certificates.length).toString()))
                 : (activeDays < 0
                     ? (AppLocalizations.of(context).opsExpired)
-                    : (AppLocalizations.of(context).opsDLeft((activeDays).toString()))),
+                    : (AppLocalizations.of(context).auditCheckDLeft((activeDays).toString()))),
             color: headerColor,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  FilledButton.tonalIcon(
-                    key: const Key('tls_create_self_signed_btn'),
-                    onPressed: (vm.isReadOnlySession ||
-                            lockCertCreate ||
-                            vm.isBusy)
-                        ? null
-                        : () => _CreateSelfSignedCertSheet.show(context),
-                    icon: Icon(
-                      lockCertCreate
-                          ? Icons.lock_outline_rounded
-                          : Icons.add_moderator_outlined,
-                      size: 17,
-                    ),
-                    label: Text(
-                      AppLocalizations.of(context).opsCreateSelfSignedCert,
-                    ),
-                  ),
-                  if (showAcmeSection)
-                    OutlinedButton.icon(
-                      key: const Key('acme_add_auth_btn'),
-                    onPressed: (vm.isReadOnlySession ||
-                            lockAcmeCreate ||
-                            vm.isBusy)
-                        ? null
-                        : () => _AcmeAuthenticatorSheet.show(context),
-                    icon: Icon(
-                      lockAcmeCreate
-                          ? Icons.lock_outline_rounded
-                          : Icons.dns_outlined,
-                      size: 16,
-                    ),
-                    label: Text(
-                      AppLocalizations.of(context).opsAddAcmeDnsAuth,
-                    ),
-                  ),
-                ],
+              _buildActionBar(
+                context,
+                l10n,
+                vm,
+                lockCertCreate: lockCertCreate,
+                lockAcmeCreate: lockAcmeCreate,
+                showAcmeSection: showAcmeSection,
               ),
               const SizedBox(height: 12),
               if (vm.certificates.isEmpty)
                 Text(
-                  AppLocalizations.of(context).opsNoTlsCertificatesReturnedBy,
+                  l10n.opsNoTlsCertificatesReturnedBy,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 )
               else
-                ...vm.certificates.map((cert) {
-                  final isActive = cert.id == activeId;
-                  final days = cert.daysRemaining;
-                  final cColor = cert.isExpired
-                      ? colors.critical
-                      : (cert.isExpiringSoon
-                          ? colors.attention
-                          : (isActive ? colors.healthy : theme.colorScheme.primary));
-                  final statusLabel = isActive
-                      ? (AppLocalizations.of(context).opsActiveUi)
-                      : (cert.isExpired
-                          ? (AppLocalizations.of(context).opsExpired)
-                          : (days != null ? '${days}d' : 'Valid'));
-                  return PoolDeckCollapsibleRow(
-                    rowKey: Key('tls_cert_row_${cert.id}'),
-                    title: cert.name,
-                    summaryHint:
-                        '${cert.commonName.isNotEmpty ? cert.commonName : cert.issuer}${days != null ? (days < 0 ? (AppLocalizations.of(context).opsExpiredD((-days).toString())) : (AppLocalizations.of(context).opsDLeft0a55((days).toString()))) : ""}',
-                    statusLabel: statusLabel,
-                    icon: isActive
-                        ? Icons.verified_rounded
-                        : Icons.workspace_premium_outlined,
-                    accentColor: cColor,
-                    expandedBody: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: [
-                            if (cert.issuer.isNotEmpty)
-                              SoftBadgePill(
-                                label: cert.issuer,
-                                color: theme.colorScheme.secondary,
-                              ),
-                            SoftBadgePill(
-                              label: '${cert.keyType} ${cert.keyLength}',
-                              color: theme.colorScheme.primary,
-                            ),
-                            if (cert.isAcme)
-                              SoftBadgePill(
-                                label: 'ACME',
-                                color: colors.healthy,
-                              ),
-                          ],
-                        ),
-                        if (cert.sanList.isNotEmpty) ...[
-                          const SizedBox(height: 6),
-                          Text(
-                            'SAN: ${cert.sanList.join(", ")}',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontFamily: 'monospace',
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            if (!isActive)
-                              FilledButton.tonalIcon(
-                                key: Key('tls_switch_cert_${cert.id}'),
-                                onPressed: (vm.isReadOnlySession ||
-                                        lockGeneralUpdate ||
-                                        vm.isBusy)
-                                    ? null
-                                    : () => _switchActiveCert(context, vm, cert),
-                                icon: const Icon(
-                                  Icons.swap_horiz_rounded,
-                                  size: 16,
-                                ),
-                                label: Text(
-                                  AppLocalizations.of(context).opsUseForWebui,
-                                ),
-                              ),
-                            Tooltip(
-                              message: isActive
-                                  ? (AppLocalizations.of(context).opsActiveWebuiCertificateCannotBe)
-                                  : (AppLocalizations.of(context).opsDeleteUnusedCert),
-                              child: TextButton.icon(
-                                key: Key('tls_delete_cert_${cert.id}'),
-                                style: TextButton.styleFrom(
-                                  foregroundColor: theme.colorScheme.error,
-                                ),
-                                onPressed: (isActive ||
-                                        vm.isReadOnlySession ||
-                                        lockCertDelete ||
-                                        vm.isBusy)
-                                    ? null
-                                    : () => _deleteCert(context, vm, cert),
-                                icon: const Icon(
-                                  Icons.delete_outline_rounded,
-                                  size: 16,
-                                ),
-                                label: Text(AppLocalizations.of(context).acctDeletef6fd),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  );
-                }),
-              if (showAcmeSection) ...[
-                const Divider(height: 20),
-                Text(
-                  AppLocalizations.of(context).opsAcmeDns01Authenticators((vm.acmeAuthenticators.length).toString()),
-                  style: theme.textTheme.labelLarge?.copyWith(
-                    fontWeight: FontWeight.w700,
+                ...vm.certificates.map(
+                  (cert) => _buildCertRow(
+                    context,
+                    l10n,
+                    theme,
+                    colors,
+                    vm,
+                    cert,
+                    isActive: cert.id == activeId,
+                    lockGeneralUpdate: lockGeneralUpdate,
+                    lockCertDelete: lockCertDelete,
                   ),
                 ),
-                const SizedBox(height: 8),
-                if (vm.acmeAuthenticators.isEmpty)
-                  Text(
-                    AppLocalizations.of(context).opsNoAcmeDns01Authenticators,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  )
-                else
-                  ...vm.acmeAuthenticators.map(
-                    (auth) => Container(
-                      key: Key('acme_auth_row_${auth.id}'),
-                      margin: const EdgeInsets.only(bottom: 8),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.surfaceContainerLowest,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: colors.cardBorder),
-                      ),
-                      child: Row(
-                        children: [
-                          SoftBadgePill(
-                            label: auth.authenticator.toUpperCase(),
-                            color: theme.colorScheme.primary,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              auth.name,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          IconButton(
-                            key: Key('acme_delete_auth_${auth.id}'),
-                            tooltip: AppLocalizations.of(context).opsDeleteAuthenticator,
-                            onPressed: (vm.isReadOnlySession ||
-                                    lockAcmeDelete ||
-                                    vm.isBusy)
-                                ? null
-                                : () => _deleteAcmeAuth(context, vm, auth),
-                            icon: Icon(
-                              Icons.delete_outline_rounded,
-                              size: 18,
-                              color: theme.colorScheme.error,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
+              if (showAcmeSection)
+                ..._buildAcmeSection(
+                  context,
+                  l10n,
+                  theme,
+                  colors,
+                  vm,
+                  lockAcmeDelete: lockAcmeDelete,
+                ),
             ],
           ),
         ),
       ],
     );
   }
+
+  Widget _buildActionBar(
+    BuildContext context,
+    AppLocalizations l10n,
+    SystemOpsViewModel vm, {
+    required bool lockCertCreate,
+    required bool lockAcmeCreate,
+    required bool showAcmeSection,
+  }) =>
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          FilledButton.tonalIcon(
+            key: const Key('tls_create_self_signed_btn'),
+            onPressed: (vm.isReadOnlySession || lockCertCreate || vm.isBusy)
+                ? null
+                : () => _CreateSelfSignedCertSheet.show(context),
+            icon: Icon(
+              lockCertCreate
+                  ? Icons.lock_outline_rounded
+                  : Icons.add_moderator_outlined,
+              size: 17,
+            ),
+            label: Text(l10n.opsCreateSelfSignedCert),
+          ),
+          if (showAcmeSection)
+            OutlinedButton.icon(
+              key: const Key('acme_add_auth_btn'),
+              onPressed: (vm.isReadOnlySession || lockAcmeCreate || vm.isBusy)
+                  ? null
+                  : () => _AcmeAuthenticatorSheet.show(context),
+              icon: Icon(
+                lockAcmeCreate
+                    ? Icons.lock_outline_rounded
+                    : Icons.dns_outlined,
+                size: 16,
+              ),
+              label: Text(l10n.opsAddAcmeDnsAuth),
+            ),
+        ],
+      );
+
+  Widget _buildCertRow(
+    BuildContext context,
+    AppLocalizations l10n,
+    ThemeData theme,
+    PoolDeckSemanticColors colors,
+    SystemOpsViewModel vm,
+    TlsCertificateDto cert, {
+    required bool isActive,
+    required bool lockGeneralUpdate,
+    required bool lockCertDelete,
+  }) {
+    final days = cert.daysRemaining;
+    final cColor = cert.isExpired
+        ? colors.critical
+        : (cert.isExpiringSoon
+            ? colors.attention
+            : (isActive ? colors.healthy : theme.colorScheme.primary));
+    final statusLabel = isActive
+        ? l10n.opsActiveUi
+        : (cert.isExpired
+            ? l10n.opsExpired
+            : (days != null
+                ? l10n.tlsDaysShort(days.toString())
+                : l10n.tlsStatusValid));
+    return PoolDeckCollapsibleRow(
+      rowKey: Key('tls_cert_row_${cert.id}'),
+      title: cert.name,
+      summaryHint:
+          '${cert.commonName.isNotEmpty ? cert.commonName : cert.issuer}${days != null ? (days < 0 ? l10n.opsExpiredD((-days).toString()) : l10n.opsDaysLeftInline(days.toString())) : ""}',
+      statusLabel: statusLabel,
+      icon: isActive ? Icons.verified_rounded : Icons.workspace_premium_outlined,
+      accentColor: cColor,
+      expandedBody: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              if (cert.issuer.isNotEmpty)
+                SoftBadgePill(label: cert.issuer, color: theme.colorScheme.secondary),
+              SoftBadgePill(
+                label: '${cert.keyType} ${cert.keyLength}',
+                color: theme.colorScheme.primary,
+              ),
+              if (cert.isAcme) SoftBadgePill(label: 'ACME', color: colors.healthy),
+            ],
+          ),
+          if (cert.sanList.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              'SAN: ${cert.sanList.join(", ")}',
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontFamily: 'monospace',
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (!isActive)
+                FilledButton.tonalIcon(
+                  key: Key('tls_switch_cert_${cert.id}'),
+                  onPressed:
+                      (vm.isReadOnlySession || lockGeneralUpdate || vm.isBusy)
+                          ? null
+                          : () => _switchActiveCert(context, vm, cert),
+                  icon: const Icon(Icons.swap_horiz_rounded, size: 16),
+                  label: Text(l10n.opsUseForWebui),
+                ),
+              Tooltip(
+                message: isActive
+                    ? l10n.opsActiveWebuiCertificateCannotBe
+                    : l10n.opsDeleteUnusedCert,
+                child: TextButton.icon(
+                  key: Key('tls_delete_cert_${cert.id}'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: theme.colorScheme.error,
+                  ),
+                  onPressed: (isActive ||
+                          vm.isReadOnlySession ||
+                          lockCertDelete ||
+                          vm.isBusy)
+                      ? null
+                      : () => _deleteCert(context, vm, cert),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                  label: Text(l10n.acctDeleteAction),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildAcmeSection(
+    BuildContext context,
+    AppLocalizations l10n,
+    ThemeData theme,
+    PoolDeckSemanticColors colors,
+    SystemOpsViewModel vm, {
+    required bool lockAcmeDelete,
+  }) =>
+      [
+        const Divider(height: 20),
+        Text(
+          l10n.opsAcmeDns01Authenticators(vm.acmeAuthenticators.length.toString()),
+          style: theme.textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 8),
+        if (vm.acmeAuthenticators.isEmpty)
+          Text(
+            l10n.opsNoAcmeDns01Authenticators,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          )
+        else
+          ...vm.acmeAuthenticators.map(
+            (auth) => Container(
+              key: Key('acme_auth_row_${auth.id}'),
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerLowest,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: colors.cardBorder),
+              ),
+              child: Row(
+                children: [
+                  SoftBadgePill(
+                    label: auth.authenticator.toUpperCase(),
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      auth.name,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  IconButton(
+                    key: Key('acme_delete_auth_${auth.id}'),
+                    tooltip: l10n.opsDeleteAuthenticator,
+                    onPressed:
+                        (vm.isReadOnlySession || lockAcmeDelete || vm.isBusy)
+                            ? null
+                            : () => _deleteAcmeAuth(context, vm, auth),
+                    icon: Icon(
+                      Icons.delete_outline_rounded,
+                      size: 18,
+                      color: theme.colorScheme.error,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ];
 }
 
 class _CreateSelfSignedCertSheet extends StatefulWidget {
@@ -420,7 +452,6 @@ class _CreateSelfSignedCertSheetState
 
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.read<SystemOpsViewModel>();
     final name = _nameCtrl.text.trim();
     final cn = _cnCtrl.text.trim();
@@ -431,25 +462,22 @@ class _CreateSelfSignedCertSheetState
         .toList(growable: false);
     final effectiveSans = sans.isEmpty ? [cn] : sans;
 
-    final plan = vm.planCreateSelfSignedCertificate(
-      name: name,
-      commonName: cn,
-      sanList: effectiveSans,
-      lifetimeDays: _lifetimeDays,
-      setAsActiveWebUiCert: _setActive,
-      isZh: isZh,
-    );
-    final ok = await confirmAndRunOpsAction(
+    final ok = await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () => vm.executeCreateSelfSignedCertificate(
+      operation: vm.repository.security.createSelfSignedCertificateOp(
         name: name,
         commonName: cn,
         sanList: effectiveSans,
         lifetimeDays: _lifetimeDays,
         setAsActiveWebUiCert: _setActive,
       ),
-      successMessage: AppLocalizations.of(context).opsCreatedSelfSignedTlsCertificate((name).toString()),
+      execute: (op) => vm.executeOperation(
+        op,
+        reloadSecurity: true,
+        refreshDashboard: true,
+      ),
+      successMessage:
+          AppLocalizations.of(context).opsCreatedSelfSignedTlsCertificate(name),
     );
     if (ok && mounted) Navigator.of(context).pop();
   }
@@ -474,7 +502,7 @@ class _CreateSelfSignedCertSheetState
               ),
               validator: (v) {
                 final t = v?.trim() ?? '';
-                if (t.isEmpty) return AppLocalizations.of(context).opsRequired2ee;
+                if (t.isEmpty) return AppLocalizations.of(context).opsFieldRequired;
                 if (!RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(t)) {
                   return AppLocalizations.of(context).opsAlphanumericUnderscoreHyphenOnly;
                 }
@@ -489,7 +517,7 @@ class _CreateSelfSignedCertSheetState
                 labelText: AppLocalizations.of(context).opsCommonNameCn,
               ),
               validator: (v) =>
-                  (v?.trim().isEmpty ?? true) ? (AppLocalizations.of(context).opsRequired2ee) : null,
+                  (v?.trim().isEmpty ?? true) ? (AppLocalizations.of(context).opsFieldRequired) : null,
             ),
             const SizedBox(height: 12),
             TextFormField(
@@ -594,7 +622,6 @@ class _AcmeAuthenticatorSheetState extends State<_AcmeAuthenticatorSheet> {
 
   Future<void> _submit() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.read<SystemOpsViewModel>();
     final attrs = switch (_provider) {
       'route53' => <String, dynamic>{
@@ -620,12 +647,12 @@ class _AcmeAuthenticatorSheetState extends State<_AcmeAuthenticatorSheet> {
       'name': _nameCtrl.text.trim(),
       'attributes': attrs,
     };
-    final plan = vm.planSaveAcmeAuthenticator(payload: payload, isZh: isZh);
-    final ok = await confirmAndRunOpsAction(
+    final ok = await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () => vm.executeSaveAcmeAuthenticator(payload: payload),
-      successMessage: AppLocalizations.of(context).opsSavedAcmeDnsAuthenticator((payload['name']).toString()),
+      operation: vm.repository.security.saveAcmeAuthenticatorOp(payload: payload),
+      execute: (op) => vm.executeOperation(op, reloadSecurity: true),
+      successMessage: AppLocalizations.of(context)
+          .opsSavedAcmeDnsAuthenticator((payload['name']).toString()),
     );
     if (ok && mounted) Navigator.of(context).pop();
   }
@@ -650,7 +677,7 @@ class _AcmeAuthenticatorSheetState extends State<_AcmeAuthenticatorSheet> {
                 hintText: 'Cloudflare-DNS',
               ),
               validator: (v) =>
-                  (v?.trim().isEmpty ?? true) ? (AppLocalizations.of(context).opsRequired2ee) : null,
+                  (v?.trim().isEmpty ?? true) ? (AppLocalizations.of(context).opsFieldRequired) : null,
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
@@ -691,11 +718,11 @@ class _AcmeAuthenticatorSheetState extends State<_AcmeAuthenticatorSheet> {
                 controller: _accessIdCtrl,
                 decoration: InputDecoration(
                   labelText: _provider == 'route53'
-                      ? 'AWS Access Key ID'
-                      : 'OVH Application Key',
+                      ? AppLocalizations.of(context).opsAwsAccessKeyId
+                      : AppLocalizations.of(context).opsOvhAppKey,
                 ),
                 validator: (v) =>
-                    (v?.trim().isEmpty ?? true) ? (AppLocalizations.of(context).opsRequired2ee) : null,
+                    (v?.trim().isEmpty ?? true) ? (AppLocalizations.of(context).opsFieldRequired) : null,
               ),
               const SizedBox(height: 12),
             ],
@@ -705,22 +732,22 @@ class _AcmeAuthenticatorSheetState extends State<_AcmeAuthenticatorSheet> {
               obscureText: true,
               decoration: InputDecoration(
                 labelText: _provider == 'cloudflare'
-                    ? 'Cloudflare API Token'
-                    : 'Secret Access Key / Application Secret',
+                    ? AppLocalizations.of(context).opsCloudflareApiToken
+                    : AppLocalizations.of(context).opsSecretAccessKey,
               ),
               validator: (v) =>
-                  (v?.trim().isEmpty ?? true) ? (AppLocalizations.of(context).opsRequired2ee) : null,
+                  (v?.trim().isEmpty ?? true) ? (AppLocalizations.of(context).opsFieldRequired) : null,
             ),
             if (_provider == 'OVH') ...[
               const SizedBox(height: 12),
               TextFormField(
                 controller: _consumerKeyCtrl,
                 obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'OVH Consumer Key',
+                decoration: InputDecoration(
+                  labelText: AppLocalizations.of(context).opsOvhConsumerKey,
                 ),
                 validator: (v) =>
-                    (v?.trim().isEmpty ?? true) ? (AppLocalizations.of(context).opsRequired2ee) : null,
+                    (v?.trim().isEmpty ?? true) ? (AppLocalizations.of(context).opsFieldRequired) : null,
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(

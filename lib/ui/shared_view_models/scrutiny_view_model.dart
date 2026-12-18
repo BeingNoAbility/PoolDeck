@@ -1,15 +1,15 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
-import 'package:flutter/foundation.dart';
 import 'package:pooldeck/data/models/endpoint_address.dart';
 import 'package:pooldeck/data/models/scrutiny_dtos.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/services/apps/scrutiny_rest_client.dart';
+import 'package:pooldeck/data/services/os_bridge/vault_read_result.dart';
 import 'package:pooldeck/data/services/transport/tofu_cert_verifier.dart';
-import 'package:pooldeck/ui/shared_view_models/session_scoped_notifier_mixin.dart';
+import 'package:pooldeck/ui/shared_view_models/session_scoped_view_model.dart';
 
 /// Session-scoped Layer-2 Scrutiny read-only telemetry ViewModel.
 ///
@@ -27,10 +27,9 @@ import 'package:pooldeck/ui/shared_view_models/session_scoped_notifier_mixin.dar
 ///   by generation without permanently freezing stale telemetry.
 /// - Self-signed HTTPS Scrutiny endpoints surface a structured TOFU certificate
 ///   challenge so users can inspect & pin the fingerprint via [TofuTrustDialog].
-class ScrutinyViewModel extends ChangeNotifier
-    with SessionScopedNotifierMixin {
+class ScrutinyViewModel extends SessionScopedViewModel {
   ScrutinyViewModel({
-    required this.nasRepository,
+    required this.sessionRepository,
     this.clientOverride,
     this.onProfilePersisted,
     this.syncTtl = const Duration(minutes: 5),
@@ -39,7 +38,7 @@ class ScrutinyViewModel extends ChangeNotifier
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
-  final NasRepository nasRepository;
+  final SessionRepository sessionRepository;
   final ScrutinyRestClient? clientOverride;
   final Future<void> Function(NasServerProfile updated)? onProfilePersisted;
   final Duration syncTtl;
@@ -56,16 +55,28 @@ class ScrutinyViewModel extends ChangeNotifier
   DateTime? _nextRetryAfter;
   int _consecutiveFailures = 0;
   int _detailsGeneration = 0;
+  int _revision = 0;
+  int get revision => _revision;
+
+  @override
+  void safeNotifyListeners() {
+    _revision++;
+    super.safeNotifyListeners();
+  }
   Future<bool>? _summaryInFlight;
 
   TofuCertificateInfo? _pendingCertChallenge;
   String? _pendingCertServerKey;
   String? _pendingCertExpectedFp;
 
+  static const int kMaxDetailRetries = 2;
+
   final Map<String, ScrutinyDeviceSummaryDto> _bySerial = {};
   final Map<String, ScrutinyDeviceSummaryDto> _byDeviceName = {};
   final Map<String, ScrutinySmartDetailsDto> _detailsCache = {};
   final Set<String> _loadingDetailsKeys = {};
+  final Map<String, int> _detailRetryCounts = {};
+  final Map<String, DateTime> _detailNextRetryAfter = {};
 
   Uri? get activeEndpoint => _activeEndpoint;
   bool get isAutoDetected => _isAutoDetected;
@@ -110,7 +121,7 @@ class ScrutinyViewModel extends ChangeNotifier
     List<InstalledAppDto> installedApps, {
     bool force = false,
   }) async {
-    final profile = nasRepository.activeProfile;
+    final profile = sessionRepository.activeProfile;
     if (profile == null) return;
 
     if (clientOverride != null) {
@@ -119,11 +130,13 @@ class ScrutinyViewModel extends ChangeNotifier
       if (force || !_reachable || _isTtlExpired) {
         if (_shouldSkipOfflineRetry(force: force)) return;
         await refreshSummary(invalidateDetails: force || _isTtlExpired);
+      } else {
+        await _backfillMissingDetailsIfAny();
       }
       return;
     }
 
-    final displayHost = nasRepository.activeSession?.endpoint.displayHost;
+    final displayHost = sessionRepository.activeSession?.endpoint.displayHost;
     final nasHost = displayHost != null
         ? EndpointAddress.extractHost(displayHost)
         : EndpointAddress.extractHost(profile.lanHost);
@@ -156,6 +169,8 @@ class ScrutinyViewModel extends ChangeNotifier
     if (endpointChanged) {
       _detailsGeneration++;
       _detailsCache.clear();
+      _detailRetryCounts.clear();
+      _detailNextRetryAfter.clear();
       _nextRetryAfter = null;
       _consecutiveFailures = 0;
       _pendingCertChallenge = null;
@@ -168,12 +183,71 @@ class ScrutinyViewModel extends ChangeNotifier
         return;
       }
       if (_reachable && !_isTtlExpired) {
+        await _backfillMissingDetailsIfAny();
         return;
       }
     }
 
     await refreshSummary(
       invalidateDetails: force || endpointChanged || _isTtlExpired,
+    );
+  }
+
+  List<ScrutinyDeviceSummaryDto> _collectRetryableMissingDetails() {
+    final now = _clock();
+    final uniqueByKey = <String, ScrutinyDeviceSummaryDto>{};
+    for (final item in _bySerial.values) {
+      if (item.detailKey.trim().isNotEmpty) {
+        uniqueByKey[item.detailKey] = item;
+      }
+    }
+    for (final item in _byDeviceName.values) {
+      if (item.detailKey.trim().isNotEmpty) {
+        uniqueByKey.putIfAbsent(item.detailKey, () => item);
+      }
+    }
+    final missing = <ScrutinyDeviceSummaryDto>[];
+    for (final entry in uniqueByKey.entries) {
+      final key = entry.key;
+      if (_detailsCache.containsKey(key) || _loadingDetailsKeys.contains(key)) {
+        continue;
+      }
+      final attempts = _detailRetryCounts[key] ?? 0;
+      if (attempts > kMaxDetailRetries) continue;
+      final nextAt = _detailNextRetryAfter[key];
+      if (nextAt != null && now.isBefore(nextAt)) continue;
+      missing.add(entry.value);
+    }
+    return missing;
+  }
+
+  Future<void> _backfillMissingDetailsIfAny() async {
+    final missing = _collectRetryableMissingDetails();
+    if (missing.isEmpty) return;
+    final gen = sessionGeneration;
+    final detailsGen = _detailsGeneration;
+    final ScrutinyRestClient? client;
+    try {
+      client = await _buildClient();
+    } catch (e) {
+      developer.log(
+        'Scrutiny client build failed during missing-detail backfill.',
+        name: 'pooldeck.scrutiny',
+        error: e,
+      );
+      return;
+    }
+    if (client == null ||
+        !isCurrentGeneration(gen) ||
+        detailsGen != _detailsGeneration) {
+      return;
+    }
+    await _prefetchAllDetails(
+      client,
+      missing,
+      gen,
+      detailsGen,
+      allowImmediateRetryPass: false,
     );
   }
 
@@ -184,14 +258,33 @@ class ScrutinyViewModel extends ChangeNotifier
     String? pinnedFp;
     if (endpoint.scheme == 'https') {
       final key = TofuCertVerifier.serverKeyFor(endpoint);
-      pinnedFp = await nasRepository.vaultService.getPinnedFingerprint(key);
+      final pinRes =
+          await sessionRepository.vaultService.readPinnedFingerprintResult(key);
+      switch (pinRes) {
+        case VaultFound<String>(:final value):
+          pinnedFp = value;
+        case VaultAbsent<String>():
+          pinnedFp = null;
+        case VaultUnavailable<String>(:final error):
+          throw VaultUnavailableException(
+            'OS Keychain read failed for Scrutiny TLS pin "$key"; refusing silent TOFU downgrade.',
+            cause: error,
+          );
+      }
       if (pinnedFp == null) {
-        final nasUri = nasRepository.activeSession?.endpoint.wsUri;
+        final nasUri = sessionRepository.activeSession?.endpoint.wsUri;
         if (nasUri != null &&
             nasUri.host.toLowerCase() == endpoint.host.toLowerCase()) {
-          pinnedFp = await nasRepository.vaultService.getPinnedFingerprint(
-            TofuCertVerifier.serverKeyFor(nasUri),
-          );
+          final nasPinRes = await sessionRepository.vaultService
+              .readPinnedFingerprintResult(TofuCertVerifier.serverKeyFor(nasUri));
+          if (nasPinRes is VaultFound<String>) {
+            pinnedFp = nasPinRes.value;
+          } else if (nasPinRes is VaultUnavailable<String>) {
+            throw VaultUnavailableException(
+              'OS Keychain read failed for NAS TLS pin fallback; refusing silent TOFU downgrade.',
+              cause: nasPinRes.error,
+            );
+          }
         }
       }
     }
@@ -208,7 +301,9 @@ class ScrutinyViewModel extends ChangeNotifier
     if (inflight != null && !invalidateDetails) {
       return inflight;
     }
+    final gen = sessionGeneration;
     final future = _runRefreshSummary(
+      expectedGeneration: gen,
       invalidateDetails: invalidateDetails,
       waitForPrevious: inflight,
     );
@@ -222,16 +317,36 @@ class ScrutinyViewModel extends ChangeNotifier
   }
 
   Future<bool> _runRefreshSummary({
+    required int expectedGeneration,
     required bool invalidateDetails,
     Future<bool>? waitForPrevious,
   }) async {
     if (waitForPrevious != null) {
       try {
         await waitForPrevious;
-      } catch (_) {}
+      } catch (e) {
+        developer.log(
+          'Previous Scrutiny refresh threw before superseded refresh started.',
+          name: 'pooldeck.scrutiny',
+          error: e,
+        );
+      }
     }
-    final client = await _buildClient();
-    if (client == null) return false;
+    if (!isCurrentGeneration(expectedGeneration)) return false;
+
+    final ScrutinyRestClient? client;
+    try {
+      client = await _buildClient();
+    } catch (e) {
+      if (!isCurrentGeneration(expectedGeneration)) return false;
+      _reachable = false;
+      _lastError = unwrapPoolDeckErrorMessage(e);
+      safeNotifyListeners();
+      return false;
+    }
+    if (client == null || !isCurrentGeneration(expectedGeneration)) {
+      return false;
+    }
     _loadingSummary = true;
     _lastError = null;
     _pendingCertChallenge = null;
@@ -241,8 +356,9 @@ class ScrutinyViewModel extends ChangeNotifier
 
     var ok = false;
     List<ScrutinyDeviceSummaryDto> fetchedItems = const [];
-    await runSessionScoped<List<ScrutinyDeviceSummaryDto>>(
+    await runGuarded<List<ScrutinyDeviceSummaryDto>>(
       client.fetchSummary,
+      expectedGeneration: expectedGeneration,
       onData: (items) {
         _bySerial.clear();
         _byDeviceName.clear();
@@ -257,6 +373,8 @@ class ScrutinyViewModel extends ChangeNotifier
         if (invalidateDetails) {
           _detailsGeneration++;
           _detailsCache.clear();
+          _detailRetryCounts.clear();
+          _detailNextRetryAfter.clear();
         }
         _reachable = true;
         _lastError = null;
@@ -268,7 +386,7 @@ class ScrutinyViewModel extends ChangeNotifier
       },
       onError: (e) {
         _reachable = false;
-        _lastError = e.toString();
+        _lastError = unwrapPoolDeckErrorMessage(e);
         _consecutiveFailures++;
         final multiplier = 1 << (_consecutiveFailures - 1).clamp(0, 4);
         final rawBackoff = Duration(
@@ -298,8 +416,17 @@ class ScrutinyViewModel extends ChangeNotifier
         safeNotifyListeners();
       },
     );
-    if (ok && fetchedItems.isNotEmpty) {
-      unawaited(_prefetchAllDetails(client, fetchedItems, _detailsGeneration));
+    if (ok &&
+        fetchedItems.isNotEmpty &&
+        isCurrentGeneration(expectedGeneration)) {
+      unawaited(
+        _prefetchAllDetails(
+          client,
+          fetchedItems,
+          expectedGeneration,
+          _detailsGeneration,
+        ),
+      );
     }
     return ok;
   }
@@ -307,13 +434,15 @@ class ScrutinyViewModel extends ChangeNotifier
   /// Pins the pending self-signed Scrutiny HTTPS certificate fingerprint in the
   /// OS Keychain TOFU store and immediately retries `/api/summary`.
   Future<bool> acceptPendingCertificateAndRetry() async {
+    final gen = sessionGeneration;
     final cert = _pendingCertChallenge;
     final key = _pendingCertServerKey;
     if (cert == null || key == null) return false;
-    await nasRepository.vaultService.savePinnedFingerprint(
+    await sessionRepository.vaultService.savePinnedFingerprint(
       key,
       cert.sha256Fingerprint,
     );
+    if (!isCurrentGeneration(gen)) return false;
     _pendingCertChallenge = null;
     _pendingCertServerKey = null;
     _pendingCertExpectedFp = null;
@@ -327,8 +456,10 @@ class ScrutinyViewModel extends ChangeNotifier
   Future<void> _prefetchAllDetails(
     ScrutinyRestClient client,
     List<ScrutinyDeviceSummaryDto> items,
-    int detailsGen,
-  ) async {
+    int expectedGeneration,
+    int detailsGen, {
+    bool allowImmediateRetryPass = true,
+  }) async {
     final pending = items
         .where(
           (item) =>
@@ -339,9 +470,13 @@ class ScrutinyViewModel extends ChangeNotifier
         .toList(growable: false);
     if (pending.isEmpty) return;
 
+    final failedThisPass = <ScrutinyDeviceSummaryDto>[];
     const batchSize = 4;
     for (var i = 0; i < pending.length; i += batchSize) {
-      if (isDisposed || detailsGen != _detailsGeneration) return;
+      if (!isCurrentGeneration(expectedGeneration) ||
+          detailsGen != _detailsGeneration) {
+        return;
+      }
       final batch = pending.sublist(
         i,
         (i + batchSize).clamp(0, pending.length),
@@ -349,21 +484,38 @@ class ScrutinyViewModel extends ChangeNotifier
       var anyUpdated = false;
       await Future.wait(
         batch.map((summary) async {
-          if (detailsGen != _detailsGeneration) return;
+          if (!isCurrentGeneration(expectedGeneration) ||
+              detailsGen != _detailsGeneration) {
+            return;
+          }
           if (_detailsCache.containsKey(summary.detailKey) ||
               _loadingDetailsKeys.contains(summary.detailKey)) {
             return;
           }
           _loadingDetailsKeys.add(summary.detailKey);
-          await runSessionScoped<ScrutinySmartDetailsDto?>(
+          await runGuarded<ScrutinySmartDetailsDto?>(
             () => client.fetchDeviceDetails(summary),
+            expectedGeneration: expectedGeneration,
             onData: (details) {
               if (details != null && detailsGen == _detailsGeneration) {
                 _detailsCache[summary.detailKey] = details;
+                _detailRetryCounts.remove(summary.detailKey);
+                _detailNextRetryAfter.remove(summary.detailKey);
                 anyUpdated = true;
               }
             },
             onError: (err) {
+              if (detailsGen == _detailsGeneration) {
+                final nextAttempt = (_detailRetryCounts[summary.detailKey] ?? 0) + 1;
+                _detailRetryCounts[summary.detailKey] = nextAttempt;
+                final delay = nextAttempt <= 1
+                    ? const Duration(milliseconds: 1500)
+                    : const Duration(seconds: 4);
+                _detailNextRetryAfter[summary.detailKey] = _clock().add(delay);
+                if (nextAttempt <= kMaxDetailRetries) {
+                  failedThisPass.add(summary);
+                }
+              }
               developer.log(
                 'Scrutiny detail prefetch failed for ${summary.deviceName} (${summary.detailKey})',
                 name: 'pooldeck.scrutiny',
@@ -376,9 +528,26 @@ class ScrutinyViewModel extends ChangeNotifier
           );
         }),
       );
-      if (anyUpdated && detailsGen == _detailsGeneration) {
+      if (anyUpdated &&
+          isCurrentGeneration(expectedGeneration) &&
+          detailsGen == _detailsGeneration) {
         safeNotifyListeners();
       }
+    }
+
+    // One bounded follow-up pass recovers single-drive mobile Wi-Fi blips
+    // without leaving a drive permanently blank inside the 5-minute TTL.
+    if (allowImmediateRetryPass &&
+        failedThisPass.isNotEmpty &&
+        isCurrentGeneration(expectedGeneration) &&
+        detailsGen == _detailsGeneration) {
+      await _prefetchAllDetails(
+        client,
+        failedThisPass,
+        expectedGeneration,
+        detailsGen,
+        allowImmediateRetryPass: false,
+      );
     }
   }
 
@@ -416,27 +585,50 @@ class ScrutinyViewModel extends ChangeNotifier
     ScrutinyDeviceSummaryDto summary, {
     bool force = false,
   }) async {
+    final gen = sessionGeneration;
+    final detailsGen = _detailsGeneration;
     if (!force && _detailsCache.containsKey(summary.detailKey)) {
       return _detailsCache[summary.detailKey];
     }
-    final client = await _buildClient();
-    if (client == null) return null;
+    final ScrutinyRestClient? client;
+    try {
+      client = await _buildClient();
+    } catch (e) {
+      developer.log(
+        'Scrutiny client build failed in loadDetails.',
+        name: 'pooldeck.scrutiny',
+        error: e,
+      );
+      return null;
+    }
+    if (client == null ||
+        !isCurrentGeneration(gen) ||
+        detailsGen != _detailsGeneration) {
+      return null;
+    }
 
-    final detailsGen = _detailsGeneration;
+    final activeClient = client;
     _loadingDetailsKeys.add(summary.detailKey);
     safeNotifyListeners();
 
     ScrutinySmartDetailsDto? fetched;
-    await runSessionScoped<ScrutinySmartDetailsDto?>(
-      () => client.fetchDeviceDetails(summary),
+    await runGuarded<ScrutinySmartDetailsDto?>(
+      () => activeClient.fetchDeviceDetails(summary),
+      expectedGeneration: gen,
       onData: (details) {
         if (details != null && detailsGen == _detailsGeneration) {
           _detailsCache[summary.detailKey] = details;
+          _detailRetryCounts.remove(summary.detailKey);
+          _detailNextRetryAfter.remove(summary.detailKey);
           fetched = details;
         }
       },
-      onError: (_) {
-        // Degrade quietly; summary stays intact.
+      onError: (err) {
+        developer.log(
+          'Scrutiny loadDetails failed for ${summary.deviceName}.',
+          name: 'pooldeck.scrutiny',
+          error: err,
+        );
       },
       onFinally: () {
         _loadingDetailsKeys.remove(summary.detailKey);
@@ -453,16 +645,23 @@ class ScrutinyViewModel extends ChangeNotifier
     String rawUrl, {
     required List<InstalledAppDto> installedApps,
   }) async {
-    final profile = nasRepository.activeProfile;
+    final gen = sessionGeneration;
+    final profile = sessionRepository.activeProfile;
     if (profile == null) {
       return (ok: false, error: 'No active server profile');
     }
     final trimmed = rawUrl.trim();
     if (trimmed.isEmpty) {
       final updated = profile.copyWith(clearScrutinyBaseUrl: true);
-      nasRepository.syncActiveProfile(updated);
-      await nasRepository.vaultService.saveProfile(updated);
+      sessionRepository.syncActiveProfile(updated);
+      await sessionRepository.vaultService.saveProfile(updated);
+      if (!isCurrentGeneration(gen)) {
+        return (ok: false, error: 'Session changed');
+      }
       await onProfilePersisted?.call(updated);
+      if (!isCurrentGeneration(gen)) {
+        return (ok: false, error: 'Session changed');
+      }
       _activeEndpoint = null;
       _reachable = false;
       _lastSyncedAt = null;
@@ -470,11 +669,13 @@ class ScrutinyViewModel extends ChangeNotifier
       _consecutiveFailures = 0;
       _detailsGeneration++;
       _detailsCache.clear();
+      _detailRetryCounts.clear();
+      _detailNextRetryAfter.clear();
       await syncForSnapshot(installedApps, force: true);
       return (ok: true, error: null);
     }
 
-    final displayHost = nasRepository.activeSession?.endpoint.displayHost;
+    final displayHost = sessionRepository.activeSession?.endpoint.displayHost;
     final nasHost = displayHost != null
         ? EndpointAddress.extractHost(displayHost)
         : EndpointAddress.extractHost(profile.lanHost);
@@ -493,21 +694,29 @@ class ScrutinyViewModel extends ChangeNotifier
       _consecutiveFailures = 0;
       _detailsGeneration++;
       _detailsCache.clear();
-      nasRepository.syncActiveProfile(updated);
-      await nasRepository.vaultService.saveProfile(updated);
+      _detailRetryCounts.clear();
+      _detailNextRetryAfter.clear();
+      sessionRepository.syncActiveProfile(updated);
+      await sessionRepository.vaultService.saveProfile(updated);
+      if (!isCurrentGeneration(gen)) {
+        return (ok: false, error: 'Session changed');
+      }
       await onProfilePersisted?.call(updated);
+      if (!isCurrentGeneration(gen)) {
+        return (ok: false, error: 'Session changed');
+      }
       final reached = await refreshSummary(invalidateDetails: true);
       return (
         ok: reached,
         error: reached ? null : (_lastError ?? 'Unable to reach Scrutiny API'),
       );
     } catch (e) {
-      return (ok: false, error: e.toString());
+      return (ok: false, error: unwrapPoolDeckErrorMessage(e));
     }
   }
 
-  void clear() {
-    advanceSessionGeneration();
+  @override
+  void onClearState() {
     _activeEndpoint = null;
     _isAutoDetected = false;
     _loadingSummary = false;
@@ -523,14 +732,9 @@ class ScrutinyViewModel extends ChangeNotifier
     _pendingCertExpectedFp = null;
     _bySerial.clear();
     _byDeviceName.clear();
+    _detailRetryCounts.clear();
+    _detailNextRetryAfter.clear();
     _detailsCache.clear();
     _loadingDetailsKeys.clear();
-    safeNotifyListeners();
-  }
-
-  @override
-  void dispose() {
-    markDisposed();
-    super.dispose();
   }
 }

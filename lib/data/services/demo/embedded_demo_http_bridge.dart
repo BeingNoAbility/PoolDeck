@@ -1,4 +1,10 @@
-part of 'embedded_demo_truenas_server.dart';
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
+import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
 
 extension EmbeddedDemoHttpBridge on EmbeddedDemoTrueNasServer {
   /// Serves a `core.download` archive/file directly in memory for
@@ -10,7 +16,7 @@ extension EmbeddedDemoHttpBridge on EmbeddedDemoTrueNasServer {
         : pathOnly;
     final jobId = int.tryParse(normalized.split('/').first);
     final customPayload =
-        jobId != null ? _downloadPayloadsByJobId[jobId] : null;
+        jobId != null ? state.downloadPayloadsByJobId[jobId] : null;
     return customPayload ??
         utf8.encode(
           'POOLDECK-DEMO-TRUENAS-CONFIG-ARCHIVE|version=$versionString|host=$hostname',
@@ -30,20 +36,12 @@ extension EmbeddedDemoHttpBridge on EmbeddedDemoTrueNasServer {
     }
     final fileBytes = Uint8List.fromList(bytes);
     if (rpcMethod == 'config.upload') {
-      _configUploadCount++;
-      final jobId = _nextJobId++;
-      _jobs[jobId] = {
-        'id': jobId,
-        'method': 'config.upload',
-        'state': 'SUCCESS',
-        'progress': {
-          'percent': 100,
-          'description':
-              'Uploaded TrueNAS config archive (${fileBytes.length} bytes, count=$_configUploadCount).',
-        },
-        'result': null,
-        'error': null,
-      };
+      state.configUploadCount++;
+      final jobId = state.completeInstantJob(
+        'config.upload',
+        'Uploaded TrueNAS config archive (${fileBytes.length} bytes, count=${state.configUploadCount}).',
+        result: null,
+      );
       return {'job_id': jobId};
     }
     if (rpcMethod != 'filesystem.put' || rpcParams.isEmpty) {
@@ -53,9 +51,9 @@ extension EmbeddedDemoHttpBridge on EmbeddedDemoTrueNasServer {
     if (!DatasetWritePolicy.isSafeMntPath(targetPath)) {
       throw ArgumentError('Path must stay inside /mnt/');
     }
-    _demoFiles[targetPath] = fileBytes;
-    final jobId = _nextJobId++;
-    _jobs[jobId] = {
+    state.demoFiles[targetPath] = fileBytes;
+    final jobId = state.nextJobId++;
+    state.jobs[jobId] = {
       'id': jobId,
       'method': 'filesystem.put',
       'state': 'SUCCESS',
@@ -66,13 +64,13 @@ extension EmbeddedDemoHttpBridge on EmbeddedDemoTrueNasServer {
     return {'job_id': jobId};
   }
 
-  Future<void> _handleHttpUpload(HttpRequest request) async {
+  Future<void> handleHttpUpload(HttpRequest request) async {
     final auth = request.headers.value(HttpHeaders.authorizationHeader) ?? '';
     final bearer = auth.startsWith('Bearer ') ? auth.substring(7).trim() : '';
     final queryToken = request.uri.queryParameters['auth_token']?.trim() ?? '';
     final tokenAuthed =
-        queryToken.isNotEmpty && _ephemeralAuthTokens.remove(queryToken);
-    if (!tokenAuthed && !_apiKeys.contains(bearer)) {
+        queryToken.isNotEmpty && state.ephemeralAuthTokens.remove(queryToken);
+    if (!tokenAuthed && !state.apiKeys.contains(bearer)) {
       request.response
         ..statusCode = HttpStatus.unauthorized
         ..headers.contentType = ContentType.json
@@ -107,9 +105,9 @@ extension EmbeddedDemoHttpBridge on EmbeddedDemoTrueNasServer {
     String? dataJsonStr;
     Uint8List? fileBytes;
     final delim = utf8.encode('--$boundary');
-    final parts = EmbeddedDemoTrueNasServer._splitMultipart(rawBytes, delim);
+    final parts = _splitMultipart(rawBytes, delim);
     for (final part in parts) {
-      final headerEnd = EmbeddedDemoTrueNasServer._indexOfSequence(part, const [13, 10, 13, 10]);
+      final headerEnd = _indexOfSequence(part, const [13, 10, 13, 10]);
       if (headerEnd < 0) continue;
       final headerText = utf8.decode(part.sublist(0, headerEnd), allowMalformed: true);
       var body = part.sublist(headerEnd + 4);
@@ -137,20 +135,12 @@ extension EmbeddedDemoHttpBridge on EmbeddedDemoTrueNasServer {
     final rpcMethod = decoded['method']?.toString() ?? '';
     final rpcParams = (decoded['params'] is List) ? decoded['params'] as List : const [];
     if (rpcMethod == 'config.upload') {
-      _configUploadCount++;
-      final jobId = _nextJobId++;
-      _jobs[jobId] = {
-        'id': jobId,
-        'method': 'config.upload',
-        'state': 'SUCCESS',
-        'progress': {
-          'percent': 100,
-          'description':
-              'Uploaded TrueNAS config archive (${fileBytes.length} bytes, count=$_configUploadCount).',
-        },
-        'result': null,
-        'error': null,
-      };
+      state.configUploadCount++;
+      final jobId = state.completeInstantJob(
+        'config.upload',
+        'Uploaded TrueNAS config archive (${fileBytes.length} bytes, count=${state.configUploadCount}).',
+        result: null,
+      );
       request.response
         ..statusCode = HttpStatus.ok
         ..headers.contentType = ContentType.json
@@ -174,20 +164,47 @@ extension EmbeddedDemoHttpBridge on EmbeddedDemoTrueNasServer {
       return;
     }
 
-    _demoFiles[targetPath] = fileBytes;
-    final jobId = _nextJobId++;
-    _jobs[jobId] = {
-      'id': jobId,
-      'method': 'filesystem.put',
-      'state': 'SUCCESS',
-      'progress': {'percent': 100, 'description': 'Uploaded $targetPath'},
-      'result': true,
-      'error': null,
-    };
+    state.demoFiles[targetPath] = fileBytes;
+    final jobId = state.completeInstantJob('filesystem.put', 'Uploaded $targetPath');
     request.response
       ..statusCode = HttpStatus.ok
       ..headers.contentType = ContentType.json
       ..write(jsonEncode({'job_id': jobId}));
     await request.response.close();
+  }
+
+  static List<Uint8List> _splitMultipart(Uint8List data, List<int> delim) {
+    final out = <Uint8List>[];
+    var start = _indexOfSequence(data, delim, 0);
+    while (start >= 0) {
+      var partStart = start + delim.length;
+      if (partStart + 1 < data.length &&
+          data[partStart] == 45 &&
+          data[partStart + 1] == 45) {
+        break; // closing `--`
+      }
+      if (partStart + 1 < data.length &&
+          data[partStart] == 13 &&
+          data[partStart + 1] == 10) {
+        partStart += 2;
+      }
+      final next = _indexOfSequence(data, delim, partStart);
+      if (next < 0) break;
+      out.add(Uint8List.sublistView(data, partStart, next));
+      start = next;
+    }
+    return out;
+  }
+
+  static int _indexOfSequence(List<int> haystack, List<int> needle, [int start = 0]) {
+    if (needle.isEmpty || haystack.length - start < needle.length) return -1;
+    outer:
+    for (var i = start; i <= haystack.length - needle.length; i++) {
+      for (var j = 0; j < needle.length; j++) {
+        if (haystack[i + j] != needle[j]) continue outer;
+      }
+      return i;
+    }
+    return -1;
   }
 }

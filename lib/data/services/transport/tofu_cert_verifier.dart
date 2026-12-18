@@ -1,38 +1,30 @@
+import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:pooldeck/data/services/os_bridge/vault_read_result.dart';
 import 'package:pooldeck/domain/models/transport_models.dart';
 
 export 'package:pooldeck/domain/models/transport_models.dart'
     show
         CertificateMismatchException,
+        KeychainPinLookupUnavailableException,
         TofuCertificateInfo,
         UntrustedCertificateException;
 
 /// Persistence contract for TOFU pinned SHA-256 certificate fingerprints.
 abstract interface class CertPinStore {
+  /// Tri-state lookup distinguishing absent pin from OS Keychain failure.
+  Future<VaultReadResult<String>> readPinnedFingerprintResult(String serverKey);
+
+  /// Returns the pinned SHA-256 fingerprint or `null` if absent.
+  ///
+  /// Implementations MUST fail closed by throwing [VaultUnavailableException]
+  /// if OS Keychain read fails rather than silently returning `null`.
   Future<String?> getPinnedFingerprint(String serverKey);
   Future<void> savePinnedFingerprint(String serverKey, String sha256Hex);
   Future<void> removePinnedFingerprint(String serverKey);
-}
-
-class InMemoryCertPinStore implements CertPinStore {
-  final Map<String, String> _pins = {};
-
-  @override
-  Future<String?> getPinnedFingerprint(String serverKey) async =>
-      _pins[serverKey];
-
-  @override
-  Future<void> savePinnedFingerprint(String serverKey, String sha256Hex) async {
-    _pins[serverKey] = TofuCertVerifier.normalizeFingerprint(sha256Hex);
-  }
-
-  @override
-  Future<void> removePinnedFingerprint(String serverKey) async {
-    _pins.remove(serverKey);
-  }
 }
 
 /// Computes and validates SHA-256 X.509 fingerprints for Trust-On-First-Use
@@ -61,46 +53,101 @@ class TofuCertVerifier {
 
   /// Creates an [HttpClient] configured for TOFU verification.
   ///
-  /// When [pinnedFingerprint] is already recorded for this endpoint, uses an
-  /// empty [SecurityContext(withTrustedRoots: false)] so Dart ALWAYS routes
-  /// TLS verification through [verifyCallback] — preventing a rogue/compromised
-  /// CA-signed certificate from silently bypassing an active TOFU pin.
+  /// When [pinnedFingerprint] is already recorded (or [forceStrictNoSystemRoots]
+  /// is `true`), uses an empty [SecurityContext(withTrustedRoots: false)] so
+  /// Dart ALWAYS routes TLS verification through [verifyCallback] — preventing
+  /// a rogue/compromised CA-signed certificate from silently bypassing a TOFU pin.
   HttpClient createHttpClient({
     required String? pinnedFingerprint,
     required Duration connectionTimeout,
     required void Function(TofuCertificateInfo info) onRejected,
+    String? expectedHost,
+    int? expectedPort,
+    bool forceStrictNoSystemRoots = false,
   }) {
     final hasPin = pinnedFingerprint != null && pinnedFingerprint.isNotEmpty;
-    final client = hasPin
+    final strictNoRoots = hasPin || forceStrictNoSystemRoots;
+    final client = strictNoRoots
         ? HttpClient(context: SecurityContext(withTrustedRoots: false))
         : HttpClient();
     client.connectionTimeout = connectionTimeout;
-    client.badCertificateCallback = (X509Certificate cert, String host, int port) {
+    client.badCertificateCallback =
+        (X509Certificate cert, String host, int port) {
       return verifyCallback(
         cert: cert,
         host: host,
         port: port,
         pinnedFingerprint: pinnedFingerprint,
         onRejected: onRejected,
+        expectedHost: expectedHost,
+        expectedPort: expectedPort,
       );
     };
     return client;
   }
 
+  /// Probes [uri] over TLS strictly with `withTrustedRoots: false` and ALWAYS
+  /// rejects the handshake, returning the server's presented certificate info
+  /// (used for manual fingerprint display when OS Keychain is unavailable).
+  Future<TofuCertificateInfo?> probePresentedCertificate(
+    Uri uri, {
+    Duration timeout = const Duration(seconds: 6),
+  }) async {
+    final host = uri.host.trim();
+    if (host.isEmpty) return null;
+    final port =
+        uri.hasPort ? uri.port : ((uri.scheme == 'wss' || uri.scheme == 'https') ? 443 : 80);
+    TofuCertificateInfo? captured;
+    final client = createHttpClient(
+      pinnedFingerprint: null,
+      connectionTimeout: timeout,
+      forceStrictNoSystemRoots: true,
+      expectedHost: host,
+      expectedPort: port,
+      onRejected: (info) => captured = info,
+    );
+    try {
+      final probeUri = Uri(scheme: 'https', host: host, port: port, path: '/');
+      final req = await client.getUrl(probeUri).timeout(timeout);
+      req.followRedirects = false;
+      await req.close().timeout(timeout);
+    } catch (e) {
+      // Expected: handshake intentionally aborted after capturing certificate.
+      developer.log(
+        'TOFU probe aborted handshake as expected ($host:$port)',
+        name: 'TofuCertVerifier',
+        error: e,
+      );
+    } finally {
+      client.close(force: true);
+    }
+    return captured;
+  }
+
   /// Evaluates [cert] synchronously inside Dart's `HttpClient.badCertificateCallback`.
   ///
-  /// Returns `true` ONLY when [pinnedFingerprint] is non-null and matches the
-  /// presented certificate's SHA-256 digest. Otherwise invokes [onRejected]
-  /// with full certificate details and returns `false` to abort the handshake.
+  /// Returns `true` ONLY when [pinnedFingerprint] is non-null, matches the
+  /// presented certificate's SHA-256 digest, AND (when specified) [host]/[port]
+  /// match [expectedHost]/[expectedPort]. Otherwise invokes [onRejected] with
+  /// full certificate details and returns `false` to abort the handshake.
   bool verifyCallback({
     required X509Certificate cert,
     required String host,
     required int port,
     required String? pinnedFingerprint,
     required void Function(TofuCertificateInfo info) onRejected,
+    String? expectedHost,
+    int? expectedPort,
   }) {
     final actual = fingerprintFromDer(cert.der);
-    if (pinnedFingerprint != null &&
+    final hostOk = expectedHost == null ||
+        expectedHost.trim().isEmpty ||
+        host.trim().toLowerCase() == expectedHost.trim().toLowerCase();
+    final portOk = expectedPort == null || port == expectedPort;
+    if (hostOk &&
+        portOk &&
+        pinnedFingerprint != null &&
+        pinnedFingerprint.isNotEmpty &&
         normalizeFingerprint(pinnedFingerprint) == actual) {
       return true;
     }

@@ -11,17 +11,22 @@ import 'package:local_auth/local_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/app.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/apps_and_catalog_repository.dart';
+import 'package:pooldeck/data/repositories/dashboard_snapshot_repository.dart';
+import 'package:pooldeck/data/repositories/files_and_backup_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
+import 'package:pooldeck/data/repositories/storage_and_spaces_repository.dart';
 import 'package:pooldeck/data/services/os_bridge/android_saf_export_bridge.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
+import 'package:pooldeck/data/services/os_bridge/platform_file_picker_bridge.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
 import 'package:pooldeck/data/services/transport/tofu_cert_verifier.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/use_cases/disk_native_health_evaluator.dart';
-import 'package:pooldeck/ui/core/widgets/app_deployment_wizards.dart';
+import 'package:pooldeck/ui/apps/app_deployment_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/router/app_router.dart';
 import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
@@ -54,6 +59,7 @@ Widget _buildTestAppRoot({
 }) {
   final app = PoolDeckApp(
     formFactorOverride: _forceMobileViewport ? UiFormFactor.mobile : null,
+    filePickerBridgeOverride: const ManualPathFallbackFilePickerBridge(),
     initialLocale: initialLocale,
   );
   if (!_forceMobileViewport) {
@@ -807,11 +813,26 @@ void main() {
       final configVault = LocalFileConfigVaultService(
         masterKeyProvider: vault.getOrCreateVaultMasterKey,
       );
-      final repo = NasRepository(
+      final repo = SessionRepository(
         rpcClient: rpc,
         vaultService: vault,
         endpointResolver: EndpointResolver(),
         configVaultService: configVault,
+      );
+      final storageRepo = StorageAndSpacesRepository(sessionRepository: repo);
+      final appsRepo = AppsAndCatalogRepository(
+        sessionRepository: repo,
+        storageRepository: storageRepo,
+      );
+      final snapshotRepo = DashboardSnapshotRepository(
+        sessionRepository: repo,
+        storageRepository: storageRepo,
+        appsRepository: appsRepo,
+      );
+      final filesRepo = FilesAndBackupRepository(
+        sessionRepository: repo,
+        storageRepository: storageRepo,
+        snapshotRepository: snapshotRepo,
       );
       final serverKey = TofuCertVerifier.serverKeyFor(uri);
       const profileId = '__live_real_device_selftest__';
@@ -863,7 +884,7 @@ void main() {
         // 1. Live API Compatibility Matrix (must have ZERO false-positive incompatibilities!)
         final compatVm = ApiCompatibilityViewModel(
           rpcClient: rpc,
-          nasRepository: repo,
+          sessionRepository: repo,
         );
         addTearDown(compatVm.dispose);
         await compatVm.inspectConnectedServer(force: true);
@@ -884,7 +905,7 @@ void main() {
         );
 
         // 2. Full Dashboard Snapshot + 3-Segment Memory Invariant + Real SMB/VM/Apps
-        final snap = await repo.fetchDashboardSnapshot();
+        final snap = await snapshotRepo.fetchDashboardSnapshot();
         debugPrint(
           '[REAL_DEVICE][LIVE] version=${snap.systemInfo.version} '
           'accessMode=${repo.accessMode} '
@@ -929,7 +950,7 @@ void main() {
         // Verify File Browser read on first pool
         if (snap.pools.isNotEmpty) {
           final browsePath = '/mnt/${snap.pools.first.dto.name}';
-          final mntEntries = await repo.listDirectory(browsePath);
+          final mntEntries = await filesRepo.listDirectory(browsePath);
           debugPrint(
             '[REAL_DEVICE][LIVE] FileBrowser $browsePath -> ${mntEntries.length} entries',
           );
@@ -938,7 +959,7 @@ void main() {
 
         // Verify Official Catalog read (skip failure if offline/airgapped)
         try {
-          final availApps = await repo.fetchCatalogApps();
+          final availApps = await appsRepo.fetchCatalogApps();
           debugPrint(
             '[REAL_DEVICE][LIVE] Official catalog apps=${availApps.length}',
           );
@@ -949,7 +970,7 @@ void main() {
         // Full-admin only: verify encrypted official config backup download & decrypt
         if (!_liveReadOnly &&
             repo.accessMode == SessionAccessMode.fullAdmin) {
-          final backup = await repo.downloadOfficialConfigBackup(
+          final backup = await filesRepo.downloadOfficialConfigBackup(
             currentSnapshot: snap,
             includeSecretSeed: true,
             includePoolKeys: true,
@@ -1502,21 +1523,21 @@ void main() {
             final poolName = dashVm.snapshot!.pools.first.dto.name;
             final snapTag =
                 'pd_realdev_${DateTime.now().millisecondsSinceEpoch}';
-            final createdSnap = await connVm.repository.createManualSnapshot(
+            final createdSnap = await dashVm.createManualSnapshot(
               dataset: poolName,
               name: snapTag,
             );
             expect(createdSnap.id, contains(snapTag));
             final tmAfterCreate =
-                await connVm.repository.fetchDatasetTimeMachine(poolName);
+                await dashVm.fetchDatasetTimeMachine(poolName);
             expect(
               tmAfterCreate.snapshots.any((s) => s.id == createdSnap.id),
               isTrue,
               reason: 'Created snapshot must be verified via independent RPC',
             );
-            await connVm.repository.deleteSnapshot(createdSnap.id);
+            await dashVm.deleteSnapshot(createdSnap.id);
             final tmAfterDelete =
-                await connVm.repository.fetchDatasetTimeMachine(poolName);
+                await dashVm.fetchDatasetTimeMachine(poolName);
             expect(
               tmAfterDelete.snapshots.any((s) => s.id == createdSnap.id),
               isFalse,

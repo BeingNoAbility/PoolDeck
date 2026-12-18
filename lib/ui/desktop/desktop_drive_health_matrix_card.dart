@@ -7,7 +7,7 @@ import 'package:pooldeck/domain/use_cases/system_health_aggregator.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/core/widgets/pool_capacity_bays_card.dart';
+import 'package:pooldeck/ui/storage/pool_capacity_bays_card.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/shared_view_models/scrutiny_view_model.dart';
 import 'package:provider/provider.dart';
@@ -244,7 +244,7 @@ class DesktopDriveHealthMatrixCard extends StatelessWidget {
     ];
 
     final badgeText = criticalCount > 0
-        ? l10n.deskCrit3bd8(criticalCount.toString())
+        ? l10n.deskCritCount(criticalCount.toString())
         : attentionCount > 0
             ? l10n.deskWarn(attentionCount.toString())
             : l10n.deskOk(healthyCount.toString(), entries.length.toString());
@@ -391,10 +391,7 @@ class DesktopDriveHealthMatrixCard extends StatelessWidget {
                     Container(
                       width: 7,
                       height: 7,
-                      decoration: BoxDecoration(
-                        color: ledColor,
-                        shape: BoxShape.circle,
-                      ),
+                      decoration: BoxDecoration(color: ledColor, shape: BoxShape.circle),
                     ),
                     const SizedBox(width: 5),
                     Expanded(
@@ -419,44 +416,14 @@ class DesktopDriveHealthMatrixCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Text(
-                      tempStr,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: effectiveTemp != null &&
-                                effectiveTemp >=
-                                    health.thermalThresholds.criticalC
-                            ? colors.critical
-                            : effectiveTemp != null &&
-                                    effectiveTemp >=
-                                        health.thermalThresholds.warmC
-                                ? colors.attention
-                                : theme.colorScheme.onSurfaceVariant,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: Text(
-                        subRight,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.end,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontSize: 11,
-                          color: health.tier == DiskNativeHealthTier.healthy
-                              ? theme.colorScheme.onSurfaceVariant
-                              : ledColor,
-                          fontWeight: health.tier == DiskNativeHealthTier.healthy
-                              ? FontWeight.w500
-                              : FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
+                _buildBrickMetaRow(
+                  theme: theme,
+                  colors: colors,
+                  health: health,
+                  effectiveTemp: effectiveTemp,
+                  tempStr: tempStr,
+                  subRight: subRight,
+                  ledColor: ledColor,
                 ),
               ],
             ),
@@ -465,4 +432,51 @@ class DesktopDriveHealthMatrixCard extends StatelessWidget {
       ),
     );
   }
+
+  Widget _buildBrickMetaRow({
+    required ThemeData theme,
+    required PoolDeckSemanticColors colors,
+    required DiskNativeHealthSummary health,
+    required int? effectiveTemp,
+    required String tempStr,
+    required String subRight,
+    required Color ledColor,
+  }) =>
+      Row(
+        children: [
+          Text(
+            tempStr,
+            style: theme.textTheme.labelSmall?.copyWith(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: effectiveTemp != null &&
+                      effectiveTemp >= health.thermalThresholds.criticalC
+                  ? colors.critical
+                  : effectiveTemp != null &&
+                          effectiveTemp >= health.thermalThresholds.warmC
+                      ? colors.attention
+                      : theme.colorScheme.onSurfaceVariant,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Text(
+              subRight,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.end,
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontSize: 11,
+                color: health.tier == DiskNativeHealthTier.healthy
+                    ? theme.colorScheme.onSurfaceVariant
+                    : ledColor,
+                fontWeight: health.tier == DiskNativeHealthTier.healthy
+                    ? FontWeight.w500
+                    : FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      );
 }

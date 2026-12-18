@@ -6,11 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/system_ops_dtos.dart';
 import 'package:pooldeck/data/models/virtualization_dtos.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
 import 'package:pooldeck/data/repositories/sharing_and_pool_repository.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
 import 'package:pooldeck/data/repositories/virtualization_repository.dart';
-import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/smb_mounter_service.dart';
@@ -21,6 +19,9 @@ import 'package:pooldeck/domain/models/smart_test_models.dart';
 import 'package:pooldeck/domain/security/x509_self_signed_generator.dart';
 import 'package:pooldeck/domain/use_cases/api_compatibility_diff_use_case.dart';
 import 'package:pooldeck/domain/use_cases/smart_test_schedule_use_case.dart';
+
+import '../fakes/strict_demo_server.dart';
+import '../fakes/test_repository_bundle.dart';
 
 /// Minimal recursive JSON-Schema / Pydantic object validator tailored to
 /// TrueNAS 25.10 `core.get_methods` `accepts` schemas (`$defs`, `$ref`,
@@ -547,17 +548,18 @@ void main() {
     });
 
     test('uploadFileToSpace uses ephemeral auth.generate_token and mints ZERO persistent API keys', () async {
-      final demo = EmbeddedDemoTrueNasServer();
+      final demo = createStrictDemoServer(versionString: 'TrueNAS-25.10.7').server;
       await demo.start();
       addTearDown(() => demo.stop());
 
       final vault = InMemorySecureVaultService();
-      final repo = NasRepository(
+      final bundle = TestRepositoryBundle(
         rpcClient: TrueNasRpcClient(),
         endpointResolver: EndpointResolver(),
         vaultService: vault,
         configVaultService: InMemoryConfigVaultService(),
       );
+      final repo = bundle.session;
       addTearDown(() => repo.disconnect());
 
       final profile = NasServerProfile(
@@ -575,7 +577,7 @@ void main() {
       );
 
       final beforeKeys = (await repo.rpcClient.call('api_key.query')) as List;
-      await repo.uploadFileToSpace(
+      await bundle.files.uploadFileToSpace(
         parentPath: '/mnt/tank/photos',
         filename: 'hello.txt',
         bytes: Uint8List.fromList(utf8.encode('ephemeral token upload')),

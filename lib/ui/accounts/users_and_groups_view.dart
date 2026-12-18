@@ -2,10 +2,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/sharing_and_accounts_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/core/widgets/pool_and_space_wizards.dart';
+import 'package:pooldeck/ui/storage/pool_and_space_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
-import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
@@ -41,7 +41,6 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final dashVm = context.watch<DashboardViewModel>();
     final vm = context.watch<SharingAndPoolViewModel>();
     final isPro =
@@ -156,7 +155,7 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
           child: Column(
             children: [
               for (final user in users) ...[
-                _buildUserRow(context, user, dashVm, vm, isZh, ro, isPro),
+                _buildUserRow(context, user, dashVm, vm, ro, isPro),
                 const SizedBox(height: 8),
               ],
             ],
@@ -186,7 +185,7 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
                     style: theme.textTheme.bodySmall,
                   ),
                 for (final group in groups) ...[
-                  _buildGroupRow(context, group, allUsers, vm, isZh, ro),
+                  _buildGroupRow(context, group, allUsers, vm, ro),
                   const SizedBox(height: 8),
                 ],
               ],
@@ -202,7 +201,6 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
     NasUserDto user,
     DashboardViewModel dashVm,
     SharingAndPoolViewModel vm,
-    bool isZh,
   ) async {
     final newPass = await showDialog<String>(
       context: context,
@@ -211,8 +209,7 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
     if (newPass == null || !context.mounted) return;
 
     final plan = dashVm.shareSpaceUseCase.buildUpdateFamilyPasswordPlan(user);
-    await confirmAndRunOpsAction(
-      context,
+    await PoolDeckActionRunner.of(context).runAction(context,
       plan: plan,
       action: () async {
         await dashVm.updateFamilyMemberPassword(
@@ -230,11 +227,9 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
     NasUserDto user,
     DashboardViewModel dashVm,
     SharingAndPoolViewModel vm,
-    bool isZh,
   ) async {
     final plan = dashVm.shareSpaceUseCase.buildDeleteFamilyMemberPlan(user);
-    await confirmAndRunOpsAction(
-      context,
+    await PoolDeckActionRunner.of(context).runAction(context,
       plan: plan,
       confirmationTextTarget: user.username,
       action: () async {
@@ -250,7 +245,6 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
     NasUserDto user,
     DashboardViewModel dashVm,
     SharingAndPoolViewModel vm,
-    bool isZh,
     bool ro,
     bool isPro,
   ) {
@@ -343,7 +337,7 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
                 key: Key('account_reset_pw_btn_${user.id}'),
                 onPressed: ro
                     ? null
-                    : () => _resetUserPassword(context, user, dashVm, vm, isZh),
+                    : () => _resetUserPassword(context, user, dashVm, vm),
                 icon: const Icon(Icons.key_rounded, size: 16),
                 label: Text(AppLocalizations.of(context).acctResetPassword),
               ),
@@ -352,18 +346,8 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
                   key: Key('account_delete_user_btn_${user.id}'),
                   onPressed: ro
                       ? null
-                      : () => _deleteUserAccount(
-                            context,
-                            user,
-                            dashVm,
-                            vm,
-                            isZh,
-                          ),
-                  icon: Icon(
-                    Icons.delete_outline_rounded,
-                    size: 16,
-                    color: colors.critical,
-                  ),
+                      : () => _deleteUserAccount(context, user, dashVm, vm),
+                  icon: Icon(Icons.delete_outline_rounded, size: 16, color: colors.critical),
                   label: Text(
                     AppLocalizations.of(context).acctDelete,
                     style: TextStyle(color: colors.critical),
@@ -381,7 +365,6 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
     NasGroupDto group,
     List<NasUserDto> allUsers,
     SharingAndPoolViewModel vm,
-    bool isZh,
     bool ro,
   ) {
     final colors = context.semanticColors;
@@ -436,17 +419,15 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
                   key: Key('group_delete_btn_${group.id}'),
                   onPressed: ro
                       ? null
-                      : () => confirmAndRunOpsAction(
+                      : () => PoolDeckActionRunner.of(context)
+                              .runOperationAction<void>(
                             context,
-                            plan: vm.planDeleteGroup(group: group, isZh: isZh),
-                            action: () async {
-                              final ok = await vm.deleteGroup(group);
-                              if (!ok) {
-                                throw Exception(
-                                  vm.lastActionError ?? 'Delete group failed',
-                                );
-                              }
-                            },
+                            operation: vm.repository.deleteGroupOp(group: group),
+                            execute: (op) => vm.executeOperation(
+                              op,
+                              reloadAccounts: true,
+                              refreshDashboard: false,
+                            ),
                             successMessage:
                                 AppLocalizations.of(context).acctGroupDeleted,
                           ),
@@ -456,7 +437,7 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
                     color: colors.critical,
                   ),
                   label: Text(
-                    AppLocalizations.of(context).acctDeletef6fd,
+                    AppLocalizations.of(context).acctDeleteAction,
                     style: TextStyle(color: colors.critical),
                   ),
                 ),

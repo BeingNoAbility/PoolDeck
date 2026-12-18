@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
@@ -54,7 +55,6 @@ class SystemPulseCard extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final colors = context.semanticColors;
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final info = snapshot.systemInfo;
     final pulse = snapshot.systemPulse;
     final loadAvg = (pulse?.loadAvg.isNotEmpty ?? false)
@@ -87,396 +87,42 @@ class SystemPulseCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              SquircleIconBadge(
-                icon: Icons.memory_rounded,
-                color: theme.colorScheme.primary,
-                size: compact ? 32 : 34,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      info.hostname,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 1),
-                    Text(
-                      info.version,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 11.5,
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (currentCpu != null) ...[
-                const SizedBox(width: 6),
-                Container(
-                  key: const Key('system_pulse_cpu_badge'),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primaryContainer
-                        .withValues(alpha: 0.65),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    'CPU ${currentCpu.round()}%',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: theme.colorScheme.primary,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
+          _buildPulseHeader(theme, info, currentCpu),
           if (refreshPreset != null && onRefreshPresetChanged != null) ...[
             const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                PopupMenuButton<String>(
-                  key: const Key('pulse_refresh_preset_btn'),
-                  tooltip: AppLocalizations.of(context).plsConfigureAutoRefreshRate,
-                  padding: EdgeInsets.zero,
-                  onSelected: (value) {
-                    if (value == '__refresh_now__') {
-                      onManualRefresh?.call();
-                      return;
-                    }
-                    final picked = DashboardRefreshPreset.fromStorage(value);
-                    onRefreshPresetChanged?.call(picked);
-                  },
-                  itemBuilder: (_) => [
-                    for (final p in DashboardRefreshPreset.values)
-                      PopupMenuItem<String>(
-                        key: Key('pulse_preset_${p.name}'),
-                        value: p.name,
-                        child: Row(
-                          children: [
-                            Icon(
-                              p == refreshPreset
-                                  ? Icons.radio_button_checked_rounded
-                                  : Icons.radio_button_unchecked_rounded,
-                              size: 16,
-                              color: p == refreshPreset
-                                  ? theme.colorScheme.primary
-                                  : theme.colorScheme.onSurfaceVariant,
-                            ),
-                            const SizedBox(width: 8),
-                            Flexible(
-                              child: Text(
-                                p.localizedTitle(l10n),
-                                style: const TextStyle(fontSize: 13),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    if (onManualRefresh != null) ...[
-                      const PopupMenuDivider(),
-                      PopupMenuItem<String>(
-                        key: const Key('pulse_preset_refresh_now'),
-                        value: '__refresh_now__',
-                        child: Row(
-                          children: [
-                            const Icon(Icons.refresh_rounded, size: 16),
-                            const SizedBox(width: 8),
-                            Text(
-                              AppLocalizations.of(context).plsRefreshAllNow,
-                              style: const TextStyle(fontSize: 13),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ],
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: refreshPreset!.isAutomatic
-                          ? colors.healthyContainer.withValues(alpha: 0.75)
-                          : theme.colorScheme.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          refreshPreset!.isAutomatic
-                              ? Icons.autorenew_rounded
-                              : Icons.pause_circle_outline_rounded,
-                          size: 12,
-                          color: refreshPreset!.isAutomatic
-                              ? colors.healthy
-                              : theme.colorScheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 3),
-                        Text(
-                          refreshPreset!.shortBadge(l10n),
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: refreshPreset!.isAutomatic
-                                ? colors.healthy
-                                : theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                if (lastUpdatedAt != null)
-                  Text(
-                    _fmtClock(lastUpdatedAt!),
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      fontSize: 11,
-                      color: theme.colorScheme.onSurfaceVariant,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-              ],
-            ),
+            _buildRefreshPresetBar(context, l10n, theme, colors),
           ],
-
-          // Live CPU Sparkline + Load Avg
           if (cpuHistory.length >= 2 || loadText != null) ...[
             const SizedBox(height: 9),
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: colors.cardBorder),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          AppLocalizations.of(context).plsCpuActivity,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                      if (loadText != null) ...[
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            AppLocalizations.of(context).plsLoad((loadText).toString()),
-                            key: const Key('system_pulse_loadavg_text'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.end,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                              fontFeatures: const [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  if (cpuHistory.length >= 2) ...[
-                    const SizedBox(height: 8),
-                    _InteractiveCpuSparkline(
-                      points: cpuHistory,
-                      lineColor: theme.colorScheme.primary,
-                      fillColor:
-                          theme.colorScheme.primary.withValues(alpha: 0.16),
-                      gridColor: colors.cardBorder,
-                      isZh: isZh,
-                    ),
-                  ],
-                ],
-              ),
-            ),
+            _buildCpuActivityBox(context, theme, colors, cpuHistory, loadText),
           ],
-
-          // Memory + ZFS ARC + Free 3-Way Stacked Breakdown Bar
           if (hasMemoryMetrics) ...[
             const SizedBox(height: 9),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    AppLocalizations.of(context).plsMemoryAppsZfsArcFree,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  PoolDeckFormatters.formatGiB(totalMem, decimals: 1),
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            ClipRRect(
-              key: const Key('system_pulse_mem_arc_bar'),
-              borderRadius: BorderRadius.circular(999),
-              child: ColoredBox(
-                color: theme.colorScheme.surfaceContainerHighest,
-                child: SizedBox(
-                  height: 8,
-                  child: Row(
-                    children: [
-                      if (servicesRatio > 0.002)
-                        Expanded(
-                          key: const Key('system_pulse_mem_services_seg'),
-                          flex: math.max(1, (servicesRatio * 1000).round()),
-                          child: Container(color: theme.colorScheme.primary),
-                        ),
-                      if (arcRatio > 0.002)
-                        Expanded(
-                          key: const Key('system_pulse_mem_arc_seg'),
-                          flex: math.max(1, (arcRatio * 1000).round()),
-                          child: Container(color: colors.healthy),
-                        ),
-                      if (freeRatio > 0.002)
-                        Expanded(
-                          key: const Key('system_pulse_mem_free_seg'),
-                          flex: math.max(1, (freeRatio * 1000).round()),
-                          child: Container(
-                            color: theme.colorScheme.outlineVariant
-                                .withValues(alpha: 0.65),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 5),
-            Wrap(
-              spacing: 10,
-              runSpacing: 4,
-              children: [
-                _LegendDot(
-                  key: const Key('system_pulse_mem_services_legend'),
-                  color: theme.colorScheme.primary,
-                  label: AppLocalizations.of(context).plsSystemApps((PoolDeckFormatters.formatGiB(memServices, decimals: 1)).toString()),
-                ),
-                if (memArc > 0 || pulse.memArcBytes != null)
-                  _LegendDot(
-                    key: const Key('system_pulse_mem_arc_legend'),
-                    color: colors.healthy,
-                    label:
-                        'ZFS ARC ${PoolDeckFormatters.formatGiB(memArc, decimals: 1)}',
-                  ),
-                _LegendDot(
-                  key: const Key('system_pulse_mem_free_legend'),
-                  color: theme.colorScheme.outlineVariant,
-                  label: AppLocalizations.of(context).plsFree((PoolDeckFormatters.formatGiB(memFree, decimals: 1)).toString()),
-                ),
-              ],
+            _buildMemoryBreakdown(
+              context,
+              theme: theme,
+              colors: colors,
+              pulse: pulse,
+              totalMem: totalMem,
+              memServices: memServices,
+              memArc: memArc,
+              memFree: memFree,
+              servicesRatio: servicesRatio,
+              arcRatio: arcRatio,
+              freeRatio: freeRatio,
             ),
           ],
-
-          // Real-Time Network Throughput
           if (pulse?.netRxBytesPerSec != null ||
               pulse?.netTxBytesPerSec != null) ...[
             const SizedBox(height: 9),
-            Container(
-              key: const Key('system_pulse_net_strip'),
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Wrap(
-                spacing: 10,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                alignment: WrapAlignment.spaceBetween,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.swap_vert_rounded,
-                        size: 16,
-                        color: theme.colorScheme.primary,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        pulse?.interfaceName != null
-                            ? (AppLocalizations.of(context).plsNic((pulse!.interfaceName).toString()))
-                            : (AppLocalizations.of(context).plsNetwork),
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 2,
-                    children: [
-                      Text(
-                        '↓ ${_fmtRate(pulse?.netRxBytesPerSec ?? 0)}',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: colors.healthy,
-                          fontWeight: FontWeight.w700,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                      Text(
-                        '↑ ${_fmtRate(pulse?.netTxBytesPerSec ?? 0)}',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.primary,
-                          fontWeight: FontWeight.w700,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
+            _buildNetworkStrip(context, theme, colors, pulse),
           ],
-
           const SizedBox(height: 9),
           const Divider(height: 1),
           const SizedBox(height: 6),
           _PulseStatLine(
             l10n.dashboardUptimeLabel,
-            PoolDeckFormatters.formatUptime(
-              info.uptimeSeconds,
-              l10n,
-            ),
+            PoolDeckFormatters.formatUptime(info.uptimeSeconds, l10n),
           ),
           if (!compact)
             _PulseStatLine(
@@ -494,6 +140,413 @@ class SystemPulseCard extends StatelessWidget {
       ),
     );
   }
+
+  Widget _buildPulseHeader(
+    ThemeData theme,
+    SystemInfoDto info,
+    double? currentCpu,
+  ) =>
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          SquircleIconBadge(
+            icon: Icons.memory_rounded,
+            color: theme.colorScheme.primary,
+            size: compact ? 32 : 34,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  info.hostname,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  info.version,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: 11.5,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (currentCpu != null) ...[
+            const SizedBox(width: 6),
+            Container(
+              key: const Key('system_pulse_cpu_badge'),
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primaryContainer.withValues(alpha: 0.65),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                'CPU ${currentCpu.round()}%',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  color: theme.colorScheme.primary,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ],
+        ],
+      );
+
+  Widget _buildRefreshPresetBar(
+    BuildContext context,
+    AppLocalizations l10n,
+    ThemeData theme,
+    PoolDeckSemanticColors colors,
+  ) =>
+      Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          PopupMenuButton<String>(
+            key: const Key('pulse_refresh_preset_btn'),
+            tooltip: AppLocalizations.of(context).plsConfigureAutoRefreshRate,
+            padding: EdgeInsets.zero,
+            onSelected: (value) {
+              if (value == '__refresh_now__') {
+                onManualRefresh?.call();
+                return;
+              }
+              onRefreshPresetChanged?.call(
+                DashboardRefreshPreset.fromStorage(value),
+              );
+            },
+            itemBuilder: (_) => [
+              for (final p in DashboardRefreshPreset.values)
+                PopupMenuItem<String>(
+                  key: Key('pulse_preset_${p.name}'),
+                  value: p.name,
+                  child: Row(
+                    children: [
+                      Icon(
+                        p == refreshPreset
+                            ? Icons.radio_button_checked_rounded
+                            : Icons.radio_button_unchecked_rounded,
+                        size: 16,
+                        color: p == refreshPreset
+                            ? theme.colorScheme.primary
+                            : theme.colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          p.localizedTitle(l10n),
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (onManualRefresh != null) ...[
+                const PopupMenuDivider(),
+                PopupMenuItem<String>(
+                  key: const Key('pulse_preset_refresh_now'),
+                  value: '__refresh_now__',
+                  child: Row(
+                    children: [
+                      const Icon(Icons.refresh_rounded, size: 16),
+                      const SizedBox(width: 8),
+                      Text(
+                        AppLocalizations.of(context).plsRefreshAllNow,
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+              decoration: BoxDecoration(
+                color: refreshPreset!.isAutomatic
+                    ? colors.healthyContainer.withValues(alpha: 0.75)
+                    : theme.colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    refreshPreset!.isAutomatic
+                        ? Icons.autorenew_rounded
+                        : Icons.pause_circle_outline_rounded,
+                    size: 12,
+                    color: refreshPreset!.isAutomatic
+                        ? colors.healthy
+                        : theme.colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 3),
+                  Text(
+                    refreshPreset!.shortBadge(l10n),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: refreshPreset!.isAutomatic
+                          ? colors.healthy
+                          : theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (lastUpdatedAt != null)
+            Text(
+              _fmtClock(lastUpdatedAt!),
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontSize: 11,
+                color: theme.colorScheme.onSurfaceVariant,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+        ],
+      );
+
+  Widget _buildCpuActivityBox(
+    BuildContext context,
+    ThemeData theme,
+    PoolDeckSemanticColors colors,
+    List<double> cpuHistory,
+    String? loadText,
+  ) =>
+      Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: colors.cardBorder),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    AppLocalizations.of(context).plsCpuActivity,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                if (loadText != null) ...[
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      AppLocalizations.of(context).plsLoad((loadText).toString()),
+                      key: const Key('system_pulse_loadavg_text'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.end,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            if (cpuHistory.length >= 2) ...[
+              const SizedBox(height: 8),
+              _InteractiveCpuSparkline(
+                points: cpuHistory,
+                lineColor: theme.colorScheme.primary,
+                fillColor: theme.colorScheme.primary.withValues(alpha: 0.16),
+                gridColor: colors.cardBorder,
+              ),
+            ],
+          ],
+        ),
+      );
+
+  Widget _buildMemoryBreakdown(
+    BuildContext context, {
+    required ThemeData theme,
+    required PoolDeckSemanticColors colors,
+    required SystemMetricsPulseDto pulse,
+    required int totalMem,
+    required int memServices,
+    required int memArc,
+    required int memFree,
+    required double servicesRatio,
+    required double arcRatio,
+    required double freeRatio,
+  }) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  AppLocalizations.of(context).plsMemoryAppsZfsArcFree,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                PoolDeckFormatters.formatGiB(totalMem, decimals: 1),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            key: const Key('system_pulse_mem_arc_bar'),
+            borderRadius: BorderRadius.circular(999),
+            child: ColoredBox(
+              color: theme.colorScheme.surfaceContainerHighest,
+              child: SizedBox(
+                height: 8,
+                child: Row(
+                  children: [
+                    if (servicesRatio > 0.002)
+                      Expanded(
+                        key: const Key('system_pulse_mem_services_seg'),
+                        flex: math.max(1, (servicesRatio * 1000).round()),
+                        child: Container(color: theme.colorScheme.primary),
+                      ),
+                    if (arcRatio > 0.002)
+                      Expanded(
+                        key: const Key('system_pulse_mem_arc_seg'),
+                        flex: math.max(1, (arcRatio * 1000).round()),
+                        child: Container(color: colors.healthy),
+                      ),
+                    if (freeRatio > 0.002)
+                      Expanded(
+                        key: const Key('system_pulse_mem_free_seg'),
+                        flex: math.max(1, (freeRatio * 1000).round()),
+                        child: Container(
+                          color: theme.colorScheme.outlineVariant
+                              .withValues(alpha: 0.65),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 5),
+          Wrap(
+            spacing: 10,
+            runSpacing: 4,
+            children: [
+              _LegendDot(
+                key: const Key('system_pulse_mem_services_legend'),
+                color: theme.colorScheme.primary,
+                label: AppLocalizations.of(context).plsSystemApps(
+                  (PoolDeckFormatters.formatGiB(memServices, decimals: 1)).toString(),
+                ),
+              ),
+              if (memArc > 0 || pulse.memArcBytes != null)
+                _LegendDot(
+                  key: const Key('system_pulse_mem_arc_legend'),
+                  color: colors.healthy,
+                  label: 'ZFS ARC ${PoolDeckFormatters.formatGiB(memArc, decimals: 1)}',
+                ),
+              _LegendDot(
+                key: const Key('system_pulse_mem_free_legend'),
+                color: theme.colorScheme.outlineVariant,
+                label: AppLocalizations.of(context).plsFree(
+                  (PoolDeckFormatters.formatGiB(memFree, decimals: 1)).toString(),
+                ),
+              ),
+            ],
+          ),
+        ],
+      );
+
+  Widget _buildNetworkStrip(
+    BuildContext context,
+    ThemeData theme,
+    PoolDeckSemanticColors colors,
+    SystemMetricsPulseDto? pulse,
+  ) =>
+      Container(
+        key: const Key('system_pulse_net_strip'),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Wrap(
+          spacing: 10,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          alignment: WrapAlignment.spaceBetween,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.swap_vert_rounded,
+                  size: 16,
+                  color: theme.colorScheme.primary,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  pulse?.interfaceName != null
+                      ? (AppLocalizations.of(context).plsNic((pulse!.interfaceName).toString()))
+                      : (AppLocalizations.of(context).plsNetwork),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+            Wrap(
+              spacing: 10,
+              runSpacing: 2,
+              children: [
+                Text(
+                  '↓ ${_fmtRate(pulse?.netRxBytesPerSec ?? 0)}',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colors.healthy,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                Text(
+                  '↑ ${_fmtRate(pulse?.netTxBytesPerSec ?? 0)}',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.primary,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
 }
 
 class _LegendDot extends StatelessWidget {
@@ -513,12 +566,16 @@ class _LegendDot extends StatelessWidget {
           decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
         const SizedBox(width: 4),
-        Text(
-          label,
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+          ),
         ),
       ],
     );
@@ -568,14 +625,12 @@ class _InteractiveCpuSparkline extends StatefulWidget {
     required this.lineColor,
     required this.fillColor,
     required this.gridColor,
-    required this.isZh,
   });
 
   final List<double> points;
   final Color lineColor;
   final Color fillColor;
   final Color gridColor;
-  final bool isZh;
 
   @override
   State<_InteractiveCpuSparkline> createState() =>

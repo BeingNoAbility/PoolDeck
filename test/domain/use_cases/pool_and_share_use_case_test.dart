@@ -215,7 +215,6 @@ void main() {
         shareName: 'FamilyPhotos',
         profile: profile,
         suggestedUsername: 'alice',
-        isChinese: true,
       );
       expect(zhCard.windowsPath, equals(r'\\192.168.1.50\FamilyPhotos'));
       expect(zhCard.remoteMacOsUri, equals('smb://nas.tail888.ts.net/FamilyPhotos'));

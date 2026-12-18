@@ -7,10 +7,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pooldeck/l10n/generated/app_localizations_zh.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/data/models/data_protection_dtos.dart';
+import 'package:pooldeck/data/models/network_and_automation_dtos.dart';
+import 'package:pooldeck/data/models/sharing_and_accounts_dtos.dart';
+import 'package:pooldeck/data/models/system_ops_dtos.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/data/repositories/data_protection_repository.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/repositories/network_and_automation_repository.dart';
 import 'package:pooldeck/data/repositories/sharing_and_pool_repository.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
@@ -39,6 +42,8 @@ import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 
+import '../fakes/test_repository_bundle.dart';
+
 /// Live end-to-end tests against a real TrueNAS 25.10.7 KVM virtual machine.
 ///
 /// Skipped by default during normal `flutter test`. Enable with:
@@ -63,7 +68,7 @@ void main() {
       );
 
   Future<String> trustAndConnectWithPassword(
-    NasRepository repo,
+    SessionRepository repo,
     NasServerProfile profile,
   ) async {
     String? pinnedFp;
@@ -105,11 +110,12 @@ void main() {
       () async {
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final repo = NasRepository(
+        final bundle = TestRepositoryBundle(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
         );
+          final repo = bundle.session;
         final profile = makeProfile();
 
         try {
@@ -126,7 +132,7 @@ void main() {
           await repo.connect(profile: profile);
           expect(repo.isConnected, isTrue);
 
-          final snapshot = await repo.fetchDashboardSnapshot();
+          final snapshot = await bundle.snapshot.fetchDashboardSnapshot();
           expect(snapshot.systemInfo.version, contains('25.10'));
           expect(snapshot.pools, isEmpty);
           expect(snapshot.unusedDisks.length, greaterThanOrEqualTo(10));
@@ -143,7 +149,7 @@ void main() {
           if (snapshot.officialUpdate != null &&
               snapshot.officialUpdate!.isAvailable) {
             final plan =
-                repo.buildOfficialUpdatePlan(snapshot.officialUpdate!);
+                bundle.snapshot.buildOfficialUpdatePlan(snapshot.officialUpdate!);
             expect(plan.steps.first.rpcMethod, equals('update.run'));
           }
         } finally {
@@ -162,18 +168,19 @@ void main() {
       () async {
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final repo = NasRepository(
+        final bundle = TestRepositoryBundle(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
         );
+          final repo = bundle.session;
         final profile = makeProfile(withRemote: true);
 
         try {
           await trustAndConnectWithPassword(repo, profile);
           expect(repo.activeEndpoint?.type, equals(ActiveEndpointType.lan));
 
-          final snapshot = await repo.fetchDashboardSnapshot();
+          final snapshot = await bundle.snapshot.fetchDashboardSnapshot();
 
           // 1. Pool guardrails on real TrueNAS 25.10.7 topology
           final tank = snapshot.pools.firstWhere((p) => p.dto.name == 'tank');
@@ -225,7 +232,7 @@ void main() {
             expect(repo.activeEndpoint?.type, equals(ActiveEndpointType.remote));
             expect(repo.activeEndpoint?.wsUri.port, equals(remotePort));
 
-            final remoteSnap = await repo.fetchDashboardSnapshot();
+            final remoteSnap = await bundle.snapshot.fetchDashboardSnapshot();
             expect(remoteSnap.pools.length, equals(2));
           } finally {
             await Process.run(
@@ -237,7 +244,7 @@ void main() {
           // 5. Live SMART `lsblk -dnPpo` Cron Job execution & real exit-code propagation (no `|| true`)
           final netRepo = NetworkAndAutomationRepository(
             rpcClient: rpc,
-            nasRepository: repo,
+            sessionRepository: repo,
           );
           const smartUc = SmartTestScheduleUseCase();
           final smartPayload = smartUc.buildCronPayload(
@@ -252,7 +259,9 @@ void main() {
           expect(smartPayload['command'], isNot(contains('|| true')));
           int? smartCronId;
           try {
-            await netRepo.saveCronJob(payload: smartPayload);
+            await netRepo.runOperation(
+              netRepo.saveCronJobOp(payload: smartPayload),
+            );
             final crons = await netRepo.fetchCronJobs();
             final created = crons.firstWhere(
               (c) => c.description.contains('v160-live-smart-exec'),
@@ -261,14 +270,18 @@ void main() {
             // Execute on live TrueNAS VM to prove `lsblk -dnPpo` resolves `/dev/sd*`
             // and `smartctl` exit codes propagate instead of being masked by `|| true`.
             try {
-              await netRepo.runCronJob(smartCronId);
+              await netRepo.runOperation(netRepo.runCronJobOp(job: created));
             } catch (err) {
               expect(err.toString(), isNotEmpty);
             }
           } finally {
             if (smartCronId != null) {
               try {
-                await netRepo.deleteCronJob(smartCronId);
+                await netRepo.runOperation(
+                  netRepo.deleteCronJobOp(
+                    job: CronJobFullDto.fromJson({'id': smartCronId}),
+                  ),
+                );
               } catch (_) {}
             }
           }
@@ -288,16 +301,17 @@ void main() {
       () async {
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final repo = NasRepository(
+        final bundle = TestRepositoryBundle(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
         );
+          final repo = bundle.session;
         final profile = makeProfile();
 
         try {
           await trustAndConnectWithPassword(repo, profile);
-          final snapshot = await repo.fetchDashboardSnapshot();
+          final snapshot = await bundle.snapshot.fetchDashboardSnapshot();
 
           final tank = snapshot.pools.firstWhere((p) => p.dto.name == 'tank');
           expect(tank.dto.status, equals('DEGRADED'));
@@ -330,11 +344,12 @@ void main() {
 
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final repo = NasRepository(
+        final bundle = TestRepositoryBundle(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
         );
+          final repo = bundle.session;
         final profile = makeProfile();
 
         try {
@@ -386,16 +401,17 @@ void main() {
       () async {
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final repo = NasRepository(
+        final bundle = TestRepositoryBundle(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
         );
+          final repo = bundle.session;
         final profile = makeProfile();
 
         try {
           await trustAndConnectWithPassword(repo, profile);
-          final freshSnap = await repo.fetchDashboardSnapshot();
+          final freshSnap = await bundle.snapshot.fetchDashboardSnapshot();
           expect(freshSnap.pools, isEmpty);
           expect(freshSnap.unusedDisks.length, equals(10));
 
@@ -406,15 +422,14 @@ void main() {
               .toList();
           expect(threeHdds.length, equals(3));
 
-          final poolEst = repo.poolWizardUseCase.calculate(
+          final poolEst = bundle.storage.poolWizardUseCase.calculate(
             poolName: 'homelab',
             selectedDisks: threeHdds,
             profile: PoolRedundancyProfile.raidz1,
           );
           expect(poolEst.isValid, isTrue);
 
-          final poolJobs = await repo
-              .createPool(
+          final poolJobs = await bundle.storage.createPool(
                 name: 'homelab',
                 profile: PoolRedundancyProfile.raidz1,
                 selectedDisks: threeHdds,
@@ -423,7 +438,7 @@ void main() {
           expect(poolJobs.last.isSuccess, isTrue);
 
           // 2. Verify pool is ONLINE & unused drives decreased 10 -> 7
-          final afterPoolSnap = await repo.fetchDashboardSnapshot();
+          final afterPoolSnap = await bundle.snapshot.fetchDashboardSnapshot();
           final homelab =
               afterPoolSnap.pools.firstWhere((p) => p.dto.name == 'homelab');
           expect(homelab.dto.status, equals('ONLINE'));
@@ -434,12 +449,12 @@ void main() {
           expect(afterPoolSnap.unusedDisks.length, equals(7));
 
           // 3. Create 2 real SMB-enabled family members (`alice` and `bob`)
-          final alice = await repo.createFamilyMember(
+          final alice = await bundle.storage.createFamilyMember(
             username: 'alice',
             fullName: 'Alice Mom',
             password: 'AlicePass2026!',
           );
-          final bob = await repo.createFamilyMember(
+          final bob = await bundle.storage.createFamilyMember(
             username: 'bob',
             fullName: 'Bob Dad',
             password: 'BobPass2026!',
@@ -460,11 +475,11 @@ void main() {
             enableDailySnapshots: true,
             snapshotRetentionDays: 14,
           );
-          final shareJobs = await repo.createSharedSpace(shareReq).toList();
+          final shareJobs = await bundle.storage.createSharedSpace(shareReq).toList();
           expect(shareJobs.last.isSuccess, isTrue);
 
           // 5. Stateless Single-Source-of-Truth verification straight from TrueNAS 25.10.7!
-          final afterSpaceSnap = await repo.fetchDashboardSnapshot();
+          final afterSpaceSnap = await bundle.snapshot.fetchDashboardSnapshot();
           final photos = afterSpaceSnap.datasets
               .firstWhere((d) => d.dataset.name == shareReq.fullDatasetName);
           expect(photos.guardrail.status, equals(GuardrailStatus.managed));
@@ -479,8 +494,7 @@ void main() {
           );
 
           // 6. Update Family Permission Matrix (revoke Bob -> Hidden, keep Alice -> ReadWrite)
-          final aclJobs = await repo
-              .updateSpacePermissions(
+          final aclJobs = await bundle.storage.updateSpacePermissions(
                 space: photos,
                 accessByUid: {
                   alice.uid: FamilyAccessLevel.readWrite,
@@ -490,7 +504,7 @@ void main() {
               .toList();
           expect(aclJobs.last.isSuccess, isTrue);
 
-          final afterAclSnap = await repo.fetchDashboardSnapshot();
+          final afterAclSnap = await bundle.snapshot.fetchDashboardSnapshot();
           final updatedPhotos = afterAclSnap.datasets
               .firstWhere((d) => d.dataset.name == shareReq.fullDatasetName);
           expect(updatedPhotos.guardrail.status, equals(GuardrailStatus.managed));
@@ -518,23 +532,24 @@ void main() {
       () async {
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final repo = NasRepository(
+        final bundle = TestRepositoryBundle(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
         );
+          final repo = bundle.session;
         final profile = makeProfile();
 
         try {
           await trustAndConnectWithPassword(repo, profile);
-          final initialSnap = await repo.fetchDashboardSnapshot();
+          final initialSnap = await bundle.snapshot.fetchDashboardSnapshot();
 
           // 1. Verify degraded `tank` & extract exact `unavail_disk` hardware identity
           final tank = initialSnap.pools.firstWhere((p) => p.dto.name == 'tank');
           expect(tank.dto.status, equals('DEGRADED'));
           expect(tank.dto.healthy, isFalse);
 
-          final faultyList = repo.diskReplacementUseCase.findFaultyDisks(
+          final faultyList = bundle.storage.diskReplacementUseCase.findFaultyDisks(
             pools: initialSnap.pools,
             allDisks: initialSnap.disks,
           );
@@ -549,52 +564,52 @@ void main() {
 
           // 2. Time Machine on `tank/photos`: manual snapshot -> rollback -> Safe Clone + SMB -> preset
           const ds = 'tank/photos';
-          final snapName = repo.timeMachineUseCase.generateManualSnapshotName(
+          final snapName = bundle.storage.timeMachineUseCase.generateManualSnapshotName(
             label: 'm3-live',
           );
-          final createdSnap = await repo.createManualSnapshot(
+          final createdSnap = await bundle.storage.timeMachine.createManualSnapshot(
             dataset: ds,
             name: snapName,
           );
           expect(createdSnap.id, equals('$ds@$snapName'));
 
-          final tmState1 = await repo.fetchDatasetTimeMachine(ds);
+          final tmState1 = await bundle.storage.timeMachine.fetchDatasetTimeMachine(ds);
           expect(
             tmState1.snapshots.any((s) => s.id == createdSnap.id),
             isTrue,
           );
 
           // Test in-place rollback against the newest snapshot (clean ZFS rollback)
-          await repo.rollbackSnapshot(snapshotId: createdSnap.id, force: true);
+          await bundle.storage.timeMachine.rollbackSnapshot(snapshotId: createdSnap.id, force: true);
 
           // Test Safe Clone Recovery + temporary SMB share
           final cloneTarget =
-              repo.timeMachineUseCase.generateSafeCloneDatasetName(createdSnap);
+              bundle.storage.timeMachineUseCase.generateSafeCloneDatasetName(createdSnap);
           final recoveryShare =
-              repo.timeMachineUseCase.generateRecoveryShareName(cloneTarget);
-          await repo.cloneSnapshotToRecoverySpace(
+              bundle.storage.timeMachineUseCase.generateRecoveryShareName(cloneTarget);
+          await bundle.storage.timeMachine.cloneSnapshotToRecoverySpace(
             snapshot: createdSnap,
             targetDataset: cloneTarget,
             recoveryShareName: recoveryShare,
           );
 
-          final afterCloneSnap = await repo.fetchDashboardSnapshot();
+          final afterCloneSnap = await bundle.snapshot.fetchDashboardSnapshot();
           final clonedSpace = afterCloneSnap.datasets
               .firstWhere((d) => d.dataset.name == cloneTarget);
           expect(clonedSpace.smbShare?.name, equals(recoveryShare));
 
           // Apply 7-day Time Machine schedule preset & verify round-trip
-          await repo.applyTimeMachinePreset(
+          await bundle.storage.timeMachine.applyTimeMachinePreset(
             dataset: ds,
             preset: TimeMachinePreset.light7Days,
             existingTasks: tmState1.tasks,
           );
-          final tmState2 = await repo.fetchDatasetTimeMachine(ds);
+          final tmState2 = await bundle.storage.timeMachine.fetchDatasetTimeMachine(ds);
           expect(tmState2.activePreset, equals(TimeMachinePreset.light7Days));
 
           // 3. Evaluate spare disks & execute REAL ZFS `pool.replace` resilver!
           final replacementOptions =
-              repo.diskReplacementUseCase.evaluateReplacementDisks(
+              bundle.storage.diskReplacementUseCase.evaluateReplacementDisks(
             target: faulty,
             unusedDisks: initialSnap.unusedDisks,
           );
@@ -603,8 +618,7 @@ void main() {
           );
           expect(exactSpare.extraUnusedBytes, equals(0));
 
-          final replaceJobs = await repo
-              .replacePoolDisk(
+          final replaceJobs = await bundle.storage.replacePoolDisk(
                 poolId: faulty.poolId,
                 label: faulty.member.guid,
                 newDiskIdentifier: exactSpare.disk.replaceIdentifier,
@@ -619,13 +633,13 @@ void main() {
           // Poll TrueNAS 25.10.7 until ZFS resilver finishes and `tank` is ONLINE & healthy
           PoolSummary? healedTank;
           for (var attempt = 0; attempt < 20; attempt++) {
-            final check = await repo.fetchDashboardSnapshot();
+            final check = await bundle.snapshot.fetchDashboardSnapshot();
             final candidate =
                 check.pools.firstWhere((p) => p.dto.name == 'tank');
             if (candidate.dto.status == 'ONLINE' && candidate.dto.healthy) {
               healedTank = candidate;
               final remainingFaulty =
-                  repo.diskReplacementUseCase.findFaultyDisks(
+                  bundle.storage.diskReplacementUseCase.findFaultyDisks(
                 pools: check.pools,
                 allDisks: check.disks,
               );
@@ -653,35 +667,36 @@ void main() {
       () async {
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final repo = NasRepository(
+        final bundle = TestRepositoryBundle(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
         );
+          final repo = bundle.session;
         final profile = makeProfile();
 
         try {
           await trustAndConnectWithPassword(repo, profile);
-          final initialSnap = await repo.fetchDashboardSnapshot();
+          final initialSnap = await bundle.snapshot.fetchDashboardSnapshot();
 
           // 1. Confirm Docker Apps engine starts UNCONFIGURED on snap-01-mixed
           expect(initialSnap.dockerStatus, isNotNull);
           expect(initialSnap.dockerStatus!.isConfigured, isFalse);
 
           // 2. Initialize real TrueNAS Docker Engine on `tank` (`docker.update`)
-          final initJobs = await repo.configureAppsPool('tank').toList();
+          final initJobs = await bundle.apps.configureAppsPool('tank').toList();
           expect(
             initJobs.last.isSuccess,
             isTrue,
             reason: 'docker.update failed: ${initJobs.last.error}',
           );
 
-          final afterDockerSnap = await repo.fetchDashboardSnapshot();
+          final afterDockerSnap = await bundle.snapshot.fetchDashboardSnapshot();
           expect(afterDockerSnap.dockerStatus?.isConfigured, isTrue);
           expect(afterDockerSnap.dockerStatus?.pool, equals('tank'));
 
           // 3. Build audited FileBrowser Custom Docker Compose mounting real `/mnt/tank/photos`
-          final built = repo.curatedAppsUseCase.buildCompose(
+          final built = bundle.apps.curatedAppsUseCase.buildCompose(
             const CuratedAppDeployRequest(
               templateId: CuratedAppId.filebrowser,
               appName: 'filebrowser',
@@ -693,8 +708,7 @@ void main() {
           expect(built.isValid, isTrue);
 
           // 4. Deploy real container via TrueNAS `app.create(custom_app: true)`
-          final createJobs = await repo
-              .deployCustomComposeApp(
+          final createJobs = await bundle.apps.deployCustomComposeApp(
                 appName: built.sanitizedAppName,
                 composeYaml: built.composeYaml,
               )
@@ -708,7 +722,7 @@ void main() {
           // Poll up to 40s for container to reach RUNNING
           InstalledAppDto? runningApp;
           for (var i = 0; i < 20; i++) {
-            final snap = await repo.fetchDashboardSnapshot();
+            final snap = await bundle.snapshot.fetchDashboardSnapshot();
             final found = snap.installedApps
                 .where((a) => a.name == 'filebrowser')
                 .firstOrNull;
@@ -723,19 +737,19 @@ void main() {
           expect(runningApp.state, equals('RUNNING'));
 
           // 5. Stop -> verify STOPPED
-          final stopJobs = await repo.stopApp('filebrowser').toList();
+          final stopJobs = await bundle.apps.stopApp('filebrowser').toList();
           expect(stopJobs.last.isSuccess, isTrue);
-          final stoppedSnap = await repo.fetchDashboardSnapshot();
+          final stoppedSnap = await bundle.snapshot.fetchDashboardSnapshot();
           final stoppedApp = stoppedSnap.installedApps
               .firstWhere((a) => a.name == 'filebrowser');
           expect(stoppedApp.state, equals('STOPPED'));
 
           // 6. Start -> poll DEPLOYING -> RUNNING (TrueNAS updates state async)
-          final startJobs = await repo.startApp('filebrowser').toList();
+          final startJobs = await bundle.apps.startApp('filebrowser').toList();
           expect(startJobs.last.isSuccess, isTrue);
           InstalledAppDto? restartedApp;
           for (var i = 0; i < 15; i++) {
-            final snap = await repo.fetchDashboardSnapshot();
+            final snap = await bundle.snapshot.fetchDashboardSnapshot();
             final found = snap.installedApps
                 .where((a) => a.name == 'filebrowser')
                 .firstOrNull;
@@ -749,9 +763,9 @@ void main() {
           expect(restartedApp!.state, equals('RUNNING'));
 
           // 7. Delete app -> verify removed while `/mnt/tank/photos` remains intact!
-          final deleteJobs = await repo.deleteApp('filebrowser').toList();
+          final deleteJobs = await bundle.apps.deleteApp('filebrowser').toList();
           expect(deleteJobs.last.isSuccess, isTrue);
-          final cleanedSnap = await repo.fetchDashboardSnapshot();
+          final cleanedSnap = await bundle.snapshot.fetchDashboardSnapshot();
           expect(
             cleanedSnap.installedApps.any((a) => a.name == 'filebrowser'),
             isFalse,
@@ -762,7 +776,7 @@ void main() {
           );
 
           // 8. Bind Tailscale remote endpoint into saved profile
-          final norm = repo.curatedAppsUseCase
+          final norm = bundle.apps.curatedAppsUseCase
               .normalizeRemoteEndpoint('https://lab-nas.tail1234.ts.net/')!;
           final updatedProfile = await repo.updateActiveRemoteEndpoint(
             remoteHost: norm.host,
@@ -791,12 +805,13 @@ void main() {
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
         final configVault = InMemoryConfigVaultService();
-        final repo = NasRepository(
+        final bundle = TestRepositoryBundle(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
           configVaultService: configVault,
         );
+          final repo = bundle.session;
         final profile = makeProfile();
 
         try {
@@ -828,19 +843,35 @@ void main() {
 
           // Transport layer MUST block mutating calls before hitting TrueNAS
           await expectLater(
-            () => repo.createManualSnapshot(
+            () => bundle.storage.timeMachine.createManualSnapshot(
               dataset: 'tank/photos',
               name: 'must-be-blocked',
             ),
             throwsA(isA<ReadOnlySessionException>()),
           );
 
-          final roSnap = await repo.fetchDashboardSnapshot();
+          final roSnap = await bundle.snapshot.fetchDashboardSnapshot();
           expect(roSnap.pools.length, greaterThanOrEqualTo(2));
           expect(roSnap.services, isNotEmpty);
 
-          // 2. Download REAL official TrueNAS 25.10.7 config.save backup archive (allowed in Read-Only!)
-          final backupRecord = await repo.downloadOfficialConfigBackup(
+          // 2. Verify Read-Only Mode blocks `core.download(config.save)` (v0.5+ security contract)
+          await expectLater(
+            () => bundle.files.downloadOfficialConfigBackup(
+              currentSnapshot: roSnap,
+              includeSecretSeed: true,
+              includePoolKeys: true,
+              note: 'must-be-blocked-in-ro',
+            ),
+            throwsA(isA<ReadOnlySessionException>()),
+          );
+
+          // 3. Capture Audit Snapshot #1, unlock admin, download REAL official
+          //    TrueNAS 25.10.7 config.save backup archive, create a snapshot task, and verify Diff!
+          final audit1 = await bundle.files.captureAndSaveAuditSnapshot(roSnap);
+          repo.setClientReadOnly(false);
+          expect(repo.isReadOnlySession, isFalse);
+
+          final backupRecord = await bundle.files.downloadOfficialConfigBackup(
             currentSnapshot: roSnap,
             includeSecretSeed: true,
             includePoolKeys: true,
@@ -852,19 +883,14 @@ void main() {
           expect(rawBytes, isNotNull);
           expect(rawBytes!.length, equals(backupRecord.sizeBytes));
 
-          // 3. Capture Audit Snapshot #1, unlock admin, create a snapshot task, and verify Diff!
-          final audit1 = await repo.captureAndSaveAuditSnapshot(roSnap);
-          repo.setClientReadOnly(false);
-          expect(repo.isReadOnlySession, isFalse);
-
-          await repo.applyTimeMachinePreset(
+          await bundle.storage.timeMachine.applyTimeMachinePreset(
             dataset: 'tank/photos',
             preset: TimeMachinePreset.light7Days,
             existingTasks: const [],
           );
-          final afterTaskSnap = await repo.fetchDashboardSnapshot();
-          final audit2 = await repo.captureAndSaveAuditSnapshot(afterTaskSnap);
-          final diffs = repo.configAuditUseCase.diffSnapshots(
+          final afterTaskSnap = await bundle.snapshot.fetchDashboardSnapshot();
+          final audit2 = await bundle.files.captureAndSaveAuditSnapshot(afterTaskSnap);
+          final diffs = bundle.files.configAuditUseCase.diffSnapshots(
             previous: audit1,
             current: audit2,
           );
@@ -876,11 +902,11 @@ void main() {
           );
 
           // 4. Initialize Docker Apps pool on `tank` & deploy REAL Syncthing 1.29.2 container
-          final initJobs = await repo.configureAppsPool('tank').toList();
+          final initJobs = await bundle.apps.configureAppsPool('tank').toList();
           expect(initJobs.last.isSuccess, isTrue);
 
           const liveSyncApiKey = 'PoolDeckLiveSyncKey2026';
-          final built = repo.curatedAppsUseCase.buildCompose(
+          final built = bundle.apps.curatedAppsUseCase.buildCompose(
             const CuratedAppDeployRequest(
               templateId: CuratedAppId.syncthing,
               appName: 'syncthing',
@@ -891,8 +917,7 @@ void main() {
           );
           expect(built.isValid, isTrue);
 
-          final createJobs = await repo
-              .deployCustomComposeApp(
+          final createJobs = await bundle.apps.deployCustomComposeApp(
                 appName: built.sanitizedAppName,
                 composeYaml: built.composeYaml,
               )
@@ -906,7 +931,7 @@ void main() {
           // Wait for Syncthing container to reach RUNNING & verify AppFingerprintDetector!
           InstalledAppDto? runningSync;
           for (var i = 0; i < 25; i++) {
-            final snap = await repo.fetchDashboardSnapshot();
+            final snap = await bundle.snapshot.fetchDashboardSnapshot();
             final found = snap.installedApps
                 .where((a) => a.name == 'syncthing')
                 .firstOrNull;
@@ -969,7 +994,7 @@ void main() {
           );
 
           // Clean up Syncthing container
-          final delJobs = await repo.deleteApp('syncthing').toList();
+          final delJobs = await bundle.apps.deleteApp('syncthing').toList();
           expect(delJobs.last.isSuccess, isTrue);
         } finally {
           await repo.disconnect();
@@ -988,12 +1013,13 @@ void main() {
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
         final configVault = InMemoryConfigVaultService();
-        final repo = NasRepository(
+        final bundle = TestRepositoryBundle(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
           configVaultService: configVault,
         );
+          final repo = bundle.session;
         final profile = makeProfile();
 
         try {
@@ -1055,7 +1081,7 @@ void main() {
 
           // 4. Verify fast non-blocking snapshot (includeOfficialUpdate: false)
           final fastSw = Stopwatch()..start();
-          final fastSnap = await repo.fetchDashboardSnapshot(
+          final fastSnap = await bundle.snapshot.fetchDashboardSnapshot(
             includeOfficialUpdate: false,
           );
           fastSw.stop();
@@ -1087,11 +1113,11 @@ void main() {
           expect(fastSnap.securityPosture!.twoFactorGlobalEnabled, isFalse);
 
           // Cached async official update fetch succeeds on real TrueNAS 25.10.7!
-          final cachedUpdate = await repo.fetchOfficialUpdateCached();
+          final cachedUpdate = await bundle.snapshot.fetchOfficialUpdateCached();
           expect(cachedUpdate, isNotNull);
 
           // 5. Verify Recursive Pool Snapshot Inheritance + `exclude` respect!
-          final photosTm = await repo.fetchDatasetTimeMachine(
+          final photosTm = await bundle.storage.timeMachine.fetchDatasetTimeMachine(
             'tank/photos',
             snapshotLimit: 5,
           );
@@ -1102,7 +1128,7 @@ void main() {
           );
           expect(photosTm.activePreset, isNot(equals(TimeMachinePreset.off)));
 
-          final excludedTm = await repo.fetchDatasetTimeMachine('tank/v03-posix');
+          final excludedTm = await bundle.storage.timeMachine.fetchDatasetTimeMachine('tank/v03-posix');
           expect(excludedTm.inheritedTasks, isEmpty);
           expect(excludedTm.activePreset, equals(TimeMachinePreset.off));
 
@@ -1157,12 +1183,13 @@ void main() {
 
           // Open a fresh Read-Only client session to prove 2FA works in Read-Only mode too!
           final rpc2fa = TrueNasRpcClient();
-          final repo2fa = NasRepository(
+          final bundle2fa = TestRepositoryBundle(
             rpcClient: rpc2fa,
             vaultService: vault,
             endpointResolver: EndpointResolver(),
             configVaultService: configVault,
           );
+          final repo2fa = bundle2fa.session;
           try {
             // Without OTP -> MUST throw TwoFactorRequiredException!
             await expectLater(
@@ -1186,7 +1213,7 @@ void main() {
             );
             expect(repo2fa.isConnected, isTrue);
             expect(repo2fa.accessMode, equals(SessionAccessMode.clientReadOnly));
-            final snap2fa = await repo2fa.fetchDashboardSnapshot(
+            final snap2fa = await bundle2fa.snapshot.fetchDashboardSnapshot(
               includeOfficialUpdate: false,
             );
             expect(snap2fa.securityPosture?.twoFactorGlobalEnabled, isTrue);
@@ -1215,13 +1242,14 @@ void main() {
       () async {
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final repo = NasRepository(
+        final bundle = TestRepositoryBundle(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
           configVaultService: InMemoryConfigVaultService(),
         );
-        final vm = DashboardViewModel(repository: repo);
+          final repo = bundle.session;
+        final vm = DashboardViewModel(sessionRepository: repo);
         final profile = makeProfile();
 
         try {
@@ -1232,9 +1260,9 @@ void main() {
           // 1. 0-pool fresh NAS must NEVER show green healthy!
           expect(freshSnap.pools, isEmpty);
           expect(freshSnap.overallHealth, equals(OverallHealthLevel.attention));
-          final auditFresh = repo.configAuditUseCase.captureSnapshot(freshSnap);
+          final auditFresh = bundle.files.configAuditUseCase.captureSnapshot(freshSnap);
           final baselineFresh =
-              repo.configAuditUseCase.evaluateBaselineChecklist(auditFresh);
+              bundle.files.configAuditUseCase.evaluateBaselineChecklist(auditFresh);
           expect(
             baselineFresh.any((c) =>
                 c.targetKey == 'baseline:redundancy' &&
@@ -1243,18 +1271,17 @@ void main() {
           );
 
           // 2. Optimal mixed-drive pool suggestion picks largest matched group (zero waste)
-          final optimal = repo.poolWizardUseCase
+          final optimal = bundle.storage.poolWizardUseCase
               .suggestOptimalProposal(freshSnap.unusedDisks);
           expect(optimal, isNotNull);
-          final optimalEstimate = repo.poolWizardUseCase.calculate(
+          final optimalEstimate = bundle.storage.poolWizardUseCase.calculate(
             poolName: 'v05tank',
             selectedDisks: optimal!.disks,
             profile: optimal.profile,
           );
           expect(optimalEstimate.wastedMixedBytes, equals(0));
 
-          final poolJobs = await repo
-              .createPool(
+          final poolJobs = await bundle.storage.createPool(
                 name: 'v05tank',
                 profile: optimal.profile,
                 selectedDisks: optimal.disks,
@@ -1263,13 +1290,12 @@ void main() {
           expect(poolJobs.last.isSuccess, isTrue);
 
           // 3. Create family user + 4-in-1 shared space
-          final member = await repo.createFamilyMember(
+          final member = await bundle.storage.createFamilyMember(
             username: 'v05alice',
             fullName: 'Alice V05',
             password: 'FamilyUserPass2026!',
           );
-          final spaceJobs = await repo
-              .createSharedSpace(
+          final spaceJobs = await bundle.storage.createSharedSpace(
                 ShareSpaceRequest(
                   poolName: 'v05tank',
                   spaceName: 'photos',
@@ -1280,7 +1306,7 @@ void main() {
           expect(spaceJobs.last.isSuccess, isTrue);
 
           // 4. Lightweight Read-Only File Browser (`filesystem.listdir`)
-          final listed = await repo.listDirectory('/mnt/v05tank/photos');
+          final listed = await bundle.files.listDirectory('/mnt/v05tank/photos');
           expect(listed, isA<List<FileEntryDto>>());
 
           // 5. Real-time System Pulse (`reporting.get_data` + `loadAvg`)
@@ -1292,14 +1318,14 @@ void main() {
           // 6. Start manual pool Scrub (`pool.scrub`)
           final createdPool =
               postSnap.pools.firstWhere((p) => p.dto.name == 'v05tank');
-          final scrubJobs = await repo.startPoolScrub(createdPool.dto.id).toList();
+          final scrubJobs = await bundle.storage.startPoolScrub(createdPool.dto.id).toList();
           expect(scrubJobs.last.isSuccess, isTrue);
 
           // 7. Initialize Docker on v05tank + deploy hardened FileBrowser on port 8384 (hostfwd 18384)
-          final dockerJobs = await repo.configureAppsPool('v05tank').toList();
+          final dockerJobs = await bundle.apps.configureAppsPool('v05tank').toList();
           expect(dockerJobs.last.isSuccess, isTrue);
 
-          final builtFb = repo.curatedAppsUseCase.buildCompose(
+          final builtFb = bundle.apps.curatedAppsUseCase.buildCompose(
             const CuratedAppDeployRequest(
               templateId: CuratedAppId.filebrowser,
               appName: 'filebrowser',
@@ -1311,8 +1337,7 @@ void main() {
           final generatedPass = builtFb.generatedCredentials['Password']!;
           expect(generatedPass.length, greaterThanOrEqualTo(16));
 
-          final fbJobs = await repo
-              .deployCustomComposeApp(
+          final fbJobs = await bundle.apps.deployCustomComposeApp(
                 appName: builtFb.sanitizedAppName,
                 composeYaml: builtFb.composeYaml,
               )
@@ -1405,13 +1430,14 @@ void main() {
           rootDirectory: tmpVaultDir,
           masterKeyProvider: vault.getOrCreateVaultMasterKey,
         );
-        final repo = NasRepository(
+        final bundle = TestRepositoryBundle(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
           configVaultService: fileVault,
         );
-        final vm = DashboardViewModel(repository: repo);
+          final repo = bundle.session;
+        final vm = DashboardViewModel(sessionRepository: repo);
         final profile = makeProfile();
 
         try {
@@ -1428,7 +1454,7 @@ void main() {
           final sw = Stopwatch()..start();
           await Future.wait([
             vm.refresh(forceRefresh: true),
-            repo.fetchDashboardSnapshot(includeOfficialUpdate: false),
+            bundle.snapshot.fetchDashboardSnapshot(includeOfficialUpdate: false),
           ]);
           sw.stop();
           expect(rpc.peakInFlightCount, lessThanOrEqualTo(10));
@@ -1530,13 +1556,12 @@ void main() {
           await vm.refresh(forceRefresh: true);
           final photosWith568 = vm.snapshot!.datasets
               .firstWhere((d) => d.dataset.id == 'tank/photos');
-          final member = await repo.createFamilyMember(
+          final member = await bundle.storage.createFamilyMember(
             username: 'v05bob',
             fullName: 'Bob V05',
             password: 'BobPassword2026!',
           );
-          final updJobs = await repo
-              .updateSpacePermissions(
+          final updJobs = await bundle.storage.updateSpacePermissions(
                 space: photosWith568,
                 accessByUid: {member.uid: FamilyAccessLevel.readOnly},
               )
@@ -1544,7 +1569,7 @@ void main() {
           expect(updJobs.last.isSuccess, isTrue);
 
           final liveAclAfter =
-              await repo.adapter!.fetchAcl(photosWith568.dataset.mountpoint);
+              await bundle.storage.fetchAcl(photosWith568.dataset.mountpoint);
           expect(liveAclAfter, isNotNull);
           expect(
             liveAclAfter!.entries.any((e) => e.tag == 'USER' && e.id == 568),
@@ -1559,7 +1584,7 @@ void main() {
           // 4. clientReadOnly blocks config.save download; Full Admin encrypts with AES-256-GCM & 0600 perms!
           repo.setClientReadOnly(true);
           await expectLater(
-            () => repo.downloadOfficialConfigBackup(
+            () => bundle.files.downloadOfficialConfigBackup(
               currentSnapshot: vm.snapshot!,
               includeSecretSeed: true,
               includePoolKeys: true,
@@ -1568,7 +1593,7 @@ void main() {
           );
 
           repo.setClientReadOnly(false);
-          final encBackup = await repo.downloadOfficialConfigBackup(
+          final encBackup = await bundle.files.downloadOfficialConfigBackup(
             currentSnapshot: vm.snapshot!,
             includeSecretSeed: true,
             includePoolKeys: true,
@@ -1589,7 +1614,7 @@ void main() {
           // 5. Remote Failover TOFU 1-step trust (ZERO infinite loop!)
           final remoteRpc = TrueNasRpcClient();
           final remoteVault = InMemorySecureVaultService();
-          final remoteRepo = NasRepository(
+          final remoteRepo = SessionRepository(
             rpcClient: remoteRpc,
             vaultService: remoteVault,
             endpointResolver: EndpointResolver(),
@@ -1643,10 +1668,10 @@ void main() {
           }
 
           // 6. Syncthing deploy -> deduplicated usedPorts & preferredWebPort == 8384 & unified folderId!
-          final initDocker = await repo.configureAppsPool('tank').toList();
+          final initDocker = await bundle.apps.configureAppsPool('tank').toList();
           expect(initDocker.last.isSuccess, isTrue);
           const syncApiKey = 'PoolDeckV05LiveSyncKey2026';
-          final builtSync = repo.curatedAppsUseCase.buildCompose(
+          final builtSync = bundle.apps.curatedAppsUseCase.buildCompose(
             const CuratedAppDeployRequest(
               templateId: CuratedAppId.syncthing,
               appName: 'syncthing',
@@ -1655,8 +1680,7 @@ void main() {
               syncthingApiKey: syncApiKey,
             ),
           );
-          final deploySync = await repo
-              .deployCustomComposeApp(
+          final deploySync = await bundle.apps.deployCustomComposeApp(
                 appName: builtSync.sanitizedAppName,
                 composeYaml: builtSync.composeYaml,
               )
@@ -1733,22 +1757,23 @@ void main() {
       () async {
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final repo = NasRepository(
+        final bundle = TestRepositoryBundle(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
           configVaultService: InMemoryConfigVaultService(),
         );
+          final repo = bundle.session;
         final profile = makeProfile();
 
         try {
           await trustAndConnectWithPassword(repo, profile);
-          final snap = await repo.fetchDashboardSnapshot(
+          final snap = await bundle.snapshot.fetchDashboardSnapshot(
             includeOfficialUpdate: false,
           );
           expect(snap.overallHealth, isNot(equals(OverallHealthLevel.healthy)));
 
-          final faulty = repo.diskReplacementUseCase.findFaultyDisks(
+          final faulty = bundle.storage.diskReplacementUseCase.findFaultyDisks(
             pools: snap.pools,
             allDisks: snap.disks,
           );
@@ -1785,12 +1810,13 @@ void main() {
       () async {
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final repo = NasRepository(
+        final bundle = TestRepositoryBundle(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
           configVaultService: InMemoryConfigVaultService(),
         );
+          final repo = bundle.session;
         final profile = makeProfile();
         final lanWsUri = profile.buildWebSocketUri(useRemote: false);
         const staleFp =
@@ -1828,7 +1854,7 @@ void main() {
             username: adminUser,
             password: adminPass,
           );
-          final snap = await repo.fetchDashboardSnapshot(
+          final snap = await bundle.snapshot.fetchDashboardSnapshot(
             includeOfficialUpdate: false,
           );
           await repo.trustCertificateFingerprint(
@@ -1836,7 +1862,7 @@ void main() {
             sha256Fingerprint: staleFp,
           );
           await expectLater(
-            () => repo.downloadOfficialConfigBackup(
+            () => bundle.files.downloadOfficialConfigBackup(
               currentSnapshot: snap,
               includeSecretSeed: false,
               includePoolKeys: false,
@@ -1859,13 +1885,14 @@ void main() {
       () async {
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final repo = NasRepository(
+        final bundle = TestRepositoryBundle(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
           configVaultService: InMemoryConfigVaultService(),
         );
-        final vm = DashboardViewModel(repository: repo);
+          final repo = bundle.session;
+        final vm = DashboardViewModel(sessionRepository: repo);
         final profile = makeProfile();
 
         try {
@@ -1876,7 +1903,7 @@ void main() {
           expect(freshSnap.unusedDisks.length, greaterThanOrEqualTo(4));
 
           // 1. Verify media-isolated recommendation never mixes HDD + SSD
-          final proposal = repo.poolWizardUseCase.suggestOptimalProposal(
+          final proposal = bundle.storage.poolWizardUseCase.suggestOptimalProposal(
             freshSnap.unusedDisks,
           );
           expect(proposal, isNotNull);
@@ -1890,8 +1917,7 @@ void main() {
               .where((d) => PoolWizardUseCase.mediaClassOf(d) == 'HDD')
               .toList(growable: false);
           final tankDisks = hdds.take(2).toList();
-          final createTank = await repo
-              .createPool(
+          final createTank = await bundle.storage.createPool(
                 name: 'tank',
                 profile: PoolRedundancyProfile.mirror,
                 selectedDisks: tankDisks,
@@ -1915,7 +1941,7 @@ void main() {
               },
             ]).toList();
             expect(createOld.last.isSuccess, isTrue);
-            final poolsAfterOld = await repo.adapter!.fetchPools();
+            final poolsAfterOld = await bundle.storage.fetchPools();
             final oldPool = poolsAfterOld.firstWhere((p) => p.name == 'oldpool');
             final exportOld = await rpc.callJob('pool.export', [
               oldPool.id,
@@ -1935,7 +1961,7 @@ void main() {
             expect(exportedDisk!.hasExportedZpool, isTrue);
             expect(exportedDisk.exportedZpool, equals('oldpool'));
 
-            final wipeEvents = await repo.wipeDisk(oldDisk).toList();
+            final wipeEvents = await bundle.storage.wipeDisk(oldDisk).toList();
             expect(wipeEvents.last.isSuccess, isTrue);
             await vm.refresh(forceRefresh: true);
             final afterWipe = vm.snapshot!.unusedDisks
@@ -1944,13 +1970,12 @@ void main() {
           }
 
           // 3. Create family member + 4-in-1 managed space `tank/photos` + snapshot
-          final member = await repo.createFamilyMember(
+          final member = await bundle.storage.createFamilyMember(
             username: 'v051alice',
             fullName: 'Alice V051',
             password: 'AlicePassword2026!',
           );
-          final createSpace = await repo
-              .createSharedSpace(
+          final createSpace = await bundle.storage.createSharedSpace(
                 ShareSpaceRequest(
                   poolName: 'tank',
                   spaceName: 'photos',
@@ -1961,19 +1986,19 @@ void main() {
               .toList();
           expect(createSpace.last.isSuccess, isTrue);
 
-          final manualSnap = await repo.createManualSnapshot(
+          final manualSnap = await bundle.storage.timeMachine.createManualSnapshot(
             dataset: 'tank/photos',
             name: 'manual-pre-syncthing',
           );
           expect(manualSnap.id, isNotEmpty);
 
           // 4. Deploy Syncthing with UID 568 storage access contract -> verify app.container_ids Map parsing + zero permission denied!
-          final initDocker = await repo.configureAppsPool('tank').toList();
+          final initDocker = await bundle.apps.configureAppsPool('tank').toList();
           expect(initDocker.last.isSuccess, isTrue);
           const syncApiKey = 'PoolDeckV051LiveSyncKey2026';
           final syncTpl =
-              repo.curatedAppsUseCase.templateFor(CuratedAppId.syncthing);
-          final builtSync = repo.curatedAppsUseCase.buildCompose(
+              bundle.apps.curatedAppsUseCase.templateFor(CuratedAppId.syncthing);
+          final builtSync = bundle.apps.curatedAppsUseCase.buildCompose(
             const CuratedAppDeployRequest(
               templateId: CuratedAppId.syncthing,
               appName: 'syncthing',
@@ -1982,8 +2007,7 @@ void main() {
               syncthingApiKey: syncApiKey,
             ),
           );
-          final deploySync = await repo
-              .deployCustomComposeApp(
+          final deploySync = await bundle.apps.deployCustomComposeApp(
                 appName: builtSync.sanitizedAppName,
                 composeYaml: builtSync.composeYaml,
                 serviceRunAsUid: syncTpl.serviceRunAsUid,
@@ -1994,7 +2018,7 @@ void main() {
           expect(deploySync.last.isSuccess, isTrue);
 
           // Verify UID 568 ACE granted on /mnt/tank/photos
-          final photosAcl = await repo.adapter!.fetchAcl('/mnt/tank/photos');
+          final photosAcl = await bundle.storage.fetchAcl('/mnt/tank/photos');
           expect(photosAcl, isNotNull);
           expect(
             photosAcl!.entries.any((e) => e.tag == 'USER' && e.id == 568),
@@ -2017,7 +2041,7 @@ void main() {
           expect(runningSync, isNotNull);
 
           // Verify P0-3: real TrueNAS 25.10 `app.container_ids` Map returns non-empty container IDs!
-          final cids = await repo.adapter!.fetchAppContainerIds('syncthing');
+          final cids = await bundle.apps.fetchAppContainerIds('syncthing');
           expect(
             cids,
             isNotEmpty,
@@ -2058,18 +2082,18 @@ void main() {
           );
 
           // Remove Syncthing app before deleting tank/photos so bind mount is released
-          final removeSync = await repo.deleteApp('syncthing').toList();
+          final removeSync = await bundle.apps.deleteApp('syncthing').toList();
           expect(removeSync.last.isSuccess, isTrue);
 
           // 5. Verify P1-1: Time Machine `-restore-` clone (no SMB share) is deletable via single naming contract!
-          final snapshots = await repo.adapter!.fetchSnapshots(
+          final snapshots = await bundle.storage.timeMachine.fetchSnapshots(
             dataset: 'tank/photos',
           );
           expect(snapshots, isNotEmpty);
-          final cloneDatasetId = repo.timeMachineUseCase
+          final cloneDatasetId = bundle.storage.timeMachineUseCase
               .generateSafeCloneDatasetName(snapshots.first);
           expect(cloneDatasetId, contains('-restore-'));
-          await repo.cloneSnapshotToRecoverySpace(
+          await bundle.storage.timeMachine.cloneSnapshotToRecoverySpace(
             snapshot: snapshots.first,
             targetDataset: cloneDatasetId,
           );
@@ -2077,17 +2101,17 @@ void main() {
           final cloneSummary = vm.snapshot!.datasets
               .firstWhere((d) => d.dataset.id == cloneDatasetId);
           expect(
-            repo.shareSpaceUseCase.canSafelyDeleteSpace(cloneSummary),
+            bundle.storage.shareSpaceUseCase.canSafelyDeleteSpace(cloneSummary),
             isTrue,
             reason: '-restore- clone without SMB share must be deletable (P1-1)',
           );
-          await repo.deleteManagedSpace(cloneSummary);
+          await bundle.storage.deleteManagedSpace(cloneSummary);
 
           // 6. Verify P0-5: deleting managed space WITH snapshots & snapshot task succeeds cleanly with zero orphans!
           await vm.refresh(forceRefresh: true);
           final photosSummary = vm.snapshot!.datasets
               .firstWhere((d) => d.dataset.id == 'tank/photos');
-          await repo.deleteManagedSpace(photosSummary);
+          await bundle.storage.deleteManagedSpace(photosSummary);
           await vm.refresh(forceRefresh: true);
           expect(
             vm.snapshot!.datasets.any((d) => d.dataset.id == 'tank/photos'),
@@ -2119,19 +2143,20 @@ void main() {
       () async {
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final repo = NasRepository(
+        final bundle = TestRepositoryBundle(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
           configVaultService: InMemoryConfigVaultService(),
         );
+          final repo = bundle.session;
         final profile = makeProfile();
         int? createdAuditUid;
         int? createdAuditKeyId;
 
         try {
           await trustAndConnectWithPassword(repo, profile);
-          final snap = await repo.fetchDashboardSnapshot(
+          final snap = await bundle.snapshot.fetchDashboardSnapshot(
             includeOfficialUpdate: false,
           );
 
@@ -2210,12 +2235,13 @@ void main() {
 
           final roRpc = TrueNasRpcClient();
           final roVault = InMemorySecureVaultService();
-          final roRepo = NasRepository(
+          final roBundle = TestRepositoryBundle(
             rpcClient: roRpc,
             vaultService: roVault,
             endpointResolver: EndpointResolver(),
             configVaultService: InMemoryConfigVaultService(),
           );
+          final roRepo = roBundle.session;
           final roProfile = NasServerProfile(
             id: 'live-audit-ro',
             name: 'Live Audit RO',
@@ -2282,25 +2308,26 @@ void main() {
       () async {
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final repo = NasRepository(
+        final bundle = TestRepositoryBundle(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
           configVaultService: InMemoryConfigVaultService(),
         );
+          final repo = bundle.session;
         final profile = makeProfile();
 
         try {
           await trustAndConnectWithPassword(repo, profile);
-          final snap = await repo.fetchDashboardSnapshot(
+          final snap = await bundle.snapshot.fetchDashboardSnapshot(
             includeOfficialUpdate: false,
           );
 
           // 1. Official Catalog real browse & schema extraction
-          final catalogApps = await repo.fetchCatalogApps();
+          final catalogApps = await bundle.apps.fetchCatalogApps();
           expect(catalogApps.length, greaterThan(100));
           final jfMeta = catalogApps.firstWhere((a) => a.name == 'jellyfin');
-          final jfDetails = await repo.fetchCatalogAppDetails(
+          final jfDetails = await bundle.apps.fetchCatalogAppDetails(
             appName: jfMeta.name,
             train: jfMeta.train,
           );
@@ -2314,15 +2341,14 @@ void main() {
 
           // 2. Ensure Docker Apps engine configured on `tank`
           if (!(snap.dockerStatus?.isConfigured ?? false)) {
-            final initEvents = await repo.configureAppsPool('tank').toList();
+            final initEvents = await bundle.apps.configureAppsPool('tank').toList();
             expect(initEvents.last.isSuccess, isTrue);
           }
 
           // 3. Ensure writable space `/mnt/tank/photos` exists, then verify mkdir + /_upload + download (RO & RW)!
           final hasPhotos = snap.datasets.any((d) => d.dataset.id == 'tank/photos');
           if (!hasPhotos) {
-            final createSp = await repo
-                .createSharedSpace(
+            final createSp = await bundle.storage.createSharedSpace(
                   const ShareSpaceRequest(
                     poolName: 'tank',
                     spaceName: 'photos',
@@ -2335,7 +2361,7 @@ void main() {
           }
 
           final dirName = 'v06_live_${DateTime.now().millisecondsSinceEpoch}';
-          await repo.mkdirInSpace(
+          await bundle.files.mkdirInSpace(
             parentPath: '/mnt/tank/photos',
             folderName: dirName,
             rootBoundary: '/mnt/tank/photos',
@@ -2347,20 +2373,20 @@ void main() {
           final txtBytes = Uint8List.fromList(
             utf8.encode('PoolDeck v0.6 live TrueNAS 25.10.7 round-trip 中文校验!\n'),
           );
-          await repo.uploadFileToSpace(
+          await bundle.files.uploadFileToSpace(
             parentPath: dirPath,
             filename: 'pixel.png',
             bytes: pngBytes,
             rootBoundary: '/mnt/tank/photos',
           );
-          await repo.uploadFileToSpace(
+          await bundle.files.uploadFileToSpace(
             parentPath: dirPath,
             filename: 'hello.txt',
             bytes: txtBytes,
             rootBoundary: '/mnt/tank/photos',
           );
 
-          final listed = await repo.listDirectory(dirPath);
+          final listed = await bundle.files.listDirectory(dirPath);
           expect(
             listed.map((e) => e.name),
             containsAll(['pixel.png', 'hello.txt']),
@@ -2368,20 +2394,20 @@ void main() {
 
           // Switch to Read-Only Inspection Mode: downloads STILL work, writes BLOCKED!
           repo.setClientReadOnly(true);
-          final dlPng = await repo.downloadSpaceFileBytes(
+          final dlPng = await bundle.files.downloadSpaceFileBytes(
             remotePath: '$dirPath/pixel.png',
             filename: 'pixel.png',
             rootBoundary: '/mnt/tank/photos',
           );
           expect(dlPng, equals(pngBytes));
-          final dlTxt = await repo.downloadSpaceFileBytes(
+          final dlTxt = await bundle.files.downloadSpaceFileBytes(
             remotePath: '$dirPath/hello.txt',
             filename: 'hello.txt',
             rootBoundary: '/mnt/tank/photos',
           );
           expect(dlTxt, equals(txtBytes));
           await expectLater(
-            () => repo.mkdirInSpace(
+            () => bundle.files.mkdirInSpace(
               parentPath: dirPath,
               folderName: 'ro_blocked',
               rootBoundary: '/mnt/tank/photos',
@@ -2416,8 +2442,7 @@ services:
           expect(adapted.isValid, isTrue);
           expect(adapted.adaptedYaml, contains('volumes:'));
 
-          final deployJobs = await repo
-              .deployCustomComposeApp(
+          final deployJobs = await bundle.apps.deployCustomComposeApp(
                 appName: adapted.sanitizedAppName,
                 composeYaml: adapted.adaptedYaml,
               )
@@ -2427,15 +2452,14 @@ services:
           try {
             List<ContainerInfoDto> containers = const [];
             for (var i = 0; i < 20; i++) {
-              containers = await repo.fetchAppContainers('v06-live-logger');
+              containers = await bundle.apps.fetchAppContainers('v06-live-logger');
               if (containers.isNotEmpty) break;
               await Future<void>.delayed(const Duration(seconds: 2));
             }
             expect(containers, isNotEmpty);
 
             // Real TrueNAS 25.10.7 live container log streaming!
-            final logLines = await repo
-                .subscribeContainerLogs(
+            final logLines = await bundle.apps.subscribeContainerLogs(
                   appName: 'v06-live-logger',
                   containerId: containers.first.id,
                   tailLines: 20,
@@ -2447,10 +2471,10 @@ services:
             expect(logLines.length, 2);
 
             // Per-app outdated image check (zero EINVAL)
-            final outdated = await repo.fetchOutdatedAppImages('v06-live-logger');
+            final outdated = await bundle.apps.fetchOutdatedAppImages('v06-live-logger');
             expect(outdated, isA<List<OutdatedAppImageDto>>());
           } finally {
-            final del = await repo.deleteApp('v06-live-logger').toList();
+            final del = await bundle.apps.deleteApp('v06-live-logger').toList();
             expect(del.last.isSuccess, isTrue);
           }
         } finally {
@@ -2471,16 +2495,17 @@ services:
         final configVault = LocalFileConfigVaultService(rootDirectory: tempVaultDir);
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final repo = NasRepository(
+        final bundle = TestRepositoryBundle(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
           configVaultService: configVault,
         );
-        final opsRepo = SystemOpsRepository(rpcClient: rpc, nasRepository: repo);
-        final protRepo = DataProtectionRepository(rpcClient: rpc, nasRepository: repo);
-        final shareRepo = SharingAndPoolRepository(rpcClient: rpc, nasRepository: repo);
-        final netRepo = NetworkAndAutomationRepository(rpcClient: rpc, nasRepository: repo);
+          final repo = bundle.session;
+        final opsRepo = SystemOpsRepository(rpcClient: rpc, sessionRepository: repo);
+        final protRepo = DataProtectionRepository(rpcClient: rpc, sessionRepository: repo);
+        final shareRepo = SharingAndPoolRepository(rpcClient: rpc, sessionRepository: repo);
+        final netRepo = NetworkAndAutomationRepository(rpcClient: rpc, sessionRepository: repo);
         final profile = makeProfile();
 
         int? createdSnapTaskId;
@@ -2499,14 +2524,14 @@ services:
           await trustAndConnectWithPassword(repo, profile);
 
           // 1. Live core.get_methods compatibility check (0 incompatible) + <50 KB cache hit!
-          final compat1 = ApiCompatibilityViewModel(rpcClient: rpc, nasRepository: repo);
+          final compat1 = ApiCompatibilityViewModel(rpcClient: rpc, sessionRepository: repo);
           addTearDown(compat1.dispose);
           await compat1.inspectConnectedServer();
           expect(compat1.summary.isInspected, isTrue);
           expect(compat1.summary.fromCache, isFalse);
           expect(compat1.summary.incompatibleWriteLocks, isEmpty);
 
-          final compat2 = ApiCompatibilityViewModel(rpcClient: rpc, nasRepository: repo);
+          final compat2 = ApiCompatibilityViewModel(rpcClient: rpc, sessionRepository: repo);
           addTearDown(compat2.dispose);
           await compat2.inspectConnectedServer();
           expect(compat2.summary.isInspected, isTrue);
@@ -2521,19 +2546,21 @@ services:
           for (final c in rawCerts.cast<Map>()) {
             expect(c.containsKey('privatekey'), isFalse);
           }
-          final certs = await opsRepo.fetchCertificates();
+          final certs = await opsRepo.security.fetchCertificates();
           expect(certs, isNotEmpty);
           final defaultCertId = certs.first.id;
 
           // 3. Pure-Dart ECDSA P-256 X.509 cert (in Isolate) -> real certificate.create -> delete
           final certName = 'pooldeck_v121_live_${DateTime.now().millisecondsSinceEpoch}';
-          await opsRepo.executeCreateSelfSignedCertificate(
-            name: certName,
-            commonName: 'pooldeck-v121-live.home.arpa',
-            sanList: const ['pooldeck-v121-live.home.arpa', '127.0.0.1'],
-            lifetimeDays: 365,
+          await opsRepo.runOperation(
+            opsRepo.security.createSelfSignedCertificateOp(
+              name: certName,
+              commonName: 'pooldeck-v121-live.home.arpa',
+              sanList: const ['pooldeck-v121-live.home.arpa', '127.0.0.1'],
+              lifetimeDays: 365,
+            ),
           );
-          final afterCerts = await opsRepo.fetchCertificates();
+          final afterCerts = await opsRepo.security.fetchCertificates();
           final importedCert = afterCerts.firstWhere((c) => c.name == certName);
           createdCertId = importedCert.id;
           expect(importedCert.id, greaterThan(0));
@@ -2546,52 +2573,68 @@ services:
             (k) => k.contains(r'$'),
             orElse: () => drivers.keys.first,
           );
-          await opsRepo.executeUpdateUpsConfig(
-            payload: {
-              'mode': 'MASTER',
-              'identifier': origUps.identifier.isEmpty ? 'ups' : origUps.identifier,
-              'driver': validDriverKey,
-              'port': origUps.port.isEmpty ? 'auto' : origUps.port,
-            },
-            enableAndStartService: false,
+          await opsRepo.runOperation(
+            opsRepo.updateUpsConfigOp(
+              payload: {
+                'mode': 'MASTER',
+                'identifier': origUps.identifier.isEmpty ? 'ups' : origUps.identifier,
+                'driver': validDriverKey,
+                'port': origUps.port.isEmpty ? 'auto' : origUps.port,
+              },
+              enableAndStartService: false,
+            ),
           );
           final updatedUps = await opsRepo.fetchUpsConfig();
           expect(updatedUps.driver, validDriverKey);
 
           // 5. FTP TLS with real ssltls_certificate ID -> restore
           final origFtp = await opsRepo.fetchFtpGlobalConfig();
-          await opsRepo.executeUpdateFtpGlobalConfig({
-            'port': origFtp.port,
-            'tls': true,
-            'ssltls_certificate': defaultCertId,
-          });
+          await opsRepo.runOperation(
+            opsRepo.updateFtpGlobalConfigOp(
+              payload: {
+                'port': origFtp.port,
+                'tls': true,
+                'ssltls_certificate': defaultCertId,
+              },
+            ),
+          );
           final updatedFtp = await opsRepo.fetchFtpGlobalConfig();
           expect(updatedFtp.tls, isTrue);
           expect(updatedFtp.sslTlsCertificateId, defaultCertId);
-          await opsRepo.executeUpdateFtpGlobalConfig({
-            'port': origFtp.port,
-            'tls': origFtp.tls,
-            'ssltls_certificate': origFtp.tls ? origFtp.sslTlsCertificateId : null,
-          });
+          await opsRepo.runOperation(
+            opsRepo.updateFtpGlobalConfigOp(
+              payload: {
+                'port': origFtp.port,
+                'tls': origFtp.tls,
+                'ssltls_certificate': origFtp.tls ? origFtp.sslTlsCertificateId : null,
+              },
+            ),
+          );
 
           // 6. SSH update (rootlogin stripped)
           final origSsh = await opsRepo.fetchSshConfig();
-          await opsRepo.executeUpdateSshConfig({
-            'tcpport': origSsh.tcpPort,
-            'passwordauth': origSsh.passwordAuth,
-            'rootlogin': false,
-            'sftp_log_level': origSsh.sftpLogLevel,
-          });
+          await opsRepo.runOperation(
+            opsRepo.updateSshConfigOp(
+              payload: {
+                'tcpport': origSsh.tcpPort,
+                'passwordauth': origSsh.passwordAuth,
+                'rootlogin': false,
+                'sftp_log_level': origSsh.sftpLogLevel,
+              },
+            ),
+          );
 
           // 7. Alert service create (nested attributes.type) -> delete
-          await opsRepo.executeSaveAlertService(
-            payload: {
-              'name': 'pooldeck_v121_mail_alert',
-              'type': 'Mail',
-              'level': 'WARNING',
-              'enabled': true,
-              'attributes': {'email': ''},
-            },
+          await opsRepo.runOperation(
+            opsRepo.saveAlertServiceOp(
+              payload: {
+                'name': 'pooldeck_v121_mail_alert',
+                'type': 'Mail',
+                'level': 'WARNING',
+                'enabled': true,
+                'attributes': {'email': ''},
+              },
+            ),
           );
           final alertSvcs = await opsRepo.fetchAlertServices();
           final createdAlert = alertSvcs
@@ -2602,62 +2645,70 @@ services:
 
           // 8. ACME DNS Authenticator create (nested attributes.authenticator) -> delete
           final acmeName = 'pooldeck_v121_cf_${DateTime.now().millisecondsSinceEpoch}';
-          await opsRepo.executeSaveAcmeAuthenticator(
-            payload: {
-              'name': acmeName,
-              'authenticator': 'cloudflare',
-              'attributes': {'api_token': 'dummy-live-schema-check-token'},
-            },
+          await opsRepo.runOperation(
+            opsRepo.security.saveAcmeAuthenticatorOp(
+              payload: {
+                'name': acmeName,
+                'authenticator': 'cloudflare',
+                'attributes': {'api_token': 'dummy-live-schema-check-token'},
+              },
+            ),
           );
-          final acmeList = await opsRepo.fetchAcmeAuthenticators();
+          final acmeList = await opsRepo.security.fetchAcmeAuthenticators();
           final createdAcme = acmeList.firstWhere((a) => a.name == acmeName);
           createdAcmeId = createdAcme.id;
           expect(createdAcme.id, greaterThan(0));
 
           // 9. ZFS Push Replication: (A) bound to periodic snapshot task (schedule omitted)
           //    and (B) unbound with also_include_naming_schema
-          await protRepo.saveSnapshotTask(
-            payload: {
-              'dataset': 'tank/photos',
-              'recursive': true,
-              'lifetime_value': 7,
-              'lifetime_unit': 'DAY',
-              'naming_schema': 'auto-%Y-%m-%d_%H-%M',
-              'schedule': const CronScheduleDto(minute: '0', hour: '3').toJson(),
-              'enabled': true,
-            },
+          await protRepo.runOperation(
+            protRepo.saveSnapshotTaskOp(
+              payload: {
+                'dataset': 'tank/photos',
+                'recursive': true,
+                'lifetime_value': 7,
+                'lifetime_unit': 'DAY',
+                'naming_schema': 'auto-%Y-%m-%d_%H-%M',
+                'schedule': const CronScheduleDto(minute: '0', hour: '3').toJson(),
+                'enabled': true,
+              },
+            ),
           );
           final snapTasks = await protRepo.fetchSnapshotTasks();
           final createdSnapTask = snapTasks.last;
           createdSnapTaskId = createdSnapTask.id;
 
-          await protRepo.saveReplicationTask(
-            payload: {
-              'name': 'pooldeck_v121_push_bound',
-              'direction': 'PUSH',
-              'transport': 'LOCAL',
-              'source_datasets': ['tank/photos'],
-              'target_dataset': 'backup/v121_bound_dest',
-              'recursive': true,
-              'auto': true,
-              'enabled': true,
-              'periodic_snapshot_tasks': [createdSnapTaskId],
-              // Intentionally pass schedule to verify normalizer strips it!
-              'schedule': const CronScheduleDto(minute: '0', hour: '4').toJson(),
-            },
+          await protRepo.runOperation(
+            protRepo.saveReplicationTaskOp(
+              payload: {
+                'name': 'pooldeck_v121_push_bound',
+                'direction': 'PUSH',
+                'transport': 'LOCAL',
+                'source_datasets': ['tank/photos'],
+                'target_dataset': 'backup/v121_bound_dest',
+                'recursive': true,
+                'auto': true,
+                'enabled': true,
+                'periodic_snapshot_tasks': [createdSnapTaskId],
+                // Intentionally pass schedule to verify normalizer strips it!
+                'schedule': const CronScheduleDto(minute: '0', hour: '4').toJson(),
+              },
+            ),
           );
-          await protRepo.saveReplicationTask(
-            payload: {
-              'name': 'pooldeck_v121_push_unbound',
-              'direction': 'PUSH',
-              'transport': 'LOCAL',
-              'source_datasets': ['tank/photos'],
-              'target_dataset': 'backup/v121_unbound_dest',
-              'recursive': true,
-              'auto': true,
-              'enabled': true,
-              'schedule': const CronScheduleDto(minute: '15', hour: '4').toJson(),
-            },
+          await protRepo.runOperation(
+            protRepo.saveReplicationTaskOp(
+              payload: {
+                'name': 'pooldeck_v121_push_unbound',
+                'direction': 'PUSH',
+                'transport': 'LOCAL',
+                'source_datasets': ['tank/photos'],
+                'target_dataset': 'backup/v121_unbound_dest',
+                'recursive': true,
+                'auto': true,
+                'enabled': true,
+                'schedule': const CronScheduleDto(minute: '15', hour: '4').toJson(),
+              },
+            ),
           );
           final repls = await protRepo.fetchReplicationTasks();
           createdReplBoundId = repls
@@ -2702,17 +2753,19 @@ services:
           );
           createdSshCredId = (createdSshCred['id'] as num).toInt();
 
-          await protRepo.saveRsyncTask(
-            payload: {
-              'path': '/mnt/tank/photos',
-              'user': 'root',
-              'mode': 'SSH',
-              'direction': 'PUSH',
-              'ssh_credentials': createdSshCredId,
-              'remotepath': '/mnt/offsite/photos',
-              'schedule': const CronScheduleDto(minute: '30', hour: '4').toJson(),
-              'enabled': false,
-            },
+          await protRepo.runOperation(
+            protRepo.saveRsyncTaskOp(
+              payload: {
+                'path': '/mnt/tank/photos',
+                'user': 'root',
+                'mode': 'SSH',
+                'direction': 'PUSH',
+                'ssh_credentials': createdSshCredId,
+                'remotepath': '/mnt/offsite/photos',
+                'schedule': const CronScheduleDto(minute: '30', hour: '4').toJson(),
+                'enabled': false,
+              },
+            ),
           );
           final rsyncs = await protRepo.fetchRsyncTasks();
           createdRsyncId = rsyncs
@@ -2721,23 +2774,25 @@ services:
               .id;
 
           // 11. SMB Share update (modern DEFAULT_SHARE payload, zero legacy abe/guestok)
-          final snap = await repo.fetchDashboardSnapshot();
+          final snap = await bundle.snapshot.fetchDashboardSnapshot();
           final existingShare = snap.allSmbShares.firstOrNull;
           if (existingShare != null) {
-            await shareRepo.updateSmbShare(
-              shareId: existingShare.id,
-              payload: {
-                'name': existingShare.name,
-                'path': existingShare.path,
-                'comment': existingShare.comment,
-                'enabled': existingShare.enabled,
-                'purpose': existingShare.purpose.isEmpty
-                    ? 'DEFAULT_SHARE'
-                    : existingShare.purpose,
-                'abe': existingShare.accessBasedShareEnumeration,
-                'browsable': existingShare.browsable,
-                'ro': existingShare.options['ro'] == true,
-              },
+            await shareRepo.runOperation(
+              shareRepo.updateSmbShareOp(
+                share: existingShare,
+                payload: {
+                  'name': existingShare.name,
+                  'path': existingShare.path,
+                  'comment': existingShare.comment,
+                  'enabled': existingShare.enabled,
+                  'purpose': existingShare.purpose.isEmpty
+                      ? 'DEFAULT_SHARE'
+                      : existingShare.purpose,
+                  'abe': existingShare.accessBasedShareEnumeration,
+                  'browsable': existingShare.browsable,
+                  'ro': existingShare.options['ro'] == true,
+                },
+              ),
             );
           }
 
@@ -2750,7 +2805,9 @@ services:
             customLabel: 'v121-live-check',
             enabled: false,
           );
-          await netRepo.saveCronJob(payload: smartPayload);
+          await netRepo.runOperation(
+            netRepo.saveCronJobOp(payload: smartPayload),
+          );
           final crons = await netRepo.fetchCronJobs();
           final smartCron = crons.firstWhere(
             (c) => c.description.contains('v121-live-check'),
@@ -2759,7 +2816,7 @@ services:
           expect(smartCron.command, contains('lsblk -dnPpo'));
           expect(smartCron.command, isNot(contains('|| true')));
           try {
-            await netRepo.runCronJob(smartCron.id);
+            await netRepo.runOperation(netRepo.runCronJobOp(job: smartCron));
           } catch (err) {
             expect(err.toString(), isNotEmpty);
           }
@@ -2781,8 +2838,8 @@ services:
             reason: '2-minute incremental reporting.get_data was $incBytes bytes',
           );
 
-          // 14. Live incremental pulse fetch via NasRepository
-          final pulse = await repo.fetchLiveSystemPulse(
+          // 14. Live incremental pulse fetch via SessionRepository
+          final pulse = await bundle.snapshot.fetchLiveSystemPulse(
             fallbackSystemInfo: snap.systemInfo,
             incremental: true,
           );
@@ -2821,11 +2878,12 @@ services:
             if (roGroups.isNotEmpty) {
               final roRpc = TrueNasRpcClient();
               final roVault = InMemorySecureVaultService();
-              final roRepo = NasRepository(
+              final roBundle = TestRepositoryBundle(
                 rpcClient: roRpc,
                 vaultService: roVault,
                 endpointResolver: EndpointResolver(),
               );
+          final roRepo = roBundle.session;
               try {
                 final serverKey = TofuCertVerifier.serverKeyFor(
                   profile.buildWebSocketUri(useRemote: false),
@@ -2844,13 +2902,13 @@ services:
                   credentialMode: CredentialPersistenceMode.sessionOnly,
                 );
                 expect(roRepo.accessMode, SessionAccessMode.serverReadOnly);
-                final roSnap = await roRepo.fetchDashboardSnapshot();
+                final roSnap = await roBundle.snapshot.fetchDashboardSnapshot();
                 expect(roSnap.pools, isNotEmpty);
                 final roOps = SystemOpsRepository(
                   rpcClient: roRpc,
-                  nasRepository: roRepo,
+                  sessionRepository: roRepo,
                 );
-                final roCerts = await roOps.fetchCertificates();
+                final roCerts = await roOps.security.fetchCertificates();
                 expect(roCerts, isNotEmpty);
               } finally {
                 await roRepo.disconnect();
@@ -2862,22 +2920,38 @@ services:
           // Best-effort cleanup of all temporary live-VM objects
           if (createdReplBoundId != null) {
             try {
-              await protRepo.deleteReplicationTask(createdReplBoundId);
+              await protRepo.runOperation(
+                protRepo.deleteReplicationTaskOp(
+                  task: ReplicationTaskDto.fromJson({'id': createdReplBoundId}),
+                ),
+              );
             } catch (_) {}
           }
           if (createdReplUnboundId != null) {
             try {
-              await protRepo.deleteReplicationTask(createdReplUnboundId);
+              await protRepo.runOperation(
+                protRepo.deleteReplicationTaskOp(
+                  task: ReplicationTaskDto.fromJson({'id': createdReplUnboundId}),
+                ),
+              );
             } catch (_) {}
           }
           if (createdSnapTaskId != null) {
             try {
-              await protRepo.deleteSnapshotTask(createdSnapTaskId);
+              await protRepo.runOperation(
+                protRepo.deleteSnapshotTaskOp(
+                  task: SnapshotTaskDto.fromJson({'id': createdSnapTaskId}),
+                ),
+              );
             } catch (_) {}
           }
           if (createdRsyncId != null) {
             try {
-              await protRepo.deleteRsyncTask(createdRsyncId);
+              await protRepo.runOperation(
+                protRepo.deleteRsyncTaskOp(
+                  task: RsyncTaskDto.fromJson({'id': createdRsyncId}),
+                ),
+              );
             } catch (_) {}
           }
           if (createdSshCredId != null) {
@@ -2892,22 +2966,48 @@ services:
           }
           if (createdAlertSvcId != null) {
             try {
-              await opsRepo.executeDeleteAlertService(createdAlertSvcId);
+              await opsRepo.runOperation(
+                opsRepo.deleteAlertServiceOp(
+                  service: AlertServiceDto(
+                    id: createdAlertSvcId,
+                    name: 'pooldeck_v121_mail_alert',
+                    type: 'Mail',
+                    level: 'WARNING',
+                    enabled: true,
+                  ),
+                ),
+              );
             } catch (_) {}
           }
           if (createdAcmeId != null) {
             try {
-              await opsRepo.executeDeleteAcmeAuthenticator(createdAcmeId);
+              await opsRepo.runOperation(
+                opsRepo.security.deleteAcmeAuthenticatorOp(
+                  auth: AcmeDnsAuthenticatorDto(
+                    id: createdAcmeId,
+                    name: 'pooldeck_v121_cf',
+                    authenticator: 'cloudflare',
+                  ),
+                ),
+              );
             } catch (_) {}
           }
           if (createdCertId != null) {
             try {
-              await opsRepo.executeDeleteCertificate(certId: createdCertId);
+              await opsRepo.runOperation(
+                opsRepo.security.deleteCertificateOp(
+                  cert: TlsCertificateDto(id: createdCertId, name: 'pooldeck_v121'),
+                ),
+              );
             } catch (_) {}
           }
           if (createdCronId != null) {
             try {
-              await netRepo.deleteCronJob(createdCronId);
+              await netRepo.runOperation(
+                netRepo.deleteCronJobOp(
+                  job: CronJobFullDto.fromJson({'id': createdCronId}),
+                ),
+              );
             } catch (_) {}
           }
           if (createdRoUserId != null) {
@@ -2936,11 +3036,12 @@ services:
       () async {
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final repo = NasRepository(
+        final bundle = TestRepositoryBundle(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
         );
+          final repo = bundle.session;
         final profile = makeProfile();
 
         int? createdS3KeyId;
@@ -2951,16 +3052,16 @@ services:
 
         final sharingRepo = SharingAndPoolRepository(
           rpcClient: rpc,
-          nasRepository: repo,
+          sessionRepository: repo,
         );
         final virtRepo = VirtualizationRepository(
           rpcClient: rpc,
-          nasRepository: repo,
+          sessionRepository: repo,
         );
 
         try {
           await trustAndConnectWithPassword(repo, profile);
-          final snapshot = await repo.fetchDashboardSnapshot();
+          final snapshot = await bundle.snapshot.fetchDashboardSnapshot();
           if (!snapshot.systemInfo.version.contains('27.')) {
             // Running scenario=all against a 25.10.x VM: confirm 27.0 features stay cleanly gated off.
             expect(repo.capabilities.supportsNativeS3, isFalse);
@@ -2972,7 +3073,7 @@ services:
           // 1. Live TrueNAS 27.0 API compatibility check must show 0 incompatibilities
           final compatVm = ApiCompatibilityViewModel(
             rpcClient: rpc,
-            nasRepository: repo,
+            sessionRepository: repo,
           );
           addTearDown(compatVm.dispose);
           await compatVm.inspectConnectedServer();
@@ -2988,9 +3089,9 @@ services:
           // 2. Read-path parity: smb.status, truesearch.status, webshare.config, lxc.config, container.query
           final smbStatus = await sharingRepo.fetchSmbStatus();
           expect(smbStatus, isNotNull);
-          final trueSearch = await sharingRepo.fetchTrueSearchStatus();
+          final trueSearch = await sharingRepo.webShareAndS3.fetchTrueSearchStatus();
           expect(trueSearch, isNotNull);
-          final webShareCfg = await sharingRepo.fetchWebShareConfig();
+          final webShareCfg = await sharingRepo.webShareAndS3.fetchWebShareConfig();
           expect(webShareCfg, isNotNull);
           final prevMcp = webShareCfg!.mcpEnabled;
           originalWebShareMcp = prevMcp;
@@ -3000,9 +3101,11 @@ services:
 
           // 3. WebShare Write -> Independent Raw RPC Verify -> Restore in finally
           final toggledMcp = !prevMcp;
-          await sharingRepo.executeUpdateWebShareConfig({
-            'mcp_enabled': toggledMcp,
-          });
+          await sharingRepo.runOperation(
+            sharingRepo.webShareAndS3.updateWebShareConfigOp(
+              payload: {'mcp_enabled': toggledMcp},
+            ),
+          );
           final rawWebShareAfter =
               Map<String, dynamic>.from(await rpc.call('webshare.config') as Map);
           expect(rawWebShareAfter['mcp_enabled'], toggledMcp);
@@ -3035,29 +3138,33 @@ services:
             // independently verify, update (verifying dataset/layout strip), then delete in finally
             const bucketName = 'pooldeck-v27-verify';
             final s3BucketDataset = '$poolName/pooldeck_v27_s3bucket';
-            await sharingRepo.executeSaveS3Bucket(
-              payload: {
-                'name': bucketName,
-                'dataset': s3BucketDataset,
-                'owner': adminUser,
-                'layout': 'BUCKET',
-                'enabled': true,
-              },
+            await sharingRepo.runOperation(
+              sharingRepo.webShareAndS3.saveS3BucketOp(
+                payload: {
+                  'name': bucketName,
+                  'dataset': s3BucketDataset,
+                  'owner': adminUser,
+                  'layout': 'BUCKET',
+                  'enabled': true,
+                },
+              ),
             );
             createdS3DatasetName = s3BucketDataset;
-            final buckets = await sharingRepo.fetchS3Buckets();
+            final buckets = await sharingRepo.webShareAndS3.fetchS3Buckets();
             final createdBucket = buckets.firstWhere((b) => b.name == bucketName);
             createdS3BucketId = createdBucket.id;
 
-            await sharingRepo.executeSaveS3Bucket(
-              existingId: createdBucket.id,
-              payload: {
-                'name': bucketName,
-                'dataset': s3BucketDataset, // must be stripped automatically on update!
-                'layout': 'BUCKET', // must be stripped automatically on update!
-                'owner': adminUser,
-                'enabled': false,
-              },
+            await sharingRepo.runOperation(
+              sharingRepo.webShareAndS3.saveS3BucketOp(
+                existingId: createdBucket.id,
+                payload: {
+                  'name': bucketName,
+                  'dataset': s3BucketDataset, // must be stripped automatically on update!
+                  'layout': 'BUCKET', // must be stripped automatically on update!
+                  'owner': adminUser,
+                  'enabled': false,
+                },
+              ),
             );
             final rawBucketsAfter = await rpc.call('sharing.s3.query', [
               [
@@ -3070,23 +3177,49 @@ services:
             );
 
             // Issue & verify SigV4 S3 access key (including EJSON timestamp parsing)
-            final issuedKey = await sharingRepo.executeCreateS3AccessKey({
-              'name': 'pooldeck-v27-verify-key',
-              'username': adminUser,
-            });
+            final issuedKey = await sharingRepo.runOperation(
+              sharingRepo.webShareAndS3.createS3AccessKeyOp(
+                payload: {
+                  'name': 'pooldeck-v27-verify-key',
+                  'username': adminUser,
+                },
+              ),
+            );
             createdS3KeyId = issuedKey.key.id;
             expect(issuedKey.secret, isNotEmpty);
-            final listedKeys = await sharingRepo.fetchS3AccessKeys();
+            final listedKeys = await sharingRepo.webShareAndS3.fetchS3AccessKeys();
             expect(listedKeys.any((k) => k.id == createdS3KeyId), isTrue);
           }
 
           // 5. Cleanup temporary objects BEFORE read-only downgrade
           if (createdS3KeyId != null) {
-            await sharingRepo.executeDeleteS3AccessKey(createdS3KeyId);
+            await sharingRepo.runOperation(
+              sharingRepo.webShareAndS3.deleteS3AccessKeyOp(
+                accessKey: S3AccessKeyDto(
+                  id: createdS3KeyId,
+                  name: 'pooldeck-v27-verify-key',
+                  accessKey: '',
+                  username: adminUser,
+                  enabled: true,
+                  manageBuckets: false,
+                ),
+              ),
+            );
             createdS3KeyId = null;
           }
           if (createdS3BucketId != null) {
-            await sharingRepo.executeDeleteS3Bucket(createdS3BucketId);
+            await sharingRepo.runOperation(
+              sharingRepo.webShareAndS3.deleteS3BucketOp(
+                bucket: S3BucketDto(
+                  id: createdS3BucketId,
+                  name: 'pooldeck-v27-verify',
+                  dataset: createdS3DatasetName ?? '',
+                  layout: 'BUCKET',
+                  owner: adminUser,
+                  enabled: false,
+                ),
+              ),
+            );
             createdS3BucketId = null;
           }
           if (createdS3DatasetName != null) {
@@ -3103,9 +3236,11 @@ services:
             ]);
             createdDatasetName = null;
           }
-          await sharingRepo.executeUpdateWebShareConfig({
-            'mcp_enabled': prevMcp,
-          });
+          await sharingRepo.runOperation(
+            sharingRepo.webShareAndS3.updateWebShareConfigOp(
+              payload: {'mcp_enabled': prevMcp},
+            ),
+          );
           originalWebShareMcp = null;
 
           // 6. Live 27.0 privilege.become_readonly session downgrade verification
@@ -3113,7 +3248,11 @@ services:
           expect(downgraded, isTrue);
           expect(repo.isReadOnlySession, isTrue);
           await expectLater(
-            () => sharingRepo.executeUpdateWebShareConfig({'mcp_enabled': false}),
+            () => sharingRepo.runOperation(
+              sharingRepo.webShareAndS3.updateWebShareConfigOp(
+                payload: {'mcp_enabled': false},
+              ),
+            ),
             throwsA(isA<ReadOnlySessionException>()),
           );
           final roSmbStatus = await sharingRepo.fetchSmbStatus();

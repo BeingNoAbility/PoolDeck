@@ -180,11 +180,28 @@ extension _PoolDeckCommandPaletteItems on _PoolDeckCommandPaletteState {
     final ops = Provider.of<SystemOpsViewModel?>(context, listen: false);
     final net = Provider.of<NetworkAndAutomationViewModel?>(context, listen: false);
     final virt = Provider.of<VirtualizationViewModel?>(context, listen: false);
-
     final snap = dash?.snapshot;
-    final items = <_CommandItem>[];
 
-    if (snap != null) {
+    final items = <_CommandItem>[];
+    if (snap != null) _appendSnapshotAssets(items, snap, l10n);
+    _appendVirtNetOpsAssets(items, virt: virt, net: net, ops: ops, l10n: l10n);
+    _appendQuickActions(
+      items,
+      dash: dash,
+      conn: conn,
+      ops: ops,
+      snap: snap,
+      l10n: l10n,
+    );
+    items.addAll(_buildStaticNavItems(l10n));
+    return items;
+  }
+
+  void _appendSnapshotAssets(
+    List<_CommandItem> items,
+    DashboardSnapshot snap,
+    AppLocalizations l10n,
+  ) {
       for (final pool in snap.pools) {
         final name = pool.dto.name;
         final pct = '${(pool.usedRatio * 100).round()}';
@@ -261,7 +278,15 @@ extension _PoolDeckCommandPaletteItems on _PoolDeckCommandPaletteState {
           ),
         );
       }
-    }
+  }
+
+  void _appendVirtNetOpsAssets(
+    List<_CommandItem> items, {
+    required VirtualizationViewModel? virt,
+    required NetworkAndAutomationViewModel? net,
+    required SystemOpsViewModel? ops,
+    required AppLocalizations l10n,
+  }) {
     if (virt != null) {
       for (final vmItem in virt.vms) {
         items.add(
@@ -326,6 +351,16 @@ extension _PoolDeckCommandPaletteItems on _PoolDeckCommandPaletteState {
       }
     }
 
+  }
+
+  void _appendQuickActions(
+    List<_CommandItem> items, {
+    required DashboardViewModel? dash,
+    required ConnectionViewModel? conn,
+    required SystemOpsViewModel? ops,
+    required DashboardSnapshot? snap,
+    required AppLocalizations l10n,
+  }) {
     items.add(
       _CommandItem(
         id: 'care_pack',
@@ -354,6 +389,75 @@ extension _PoolDeckCommandPaletteItems on _PoolDeckCommandPaletteState {
         ),
       );
     }
+    _appendSessionAndServiceQuickActions(
+      items,
+      conn: conn,
+      ops: ops,
+      snap: snap,
+      l10n: l10n,
+    );
+    items.addAll([
+      _CommandItem(
+        id: 'action_open_activity_center',
+        group: _CommandGroup.actions,
+        title: l10n.cmdActActivityTitle,
+        subtitle: l10n.cmdActActivitySub,
+        keywords: l10n.cmdActActivityKw,
+        icon: Icons.notifications_active_outlined,
+        route: '',
+        customExecute: (rootCtx) async {
+          await GlobalActivityCenterSheet.show(rootCtx, initialTab: 0);
+        },
+      ),
+      _CommandItem(
+        id: 'action_toggle_theme',
+        group: _CommandGroup.actions,
+        title: l10n.cmdActThemeTitle,
+        subtitle: l10n.cmdActThemeSub,
+        keywords: l10n.cmdActThemeKw,
+        icon: Icons.dark_mode_outlined,
+        route: '',
+        customExecute: (rootCtx) async {
+          final prefs = rootCtx.read<AppPreferencesViewModel>();
+          final brightness = Theme.of(rootCtx).brightness;
+          prefs.setThemeMode(
+            brightness == Brightness.dark ? ThemeMode.light : ThemeMode.dark,
+          );
+        },
+      ),
+      if (dash != null && snap != null)
+        _CommandItem(
+          id: 'action_open_native_webui',
+          group: _CommandGroup.actions,
+          title: l10n.cmdActWebuiTitle,
+          subtitle: snap.endpoint.nativeWebUiUri.toString(),
+          keywords: l10n.cmdActWebuiKw,
+          icon: Icons.open_in_new_rounded,
+          route: '',
+          customExecute: (_) async {
+            await dash.openNativeWebUi(snap.endpoint.nativeWebUiUri);
+          },
+        ),
+      _CommandItem(
+        id: 'toggle_mode',
+        group: _CommandGroup.actions,
+        title: l10n.cmdActModeTitle,
+        subtitle: l10n.cmdActModeSub,
+        keywords: l10n.cmdActModeKw,
+        icon: Icons.swap_horiz_rounded,
+        route: '',
+        actionId: 'toggle_workspace_mode',
+      ),
+    ]);
+  }
+
+  void _appendSessionAndServiceQuickActions(
+    List<_CommandItem> items, {
+    required ConnectionViewModel? conn,
+    required SystemOpsViewModel? ops,
+    required DashboardSnapshot? snap,
+    required AppLocalizations l10n,
+  }) {
     if (conn != null &&
         conn.isConnected &&
         (!conn.isReadOnlySession || conn.canUnlockFullAdmin)) {
@@ -388,11 +492,10 @@ extension _PoolDeckCommandPaletteItems on _PoolDeckCommandPaletteState {
             icon: Icons.restart_alt_rounded,
             route: '',
             customExecute: (rootCtx) async {
-              final plan = ops.planRestartService(service: smbSvc, isZh: false);
-              await confirmAndRunOpsAction(
+              await PoolDeckActionRunner.of(rootCtx).runOperationAction<void>(
                 rootCtx,
-                plan: plan,
-                action: () => ops.executeRestartService(smbSvc.service),
+                operation: ops.repository.restartServiceOp(service: smbSvc),
+                execute: (op) => ops.executeOperation(op, reloadServices: true),
                 successMessage: AppLocalizations.of(rootCtx).cmdActRestartSmbOk,
               );
             },
@@ -414,69 +517,6 @@ extension _PoolDeckCommandPaletteItems on _PoolDeckCommandPaletteState {
         ),
       );
     }
-    items.add(
-      _CommandItem(
-        id: 'action_open_activity_center',
-        group: _CommandGroup.actions,
-        title: l10n.cmdActActivityTitle,
-        subtitle: l10n.cmdActActivitySub,
-        keywords: l10n.cmdActActivityKw,
-        icon: Icons.notifications_active_outlined,
-        route: '',
-        customExecute: (rootCtx) async {
-          await GlobalActivityCenterSheet.show(rootCtx, initialTab: 0);
-        },
-      ),
-    );
-    items.add(
-      _CommandItem(
-        id: 'action_toggle_theme',
-        group: _CommandGroup.actions,
-        title: l10n.cmdActThemeTitle,
-        subtitle: l10n.cmdActThemeSub,
-        keywords: l10n.cmdActThemeKw,
-        icon: Icons.dark_mode_outlined,
-        route: '',
-        customExecute: (rootCtx) async {
-          final prefs = rootCtx.read<AppPreferencesViewModel>();
-          final brightness = Theme.of(rootCtx).brightness;
-          prefs.setThemeMode(
-            brightness == Brightness.dark ? ThemeMode.light : ThemeMode.dark,
-          );
-        },
-      ),
-    );
-    if (dash != null && snap != null) {
-      items.add(
-        _CommandItem(
-          id: 'action_open_native_webui',
-          group: _CommandGroup.actions,
-          title: l10n.cmdActWebuiTitle,
-          subtitle: snap.endpoint.nativeWebUiUri.toString(),
-          keywords: l10n.cmdActWebuiKw,
-          icon: Icons.open_in_new_rounded,
-          route: '',
-          customExecute: (_) async {
-            await dash.openNativeWebUi(snap.endpoint.nativeWebUiUri);
-          },
-        ),
-      );
-    }
-    items.add(
-      _CommandItem(
-        id: 'toggle_mode',
-        group: _CommandGroup.actions,
-        title: l10n.cmdActModeTitle,
-        subtitle: l10n.cmdActModeSub,
-        keywords: l10n.cmdActModeKw,
-        icon: Icons.swap_horiz_rounded,
-        route: '',
-        actionId: 'toggle_workspace_mode',
-      ),
-    );
-
-    items.addAll(_buildStaticNavItems(l10n));
-    return items;
   }
 
 }

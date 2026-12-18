@@ -152,8 +152,12 @@ class _GlobalNetworkAntiLockoutBanner extends StatelessWidget {
                       key: const Key('network_checkin_btn'),
                       style: FilledButton.styleFrom(
                         visualDensity: VisualDensity.compact,
-                        backgroundColor: accent,
-                        foregroundColor: Colors.white,
+                        backgroundColor: isUrgent
+                            ? colors.criticalFill
+                            : colors.attentionFill,
+                        foregroundColor: isUrgent
+                            ? colors.onCriticalFill
+                            : colors.onAttentionFill,
                       ),
                       onPressed: netVm.isBusy || netVm.isReadOnlySession
                           ? null

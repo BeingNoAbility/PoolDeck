@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// Vector brand mark matching `assets/branding/pooldeck_logo.svg` (512×512).
 ///
@@ -39,8 +40,12 @@ class PoolDeckLogo extends StatelessWidget {
         child: mark,
       );
     }
+    final semanticsLabel =
+        Localizations.of<AppLocalizations>(context, AppLocalizations)
+                ?.poolDeckLogoSemantics ??
+            'PoolDeck logo';
     return Semantics(
-      label: 'PoolDeck logo',
+      label: semanticsLabel,
       image: true,
       child: mark,
     );

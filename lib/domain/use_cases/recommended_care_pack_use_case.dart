@@ -84,10 +84,9 @@ class RecommendedCarePackUseCase {
     required SystemGeneralConfigDto generalConfig,
     required List<NtpServerDto> ntpServers,
     required List<CronJobFullDto> cronJobs,
-    required bool isZh,
+    required bool preferChinaRegion,
     String? localTimezone,
   }) {
-    final preferChinaRegion = isZh;
     final targetTz = (localTimezone != null && localTimezone.trim().isNotEmpty)
         ? localTimezone.trim()
         : (preferChinaRegion ? 'Asia/Shanghai' : 'UTC');
@@ -100,13 +99,47 @@ class RecommendedCarePackUseCase {
     final needsNtp = ntpServers.isEmpty;
     final generalDone = !needsTz && !needsHttps && !needsNtp;
 
-    final poolsNeedingScrub = <PoolDto>[];
-    final poolsNeedingTrim = <PoolDto>[];
+    final poolFindings = _findPoolsNeedingMaintenance(snapshot);
+    final poolsNeedingScrub = poolFindings.needingScrub;
+    final poolsNeedingTrim = poolFindings.needingTrim;
+
+    final smartTasks = _smartUc.extractSmartTasks(cronJobs);
+    final needsSmart =
+        snapshot.physicalDisks.isNotEmpty && smartTasks.where((t) => t.enabled).isEmpty;
+
+    final items = _buildRecommendationItems(
+      generalConfig: generalConfig,
+      generalDone: generalDone,
+      targetTz: targetTz,
+      targetNtp: targetNtp,
+      poolsNeedingScrub: poolsNeedingScrub,
+      poolsNeedingTrim: poolsNeedingTrim,
+      smartTaskCount: smartTasks.length,
+      needsSmart: needsSmart,
+    );
+
+    return CarePackAssessment(
+      items: List.unmodifiable(items),
+      recommendedTimezone: targetTz,
+      recommendedNtpAddress: targetNtp,
+      needsTimezoneUpdate: needsTz,
+      needsHttpsRedirect: needsHttps,
+      needsNtpServer: needsNtp,
+      poolsNeedingScrub: List.unmodifiable(poolsNeedingScrub),
+      poolsNeedingAutoTrim: List.unmodifiable(poolsNeedingTrim),
+      needsSmartSchedules: needsSmart,
+    );
+  }
+
+  ({List<PoolDto> needingScrub, List<PoolDto> needingTrim})
+      _findPoolsNeedingMaintenance(DashboardSnapshot snapshot) {
+    final needingScrub = <PoolDto>[];
+    final needingTrim = <PoolDto>[];
     for (final summary in snapshot.pools) {
       final pool = summary.dto;
       final existingScrub = snapshot.scrubTaskForPool(pool.name);
       if (existingScrub == null || !existingScrub.enabled) {
-        poolsNeedingScrub.add(pool);
+        needingScrub.add(pool);
       }
       final memberDisks = snapshot.physicalDisks
           .where((d) => d.pool == pool.name)
@@ -114,18 +147,25 @@ class RecommendedCarePackUseCase {
       final isAllSsd = memberDisks.isNotEmpty &&
           memberDisks.every((d) => d.type.toUpperCase() == 'SSD');
       if (isAllSsd && pool.autoTrim.toUpperCase() != 'ON') {
-        poolsNeedingTrim.add(pool);
+        needingTrim.add(pool);
       }
     }
+    return (needingScrub: needingScrub, needingTrim: needingTrim);
+  }
 
-    final smartTasks = _smartUc.extractSmartTasks(cronJobs);
-    final needsSmart =
-        snapshot.physicalDisks.isNotEmpty && smartTasks.where((t) => t.enabled).isEmpty;
-
+  List<CarePackRecommendation> _buildRecommendationItems({
+    required SystemGeneralConfigDto generalConfig,
+    required bool generalDone,
+    required String targetTz,
+    required String targetNtp,
+    required List<PoolDto> poolsNeedingScrub,
+    required List<PoolDto> poolsNeedingTrim,
+    required int smartTaskCount,
+    required bool needsSmart,
+  }) {
     final scrubNames = poolsNeedingScrub.map((p) => p.name).join(', ');
     final trimNames = poolsNeedingTrim.map((p) => p.name).join(', ');
-
-    final items = <CarePackRecommendation>[
+    return [
       CarePackRecommendation(
         id: CarePackItemId.timezoneAndHttps,
         titleMessage: const LocalizedMessage(DomainModelL10nKey.carePackTzTitle),
@@ -191,26 +231,14 @@ class RecommendedCarePackUseCase {
             ? const LocalizedMessage(DomainModelL10nKey.carePackSmartPending)
             : LocalizedMessage(
                 DomainModelL10nKey.carePackSmartDone,
-                {'p0': '${smartTasks.length}'},
+                {'p0': '$smartTaskCount'},
               ),
         detailEn: needsSmart
             ? 'Schedule serial-pinned weekly Short & monthly Long SMART tests (offset from Scrub)'
-            : '${smartTasks.length} scheduled S.M.A.R.T. self-test(s) active',
+            : '$smartTaskCount scheduled S.M.A.R.T. self-test(s) active',
         alreadyConfigured: !needsSmart,
       ),
     ];
-
-    return CarePackAssessment(
-      items: List.unmodifiable(items),
-      recommendedTimezone: targetTz,
-      recommendedNtpAddress: targetNtp,
-      needsTimezoneUpdate: needsTz,
-      needsHttpsRedirect: needsHttps,
-      needsNtpServer: needsNtp,
-      poolsNeedingScrub: List.unmodifiable(poolsNeedingScrub),
-      poolsNeedingAutoTrim: List.unmodifiable(poolsNeedingTrim),
-      needsSmartSchedules: needsSmart,
-    );
   }
 
   /// Builds a single transparent [ExecutionPlan] summarizing all selected
@@ -218,7 +246,6 @@ class RecommendedCarePackUseCase {
   ExecutionPlan buildExecutionPlan({
     required CarePackAssessment assessment,
     required Set<CarePackItemId> selectedIds,
-    required bool isZh,
   }) {
     final steps = <ExecutionStep>[];
 
@@ -231,8 +258,6 @@ class RecommendedCarePackUseCase {
         };
         steps.add(
           ExecutionStep(
-            plainTitle:
-                'Apply system timezone (${assessment.recommendedTimezone}) & enforce HTTPS redirect',
             plainTitleMessage: LocalizedMessage(
               UseCasePlanL10nKey.ucPlanCarePackStepTz,
               {'p0': assessment.recommendedTimezone},
@@ -245,8 +270,6 @@ class RecommendedCarePackUseCase {
       if (assessment.needsNtpServer) {
         steps.add(
           ExecutionStep(
-            plainTitle:
-                'Add recommended NTP time server: ${assessment.recommendedNtpAddress}',
             plainTitleMessage: LocalizedMessage(
               UseCasePlanL10nKey.ucPlanCarePackStepNtp,
               {'p0': assessment.recommendedNtpAddress},
@@ -270,8 +293,6 @@ class RecommendedCarePackUseCase {
         final spec = buildRecommendedScrubSpec(pool);
         steps.add(
           ExecutionStep(
-            plainTitle:
-                'Enable monthly data integrity Scrub (1st 02:00) for pool "${pool.name}"',
             plainTitleMessage: LocalizedMessage(
               UseCasePlanL10nKey.ucPlanCarePackStepScrub,
               {'p0': pool.name},
@@ -287,7 +308,6 @@ class RecommendedCarePackUseCase {
       for (final pool in assessment.poolsNeedingAutoTrim) {
         steps.add(
           ExecutionStep(
-            plainTitle: 'Enable Auto-TRIM for all-SSD pool "${pool.name}"',
             plainTitleMessage: LocalizedMessage(
               UseCasePlanL10nKey.ucPlanCarePackStepTrim,
               {'p0': pool.name},
@@ -312,8 +332,6 @@ class RecommendedCarePackUseCase {
       );
       steps.add(
         ExecutionStep(
-          plainTitle:
-              'Schedule weekly Sunday 02:00 Quick Disk Self-Test (SMART Short)',
           plainTitleMessage: const LocalizedMessage(
             UseCasePlanL10nKey.ucPlanCarePackStepSmartShort,
           ),
@@ -323,8 +341,6 @@ class RecommendedCarePackUseCase {
       );
       steps.add(
         ExecutionStep(
-          plainTitle:
-              'Schedule monthly 15th 03:00 Deep Disk Self-Test (SMART Long)',
           plainTitleMessage: const LocalizedMessage(
             UseCasePlanL10nKey.ucPlanCarePackStepSmartLong,
           ),
@@ -335,10 +351,7 @@ class RecommendedCarePackUseCase {
     }
 
     return ExecutionPlan(
-      title: 'Apply Recommended Care Pack',
       titleMessage: const LocalizedMessage(UseCasePlanL10nKey.ucPlanCarePackTitle),
-      summary:
-          'Applies ${steps.length} set-and-forget maintenance safeguard(s) via official TrueNAS APIs.',
       summaryMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanCarePackSummary,
         {'p0': '${steps.length}'},
@@ -362,7 +375,6 @@ class RecommendedCarePackUseCase {
 
   Map<String, dynamic> buildRecommendedSmartPayload({
     required SmartTestMode mode,
-    bool isZh = false,
   }) =>
       _smartUc.buildCronPayload(
         mode: mode,

@@ -1,24 +1,37 @@
-part of 'embedded_demo_truenas_server.dart';
 
-extension _EmbeddedDemoRpcNetBootSharing on EmbeddedDemoTrueNasServer {
-  bool _tryHandleNetBootAndSharingRpc(
-    _DemoPeerChannel socket,
+import 'package:pooldeck/data/services/demo/embedded_demo_catalog_and_jobs.dart';
+import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
+
+extension DemoRpcNetBootSharingExtension on EmbeddedDemoTrueNasServer {
+  bool tryHandleNetBootAndSharingRpc(
+    DemoPeerChannel socket,
     String method,
     List<dynamic> params,
     void Function(dynamic result) replyOk,
     void Function(int code, String message) replyErr,
   ) {
+    if (_tryHandleInterfaceRpc(method, params, replyOk)) return true;
+    if (_tryHandleBootAndBlockRpc(method, params, replyOk)) return true;
+    if (_tryHandlePoolOpsRpc(method, params, replyOk)) return true;
+    return _tryHandleSnapshotAndReplaceRpc(method, params, replyOk, replyErr);
+  }
+
+  bool _tryHandleInterfaceRpc(
+    String method,
+    List<dynamic> params,
+    void Function(dynamic result) replyOk,
+  ) {
     switch (method) {
       case 'interface.query':
-        replyOk(EmbeddedDemoTrueNasServer._cloneListOfMaps(_stagedInterfaces));
+        replyOk(DemoServerState.cloneListOfMaps(state.stagedInterfaces));
       case 'interface.choices':
         replyOk({
-          for (final nic in _stagedInterfaces)
+          for (final nic in state.stagedInterfaces)
             nic['name'].toString(): nic['name'].toString(),
         });
       case 'interface.bridge_members_choices':
         replyOk({
-          for (final nic in _stagedInterfaces.where((n) => n['type'] == 'PHYSICAL'))
+          for (final nic in state.stagedInterfaces.where((n) => n['type'] == 'PHYSICAL'))
             nic['name'].toString(): nic['name'].toString(),
         });
       case 'interface.websocket_interface':
@@ -26,19 +39,20 @@ extension _EmbeddedDemoRpcNetBootSharing on EmbeddedDemoTrueNasServer {
       case 'interface.websocket_local_ip':
         replyOk('192.168.1.50');
       case 'interface.has_pending_changes':
-        replyOk(_hasPendingNetworkChanges);
+        replyOk(state.hasPendingNetworkChanges);
       case 'interface.checkin_waiting':
-        if (_networkCheckinDeadline == null) {
+        if (state.networkCheckinDeadline == null) {
           replyOk(null);
         } else {
-          final rem = _networkCheckinDeadline!
+          final rem = state.networkCheckinDeadline!
                   .difference(DateTime.now())
                   .inMilliseconds /
               1000.0;
           if (rem <= 0) {
-            _stagedInterfaces = EmbeddedDemoTrueNasServer._cloneListOfMaps(_committedInterfaces);
-            _hasPendingNetworkChanges = false;
-            _networkCheckinDeadline = null;
+            state.stagedInterfaces =
+                DemoServerState.cloneListOfMaps(state.committedInterfaces);
+            state.hasPendingNetworkChanges = false;
+            state.networkCheckinDeadline = null;
             replyOk(null);
           } else {
             replyOk(rem);
@@ -63,14 +77,14 @@ extension _EmbeddedDemoRpcNetBootSharing on EmbeddedDemoTrueNasServer {
             'aliases': payload['aliases'] ?? <Map<String, dynamic>>[],
           },
         };
-        _stagedInterfaces.add(createdNic);
-        _hasPendingNetworkChanges = true;
+        state.stagedInterfaces.add(createdNic);
+        state.hasPendingNetworkChanges = true;
         replyOk(createdNic);
       case 'interface.update':
         final nicId = params.first.toString();
         final patch = Map<String, dynamic>.from(params[1] as Map);
         Map<String, dynamic>? updatedNic;
-        for (final n in _stagedInterfaces) {
+        for (final n in state.stagedInterfaces) {
           if (n['id'] == nicId || n['name'] == nicId) {
             n.addAll(patch);
             if (patch.containsKey('aliases') && n['state'] is Map) {
@@ -80,12 +94,13 @@ extension _EmbeddedDemoRpcNetBootSharing on EmbeddedDemoTrueNasServer {
             break;
           }
         }
-        _hasPendingNetworkChanges = true;
+        state.hasPendingNetworkChanges = true;
         replyOk(updatedNic ?? true);
       case 'interface.delete':
         final nicId = params.first.toString();
-        _stagedInterfaces.removeWhere((n) => n['id'] == nicId || n['name'] == nicId);
-        _hasPendingNetworkChanges = true;
+        state.stagedInterfaces
+            .removeWhere((n) => n['id'] == nicId || n['name'] == nicId);
+        state.hasPendingNetworkChanges = true;
         replyOk(nicId);
       case 'interface.commit':
         final opts = params.isNotEmpty && params.first is Map
@@ -94,130 +109,67 @@ extension _EmbeddedDemoRpcNetBootSharing on EmbeddedDemoTrueNasServer {
         final rollback = opts['rollback'] as bool? ?? true;
         final timeoutSec = (opts['checkin_timeout'] as num?)?.toInt() ?? 60;
         if (rollback) {
-          _networkCheckinDeadline =
+          state.networkCheckinDeadline =
               DateTime.now().add(Duration(seconds: timeoutSec));
         } else {
-          _committedInterfaces = EmbeddedDemoTrueNasServer._cloneListOfMaps(_stagedInterfaces);
-          _hasPendingNetworkChanges = false;
-          _networkCheckinDeadline = null;
+          state.committedInterfaces =
+              DemoServerState.cloneListOfMaps(state.stagedInterfaces);
+          state.hasPendingNetworkChanges = false;
+          state.networkCheckinDeadline = null;
         }
         replyOk(null);
       case 'interface.checkin':
-        _committedInterfaces = EmbeddedDemoTrueNasServer._cloneListOfMaps(_stagedInterfaces);
-        _hasPendingNetworkChanges = false;
-        _networkCheckinDeadline = null;
+        state.committedInterfaces =
+            DemoServerState.cloneListOfMaps(state.stagedInterfaces);
+        state.hasPendingNetworkChanges = false;
+        state.networkCheckinDeadline = null;
         replyOk(null);
       case 'interface.rollback':
-        _stagedInterfaces = EmbeddedDemoTrueNasServer._cloneListOfMaps(_committedInterfaces);
-        _hasPendingNetworkChanges = false;
-        _networkCheckinDeadline = null;
+        state.stagedInterfaces =
+            DemoServerState.cloneListOfMaps(state.committedInterfaces);
+        state.hasPendingNetworkChanges = false;
+        state.networkCheckinDeadline = null;
         replyOk(null);
-      case 'network.configuration.config':
-        replyOk(Map<String, dynamic>.from(_networkGlobalConfig));
-      case 'network.configuration.update':
-        final patch = Map<String, dynamic>.from(params.first as Map);
-        _networkGlobalConfig.addAll(patch);
-        replyOk(Map<String, dynamic>.from(_networkGlobalConfig));
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  bool _tryHandleBootAndBlockRpc(
+    String method,
+    List<dynamic> params,
+    void Function(dynamic result) replyOk,
+  ) {
+    switch (method) {
       case 'network.general.summary':
         replyOk({
           'ips': {
             'enp1s0': {'IPV4': ['192.168.1.50/24']},
           },
-          'default_routes': [_networkGlobalConfig['ipv4gateway'] ?? '192.168.1.1'],
+          'default_routes': [state.networkGlobalConfig['ipv4gateway'] ?? '192.168.1.1'],
           'nameservers': [
-            if ((_networkGlobalConfig['nameserver1']?.toString() ?? '').isNotEmpty)
-              _networkGlobalConfig['nameserver1'],
-            if ((_networkGlobalConfig['nameserver2']?.toString() ?? '').isNotEmpty)
-              _networkGlobalConfig['nameserver2'],
+            if ((state.networkGlobalConfig['nameserver1']?.toString() ?? '').isNotEmpty)
+              state.networkGlobalConfig['nameserver1'],
+            if ((state.networkGlobalConfig['nameserver2']?.toString() ?? '').isNotEmpty)
+              state.networkGlobalConfig['nameserver2'],
           ],
         });
-      case 'staticroute.query':
-        replyOk(List<Map<String, dynamic>>.from(_staticRoutes));
-      case 'staticroute.create':
-        final payload = Map<String, dynamic>.from(params.first as Map);
-        final createdRoute = {'id': _nextRouteId++, ...payload};
-        _staticRoutes.add(createdRoute);
-        replyOk(createdRoute);
-      case 'staticroute.update':
-        final rid = (params.first as num).toInt();
-        final patch = Map<String, dynamic>.from(params[1] as Map);
-        Map<String, dynamic>? updatedRoute;
-        for (final r in _staticRoutes) {
-          if (r['id'] == rid) {
-            r.addAll(patch);
-            updatedRoute = r;
-            break;
-          }
-        }
-        replyOk(updatedRoute ?? true);
-      case 'staticroute.delete':
-        final rid = (params.first as num).toInt();
-        _staticRoutes.removeWhere((r) => r['id'] == rid);
-        replyOk(true);
-      case 'cronjob.query':
-        replyOk(List<Map<String, dynamic>>.from(_cronJobs));
-      case 'cronjob.create':
-        final payload = Map<String, dynamic>.from(params.first as Map);
-        final createdCron = {'id': _nextCronId++, ...payload};
-        _cronJobs.add(createdCron);
-        replyOk(createdCron);
-      case 'cronjob.update':
-        final cid = (params.first as num).toInt();
-        final patch = Map<String, dynamic>.from(params[1] as Map);
-        Map<String, dynamic>? updatedCron;
-        for (final c in _cronJobs) {
-          if (c['id'] == cid) {
-            c.addAll(patch);
-            updatedCron = c;
-            break;
-          }
-        }
-        replyOk(updatedCron ?? true);
-      case 'cronjob.delete':
-        final cid = (params.first as num).toInt();
-        _cronJobs.removeWhere((c) => c['id'] == cid);
-        replyOk(true);
       case 'cronjob.run':
         final cid = (params.first as num).toInt();
-        final cj = _nextJobId++;
-        _jobs[cj] = {
-          'id': cj,
-          'method': 'cronjob.run',
-          'state': 'SUCCESS',
-          'progress': {'percent': 100, 'description': 'Cron job #$cid completed.'},
-          'result': null,
-          'error': null,
-        };
-        replyOk(cj);
-      case 'initshutdownscript.query':
-        replyOk(List<Map<String, dynamic>>.from(_initScripts));
-      case 'initshutdownscript.create':
-        final payload = Map<String, dynamic>.from(params.first as Map);
-        final createdInit = {'id': _nextInitScriptId++, ...payload};
-        _initScripts.add(createdInit);
-        replyOk(createdInit);
-      case 'initshutdownscript.update':
-        final sid = (params.first as num).toInt();
-        final patch = Map<String, dynamic>.from(params[1] as Map);
-        Map<String, dynamic>? updatedInit;
-        for (final s in _initScripts) {
-          if (s['id'] == sid) {
-            s.addAll(patch);
-            updatedInit = s;
-            break;
-          }
-        }
-        replyOk(updatedInit ?? true);
-      case 'initshutdownscript.delete':
-        final sid = (params.first as num).toInt();
-        _initScripts.removeWhere((s) => s['id'] == sid);
-        replyOk(true);
+        replyOk(
+          state.completeInstantJob(
+            'cronjob.run',
+            'Cron job #$cid completed.',
+            result: null,
+          ),
+        );
       case 'boot.environment.query':
-        replyOk(List<Map<String, dynamic>>.from(_bootEnvs));
+        replyOk(List<Map<String, dynamic>>.from(state.bootEnvs));
       case 'boot.environment.activate':
         final arg = Map<String, dynamic>.from(params.first as Map);
         final targetId = arg['id']?.toString() ?? '';
-        for (final b in _bootEnvs) {
+        for (final b in state.bootEnvs) {
           b['activated'] = (b['id'] == targetId);
         }
         replyOk(true);
@@ -225,14 +177,14 @@ extension _EmbeddedDemoRpcNetBootSharing on EmbeddedDemoTrueNasServer {
         final arg = Map<String, dynamic>.from(params.first as Map);
         final targetId = arg['id']?.toString() ?? '';
         final val = arg['value'] == true;
-        for (final b in _bootEnvs) {
+        for (final b in state.bootEnvs) {
           if (b['id'] == targetId) b['keep'] = val;
         }
         replyOk(true);
       case 'boot.environment.clone':
         final arg = Map<String, dynamic>.from(params.first as Map);
         final targetName = arg['target']?.toString() ?? 'boot-clone';
-        _bootEnvs.add({
+        state.bootEnvs.add({
           'id': targetName,
           'realname': targetName,
           'active': false,
@@ -246,7 +198,7 @@ extension _EmbeddedDemoRpcNetBootSharing on EmbeddedDemoTrueNasServer {
       case 'boot.environment.destroy':
         final arg = Map<String, dynamic>.from(params.first as Map);
         final targetId = arg['id']?.toString() ?? '';
-        _bootEnvs.removeWhere(
+        state.bootEnvs.removeWhere(
           (b) =>
               b['id'] == targetId &&
               b['active'] != true &&
@@ -262,49 +214,18 @@ extension _EmbeddedDemoRpcNetBootSharing on EmbeddedDemoTrueNasServer {
           'size': 256060514304,
           'groups': {
             'data': [
-              {
-                'type': 'DISK',
-                'children': [
-                  {'disk': 'nvme0n1p3'},
-                ],
-              },
+              {'type': 'DISK', 'children': [{'disk': 'nvme0n1p3'}]},
             ],
           },
         });
       case 'boot.scrub':
-        final bsJob = _nextJobId++;
-        _jobs[bsJob] = {
-          'id': bsJob,
-          'method': 'boot.scrub',
-          'state': 'SUCCESS',
-          'progress': {'percent': 100, 'description': 'boot-pool scrub finished.'},
-          'result': null,
-          'error': null,
-        };
-        replyOk(bsJob);
-      case 'sharing.nfs.query':
-        replyOk(List<Map<String, dynamic>>.from(_nfsShares));
-      case 'sharing.nfs.create':
-        final payload = Map<String, dynamic>.from(params.first as Map);
-        final created = {'id': _nextNfsId++, ...payload};
-        _nfsShares.add(created);
-        replyOk(created);
-      case 'sharing.nfs.update':
-        final nid = (params.first as num).toInt();
-        final patch = Map<String, dynamic>.from(params[1] as Map);
-        Map<String, dynamic>? updatedNfs;
-        for (final n in _nfsShares) {
-          if (n['id'] == nid) {
-            n.addAll(patch);
-            updatedNfs = n;
-            break;
-          }
-        }
-        replyOk(updatedNfs ?? true);
-      case 'sharing.nfs.delete':
-        final nid = (params.first as num).toInt();
-        _nfsShares.removeWhere((n) => n['id'] == nid);
-        replyOk(true);
+        replyOk(
+          state.completeInstantJob(
+            'boot.scrub',
+            'boot-pool scrub finished.',
+            result: null,
+          ),
+        );
       case 'iscsi.target.query':
         replyOk([
           {'id': 1, 'name': 'iqn.2026-01.org.truenas.ctl:pve-vmstore'},
@@ -331,129 +252,49 @@ extension _EmbeddedDemoRpcNetBootSharing on EmbeddedDemoTrueNasServer {
         ]);
       case 'nvmet.global.sessions':
         replyOk(const <Map<String, dynamic>>[]);
-      case 'group.query':
-        replyOk(List<Map<String, dynamic>>.from(_groups));
-      case 'group.create':
-        final payload = Map<String, dynamic>.from(params.first as Map);
-        final gid = (payload['gid'] as num?)?.toInt() ?? _nextGid++;
-        final created = {
-          'id': _nextGroupId++,
-          'gid': gid,
-          'group': payload['name']?.toString() ?? 'group',
-          'builtin': false,
-          'smb': payload['smb'] as bool? ?? false,
-          'users': payload['users'] is List ? payload['users'] : <int>[],
-          'roles': <String>[],
-        };
-        _groups.add(created);
-        replyOk(created['id']);
-      case 'group.update':
-        final grpId = (params.first as num).toInt();
-        final patch = Map<String, dynamic>.from(params[1] as Map);
-        for (final g in _groups) {
-          if (g['id'] == grpId) {
-            if (patch.containsKey('name')) g['group'] = patch['name'];
-            if (patch.containsKey('smb')) g['smb'] = patch['smb'];
-            if (patch.containsKey('users')) g['users'] = patch['users'];
-          }
-        }
-        replyOk(grpId);
-      case 'group.delete':
-        final grpId = (params.first as num).toInt();
-        _groups.removeWhere((g) => g['id'] == grpId && g['builtin'] != true);
-        replyOk(true);
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  bool _tryHandlePoolOpsRpc(
+    String method,
+    List<dynamic> params,
+    void Function(dynamic result) replyOk,
+  ) {
+    switch (method) {
       case 'pool.import_find':
-        final findJob = _nextJobId++;
-        _jobs[findJob] = {
-          'id': findJob,
-          'method': 'pool.import_find',
-          'state': 'SUCCESS',
-          'progress': {'percent': 100, 'description': 'Scanned importable pools'},
-          'result': List<Map<String, dynamic>>.from(_importablePools),
-          'error': null,
-        };
-        replyOk(findJob);
+        replyOk(
+          state.completeInstantJob(
+            'pool.import_find',
+            'Scanned importable pools',
+            result: List<Map<String, dynamic>>.from(state.importablePools),
+          ),
+        );
       case 'pool.import_pool':
-        final arg = Map<String, dynamic>.from(params.first as Map);
-        final guid = arg['guid']?.toString() ?? '';
-        final found = _importablePools.cast<Map<String, dynamic>?>().firstWhere(
-              (p) => p != null && p['guid'] == guid,
-              orElse: () => null,
-            );
-        if (found != null) {
-          _importablePools.removeWhere((p) => p['guid'] == guid);
-          final importedId = _nextPoolId++;
-          _pools.add({
-            'id': importedId,
-            'name': found['name'],
-            'status': 'ONLINE',
-            'healthy': true,
-            'size': 4000000000000,
-            'allocated': 1200000000000,
-            'free': 2800000000000,
-            'topology': {
-              'data': [
-                {
-                  'guid': 'vdev-imported-$importedId',
-                  'type': 'MIRROR',
-                  'status': 'ONLINE',
-                  'children': [
-                    {'guid': 'guid-imp-1', 'name': 'sdi1', 'status': 'ONLINE', 'disk': 'sdi'},
-                    {'guid': 'guid-imp-2', 'name': 'sdj1', 'status': 'ONLINE', 'disk': 'sdj'},
-                  ],
-                },
-              ],
-              'special': [],
-              'dedup': [],
-              'cache': [],
-              'log': [],
-              'spare': [],
-            },
-            'autotrim': {'value': 'off'},
-          });
-          _poolUpgradedState[importedId] = false;
-        }
-        final impJob = _nextJobId++;
-        _jobs[impJob] = {
-          'id': impJob,
-          'method': 'pool.import_pool',
-          'state': 'SUCCESS',
-          'progress': {'percent': 100, 'description': 'Imported pool cleanly.'},
-          'result': true,
-          'error': null,
-        };
-        replyOk(impJob);
+        _handlePoolImportRpc(params, replyOk);
       case 'pool.expand':
         final pid = (params.first as num).toInt();
-        for (final p in _pools) {
+        for (final p in state.pools) {
           if (p['id'] == pid) {
             p['size'] = ((p['size'] as num?)?.toInt() ?? 0) + 2000000000000;
             p['free'] = ((p['free'] as num?)?.toInt() ?? 0) + 2000000000000;
           }
         }
-        final expJob = _nextJobId++;
-        _jobs[expJob] = {
-          'id': expJob,
-          'method': 'pool.expand',
-          'state': 'SUCCESS',
-          'progress': {'percent': 100, 'description': 'Expanded pool #$pid capacity.'},
-          'result': true,
-          'error': null,
-        };
-        replyOk(expJob);
+        replyOk(state.completeInstantJob('pool.expand', 'Expanded pool #$pid capacity.'));
       case 'pool.attach':
         final pid = (params.first as num).toInt();
         final opts = Map<String, dynamic>.from(params[1] as Map);
         final vdevGuid = opts['target_vdev']?.toString() ?? '';
         final newDisk = opts['new_disk']?.toString() ?? '';
-        for (final p in _pools) {
+        for (final p in state.pools) {
           if (p['id'] == pid) {
             final dataVdevs = ((p['topology'] as Map)['data'] as List);
             for (final v in dataVdevs) {
               if (v['guid'] == vdevGuid || dataVdevs.length == 1) {
                 v['type'] = 'MIRROR';
-                final ch = (v['children'] as List);
-                ch.add({
+                (v['children'] as List).add({
                   'guid': 'guid-attached-$newDisk',
                   'name': '${newDisk}p1',
                   'status': 'ONLINE',
@@ -462,35 +303,26 @@ extension _EmbeddedDemoRpcNetBootSharing on EmbeddedDemoTrueNasServer {
                 break;
               }
             }
-            for (final d in _disks) {
+            for (final d in state.disks) {
               if (d['name'] == newDisk) d['pool'] = p['name'];
             }
           }
         }
-        final attJob = _nextJobId++;
-        _jobs[attJob] = {
-          'id': attJob,
-          'method': 'pool.attach',
-          'state': 'SUCCESS',
-          'progress': {'percent': 100, 'description': 'Attached $newDisk to pool #$pid.'},
-          'result': true,
-          'error': null,
-        };
-        replyOk(attJob);
+        replyOk(state.completeInstantJob('pool.attach', 'Attached $newDisk to pool #$pid.'));
       case 'pool.export':
         final pid = (params.first as num).toInt();
         final opts = params.length > 1 && params[1] is Map
             ? Map<String, dynamic>.from(params[1] as Map)
             : const <String, dynamic>{};
         final destroy = opts['destroy'] == true;
-        final exported = _pools.cast<Map<String, dynamic>?>().firstWhere(
+        final exported = state.pools.cast<Map<String, dynamic>?>().firstWhere(
               (p) => p != null && p['id'] == pid,
               orElse: () => null,
             );
         if (exported != null) {
-          _pools.removeWhere((p) => p['id'] == pid);
+          state.pools.removeWhere((p) => p['id'] == pid);
           if (!destroy) {
-            _importablePools.add({
+            state.importablePools.add({
               'guid': 'exported-pool-$pid',
               'name': exported['name'],
               'status': 'ONLINE',
@@ -499,23 +331,72 @@ extension _EmbeddedDemoRpcNetBootSharing on EmbeddedDemoTrueNasServer {
             });
           }
         }
-        final expOutJob = _nextJobId++;
-        _jobs[expOutJob] = {
-          'id': expOutJob,
-          'method': 'pool.export',
-          'state': 'SUCCESS',
-          'progress': {'percent': 100, 'description': 'Exported pool #$pid.'},
-          'result': true,
-          'error': null,
-        };
-        replyOk(expOutJob);
+        replyOk(state.completeInstantJob('pool.export', 'Exported pool #$pid.'));
       case 'pool.is_upgraded':
         final pid = (params.first as num).toInt();
-        replyOk(_poolUpgradedState[pid] ?? true);
+        replyOk(state.poolUpgradedState[pid] ?? true);
       case 'pool.upgrade':
         final pid = (params.first as num).toInt();
-        _poolUpgradedState[pid] = true;
+        state.poolUpgradedState[pid] = true;
         replyOk(true);
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  void _handlePoolImportRpc(
+    List<dynamic> params,
+    void Function(dynamic result) replyOk,
+  ) {
+    final arg = Map<String, dynamic>.from(params.first as Map);
+    final guid = arg['guid']?.toString() ?? '';
+    final found = state.importablePools
+        .cast<Map<String, dynamic>?>()
+        .firstWhere((p) => p != null && p['guid'] == guid, orElse: () => null);
+    if (found != null) {
+      state.importablePools.removeWhere((p) => p['guid'] == guid);
+      final importedId = state.nextPoolId++;
+      state.pools.add({
+        'id': importedId,
+        'name': found['name'],
+        'status': 'ONLINE',
+        'healthy': true,
+        'size': 4000000000000,
+        'allocated': 1200000000000,
+        'free': 2800000000000,
+        'topology': {
+          'data': [
+            {
+              'guid': 'vdev-imported-$importedId',
+              'type': 'MIRROR',
+              'status': 'ONLINE',
+              'children': [
+                {'guid': 'guid-imp-1', 'name': 'sdi1', 'status': 'ONLINE', 'disk': 'sdi'},
+                {'guid': 'guid-imp-2', 'name': 'sdj1', 'status': 'ONLINE', 'disk': 'sdj'},
+              ],
+            },
+          ],
+          'special': [],
+          'dedup': [],
+          'cache': [],
+          'log': [],
+          'spare': [],
+        },
+        'autotrim': {'value': 'off'},
+      });
+      state.poolUpgradedState[importedId] = false;
+    }
+    replyOk(state.completeInstantJob('pool.import_pool', 'Imported pool cleanly.'));
+  }
+
+  bool _tryHandleSnapshotAndReplaceRpc(
+    String method,
+    List<dynamic> params,
+    void Function(dynamic result) replyOk,
+    void Function(int code, String message) replyErr,
+  ) {
+    switch (method) {
       case 'pool.snapshot.create':
         final payload = Map<String, dynamic>.from(params.first as Map);
         final ds = payload['dataset'].toString();
@@ -532,13 +413,13 @@ extension _EmbeddedDemoRpcNetBootSharing on EmbeddedDemoTrueNasServer {
             },
           },
         };
-        _snapshots.insert(0, snap);
+        state.snapshots.insert(0, snap);
         replyOk(snap);
       case 'pool.snapshot.clone':
         final payload = Map<String, dynamic>.from(params.first as Map);
         final dst = payload['dataset_dst'].toString();
         final poolName = dst.split('/').first;
-        _datasets.add({
+        state.datasets.add({
           'id': dst,
           'name': dst,
           'pool': poolName,
@@ -555,9 +436,9 @@ extension _EmbeddedDemoRpcNetBootSharing on EmbeddedDemoTrueNasServer {
         replyOk(null);
       case 'pool.snapshot.delete':
         final snapId = params.isNotEmpty ? params.first.toString() : '';
-        final beforeLen = _snapshots.length;
-        _snapshots.removeWhere((s) => s['id']?.toString() == snapId);
-        if (_snapshots.length == beforeLen) {
+        final beforeLen = state.snapshots.length;
+        state.snapshots.removeWhere((s) => s['id']?.toString() == snapId);
+        if (state.snapshots.length == beforeLen) {
           replyErr(2, 'Snapshot "$snapId" does not exist');
         } else {
           replyOk(true);
@@ -565,7 +446,7 @@ extension _EmbeddedDemoRpcNetBootSharing on EmbeddedDemoTrueNasServer {
       case 'pool.offline':
         final poolId = (params.first as num).toInt();
         final label = (params[1] as Map)['label'].toString();
-        for (final p in _pools) {
+        for (final p in state.pools) {
           if (p['id'] == poolId) {
             final vdevs = (p['topology'] as Map)['data'] as List;
             for (final v in vdevs) {
@@ -581,60 +462,65 @@ extension _EmbeddedDemoRpcNetBootSharing on EmbeddedDemoTrueNasServer {
         }
         replyOk(null);
       case 'pool.replace':
-        final poolId = (params.first as num).toInt();
-        final opts = Map<String, dynamic>.from(params[1] as Map);
-        final label = opts['label'].toString();
-        final newDiskRef = opts['disk'].toString();
-        final matchedDisk = _disks.cast<Map<String, dynamic>?>().firstWhere(
-              (d) =>
-                  d != null &&
-                  (d['identifier'] == newDiskRef || d['name'] == newDiskRef),
-              orElse: () => null,
-            );
-        final newDiskName = matchedDisk?['name']?.toString() ?? newDiskRef;
-        for (final p in _pools) {
-          if (p['id'] == poolId) {
-            final vdevs = (p['topology'] as Map)['data'] as List;
-            for (final v in vdevs) {
-              v['status'] = 'ONLINE';
-              for (final ch in (v['children'] as List)) {
-                if (ch['guid'] == label || ch['name'] == label) {
-                  ch['status'] = 'ONLINE';
-                  ch['disk'] = newDiskName;
-                  ch['unavail_disk'] = null;
-                }
-              }
-            }
-            p['status'] = 'ONLINE';
-            p['healthy'] = true;
-            if (matchedDisk != null) {
-              matchedDisk['pool'] = p['name'];
-            }
-          }
-        }
-        final jobId = _nextJobId++;
-        _jobs[jobId] = {
-          'id': jobId,
-          'method': 'pool.replace',
-          'state': 'RUNNING',
-          'progress': {
-            'percent': 30,
-            'description':
-                'Partitioning replacement drive $newDiskName and starting ZFS resilver...',
-          },
-          'result': null,
-          'error': null,
-        };
-        replyOk(jobId);
-        _simulateJobLifecycle(
-          jobId,
-          method: 'pool.replace',
-          midDesc: 'Rebuilding redundant blocks onto $newDiskName...',
-          doneDesc: 'Drive replacement complete — pool is ONLINE and healthy!',
-        );
+        _handlePoolReplaceRpc(params, replyOk);
       default:
         return false;
     }
     return true;
+  }
+
+  void _handlePoolReplaceRpc(
+    List<dynamic> params,
+    void Function(dynamic result) replyOk,
+  ) {
+    final poolId = (params.first as num).toInt();
+    final opts = Map<String, dynamic>.from(params[1] as Map);
+    final label = opts['label'].toString();
+    final newDiskRef = opts['disk'].toString();
+    final matchedDisk = state.disks.cast<Map<String, dynamic>?>().firstWhere(
+          (d) =>
+              d != null &&
+              (d['identifier'] == newDiskRef || d['name'] == newDiskRef),
+          orElse: () => null,
+        );
+    final newDiskName = matchedDisk?['name']?.toString() ?? newDiskRef;
+    for (final p in state.pools) {
+      if (p['id'] == poolId) {
+        final vdevs = (p['topology'] as Map)['data'] as List;
+        for (final v in vdevs) {
+          v['status'] = 'ONLINE';
+          for (final ch in (v['children'] as List)) {
+            if (ch['guid'] == label || ch['name'] == label) {
+              ch['status'] = 'ONLINE';
+              ch['disk'] = newDiskName;
+              ch['unavail_disk'] = null;
+            }
+          }
+        }
+        p['status'] = 'ONLINE';
+        p['healthy'] = true;
+        if (matchedDisk != null) matchedDisk['pool'] = p['name'];
+      }
+    }
+    final jobId = state.nextJobId++;
+    state.jobs[jobId] = {
+      'id': jobId,
+      'method': 'pool.replace',
+      'state': 'RUNNING',
+      'progress': {
+        'percent': 30,
+        'description':
+            'Partitioning replacement drive $newDiskName and starting ZFS resilver...',
+      },
+      'result': null,
+      'error': null,
+    };
+    replyOk(jobId);
+    simulateJobLifecycle(
+      jobId,
+      method: 'pool.replace',
+      midDesc: 'Rebuilding redundant blocks onto $newDiskName...',
+      doneDesc: 'Drive replacement complete — pool is ONLINE and healthy!',
+    );
   }
 }

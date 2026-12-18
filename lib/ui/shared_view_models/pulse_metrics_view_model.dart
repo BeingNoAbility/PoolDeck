@@ -1,5 +1,5 @@
-import 'package:flutter/foundation.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/ui/shared_view_models/session_scoped_view_model.dart';
 
 /// Isolated high-frequency telemetry notifier for 5s / 15s live System Pulse
 /// updates (CPU sparkline, RAM/ZFS ARC, NIC throughput).
@@ -7,10 +7,9 @@ import 'package:pooldeck/data/models/truenas_dtos.dart';
 /// Keeping pulse notifications separate from `DashboardViewModel` prevents
 /// periodic 5-second telemetry ticks from rebuilding all 6 tabs of the
 /// navigation shell and heavy secondary views.
-class PulseMetricsViewModel extends ChangeNotifier {
+class PulseMetricsViewModel extends SessionScopedViewModel {
   SystemMetricsPulseDto? _pulse;
   DateTime? _lastUpdatedAt;
-  bool _disposed = false;
 
   SystemMetricsPulseDto? get pulse => _pulse;
   DateTime? get lastUpdatedAt => _lastUpdatedAt;
@@ -19,23 +18,15 @@ class PulseMetricsViewModel extends ChangeNotifier {
     SystemMetricsPulseDto? nextPulse, {
     DateTime? updatedAt,
   }) {
-    if (_disposed) return;
+    if (isDisposed) return;
     _pulse = nextPulse;
     _lastUpdatedAt = updatedAt ?? DateTime.now();
-    notifyListeners();
-  }
-
-  void clear() {
-    if (_disposed) return;
-    if (_pulse == null && _lastUpdatedAt == null) return;
-    _pulse = null;
-    _lastUpdatedAt = null;
-    notifyListeners();
+    safeNotifyListeners();
   }
 
   @override
-  void dispose() {
-    _disposed = true;
-    super.dispose();
+  void onClearState() {
+    _pulse = null;
+    _lastUpdatedAt = null;
   }
 }

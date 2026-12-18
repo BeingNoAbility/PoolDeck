@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
@@ -71,13 +71,13 @@ void main() {
     final server = EmbeddedDemoTrueNasServer(appsPoolConfigured: false);
     final rpc = TrueNasRpcClient();
     final vault = InMemorySecureVaultService();
-    final repo = NasRepository(
+    final repo = SessionRepository(
       rpcClient: rpc,
       vaultService: vault,
       endpointResolver: EndpointResolver(),
     );
     final prefsVm = AppPreferencesViewModel(vaultService: vault);
-    final dashVm = DashboardViewModel(repository: repo);
+    final dashVm = DashboardViewModel(sessionRepository: repo);
 
     await tester.runAsync(() async {
       await server.start();
@@ -193,13 +193,13 @@ void main() {
     final server = EmbeddedDemoTrueNasServer(appsPoolConfigured: true);
     final rpc = TrueNasRpcClient();
     final vault = InMemorySecureVaultService();
-    final repo = NasRepository(
+    final repo = SessionRepository(
       rpcClient: rpc,
       vaultService: vault,
       endpointResolver: EndpointResolver(),
     );
     final prefsVm = AppPreferencesViewModel(vaultService: vault);
-    final dashVm = DashboardViewModel(repository: repo);
+    final dashVm = DashboardViewModel(sessionRepository: repo);
 
     await tester.runAsync(() async {
       await server.start();

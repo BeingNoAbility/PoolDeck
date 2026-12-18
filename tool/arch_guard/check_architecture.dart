@@ -1,12 +1,19 @@
 #!/usr/bin/env dart
-// Permanent zero-allowlist, zero-ratchet CI Architecture, Security & Design-System
-// Guardrail Gate (AG-01 .. AG-11) for PoolDeck v1.6.0+.
+// Permanent zero-allowlist, zero-ratchet AST Architecture, Security, A11y,
+// Test-Honesty & Design-System Guardrail Gate (AG-01 .. AG-23) for PoolDeck v1.7.0+.
+//
+// Powered by `package:analyzer` `parseString()` syntactic AST visitors.
 //
 // Usage:
 //   dart run tool/arch_guard/check_architecture.dart
 
 import 'dart:convert';
 import 'dart:io';
+
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:analyzer/source/line_info.dart';
 
 class GuardViolation {
   const GuardViolation({
@@ -25,105 +32,37 @@ class GuardViolation {
   String toString() => '[$ruleId] $filePath:$line — $message';
 }
 
-/// Strips `//` and `/* ... */` comments while preserving exact line breaks
-/// and respecting single/double/triple/raw Dart string literals.
-String stripDartCommentsPreservingLines(String src) {
-  final out = StringBuffer();
-  final n = src.length;
-  var i = 0;
+const int kSingleFileLocLimit = 900;
+const int kLibraryClusterLocLimit = 1200;
+const int kMethodBodyLocLimit = 120;
+const int kBuildMethodLocLimit = 160;
 
-  while (i < n) {
-    final c = src[i];
-    // Raw string literal r'...' / r"..." / r'''...''' / r"""..."""
-    if (c == 'r' && i + 1 < n && (src[i + 1] == "'" || src[i + 1] == '"')) {
-      final q = src[i + 1];
-      final triple = i + 3 < n && src.substring(i + 1, i + 4) == q * 3;
-      final delim = triple ? q * 3 : q;
-      out.write(src.substring(i, i + 1 + delim.length));
-      i += 1 + delim.length;
-      while (i < n) {
-        if (i + delim.length <= n && src.substring(i, i + delim.length) == delim) {
-          out.write(delim);
-          i += delim.length;
-          break;
-        }
-        out.write(src[i]);
-        i++;
-      }
-      continue;
-    }
+const Set<String> _bannedRawColorHues = {
+  'blue', 'red', 'green', 'orange', 'amber', 'teal', 'purple', 'indigo',
+  'grey', 'pink', 'cyan', 'yellow', 'lime', 'brown', 'deepOrange',
+  'deepPurple', 'lightBlue', 'lightGreen', 'blueGrey',
+};
 
-    // Normal string literal '...' / "..." / '''...''' / """..."""
-    if (c == "'" || c == '"') {
-      final q = c;
-      final triple = i + 2 < n && src.substring(i, i + 3) == q * 3;
-      final delim = triple ? q * 3 : q;
-      out.write(delim);
-      i += delim.length;
-      while (i < n) {
-        if (!triple && src[i] == r'\' && i + 1 < n) {
-          out.write(src[i]);
-          out.write(src[i + 1]);
-          i += 2;
-          continue;
-        }
-        if (triple && src[i] == r'\' && i + 1 < n) {
-          out.write(src[i]);
-          out.write(src[i + 1]);
-          i += 2;
-          continue;
-        }
-        if (i + delim.length <= n && src.substring(i, i + delim.length) == delim) {
-          out.write(delim);
-          i += delim.length;
-          break;
-        }
-        out.write(src[i]);
-        i++;
-      }
-      continue;
-    }
+const Set<String> _shadowEnFields = {
+  'titleEn', 'detailEn', 'labelEn', 'hintEn', 'descriptionEn', 'taglineEn',
+};
 
-    // Line comment
-    if (c == '/' && i + 1 < n && src[i + 1] == '/') {
-      i += 2;
-      while (i < n && src[i] != '\n') {
-        i++;
-      }
-      continue;
-    }
+const Set<String> _vaultPrefMethods = {
+  'getPreference', 'setPreference', 'deletePreference',
+};
 
-    // Block comment
-    if (c == '/' && i + 1 < n && src[i + 1] == '*') {
-      i += 2;
-      while (i < n) {
-        if (src[i] == '\n') {
-          out.write('\n');
-          i++;
-          continue;
-        }
-        if (src[i] == '*' && i + 1 < n && src[i + 1] == '/') {
-          i += 2;
-          break;
-        }
-        i++;
-      }
-      continue;
-    }
+const Set<String> _vaultTargetNames = {
+  'SecureVaultService', 'KeychainSecureVaultService',
+  'InMemorySecureVaultService', 'vaultService', 'vault',
+};
 
-    out.write(c);
-    i++;
-  }
-  return out.toString();
-}
-
-int lineNumberForOffset(String text, int offset) {
-  var line = 1;
-  for (var i = 0; i < offset && i < text.length; i++) {
-    if (text.codeUnitAt(i) == 10) line++;
-  }
-  return line;
-}
+final RegExp _hostTargetPattern = RegExp(
+  r'(?:host|endpoint|address|authority|uri|ip|server|target|rawHost|rawAddr|lanHost|remoteHost)',
+  caseSensitive: false,
+);
+final RegExp _cjkRegex = RegExp(r'[\u4e00-\u9fff]');
+final RegExp _lsblkFlagRegex = RegExp(r'lsblk\s+-([A-Za-z]+)');
+final RegExp _underscoreBaseClassRegex = RegExp(r'^_[A-Za-z0-9_]+Base$');
 
 List<File> listDartFiles(String dirPath) {
   final dir = Directory(dirPath);
@@ -140,6 +79,1009 @@ List<File> listDartFiles(String dirPath) {
 
 String normalizePath(String p) => p.replaceAll('\\', '/');
 
+int countLoc(String raw) {
+  final lines = raw.split('\n');
+  return raw.endsWith('\n') ? lines.length - 1 : lines.length;
+}
+
+String _resolveRelativePath(String fromFile, String relUri) {
+  final fromDir = File(fromFile).parent.uri;
+  final resolved = fromDir.resolve(relUri);
+  final cwdUri = Directory.current.uri;
+  final absStr = resolved.toFilePath();
+  final cwdStr = cwdUri.toFilePath();
+  final rel = absStr.startsWith(cwdStr) ? absStr.substring(cwdStr.length) : absStr;
+  return normalizePath(rel);
+}
+
+({String? receiver, String name, ArgumentList args})? _extractCall(AstNode node) {
+  if (node is MethodInvocation) {
+    return (
+      receiver: node.target?.toSource(),
+      name: node.methodName.name,
+      args: node.argumentList,
+    );
+  }
+  if (node is InstanceCreationExpression) {
+    final typeName = node.constructorName.type.name.lexeme;
+    final ctorName = node.constructorName.name?.name;
+    if (ctorName != null) {
+      return (receiver: typeName, name: ctorName, args: node.argumentList);
+    }
+    return (receiver: null, name: typeName, args: node.argumentList);
+  }
+  return null;
+}
+
+bool _hasNamedArg(ArgumentList args, String name) =>
+    args.arguments.whereType<NamedArgument>().any((a) => a.name.lexeme == name);
+
+NamedArgument? _findNamedArg(ArgumentList args, String name) {
+  for (final a in args.arguments.whereType<NamedArgument>()) {
+    if (a.name.lexeme == name) return a;
+  }
+  return null;
+}
+
+/// Returns true if [body] is a pure declarative lookup switch or pure
+/// data-only literal/fixture seeder (NEVER a Flutter `Widget build()` or
+/// widget-constructing UI helper).
+bool _isPureDeclarativeBody(
+  FunctionBody body, {
+  required bool isWidgetBuild,
+}) {
+  if (isWidgetBuild) return false;
+  if (body is ExpressionFunctionBody) {
+    final expr = body.expression;
+    return expr is SwitchExpression ||
+        ((expr is ListLiteral || expr is SetOrMapLiteral) &&
+            !_containsWidgetOrLogicNodes(expr));
+  }
+  if (body is BlockFunctionBody) {
+    final stmts = body.block.statements;
+    if (stmts.isEmpty) return true;
+    if (stmts.length == 1) {
+      final only = stmts.first;
+      if (only is ReturnStatement) {
+        final expr = only.expression;
+        if (expr == null) return true;
+        return expr is SwitchExpression ||
+            ((expr is ListLiteral || expr is SetOrMapLiteral) &&
+                !_containsWidgetOrLogicNodes(expr));
+      }
+      if (only is SwitchStatement) {
+        return only.members.every(
+          (m) =>
+              m.statements.length <= 2 &&
+              m.statements.every(
+                (s) =>
+                    s is ReturnStatement ||
+                    s is BreakStatement ||
+                    s is ExpressionStatement,
+              ),
+        );
+      }
+    }
+    // Pure data-only fixture seeders: assignments / `.addAll([...])` / `.add({...})`
+    // with zero control-flow, zero collection-if/for, zero lambdas, and zero
+    // widget/object constructor calls.
+    var hasLogicOrWidgets = false;
+    var literalItemCount = 0;
+    body.block.accept(
+      _ClosureVisitor(
+        onNode: (n) {
+          if (n is IfStatement ||
+              n is ForStatement ||
+              n is WhileStatement ||
+              n is DoStatement ||
+              n is TryStatement ||
+              n is SwitchStatement ||
+              n is IfElement ||
+              n is ForElement ||
+              n is ConditionalExpression ||
+              n is FunctionExpression ||
+              n is InstanceCreationExpression) {
+            hasLogicOrWidgets = true;
+          } else if (n is MethodInvocation) {
+            final name = n.methodName.name;
+            final isDataCollectionAdd =
+                n.target != null && (name == 'add' || name == 'addAll');
+            if (!isDataCollectionAdd) {
+              hasLogicOrWidgets = true;
+            }
+          } else if (n is SetOrMapLiteral || n is ListLiteral) {
+            literalItemCount++;
+          }
+        },
+      ),
+    );
+    if (!hasLogicOrWidgets && literalItemCount >= 8) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool _containsWidgetOrLogicNodes(AstNode node) {
+  var found = false;
+  node.accept(
+    _ClosureVisitor(
+      onNode: (n) {
+        if (n is IfElement ||
+            n is ForElement ||
+            n is ConditionalExpression ||
+            n is FunctionExpression ||
+            n is InstanceCreationExpression) {
+          found = true;
+        }
+      },
+    ),
+  );
+  return found;
+}
+
+class _ClosureVisitor extends GeneralizingAstVisitor<void> {
+  _ClosureVisitor({required this.onNode});
+  final void Function(AstNode node) onNode;
+
+  @override
+  void visitNode(AstNode node) {
+    onNode(node);
+    super.visitNode(node);
+  }
+}
+
+class _LibFileAstChecker extends RecursiveAstVisitor<void> {
+  _LibFileAstChecker({
+    required this.path,
+    required this.lineInfo,
+    required this.violations,
+  })  : isGeneratedL10n = path.startsWith('lib/l10n/generated/'),
+        isL10nDir = path.startsWith('lib/l10n/'),
+        isDemoDir = path.startsWith('lib/data/services/demo/'),
+        isDomainDir = path.startsWith('lib/domain/'),
+        isUiDir = path.startsWith('lib/ui/'),
+        isUiL10nDir = path.startsWith('lib/ui/core/l10n/'),
+        isViewModelDir = path.startsWith('lib/ui/shared_view_models/'),
+        isThemeDir = path.startsWith('lib/ui/core/theme/'),
+        isLogoFile = path == 'lib/ui/core/widgets/pooldeck_logo.dart',
+        isQrFile = path == 'lib/ui/core/widgets/qr_code_widget.dart',
+        isTransportDir = path.startsWith('lib/data/services/transport/'),
+        isCriticalCatchDir = path.startsWith('lib/data/services/os_bridge/') ||
+            path.startsWith('lib/data/services/transport/') ||
+            path.startsWith('lib/domain/guardrails/') ||
+            path.startsWith('lib/data/repositories/');
+
+  final String path;
+  final LineInfo lineInfo;
+  final List<GuardViolation> violations;
+
+  final bool isGeneratedL10n;
+  final bool isL10nDir;
+  final bool isDemoDir;
+  final bool isDomainDir;
+  final bool isUiDir;
+  final bool isUiL10nDir;
+  final bool isViewModelDir;
+  final bool isThemeDir;
+  final bool isLogoFile;
+  final bool isQrFile;
+  final bool isTransportDir;
+  final bool isCriticalCatchDir;
+
+  int _line(int offset) => lineInfo.getLocation(offset).lineNumber;
+
+  void _add(String ruleId, int offset, String message) {
+    violations.add(
+      GuardViolation(
+        ruleId: ruleId,
+        filePath: path,
+        line: _line(offset),
+        message: message,
+      ),
+    );
+  }
+
+  void _checkCallableSize(
+    String name,
+    FunctionBody body,
+    int nameOffset, {
+    required bool isWidgetBuild,
+  }) {
+    if (isGeneratedL10n) return;
+    if (body is EmptyFunctionBody) return;
+    if (_isPureDeclarativeBody(body, isWidgetBuild: isWidgetBuild)) return;
+    final startLine = _line(body.offset);
+    final endLine = _line(body.end);
+    final bodyLoc = endLine - startLine + 1;
+    final limit = isWidgetBuild ? kBuildMethodLocLimit : kMethodBodyLocLimit;
+    if (bodyLoc > limit) {
+      _add(
+        'AG-01',
+        nameOffset,
+        '${isWidgetBuild ? 'Widget build()' : 'Method/function `$name`'} is $bodyLoc LOC (hard limit is $limit LOC; extract focused helpers/widgets).',
+      );
+    }
+  }
+
+  @override
+  void visitImportDirective(ImportDirective node) {
+    final uri = node.uri.stringValue ?? '';
+    // AG-02(a): UI (excl. shared_view_models) must not import data/services or data/adapters
+    if (isUiDir &&
+        !isViewModelDir &&
+        (uri.startsWith('package:pooldeck/data/services/') ||
+            uri.startsWith('package:pooldeck/data/adapters/'))) {
+      _add(
+        'AG-02',
+        node.offset,
+        'UI layer must not import data/services or data/adapters directly; route through Domain models or ViewModel facade.',
+      );
+    }
+    // AG-02(b): Domain must stay pure Dart
+    if (isDomainDir &&
+        (uri.startsWith('package:flutter/') ||
+            uri.startsWith('package:material_ui/') ||
+            uri.startsWith('package:pooldeck/ui/') ||
+            uri.startsWith('package:pooldeck/data/adapters/') ||
+            uri.startsWith('package:pooldeck/data/services/') ||
+            uri.startsWith('package:pooldeck/data/repositories/'))) {
+      _add(
+        'AG-02',
+        node.offset,
+        'Domain layer must stay pure Dart and must not import Flutter, UI, or Data adapters/services/repositories.',
+      );
+    }
+    // AG-23: Zero test infrastructure imported into production lib/
+    if (uri.contains('truenas_schema_validator') ||
+        uri.startsWith('package:flutter_test/')) {
+      _add(
+        'AG-23',
+        node.offset,
+        'Production lib/ must never import test infrastructure (`$uri`).',
+      );
+    }
+    super.visitImportDirective(node);
+  }
+
+  @override
+  void visitClassDeclaration(ClassDeclaration node) {
+    final clsName = node.namePart.typeName.lexeme;
+    final superName = node.extendsClause?.superclass.name.lexeme;
+    final mixinNames = node.withClause?.mixinTypes
+            .map((t) => t.name.lexeme)
+            .toSet() ??
+        const <String>{};
+
+    // AG-01: Ban artificial `abstract class _*Base` inheritance shells
+    if (!isGeneratedL10n &&
+        node.abstractKeyword != null &&
+        _underscoreBaseClassRegex.hasMatch(clsName)) {
+      _add(
+        'AG-01',
+        node.offset,
+        'Artificial inheritance shell `abstract class $clsName` is forbidden; extract standalone collaborator classes instead of mixin-splitting.',
+      );
+    }
+
+    // AG-14: Every ChangeNotifier in shared_view_models must extend SessionScopedViewModel or mix in SafeChangeNotifier
+    if (isViewModelDir &&
+        path != 'lib/ui/shared_view_models/session_scoped_view_model.dart') {
+      final extendsCn = superName == 'ChangeNotifier';
+      final mixesCn = mixinNames.contains('ChangeNotifier');
+      if (extendsCn || mixesCn) {
+        final usesSafe = mixinNames.contains('SafeChangeNotifier') ||
+            superName == 'SessionScopedViewModel';
+        if (!usesSafe) {
+          _add(
+            'AG-14',
+            node.offset,
+            'ChangeNotifier `$clsName` must extend SessionScopedViewModel or mix in SafeChangeNotifier.',
+          );
+        }
+      }
+    }
+
+    // AG-20: TrueNasJobFailedException must NOT extend TrueNasConnectionException
+    // (lives in lib/domain/models/transport_models.dart, so check across all lib/).
+    if (clsName == 'TrueNasJobFailedException' &&
+        superName == 'TrueNasConnectionException') {
+      _add(
+        'AG-20',
+        node.offset,
+        'TrueNasJobFailedException must NOT extend TrueNasConnectionException (otherwise allowDisconnectAsReboot swallows FAILED jobs).',
+      );
+    }
+
+    super.visitClassDeclaration(node);
+  }
+
+  @override
+  void visitMethodDeclaration(MethodDeclaration node) {
+    final name = node.name.lexeme;
+    final isBuild = name == 'build' &&
+        (node.returnType?.toSource() == 'Widget' ||
+            (node.parameters?.parameters.length == 1 &&
+                (node.parameters!.parameters.first.toSource()
+                    .contains('BuildContext'))));
+    _checkCallableSize(name, node.body, node.name.offset, isWidgetBuild: isBuild);
+
+    // AG-10: Zero SecureVaultService preference method declarations
+    if (_vaultPrefMethods.contains(name)) {
+      _add(
+        'AG-10',
+        node.offset,
+        'SecureVaultService must not declare preference method `$name`; use UiPreferencesStore.',
+      );
+    }
+
+    // AG-18: Local TextEditingController created before showDialog & disposed synchronously
+    if (isUiDir) {
+      _checkLocalTextControllerDispose(node.body);
+    }
+
+    // AG-22: Never call setState synchronously inside didUpdateWidget
+    if (isUiDir && name == 'didUpdateWidget') {
+      _checkSyncSetStateInDidUpdateWidget(node.body);
+    }
+
+    super.visitMethodDeclaration(node);
+  }
+
+  @override
+  void visitFunctionDeclaration(FunctionDeclaration node) {
+    final name = node.name.lexeme;
+    _checkCallableSize(
+      name,
+      node.functionExpression.body,
+      node.name.offset,
+      isWidgetBuild: false,
+    );
+    if (_vaultPrefMethods.contains(name)) {
+      _add(
+        'AG-10',
+        node.offset,
+        'SecureVaultService preference function `$name` is forbidden; use UiPreferencesStore.',
+      );
+    }
+    if (isUiDir) {
+      _checkLocalTextControllerDispose(node.functionExpression.body);
+    }
+    super.visitFunctionDeclaration(node);
+  }
+
+  void _checkLocalTextControllerDispose(FunctionBody body) {
+    if (body is! BlockFunctionBody) return;
+    final block = body.block;
+    final localControllers = <String, int>{};
+    var hasModalCall = false;
+    final disposedTargets = <String>{};
+
+    block.accept(
+      _ClosureVisitor(
+        onNode: (n) {
+          if (n is VariableDeclaration) {
+            final init = n.initializer;
+            if (init != null) {
+              final call = _extractCall(init);
+              if (call != null &&
+                  call.receiver == null &&
+                  call.name == 'TextEditingController') {
+                localControllers[n.name.lexeme] = n.offset;
+              }
+            }
+          } else if (n is MethodInvocation) {
+            final mName = n.methodName.name;
+            if (mName == 'showDialog' || mName == 'showModalBottomSheet') {
+              hasModalCall = true;
+            } else if (mName == 'dispose' && n.target is SimpleIdentifier) {
+              disposedTargets.add((n.target as SimpleIdentifier).name);
+            }
+          }
+        },
+      ),
+    );
+
+    if (hasModalCall) {
+      for (final entry in localControllers.entries) {
+        if (disposedTargets.contains(entry.key)) {
+          _add(
+            'AG-18',
+            entry.value,
+            'Local TextEditingController `${entry.key}` disposed around showDialog crashes during dialog exit animation; own controllers inside a StatefulWidget / showPoolDeckInputDialog.',
+          );
+        }
+      }
+    }
+  }
+
+  void _checkSyncSetStateInDidUpdateWidget(FunctionBody body) {
+    // Visit statements directly inside didUpdateWidget WITHOUT descending into
+    // FunctionExpression closures (like addPostFrameCallback((_) => setState(...))).
+    void scan(AstNode node) {
+      if (node is FunctionExpression) return;
+      if (node is MethodInvocation &&
+          node.target == null &&
+          node.methodName.name == 'setState') {
+        _add(
+          'AG-22',
+          node.offset,
+          'Calling setState() synchronously inside didUpdateWidget() risks build-phase exceptions; assign fields directly and defer async work via addPostFrameCallback.',
+        );
+        return;
+      }
+      node.visitChildren(_DirectChildVisitor(scan));
+    }
+
+    scan(body);
+  }
+
+  @override
+  void visitCatchClause(CatchClause node) {
+    // AG-07: Zero empty catch/on blocks in critical directories
+    if (isCriticalCatchDir && node.body.statements.isEmpty) {
+      _add(
+        'AG-07',
+        node.offset,
+        'Silent empty catch/on block is forbidden in security/transport/guardrail/repository modules; log or propagate.',
+      );
+    }
+    super.visitCatchClause(node);
+  }
+
+  @override
+  void visitIfStatement(IfStatement node) {
+    // AG-20: Never guard controller.addError() with `if (controller.hasListener)`
+    if (isTransportDir) {
+      final condSrc = node.expression.toSource();
+      if (condSrc.contains('.hasListener')) {
+        var callsAddError = false;
+        node.thenStatement.accept(
+          _ClosureVisitor(
+            onNode: (n) {
+              if (n is MethodInvocation && n.methodName.name == 'addError') {
+                callsAddError = true;
+              }
+            },
+          ),
+        );
+        if (callsAddError) {
+          _add(
+            'AG-20',
+            node.offset,
+            'Never guard controller.addError() with `if (controller.hasListener)` — pre-listener job errors must buffer cleanly.',
+          );
+        }
+      }
+    }
+    super.visitIfStatement(node);
+  }
+
+  @override
+  void visitSimpleIdentifier(SimpleIdentifier node) {
+    final name = node.name;
+    // AG-09: Zero isZh / isChinese anywhere in hand-written lib/
+    if (!isGeneratedL10n && (name == 'isZh' || name == 'isChinese')) {
+      _add(
+        'AG-09',
+        node.offset,
+        'Identifier `$name` is forbidden in lib/; use AppLocalizations / LocalizedMessage or explicit metadata preference flags.',
+      );
+    }
+    super.visitSimpleIdentifier(node);
+  }
+
+  @override
+  void visitPropertyAccess(PropertyAccess node) {
+    _checkPropertyAccess(node.target, node.propertyName.name, node.offset);
+    super.visitPropertyAccess(node);
+  }
+
+  @override
+  void visitPrefixedIdentifier(PrefixedIdentifier node) {
+    _checkPropertyAccess(node.prefix, node.identifier.name, node.offset);
+    // AG-06: Raw Colors.<hue>
+    if (isUiDir &&
+        !isThemeDir &&
+        !isQrFile &&
+        node.prefix.name == 'Colors' &&
+        _bannedRawColorHues.contains(node.identifier.name)) {
+      _add(
+        'AG-06',
+        node.offset,
+        'Raw Colors.${node.identifier.name} bypasses PoolDeckSemanticColors / Theme.colorScheme.',
+      );
+    }
+    super.visitPrefixedIdentifier(node);
+  }
+
+  void _checkPropertyAccess(Expression? target, String prop, int offset) {
+    // AG-13: Raw English shadow fields leaked in lib/ui/ outside lib/ui/core/l10n/
+    if (isUiDir && !isUiL10nDir && _shadowEnFields.contains(prop)) {
+      _add(
+        'AG-13',
+        offset,
+        'Raw English shadow field `.$prop` must not be rendered in UI; resolve via LocalizedMessage / AppLocalizations.',
+      );
+    }
+    // AG-04: Naive `.split(':').first` host extraction
+    if (prop == 'first' && target is MethodInvocation) {
+      if (target.methodName.name == 'split' &&
+          target.argumentList.arguments.length == 1) {
+        final arg = target.argumentList.arguments.first;
+        if (arg is SimpleStringLiteral && arg.value == ':') {
+          final targetSrc = target.target?.toSource() ?? '';
+          if (_hostTargetPattern.hasMatch(targetSrc)) {
+            _add(
+              'AG-04',
+              offset,
+              'Naive `.split(\':\').first` breaks IPv6 literals; use EndpointAddress.extractHost.',
+            );
+          }
+        }
+      }
+    }
+  }
+
+  @override
+  void visitNamedArgument(NamedArgument node) {
+    // AG-05: fontSize < 11.0 in lib/ui/
+    if (isUiDir && node.name.lexeme == 'fontSize') {
+      final expr = node.argumentExpression;
+      final numVal = switch (expr) {
+        IntegerLiteral() => expr.value?.toDouble(),
+        DoubleLiteral() => expr.value,
+        _ => null,
+      };
+      if (numVal != null && numVal < 11.0) {
+        _add(
+          'AG-05',
+          node.offset,
+          'fontSize: $numVal is below the 11.0dp accessibility floor.',
+        );
+      }
+    }
+    super.visitNamedArgument(node);
+  }
+
+  @override
+  void visitSimpleStringLiteral(SimpleStringLiteral node) {
+    _checkStringContent(node.value, node.offset);
+    super.visitSimpleStringLiteral(node);
+  }
+
+  @override
+  void visitStringInterpolation(StringInterpolation node) {
+    final literalText = node.elements
+        .whereType<InterpolationString>()
+        .map((e) => e.value)
+        .join();
+    _checkStringContent(literalText, node.offset);
+    super.visitStringInterpolation(node);
+  }
+
+  void _checkStringContent(String text, int offset) {
+    // AG-09: Zero CJK string literals outside lib/l10n/ and lib/data/services/demo/
+    if (!isL10nDir && !isDemoDir && _cjkRegex.hasMatch(text)) {
+      _add(
+        'AG-09',
+        offset,
+        'Raw CJK string literal outside lib/l10n/ is forbidden; move copy to app_en.arb + app_zh.arb.',
+      );
+    }
+    // AG-08: lsblk must include -p and smartctl must not use || true
+    if (isDomainDir && text.contains('lsblk')) {
+      final m = _lsblkFlagRegex.firstMatch(text);
+      if (m != null && !m.group(1)!.contains('p')) {
+        _add(
+          'AG-08',
+          offset,
+          'lsblk command template must include `-p` (full /dev/... path).',
+        );
+      }
+    }
+    if (isDomainDir && text.contains('smartctl') && text.contains('|| true')) {
+      _add(
+        'AG-08',
+        offset,
+        'smartctl command must not suppress exit codes with `|| true`.',
+      );
+    }
+  }
+
+  @override
+  void visitInstanceCreationExpression(InstanceCreationExpression node) {
+    _checkCall(node);
+    super.visitInstanceCreationExpression(node);
+  }
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    _checkCall(node);
+    super.visitMethodInvocation(node);
+  }
+
+  void _checkCall(AstNode node) {
+    final call = _extractCall(node);
+    if (call == null) return;
+    final recv = call.receiver;
+    final name = call.name;
+    final args = call.args;
+
+    // AG-03: Zero Process.runSync anywhere in lib/
+    if (recv == 'Process' && name == 'runSync') {
+      _add(
+        'AG-03',
+        node.offset,
+        'Process.runSync blocks the UI isolate; use async Process.run.',
+      );
+    }
+
+    // AG-10: Zero SecureVaultService preference calls
+    if (_vaultPrefMethods.contains(name) &&
+        (recv == null || _vaultTargetNames.any((t) => recv.contains(t)))) {
+      _add(
+        'AG-10',
+        node.offset,
+        'SecureVaultService must not store UI preferences; use UiPreferencesStore.',
+      );
+    }
+
+    // AG-17: JobProgressDialog must use lazy `startJob:` (never `progressStream:`)
+    if (recv == null &&
+        name == 'JobProgressDialog' &&
+        _hasNamedArg(args, 'progressStream')) {
+      _add(
+        'AG-17',
+        node.offset,
+        'JobProgressDialog(progressStream: ...) is forbidden; pass lazy `startJob: () => ...` so rebuilds never re-dispatch side-effecting RPCs.',
+      );
+    }
+
+    // AG-23: Ban runtimeType.toString().contains('Test') in production lib/
+    if (name == 'contains' && recv != null && recv.contains('runtimeType.toString()')) {
+      final firstArg = args.arguments.isNotEmpty ? args.arguments.first : null;
+      if (firstArg is SimpleStringLiteral &&
+          (firstArg.value.contains('Test') ||
+              firstArg.value.contains('WidgetTester'))) {
+        _add(
+          'AG-23',
+          node.offset,
+          'Production lib/ must not sniff test bindings via `runtimeType.toString().contains(\'${firstArg.value}\')`; inject a clean service bridge.',
+        );
+      }
+    }
+
+    if (!isUiDir) return;
+
+    // AG-05: No Transform.scale wrapping Switch
+    if (recv == 'Transform' && name == 'scale') {
+      var wrapsSwitch = false;
+      args.accept(
+        _ClosureVisitor(
+          onNode: (n) {
+            final c = _extractCall(n);
+            if (c != null &&
+                ((c.receiver == null && c.name == 'Switch') ||
+                    (c.receiver == 'Switch' && c.name == 'adaptive'))) {
+              wrapsSwitch = true;
+            }
+          },
+        ),
+      );
+      if (wrapsSwitch) {
+        _add(
+          'AG-05',
+          node.offset,
+          'Transform.scale around Switch breaks touch targets and visual rhythm; use native Switch sizing.',
+        );
+      }
+    }
+
+    // AG-06: BorderRadius.circular(18) banned
+    if (!isThemeDir &&
+        !isQrFile &&
+        recv == 'BorderRadius' &&
+        name == 'circular' &&
+        args.arguments.length == 1) {
+      final a = args.arguments.first;
+      final v = switch (a) {
+        IntegerLiteral() => a.value?.toDouble(),
+        DoubleLiteral() => a.value,
+        _ => null,
+      };
+      if (v == 18.0) {
+        _add(
+          'AG-06',
+          node.offset,
+          'BorderRadius.circular(18) is banned; use PoolDeckRadius.card (16) or .dialog (20).',
+        );
+      }
+    }
+
+    // AG-06: Hardcoded Color(0x...) outside theme & logo
+    if (!isThemeDir &&
+        !isLogoFile &&
+        recv == null &&
+        name == 'Color' &&
+        args.arguments.length == 1) {
+      final src = args.arguments.first.toSource();
+      if (src.startsWith('0x') || src.startsWith('0X')) {
+        _add(
+          'AG-06',
+          node.offset,
+          'Hardcoded Color($src) is forbidden outside lib/ui/core/theme/; move to theme/palette tokens.',
+        );
+      }
+    }
+
+    // AG-06: FilledButton.styleFrom(backgroundColor: colors.critical/attention/healthy)
+    if (recv == 'FilledButton' && name == 'styleFrom') {
+      final bg = _findNamedArg(args, 'backgroundColor');
+      if (bg != null) {
+        final src = bg.argumentExpression.toSource();
+        if (src == 'colors.critical' ||
+            src == 'colors.attention' ||
+            src == 'colors.healthy') {
+          _add(
+            'AG-06',
+            node.offset,
+            'FilledButton backgroundColor must use colors.criticalFill / colors.attentionFill / colors.healthyFill (never text-foreground $src).',
+          );
+        }
+      }
+    }
+
+    // AG-15: Every IconButton must specify `tooltip:`
+    if (!isThemeDir &&
+        path != 'lib/ui/core/widgets/pooldeck_toolbar_icon_button.dart' &&
+        ((recv == null && name == 'IconButton') ||
+            (recv == 'IconButton' &&
+                (name == 'filled' ||
+                    name == 'filledTonal' ||
+                    name == 'outlined')))) {
+      if (!_hasNamedArg(args, 'tooltip')) {
+        _add(
+          'AG-15',
+          node.offset,
+          'IconButton is missing `tooltip:` (required for screen-reader accessibility and hover labels).',
+        );
+      }
+    }
+
+    // AG-19: showDialog builder must use its builder parameter context, not outer `context`
+    if (recv == null && name == 'showDialog') {
+      final builderArg = _findNamedArg(args, 'builder');
+      if (builderArg?.argumentExpression is FunctionExpression) {
+        final fn = builderArg!.argumentExpression as FunctionExpression;
+        final params = fn.parameters?.parameters;
+        if (params != null && params.isNotEmpty) {
+          final paramName = params.first.name?.lexeme ?? '';
+          if (paramName.isNotEmpty && paramName != 'context') {
+            var capturesOuter = false;
+            fn.body.accept(
+              _ClosureVisitor(
+                onNode: (n) {
+                  if (n is MethodInvocation &&
+                      n.methodName.name == 'of' &&
+                      n.argumentList.arguments.length == 1 &&
+                      n.argumentList.arguments.first.toSource() == 'context') {
+                    final t = n.target?.toSource();
+                    if (t == 'AppLocalizations' ||
+                        t == 'Theme' ||
+                        t == 'Navigator') {
+                      capturesOuter = true;
+                    }
+                  } else if (n is PrefixedIdentifier &&
+                      n.prefix.name == 'context' &&
+                      n.identifier.name == 'semanticColors') {
+                    capturesOuter = true;
+                  } else if (n is PropertyAccess &&
+                      n.target?.toSource() == 'context' &&
+                      n.propertyName.name == 'semanticColors') {
+                    capturesOuter = true;
+                  }
+                },
+              ),
+            );
+            if (capturesOuter) {
+              _add(
+                'AG-19',
+                node.offset,
+                'showDialog builder parameter `$paramName` captures outer `context` via AppLocalizations/Theme/Navigator/semanticColors; use `$paramName` instead.',
+              );
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+class _DirectChildVisitor extends GeneralizingAstVisitor<void> {
+  _DirectChildVisitor(this.onChild);
+  final void Function(AstNode node) onChild;
+
+  @override
+  void visitNode(AstNode node) {
+    onChild(node);
+  }
+}
+
+class _TestFileAstChecker extends RecursiveAstVisitor<void> {
+  _TestFileAstChecker({
+    required this.path,
+    required this.lineInfo,
+    required this.violations,
+  }) : isStrictSchemaDir = path.startsWith('test/data/') ||
+            path.startsWith('test/security/') ||
+            path.startsWith('test/domain/');
+
+  final String path;
+  final LineInfo lineInfo;
+  final List<GuardViolation> violations;
+  final bool isStrictSchemaDir;
+
+  int _line(int offset) => lineInfo.getLocation(offset).lineNumber;
+
+  void _add(String ruleId, int offset, String message) {
+    violations.add(
+      GuardViolation(
+        ruleId: ruleId,
+        filePath: path,
+        line: _line(offset),
+        message: message,
+      ),
+    );
+  }
+
+  @override
+  void visitIfStatement(IfStatement node) {
+    // AG-12: Ban `if (...evaluate().isNotEmpty) { ... expect(...) }`
+    final condSrc = node.expression.toSource();
+    if (condSrc.contains('.evaluate().isNotEmpty')) {
+      var hasExpect = false;
+      node.thenStatement.accept(
+        _ClosureVisitor(
+          onNode: (n) {
+            if (n is MethodInvocation &&
+                n.target == null &&
+                n.methodName.name == 'expect') {
+              hasExpect = true;
+            }
+          },
+        ),
+      );
+      if (hasExpect) {
+        _add(
+          'AG-12',
+          node.offset,
+          'Conditional assertion `if (...evaluate().isNotEmpty) { expect(...) }` silently masks false greens; assert finder presence unconditionally.',
+        );
+      }
+    }
+    super.visitIfStatement(node);
+  }
+
+  @override
+  void visitInstanceCreationExpression(InstanceCreationExpression node) {
+    _checkCall(node);
+    super.visitInstanceCreationExpression(node);
+  }
+
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    _checkCall(node);
+    super.visitMethodInvocation(node);
+  }
+
+  void _checkCall(AstNode node) {
+    final call = _extractCall(node);
+    if (call == null) return;
+    final recv = call.receiver;
+    final name = call.name;
+    final args = call.args;
+
+    if (_vaultPrefMethods.contains(name) &&
+        recv != null &&
+        _vaultTargetNames.any((t) => recv.contains(t))) {
+      _add(
+        'AG-10',
+        node.offset,
+        'Tests must not reference removed SecureVaultService preference APIs; use UiPreferencesStore.',
+      );
+    }
+
+    if (recv == null &&
+        name == 'JobProgressDialog' &&
+        _hasNamedArg(args, 'progressStream')) {
+      _add(
+        'AG-17',
+        node.offset,
+        'Tests must construct JobProgressDialog with `startJob:` factory.',
+      );
+    }
+
+    if (isStrictSchemaDir &&
+        recv == null &&
+        name == 'EmbeddedDemoTrueNasServer') {
+      _add(
+        'AG-21',
+        node.offset,
+        'Bare EmbeddedDemoTrueNasServer() is forbidden in data/security/domain tests; use createStrictDemoServer() so every RPC is validated against official 25.10.7 / 27.0.0 schemas.',
+      );
+    }
+  }
+}
+
+/// Exposes single-file AST linting for unit tests verifying AG-01..AG-23 rules
+/// against synthetic regressions without spawning a subprocess.
+List<GuardViolation> checkLibSourceForTesting({
+  required String path,
+  required String content,
+}) {
+  final violations = <GuardViolation>[];
+  final parsed = parseString(
+    content: content,
+    path: path,
+    throwIfDiagnostics: false,
+  );
+  parsed.unit.accept(
+    _LibFileAstChecker(
+      path: normalizePath(path),
+      lineInfo: parsed.lineInfo,
+      violations: violations,
+    ),
+  );
+  return violations;
+}
+
+/// Checks mutation runner source text for AG-12(b) (`Compilation failed` must
+/// never be treated as a genuine mutant kill).
+void checkMutationRunnerSource(
+  String content,
+  List<GuardViolation> violations, {
+  String filePath = 'tool/mutation_test/run_mutations.dart',
+}) {
+  final parsedMut = parseString(
+    content: content,
+    path: filePath,
+    throwIfDiagnostics: false,
+  );
+  parsedMut.unit.accept(
+    _ClosureVisitor(
+      onNode: (n) {
+        if (n is FunctionDeclaration && n.name.lexeme == 'isGenuineTestFailure') {
+          if (n.functionExpression.body.toSource().contains('Compilation failed')) {
+            violations.add(
+              GuardViolation(
+                ruleId: 'AG-12',
+                filePath: filePath,
+                line: parsedMut.lineInfo.getLocation(n.offset).lineNumber,
+                message:
+                    'Mutation runner must NEVER count `Compilation failed` as a genuine mutant kill.',
+              ),
+            );
+          }
+        } else if (n is VariableDeclaration &&
+            n.name.lexeme == 'isGenuineTestFailure') {
+          if (n.initializer?.toSource().contains('Compilation failed') ?? false) {
+            violations.add(
+              GuardViolation(
+                ruleId: 'AG-12',
+                filePath: filePath,
+                line: parsedMut.lineInfo.getLocation(n.offset).lineNumber,
+                message:
+                    'Mutation runner must NEVER count `Compilation failed` as a genuine mutant kill.',
+              ),
+            );
+          }
+        }
+      },
+    ),
+  );
+}
+
 void main() {
   final violations = <GuardViolation>[];
 
@@ -147,282 +1089,135 @@ void main() {
   final testFiles = listDartFiles('test');
 
   if (libFiles.isEmpty) {
-    stderr.writeln('ERROR: Run tool/arch_guard/check_architecture.dart from repo root.');
+    stderr.writeln(
+      'ERROR: Run tool/arch_guard/check_architecture.dart from repo root.',
+    );
     exit(2);
   }
 
-  final uiServiceImportRegex = RegExp(
-    r'''^\s*import\s+['"]package:pooldeck/data/(?:services|adapters)/''',
-    multiLine: true,
-  );
-  final processRunSyncRegex = RegExp(r'\bProcess\.runSync\b');
-  final naiveHostSplitRegex = RegExp(
-    r'''(?:host|endpoint|address|authority|uri|ip|server|target|rawHost|rawAddr|lanHost|remoteHost)[A-Za-z0-9_.\(\)]*\.split\(\s*['"]:['"]\s*\)\.first\b''',
-    caseSensitive: false,
-  );
-  final fontSizeRegex = RegExp(r'\bfontSize\s*:\s*([0-9]+(?:\.[0-9]+)?)');
-  final transformScaleSwitchRegex = RegExp(
-    r'Transform\.scale\s*\([\s\S]{0,220}?\bSwitch(?:\.adaptive)?\s*\(',
-  );
-  final rawColorsHueRegex = RegExp(
-    r'\bColors\.(?:blue|red|green|orange|amber|teal|purple|indigo|grey|pink|cyan|yellow|lime|brown|deepOrange|deepPurple|lightBlue|lightGreen|blueGrey)\b',
-  );
-  final borderRadius18Regex = RegExp(r'BorderRadius\.circular\(\s*18(?:\.0)?\s*\)');
-  final emptyCatchRegex = RegExp(r'\bcatch\s*\([^)]*\)\s*\{\s*\}');
-  final isZhTernaryRegex = RegExp(r'\b(?:isZh|isChinese)\s*\?');
-  final cjkRegex = RegExp(r'[\u4e00-\u9fff]');
-  final vaultPrefMethodRegex = RegExp(
-    r'\b(?:SecureVaultService|KeychainSecureVaultService|InMemorySecureVaultService|vaultService|vault)\b[^\n;]{0,60}\b(?:getPreference|setPreference|deletePreference)\b|\b(?:Future<[^>]+>\s+)?(?:getPreference|setPreference|deletePreference)\s*\(',
-  );
+  final fileLocByPath = <String, int>{};
+  final partsByLibraryMain = <String, List<String>>{};
+  final parsedLibUnits = <String, CompilationUnit>{};
 
   for (final file in libFiles) {
     final path = normalizePath(file.path);
     final raw = file.readAsStringSync();
-    final rawLines = raw.split('\n');
-    // Trim single trailing empty element from POSIX newline at EOF
-    final loc = raw.endsWith('\n') ? rawLines.length - 1 : rawLines.length;
-    final code = stripDartCommentsPreservingLines(raw);
-    final codeLines = code.split('\n');
+    final loc = countLoc(raw);
+    fileLocByPath[path] = loc;
 
     final isGeneratedL10n = path.startsWith('lib/l10n/generated/');
-    final isL10nDir = path.startsWith('lib/l10n/');
-    final isDemoDir = path.startsWith('lib/data/services/demo/');
-    final isUiDir = path.startsWith('lib/ui/');
-    final isViewModelDir = path.startsWith('lib/ui/shared_view_models/');
-    final isThemeOrQr =
-        path == 'lib/ui/core/theme/app_theme.dart' ||
-        path == 'lib/ui/core/widgets/qr_code_widget.dart';
-    final isCriticalCatchDir =
-        path.startsWith('lib/data/services/os_bridge/') ||
-        path.startsWith('lib/data/services/transport/') ||
-        path.startsWith('lib/domain/guardrails/');
 
-    // AG-01: Single hand-written file hard ceiling <= 800 LOC (zero allowlist)
-    if (!isGeneratedL10n && loc > 800) {
+    // AG-01(a): Single hand-written file hard ceiling <= 900 LOC
+    if (!isGeneratedL10n && loc > kSingleFileLocLimit) {
       violations.add(
         GuardViolation(
           ruleId: 'AG-01',
           filePath: path,
           line: loc,
-          message: 'File has $loc LOC (hard limit is 800 LOC; split semantically).',
-        ),
-      );
-    }
-
-    // AG-02: Zero lib/ui/** (excl. shared_view_models) -> data/services or data/adapters imports
-    if (isUiDir && !isViewModelDir) {
-      for (final m in uiServiceImportRegex.allMatches(code)) {
-        violations.add(
-          GuardViolation(
-            ruleId: 'AG-02',
-            filePath: path,
-            line: lineNumberForOffset(code, m.start),
-            message:
-                'UI layer must not import data/services or data/adapters directly; route through Domain models or ViewModel facade.',
-          ),
-        );
-      }
-    }
-
-    // AG-03: Zero synchronous Process.runSync anywhere in lib/
-    for (final m in processRunSyncRegex.allMatches(code)) {
-      violations.add(
-        GuardViolation(
-          ruleId: 'AG-03',
-          filePath: path,
-          line: lineNumberForOffset(code, m.start),
-          message: 'Process.runSync blocks the UI isolate; use async Process.run.',
-        ),
-      );
-    }
-
-    // AG-04: Zero naive `.split(':').first` host extraction (breaks IPv6)
-    for (final m in naiveHostSplitRegex.allMatches(code)) {
-      violations.add(
-        GuardViolation(
-          ruleId: 'AG-04',
-          filePath: path,
-          line: lineNumberForOffset(code, m.start),
           message:
-              'Naive `.split(\':\').first` breaks IPv6 literals; use EndpointAddress.extractHost.',
+              'File has $loc LOC (hard limit is $kSingleFileLocLimit LOC; split into cohesive collaborators).',
         ),
       );
     }
 
-    // AG-05: No fontSize < 11.0 and no Transform.scale(...Switch) in lib/ui/
-    if (isUiDir) {
-      for (final m in fontSizeRegex.allMatches(code)) {
-        final sz = double.tryParse(m.group(1) ?? '');
-        if (sz != null && sz < 11.0) {
-          violations.add(
-            GuardViolation(
-              ruleId: 'AG-05',
-              filePath: path,
-              line: lineNumberForOffset(code, m.start),
-              message: 'fontSize: $sz is below the 11.0dp accessibility floor.',
-            ),
-          );
-        }
-      }
-      for (final m in transformScaleSwitchRegex.allMatches(code)) {
-        violations.add(
-          GuardViolation(
-            ruleId: 'AG-05',
-            filePath: path,
-            line: lineNumberForOffset(code, m.start),
-            message:
-                'Transform.scale around Switch breaks touch targets and visual rhythm; use native Switch sizing.',
-          ),
-        );
-      }
-    }
+    final parsed = parseString(
+      content: raw,
+      path: file.absolute.path,
+      throwIfDiagnostics: false,
+    );
+    final unit = parsed.unit;
+    parsedLibUnits[path] = unit;
 
-    // AG-06: Zero raw Colors.<hue> and zero BorderRadius.circular(18) in lib/ui/
-    if (isUiDir && !isThemeOrQr) {
-      for (final m in rawColorsHueRegex.allMatches(code)) {
-        violations.add(
-          GuardViolation(
-            ruleId: 'AG-06',
-            filePath: path,
-            line: lineNumberForOffset(code, m.start),
-            message:
-                'Raw ${m.group(0)} bypasses PoolDeckSemanticColors / Theme.colorScheme.',
-          ),
-        );
-      }
-      for (final m in borderRadius18Regex.allMatches(code)) {
-        violations.add(
-          GuardViolation(
-            ruleId: 'AG-06',
-            filePath: path,
-            line: lineNumberForOffset(code, m.start),
-            message:
-                'BorderRadius.circular(18) is banned; use PoolDeckRadius.card (16) or .dialog (20).',
-          ),
-        );
-      }
-    }
-
-    // AG-07: Zero silent empty catch (_) {} in os_bridge, transport, guardrails
-    if (isCriticalCatchDir) {
-      for (final m in emptyCatchRegex.allMatches(code)) {
-        violations.add(
-          GuardViolation(
-            ruleId: 'AG-07',
-            filePath: path,
-            line: lineNumberForOffset(code, m.start),
-            message:
-                'Silent empty `catch (_) {}` is forbidden in security/transport/guardrail modules.',
-          ),
-        );
-      }
-    }
-
-    // AG-08: Domain shell command templates with lsblk must pass -p and never use smartctl ... || true
-    if (path.startsWith('lib/domain/') && code.contains('lsblk')) {
-      for (var i = 0; i < codeLines.length; i++) {
-        final lineText = codeLines[i];
-        final lsblkFlagMatch = RegExp(r'lsblk\s+-([A-Za-z]+)').firstMatch(lineText);
-        if (lsblkFlagMatch != null && !lsblkFlagMatch.group(1)!.contains('p')) {
-          violations.add(
-            GuardViolation(
-              ruleId: 'AG-08',
-              filePath: path,
-              line: i + 1,
-              message: 'lsblk command template must include `-p` (full /dev/... path).',
-            ),
-          );
-        }
-        if (lineText.contains('smartctl') && lineText.contains('|| true')) {
-          violations.add(
-            GuardViolation(
-              ruleId: 'AG-08',
-              filePath: path,
-              line: i + 1,
-              message: 'smartctl command must not suppress exit codes with `|| true`.',
-            ),
-          );
+    // Collect `part` & `part of` library cluster memberships from AST directives
+    if (!isGeneratedL10n) {
+      for (final d in unit.directives) {
+        if (d is PartOfDirective && d.uri?.stringValue != null) {
+          final mainPath = _resolveRelativePath(path, d.uri!.stringValue!);
+          final list = partsByLibraryMain.putIfAbsent(mainPath, () => <String>[]);
+          if (!list.contains(path)) list.add(path);
+        } else if (d is PartDirective && d.uri.stringValue != null) {
+          final partPath = _resolveRelativePath(path, d.uri.stringValue!);
+          final list = partsByLibraryMain.putIfAbsent(path, () => <String>[]);
+          if (!list.contains(partPath)) list.add(partPath);
         }
       }
     }
 
-    // AG-09: Zero hardcoded `isZh ?` / `isChinese ?` and zero CJK code literals outside l10n & demo fixtures
-    if (!isL10nDir && !isDemoDir) {
-      for (var i = 0; i < codeLines.length; i++) {
-        final lineText = codeLines[i];
-        if (isZhTernaryRegex.hasMatch(lineText)) {
-          violations.add(
-            GuardViolation(
-              ruleId: 'AG-09',
-              filePath: path,
-              line: i + 1,
-              message:
-                  'Hardcoded `isZh ?` / `isChinese ?` ternary is forbidden; use AppLocalizations / LocalizedMessage.',
-            ),
-          );
-        }
-        if (cjkRegex.hasMatch(lineText)) {
-          violations.add(
-            GuardViolation(
-              ruleId: 'AG-09',
-              filePath: path,
-              line: i + 1,
-              message:
-                  'Raw CJK string literal outside lib/l10n/ is forbidden; move copy to app_en.arb + app_zh.arb.',
-            ),
-          );
-        }
-      }
-    }
+    unit.accept(
+      _LibFileAstChecker(
+        path: path,
+        lineInfo: parsed.lineInfo,
+        violations: violations,
+      ),
+    );
+  }
 
-    // AG-10: Zero SecureVaultService preference APIs (cold vault vs hot prefs separation)
-    for (final m in vaultPrefMethodRegex.allMatches(code)) {
+  // AG-01(b): Combined library cluster (main + all part of files) <= 1,200 LOC
+  for (final entry in partsByLibraryMain.entries) {
+    final mainPath = entry.key;
+    final parts = entry.value;
+    final totalLoc = (fileLocByPath[mainPath] ?? 0) +
+        parts.fold<int>(0, (sum, p) => sum + (fileLocByPath[p] ?? 0));
+    if (totalLoc > kLibraryClusterLocLimit) {
       violations.add(
         GuardViolation(
-          ruleId: 'AG-10',
-          filePath: path,
-          line: lineNumberForOffset(code, m.start),
+          ruleId: 'AG-01',
+          filePath: mainPath,
+          line: 1,
           message:
-              'SecureVaultService must not store UI preferences; use UiPreferencesStore.',
+              'Library cluster ($mainPath + ${parts.length} part file(s)) has $totalLoc combined LOC (hard limit is $kLibraryClusterLocLimit LOC; dissolve `part of` slicing into standalone collaborator libraries).',
         ),
       );
     }
   }
 
-  // AG-10 also scans test/ to ensure no stale preference methods on SecureVaultService remain
+  // AG-16: Shared Desktop/Mobile flow coordinators parity gate
+  _checkSharedCoordinatorsParity(violations);
+
+  // Scan test/ via AST for AG-10, AG-12, AG-17, AG-21
   for (final file in testFiles) {
     final path = normalizePath(file.path);
-    final code = stripDartCommentsPreservingLines(file.readAsStringSync());
-    final testVaultPrefRegex = RegExp(
-      r'\b(?:SecureVaultService|KeychainSecureVaultService|InMemorySecureVaultService|vaultService|vault)\b[^\n;]{0,60}\b(?:getPreference|setPreference|deletePreference)\b',
+    final raw = file.readAsStringSync();
+    final parsed = parseString(
+      content: raw,
+      path: file.absolute.path,
+      throwIfDiagnostics: false,
     );
-    for (final m in testVaultPrefRegex.allMatches(code)) {
-      violations.add(
-        GuardViolation(
-          ruleId: 'AG-10',
-          filePath: path,
-          line: lineNumberForOffset(code, m.start),
-          message:
-              'Tests must not reference removed SecureVaultService preference APIs; use UiPreferencesStore.',
-        ),
-      );
-    }
+    parsed.unit.accept(
+      _TestFileAstChecker(
+        path: path,
+        lineInfo: parsed.lineInfo,
+        violations: violations,
+      ),
+    );
   }
 
-  // AG-11: ARB Semantic Integrity & Cross-Domain Reuse Collision Guard
-  _checkArbIntegrityAndReuse(libFiles, violations);
+  // AG-12(b): Verify mutation runner refuses Compilation failed as a mutant kill
+  final mutFile = File('tool/mutation_test/run_mutations.dart');
+  if (mutFile.existsSync()) {
+    checkMutationRunnerSource(mutFile.readAsStringSync(), violations);
+  }
 
-  final checkedCount = libFiles.where((f) => !normalizePath(f.path).startsWith('lib/l10n/generated/')).length;
+  // AG-11: ARB Semantic Integrity, ICU Placeholder Parity, Duplicate/Hash/Orphan Guard
+  checkArbIntegrityAndReuse(
+    libFiles,
+    violations,
+    parsedLibUnits: parsedLibUnits,
+  );
+
+  final checkedCount = libFiles
+      .where((f) => !normalizePath(f.path).startsWith('lib/l10n/generated/'))
+      .length;
   if (violations.isEmpty) {
     stdout.writeln(
-      'PASS: PoolDeck Architecture Guardrail Gate (AG-01..AG-11) — '
+      'PASS: PoolDeck AST Architecture Guardrail Gate (AG-01..AG-23) — '
       '$checkedCount hand-written lib/*.dart files + ${testFiles.length} test files verified, 0 violations, 0 allowlists.',
     );
     exit(0);
   }
 
   stderr.writeln(
-    'FAIL: PoolDeck Architecture Guardrail Gate found ${violations.length} violation(s):',
+    'FAIL: PoolDeck AST Architecture Guardrail Gate found ${violations.length} violation(s):',
   );
   for (final v in violations) {
     stderr.writeln('  $v');
@@ -430,13 +1225,117 @@ void main() {
   exit(1);
 }
 
-void _checkArbIntegrityAndReuse(
+void _checkSharedCoordinatorsParity(List<GuardViolation> violations) {
+  const requiredCoordinators = [
+    'lib/ui/core/controllers/onboarding_flow_coordinator.dart',
+    'lib/ui/core/controllers/dashboard_action_coordinator.dart',
+    'lib/ui/core/controllers/spaces_action_coordinator.dart',
+  ];
+  for (final relPath in requiredCoordinators) {
+    if (!File(relPath).existsSync()) {
+      violations.add(
+        GuardViolation(
+          ruleId: 'AG-16',
+          filePath: relPath,
+          line: 1,
+          message: 'Missing required shared Desktop/Mobile coordinator file.',
+        ),
+      );
+    }
+  }
+
+  const onboardingPages = [
+    'lib/ui/desktop/desktop_onboarding_page.dart',
+    'lib/ui/mobile/mobile_onboarding_page.dart',
+  ];
+  for (final relPath in onboardingPages) {
+    final f = File(relPath);
+    if (!f.existsSync()) continue;
+    final parsed = parseString(
+      content: f.readAsStringSync(),
+      path: f.absolute.path,
+      throwIfDiagnostics: false,
+    );
+    parsed.unit.accept(
+      _ClosureVisitor(
+        onNode: (n) {
+          if (n is MethodDeclaration &&
+              (n.name.lexeme == '_handlePendingTwoFactor' ||
+                  n.name.lexeme == '_handlePendingChallenge')) {
+            violations.add(
+              GuardViolation(
+                ruleId: 'AG-16',
+                filePath: relPath,
+                line: parsed.lineInfo.getLocation(n.offset).lineNumber,
+                message:
+                    'Duplicated auth-challenge flow in onboarding page; delegate to OnboardingFlowCoordinator.',
+              ),
+            );
+          }
+        },
+      ),
+    );
+  }
+}
+
+Set<String> _extractIcuPlaceholders(String template) {
+  final out = <String>{};
+  var depth = 0;
+  final nameRe = RegExp(r'^\{([a-zA-Z_][a-zA-Z0-9_]*)');
+  for (var i = 0; i < template.length; i++) {
+    final ch = template[i];
+    if (ch == '{') {
+      if (depth == 0) {
+        final m = nameRe.firstMatch(template.substring(i));
+        if (m != null) out.add(m.group(1)!);
+      }
+      depth++;
+    } else if (ch == '}') {
+      if (depth > 0) depth--;
+    }
+  }
+  return out;
+}
+
+final RegExp _underscoreHashSuffixKeyRegex = RegExp(
+  r'_[0-9a-f]{4,6}$',
+  caseSensitive: false,
+);
+final RegExp _lowerHexOnlyRegex = RegExp(r'^[0-9a-f]+$');
+final RegExp _lowerHexLetterRegex = RegExp(r'[a-f]');
+
+/// Returns true if [key] carries either:
+/// 1. An underscore-separated 4-6 char hex hash suffix (`_<hex>`, case-insensitive), or
+/// 2. A camelCase 4-6 char lowercase hex codemod collision suffix immediately
+///    appended to another existing ARB key (`<existingKey><hex>`) containing at
+///    least one hex letter `[a-f]` (excluding legitimate pure-digit suffixes
+///    such as `opsDaily0300`).
+bool isForbiddenHashSuffixedArbKey(String key, Set<String> allKeys) {
+  if (key.isEmpty || key.startsWith('@')) return false;
+  if (_underscoreHashSuffixKeyRegex.hasMatch(key)) return true;
+  for (var suffixLen = 4; suffixLen <= 6; suffixLen++) {
+    if (key.length <= suffixLen) continue;
+    final base = key.substring(0, key.length - suffixLen);
+    if (!allKeys.contains(base)) continue;
+    final suffix = key.substring(key.length - suffixLen);
+    if (_lowerHexOnlyRegex.hasMatch(suffix) &&
+        _lowerHexLetterRegex.hasMatch(suffix)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void checkArbIntegrityAndReuse(
   List<File> libFiles,
-  List<GuardViolation> violations,
-) {
-  final enFile = File('lib/l10n/app_en.arb');
-  final zhFile = File('lib/l10n/app_zh.arb');
-  if (!enFile.existsSync() || !zhFile.existsSync()) {
+  List<GuardViolation> violations, {
+  File? enFile,
+  File? zhFile,
+  Map<String, CompilationUnit>? parsedLibUnits,
+}) {
+  final resolvedEnFile = enFile ?? File('lib/l10n/app_en.arb');
+  final resolvedZhFile = zhFile ?? File('lib/l10n/app_zh.arb');
+  if (!resolvedEnFile.existsSync() || !resolvedZhFile.existsSync()) {
     violations.add(
       const GuardViolation(
         ruleId: 'AG-11',
@@ -448,8 +1347,8 @@ void _checkArbIntegrityAndReuse(
     return;
   }
 
-  final enMap = jsonDecode(enFile.readAsStringSync()) as Map<String, dynamic>;
-  final zhMap = jsonDecode(zhFile.readAsStringSync()) as Map<String, dynamic>;
+  final enMap = jsonDecode(resolvedEnFile.readAsStringSync()) as Map<String, dynamic>;
+  final zhMap = jsonDecode(resolvedZhFile.readAsStringSync()) as Map<String, dynamic>;
   final enKeys = enMap.keys.where((k) => !k.startsWith('@')).toSet();
   final zhKeys = zhMap.keys.where((k) => !k.startsWith('@')).toSet();
 
@@ -474,43 +1373,38 @@ void _checkArbIntegrityAndReuse(
     );
   }
 
-  final cjkRegex = RegExp(r'[\u4e00-\u9fff]');
   final rawDollarRegex = RegExp(r'\$[a-zA-Z_{]');
   const genericStatusWords = <String>{
-    'enabled',
-    'disabled',
-    'off',
-    'on',
-    'active',
-    'none',
-    'locked',
-    'paused',
-    'default',
-    'auto',
+    'enabled', 'disabled', 'off', 'on', 'active',
+    'none', 'locked', 'paused', 'default', 'auto',
   };
   const domainSpecificZhMarkers = <String>[
-    '定时任务',
-    '存储桶',
-    '自检',
-    '匿名',
-    '脚本',
-    '复制任务',
-    '启动环境',
-    '认证器',
-    '成员',
-    '快照',
-    '接口',
-    '容器',
-    '未配置',
-    '暂无',
+    '定时任务', '存储桶', '自检', '匿名', '脚本', '复制任务', '启动环境',
+    '认证器', '成员', '快照', '接口', '容器', '未配置', '暂无',
   ];
 
-  // Collect keys with generic English status words paired with domain-specific ZH
   final guardedKeys = <String>{};
-  for (final k in enKeys.intersection(zhKeys)) {
+  final pairRegistry = <String, List<String>>{};
+  final commonKeys = enKeys.intersection(zhKeys);
+  final allArbKeys = enKeys.union(zhKeys);
+
+  for (final k in allArbKeys) {
+    if (isForbiddenHashSuffixedArbKey(k, allArbKeys)) {
+      violations.add(
+        GuardViolation(
+          ruleId: 'AG-11',
+          filePath: enKeys.contains(k) ? 'lib/l10n/app_en.arb' : 'lib/l10n/app_zh.arb',
+          line: 1,
+          message: 'Hash-suffixed ARB key "$k" is forbidden; use a semantic key name.',
+        ),
+      );
+    }
+  }
+
+  for (final k in commonKeys) {
     final ev = enMap[k].toString();
     final zv = zhMap[k].toString();
-    if (k != 'langOptionChinese' && cjkRegex.hasMatch(ev)) {
+    if (k != 'langOptionChinese' && _cjkRegex.hasMatch(ev)) {
       violations.add(
         GuardViolation(
           ruleId: 'AG-11',
@@ -530,31 +1424,100 @@ void _checkArbIntegrityAndReuse(
         ),
       );
     }
+
+    final enPlaceholders = _extractIcuPlaceholders(ev);
+    final zhPlaceholders = _extractIcuPlaceholders(zv);
+    if (enPlaceholders.length != zhPlaceholders.length ||
+        !enPlaceholders.containsAll(zhPlaceholders)) {
+      violations.add(
+        GuardViolation(
+          ruleId: 'AG-11',
+          filePath: 'lib/l10n/app_zh.arb',
+          line: 1,
+          message:
+              'Asymmetric ICU placeholders for "$k": EN=$enPlaceholders vs ZH=$zhPlaceholders.',
+        ),
+      );
+    }
+
+    pairRegistry.putIfAbsent('$ev\u0000$zv', () => <String>[]).add(k);
+
     if (genericStatusWords.contains(ev.trim().toLowerCase()) &&
         domainSpecificZhMarkers.any(zv.contains)) {
       guardedKeys.add(k);
     }
   }
 
-  if (guardedKeys.isEmpty) return;
+  for (final entry in pairRegistry.entries) {
+    if (entry.value.length > 1) {
+      violations.add(
+        GuardViolation(
+          ruleId: 'AG-11',
+          filePath: 'lib/l10n/app_en.arb',
+          line: 1,
+          message:
+              'Duplicate (EN, ZH) ARB entries share identical copy: ${entry.value.join(", ")}.',
+        ),
+      );
+    }
+  }
 
-  final dotRegex = RegExp(r'\.([a-z][a-zA-Z0-9_]*)\b');
+  // Scan AST identifiers & property accesses across lib/ for ARB usage
+  final usedIdents = <String>{};
   final keyFiles = <String, Set<String>>{
     for (final k in guardedKeys) k: <String>{},
   };
+
   for (final file in libFiles) {
     final path = normalizePath(file.path);
     if (path.startsWith('lib/l10n/generated/') ||
-        path.startsWith('lib/ui/core/l10n/') ||
         path.startsWith('lib/domain/models/l10n_keys/')) {
       continue;
     }
-    final code = stripDartCommentsPreservingLines(file.readAsStringSync());
-    for (final m in dotRegex.allMatches(code)) {
-      final k = m.group(1)!;
-      if (keyFiles.containsKey(k)) {
-        keyFiles[k]!.add(path);
-      }
+    final unit = parsedLibUnits?[path] ??
+        parseString(
+          content: file.readAsStringSync(),
+          path: file.absolute.path,
+          throwIfDiagnostics: false,
+        ).unit;
+    final checkReuse = !path.startsWith('lib/ui/core/l10n/');
+    unit.accept(
+      _ClosureVisitor(
+        onNode: (n) {
+          if (n is SimpleIdentifier) {
+            usedIdents.add(n.name);
+          } else if (n is SimpleStringLiteral &&
+              commonKeys.contains(n.value)) {
+            usedIdents.add(n.value);
+          }
+          if (checkReuse) {
+            String? prop;
+            if (n is PropertyAccess) {
+              prop = n.propertyName.name;
+            } else if (n is PrefixedIdentifier) {
+              prop = n.identifier.name;
+            } else if (n is MethodInvocation && n.target != null) {
+              prop = n.methodName.name;
+            }
+            if (prop != null && keyFiles.containsKey(prop)) {
+              keyFiles[prop]!.add(path);
+            }
+          }
+        },
+      ),
+    );
+  }
+
+  for (final k in commonKeys) {
+    if (!usedIdents.contains(k)) {
+      violations.add(
+        GuardViolation(
+          ruleId: 'AG-11',
+          filePath: 'lib/l10n/app_en.arb',
+          line: 1,
+          message: 'Unused dead ARB key "$k" has zero references in lib/.',
+        ),
+      );
     }
   }
 

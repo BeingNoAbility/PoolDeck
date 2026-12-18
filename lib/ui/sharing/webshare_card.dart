@@ -5,7 +5,7 @@ import 'package:pooldeck/data/models/sharing_and_accounts_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
-import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
 import 'package:provider/provider.dart';
@@ -41,21 +41,18 @@ class _WebShareCardState extends State<WebShareCard> {
 
     final theme = Theme.of(context);
     final colors = context.semanticColors;
+    final l10n = AppLocalizations.of(context);
     final ro = vm.isReadOnlySession;
     final cfg = vm.webShareConfig;
     final shares = vm.webShares;
     final tsStatus = vm.trueSearchStatus;
 
     final summaryText = !vm.webShareLoaded && vm.loadingWebShare
-        ? (AppLocalizations.of(context).shrLoadingWebshareConfiguration)
-        : AppLocalizations.of(context).webshareSummaryCount(
+        ? l10n.shrLoadingWebshareConfiguration
+        : l10n.webshareSummaryCount(
             '${shares.length}',
-            cfg?.searchEnabled == true
-                ? AppLocalizations.of(context).webshareTrueSearchTag
-                : '',
-            cfg?.mcpEnabled == true
-                ? AppLocalizations.of(context).webshareMcpTag
-                : '',
+            cfg?.searchEnabled == true ? l10n.webshareTrueSearchTag : '',
+            cfg?.mcpEnabled == true ? l10n.webshareMcpTag : '',
           );
 
     return Padding(
@@ -65,7 +62,7 @@ class _WebShareCardState extends State<WebShareCard> {
         headerKey: const Key('webshare_card_header'),
         leadingIcon: Icons.language_rounded,
         accentColor: theme.colorScheme.primary,
-        title: AppLocalizations.of(context).shrWebshareBrowserShares,
+        title: l10n.shrWebshareBrowserShares,
         summaryText: summaryText,
         trailingBadge: SoftBadgePill(
           label: '${shares.length}',
@@ -79,14 +76,14 @@ class _WebShareCardState extends State<WebShareCard> {
               children: [
                 Expanded(
                   child: Text(
-                    AppLocalizations.of(context).shrBrowserNativeFileSharingBacked,
+                    l10n.shrBrowserNativeFileSharingBacked,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
                 ),
                 IconButton(
-                  tooltip: AppLocalizations.of(context).actRefresh,
+                  tooltip: l10n.actRefresh,
                   onPressed: vm.loadingWebShare
                       ? null
                       : () => vm.loadWebShare(force: true),
@@ -96,32 +93,7 @@ class _WebShareCardState extends State<WebShareCard> {
             ),
             if (tsStatus != null) ...[
               const SizedBox(height: 6),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  SoftBadgePill(
-                    label: tsStatus.running
-                        ? (AppLocalizations.of(context).shrTruesearchReadyIndexed((tsStatus.totalEntries).toString()))
-                        : (AppLocalizations.of(context).shrTruesearchStopped),
-                    color: tsStatus.running ? colors.healthy : colors.attention,
-                  ),
-                  if (cfg != null)
-                    SoftBadgePill(
-                      label: AppLocalizations.of(context).shrPasskey((cfg.passkeyPolicy).toString()),
-                      color: theme.colorScheme.primary,
-                    ),
-                  if (cfg?.mcpEnabled == true)
-                    SoftBadgePill(
-                      label: cfg!.mcpAllowWrite
-                          ? (AppLocalizations.of(context).shrAiMcpCreate)
-                          : (AppLocalizations.of(context).shrAiMcpReadOnly),
-                      color: cfg.mcpAllowWrite
-                          ? colors.attention
-                          : colors.neutralBadge,
-                    ),
-                ],
-              ),
+              _buildStatusBadges(context, l10n, tsStatus, cfg),
             ],
             if (vm.webShareError != null) ...[
               const SizedBox(height: 8),
@@ -135,132 +107,177 @@ class _WebShareCardState extends State<WebShareCard> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Text(
-                  AppLocalizations.of(context).shrNoWebshareEntriesConfiguredYet,
+                  l10n.shrNoWebshareEntriesConfiguredYet,
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
                 ),
               )
             else
-              for (final share in shares)
-                Container(
-                  key: Key('webshare_row_${share.id}'),
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.surfaceContainerLowest,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: colors.cardBorder),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  share.name,
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                SoftBadgePill(
-                                  label: share.enabled
-                                      ? (AppLocalizations.of(context).opsEnabled2df)
-                                      : (AppLocalizations.of(context).opsDisabled),
-                                  color: share.enabled
-                                      ? colors.healthy
-                                      : theme.colorScheme.onSurfaceVariant,
-                                ),
-                                if (share.isHomeBase)
-                                  SoftBadgePill(
-                                    label: AppLocalizations.of(context).shrHomeBase,
-                                    color: colors.neutralBadge,
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              share.path,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                fontFamily: 'monospace',
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (!ro) ...[
-                        IconButton(
-                          key: Key('webshare_edit_btn_${share.id}'),
-                          tooltip: AppLocalizations.of(context).acctEdit,
-                          onPressed: () => WebShareEditorSheet.show(
-                            context,
-                            existing: share,
-                          ),
-                          icon: const Icon(Icons.edit_outlined, size: 18),
-                        ),
-                        IconButton(
-                          key: Key('webshare_delete_btn_${share.id}'),
-                          tooltip: AppLocalizations.of(context).acctDeletef6fd,
-                          onPressed: () => _deleteShare(context, vm, share),
-                          icon: Icon(
-                            Icons.delete_outline_rounded,
-                            size: 18,
-                            color: colors.critical,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                FilledButton.tonalIcon(
-                  key: const Key('webshare_add_btn'),
-                  onPressed: ro
-                      ? null
-                      : () => WebShareEditorSheet.show(context),
-                  icon: const Icon(Icons.add_rounded, size: 17),
-                  label: Text(AppLocalizations.of(context).shrAddWebshare),
-                ),
-                OutlinedButton.icon(
-                  key: const Key('webshare_global_config_btn'),
-                  onPressed: (ro || cfg == null)
-                      ? null
-                      : () => WebShareGlobalConfigSheet.show(
-                            context,
-                            initial: cfg,
-                          ),
-                  icon: const Icon(Icons.tune_rounded, size: 16),
-                  label: Text(
-                    AppLocalizations.of(context).shrSearchPasskeyMcp,
-                  ),
-                ),
-                OutlinedButton.icon(
-                  key: const Key('webshare_open_browser_btn'),
-                  onPressed: () {
-                    final dash = Provider.of<DashboardViewModel?>(
-                      context,
-                      listen: false,
-                    );
-                    dash?.openNativeWebUi();
-                  },
-                  icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                  label: Text(AppLocalizations.of(context).shrOpenWebui),
-                ),
-              ],
-            ),
+              for (final share in shares) _buildShareRow(context, vm, share, ro),
+            _buildCardActions(context, l10n, cfg, ro),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildStatusBadges(
+    BuildContext context,
+    AppLocalizations l10n,
+    TrueSearchStatusDto tsStatus,
+    WebShareConfigDto? cfg,
+  ) {
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        SoftBadgePill(
+          label: tsStatus.running
+              ? l10n.shrTruesearchReadyIndexed(tsStatus.totalEntries.toString())
+              : l10n.shrTruesearchStopped,
+          color: tsStatus.running ? colors.healthy : colors.attention,
+        ),
+        if (cfg != null)
+          SoftBadgePill(
+            label: l10n.shrPasskey(cfg.passkeyPolicy),
+            color: theme.colorScheme.primary,
+          ),
+        if (cfg?.mcpEnabled == true)
+          SoftBadgePill(
+            label: cfg!.mcpAllowWrite
+                ? l10n.shrAiMcpCreate
+                : l10n.shrAiMcpReadOnly,
+            color: cfg.mcpAllowWrite ? colors.attention : colors.neutralBadge,
+          ),
+      ],
+    );
+  }
+
+  Widget _buildShareRow(
+    BuildContext context,
+    SharingAndPoolViewModel vm,
+    WebShareEntryDto share,
+    bool ro,
+  ) {
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    final l10n = AppLocalizations.of(context);
+    return Container(
+      key: Key('webshare_row_${share.id}'),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colors.cardBorder),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      share.name,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    SoftBadgePill(
+                      label: share.enabled
+                          ? l10n.opsEnabledStatus
+                          : l10n.opsDisabled,
+                      color: share.enabled
+                          ? colors.healthy
+                          : theme.colorScheme.onSurfaceVariant,
+                    ),
+                    if (share.isHomeBase)
+                      SoftBadgePill(
+                        label: l10n.shrHomeBase,
+                        color: colors.neutralBadge,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  share.path,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontFamily: 'monospace',
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (!ro) ...[
+            IconButton(
+              key: Key('webshare_edit_btn_${share.id}'),
+              tooltip: l10n.acctEdit,
+              onPressed: () =>
+                  WebShareEditorSheet.show(context, existing: share),
+              icon: const Icon(Icons.edit_outlined, size: 18),
+            ),
+            IconButton(
+              key: Key('webshare_delete_btn_${share.id}'),
+              tooltip: l10n.acctDeleteAction,
+              onPressed: () => _deleteShare(context, vm, share),
+              icon: Icon(
+                Icons.delete_outline_rounded,
+                size: 18,
+                color: colors.critical,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCardActions(
+    BuildContext context,
+    AppLocalizations l10n,
+    WebShareConfigDto? cfg,
+    bool ro,
+  ) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        FilledButton.tonalIcon(
+          key: const Key('webshare_add_btn'),
+          onPressed: ro ? null : () => WebShareEditorSheet.show(context),
+          icon: const Icon(Icons.add_rounded, size: 17),
+          label: Text(l10n.shrAddWebshare),
+        ),
+        OutlinedButton.icon(
+          key: const Key('webshare_global_config_btn'),
+          onPressed: (ro || cfg == null)
+              ? null
+              : () => WebShareGlobalConfigSheet.show(context, initial: cfg),
+          icon: const Icon(Icons.tune_rounded, size: 16),
+          label: Text(l10n.shrSearchPasskeyMcp),
+        ),
+        OutlinedButton.icon(
+          key: const Key('webshare_open_browser_btn'),
+          onPressed: () {
+            final dash = Provider.of<DashboardViewModel?>(
+              context,
+              listen: false,
+            );
+            dash?.openNativeWebUi();
+          },
+          icon: const Icon(Icons.open_in_new_rounded, size: 16),
+          label: Text(l10n.shrOpenWebui),
+        ),
+      ],
     );
   }
 
@@ -269,18 +286,16 @@ class _WebShareCardState extends State<WebShareCard> {
     SharingAndPoolViewModel vm,
     WebShareEntryDto share,
   ) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final plan = vm.planDeleteWebShare(share: share, isZh: isZh);
-    await confirmAndRunOpsAction(
+    await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () async {
-        final ok = await vm.deleteWebShare(share.id);
-        if (!ok) {
-          throw Exception(vm.lastActionError ?? 'Delete WebShare failed');
-        }
-      },
-      successMessage: AppLocalizations.of(context).shrDeletedWebshare((share.name).toString()),
+      operation: vm.repository.webShareAndS3.deleteWebShareOp(share: share),
+      execute: (op) => vm.executeOperation(
+        op,
+        reloadWebShare: true,
+        refreshDashboard: false,
+      ),
+      successMessage:
+          AppLocalizations.of(context).shrDeletedWebshare(share.name),
     );
   }
 }
@@ -310,6 +325,7 @@ class _WebShareEditorSheetState extends State<WebShareEditorSheet> {
   late final TextEditingController _pathCtrl;
   late bool _enabled;
   late bool _isHomeBase;
+  bool _submitting = false;
   String? _error;
 
   @override
@@ -331,7 +347,7 @@ class _WebShareEditorSheetState extends State<WebShareEditorSheet> {
   }
 
   Future<void> _submit() async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    if (_submitting) return;
     final name = _nameCtrl.text.trim();
     final path = _pathCtrl.text.trim();
     if (name.isEmpty) {
@@ -351,45 +367,47 @@ class _WebShareEditorSheetState extends State<WebShareEditorSheet> {
       'enabled': _enabled,
       'is_home_base': _isHomeBase,
     };
-    final plan = vm.planSaveWebShare(
-      existingId: widget.existing?.id,
-      payload: payload,
-      isZh: isZh,
-    );
-    final ok = await confirmAndRunOpsAction(
-      context,
-      plan: plan,
-      action: () async {
-        final saved = await vm.saveWebShare(
+    setState(() => _submitting = true);
+    try {
+      final ok = await PoolDeckActionRunner.of(context).runOperationAction<void>(
+        context,
+        operation: vm.repository.webShareAndS3.saveWebShareOp(
           existingId: widget.existing?.id,
           payload: payload,
-        );
-        if (!saved) {
-          throw Exception(vm.lastActionError ?? 'Save WebShare failed');
-        }
-      },
-      successMessage: AppLocalizations.of(context).shrSavedWebshare((name).toString()),
-    );
-    if (ok && mounted) Navigator.of(context).pop();
+        ),
+        execute: (op) => vm.executeOperation(
+          op,
+          reloadWebShare: true,
+          refreshDashboard: false,
+        ),
+        successMessage: AppLocalizations.of(context).shrSavedWebshare(name),
+      );
+      if (ok && mounted) Navigator.of(context).pop();
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final isEdit = widget.existing != null;
+    final readOnly = isPoolDeckReadOnly(context);
     return PoolDeckSheetScaffold(
       key: const Key('webshare_editor_sheet'),
       title: isEdit
           ? (AppLocalizations.of(context).shrEditWebshare)
           : (AppLocalizations.of(context).shrNewWebshare),
       icon: Icons.language_rounded,
+      requiresWriteAccess: true,
+      isBusy: _submitting,
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
           child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('webshare_save_btn'),
-          onPressed: _submit,
+          onPressed: (_submitting || readOnly) ? null : _submit,
           child: Text(AppLocalizations.of(context).bayPreviewSave),
         ),
       ],
@@ -417,7 +435,7 @@ class _WebShareEditorSheetState extends State<WebShareEditorSheet> {
           const SizedBox(height: 8),
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
-            title: Text(AppLocalizations.of(context).shrEnableddf17),
+            title: Text(AppLocalizations.of(context).shrEnabledShare),
             value: _enabled,
             onChanged: (v) => setState(() => _enabled = v),
           ),
@@ -473,6 +491,7 @@ class _WebShareGlobalConfigSheetState extends State<WebShareGlobalConfigSheet> {
   late String _passkey;
   late bool _mcpEnabled;
   late bool _mcpAllowWrite;
+  bool _submitting = false;
 
   @override
   void initState() {
@@ -484,7 +503,7 @@ class _WebShareGlobalConfigSheetState extends State<WebShareGlobalConfigSheet> {
   }
 
   Future<void> _save() async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    if (_submitting) return;
     final vm = context.read<SharingAndPoolViewModel>();
     final allowedGroups = widget.initial.mcpAllowedGroups.isNotEmpty
         ? widget.initial.mcpAllowedGroups
@@ -496,36 +515,41 @@ class _WebShareGlobalConfigSheetState extends State<WebShareGlobalConfigSheet> {
       if (_mcpEnabled) 'mcp_allowed_groups': allowedGroups,
       'mcp_allow_write': _mcpEnabled ? _mcpAllowWrite : false,
     };
-    final plan = vm.planUpdateWebShareConfig(payload: payload, isZh: isZh);
-    final ok = await confirmAndRunOpsAction(
-      context,
-      plan: plan,
-      action: () async {
-        final saved = await vm.updateWebShareConfig(payload);
-        if (!saved) {
-          throw Exception(vm.lastActionError ?? 'Update WebShare config failed');
-        }
-      },
-      successMessage:
-          AppLocalizations.of(context).shrSavedGlobalWebshareSettings,
-    );
-    if (ok && mounted) Navigator.of(context).pop();
+    setState(() => _submitting = true);
+    try {
+      final ok = await PoolDeckActionRunner.of(context)
+          .runOperationAction<WebShareConfigDto>(
+        context,
+        operation: vm.repository.webShareAndS3.updateWebShareConfigOp(
+          payload: payload,
+        ),
+        execute: (op) => vm.executeOperation(op, refreshDashboard: false),
+        successMessage:
+            AppLocalizations.of(context).shrSavedGlobalWebshareSettings,
+      );
+      if (ok && mounted) Navigator.of(context).pop();
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final readOnly = isPoolDeckReadOnly(context);
     return PoolDeckSheetScaffold(
       key: const Key('webshare_global_config_sheet'),
       title: AppLocalizations.of(context).shrWebshareAiMcpSettings,
       icon: Icons.tune_rounded,
+      requiresWriteAccess: true,
+      isBusy: _submitting,
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
           child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('webshare_config_save_btn'),
-          onPressed: _save,
+          onPressed: (_submitting || readOnly) ? null : _save,
           child: Text(AppLocalizations.of(context).bayPreviewSave),
         ),
       ],

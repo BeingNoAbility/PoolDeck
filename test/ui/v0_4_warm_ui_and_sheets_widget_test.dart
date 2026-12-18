@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/app.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
-import 'package:pooldeck/ui/core/widgets/pool_capacity_bays_card.dart';
+import 'package:pooldeck/ui/storage/pool_capacity_bays_card.dart';
 import 'package:pooldeck/ui/router/app_router.dart';
 
 class _NoopDiscoveryService implements LanDiscoveryService {

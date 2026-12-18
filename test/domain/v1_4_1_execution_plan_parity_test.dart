@@ -7,18 +7,20 @@ import 'package:pooldeck/data/models/system_ops_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/data/models/virtualization_dtos.dart';
 import 'package:pooldeck/data/repositories/data_protection_repository.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/apps_and_catalog_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
+import 'package:pooldeck/data/repositories/storage_and_spaces_repository.dart';
 import 'package:pooldeck/data/repositories/network_and_automation_repository.dart';
 import 'package:pooldeck/data/repositories/sharing_and_pool_repository.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
 import 'package:pooldeck/data/repositories/virtualization_repository.dart';
-import 'package:pooldeck/data/services/demo/truenas_schema_validator.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
 
 import '../fakes/strict_demo_server.dart';
+import '../fakes/truenas_schema_validator.dart';
 
 /// Exhaustive Dry-Run [ExecutionPlan] Schema & Wire Parity Test.
 ///
@@ -31,7 +33,7 @@ void main() {
     late StrictTrueNasSchemaValidator v25;
     late StrictTrueNasSchemaValidator v27;
 
-    late NasRepository nasRepo27;
+    late SessionRepository nasRepo27;
     late SystemOpsRepository opsRepo;
     late SharingAndPoolRepository sharingRepo;
     late DataProtectionRepository protectionRepo;
@@ -51,7 +53,7 @@ void main() {
       addTearDown(rpc.dispose);
 
       final vault = InMemorySecureVaultService();
-      nasRepo27 = NasRepository(
+      nasRepo27 = SessionRepository(
         rpcClient: rpc,
         vaultService: vault,
         endpointResolver: EndpointResolver(),
@@ -69,17 +71,17 @@ void main() {
       );
       addTearDown(nasRepo27.disconnect);
 
-      opsRepo = SystemOpsRepository(rpcClient: rpc, nasRepository: nasRepo27);
+      opsRepo = SystemOpsRepository(rpcClient: rpc, sessionRepository: nasRepo27);
       sharingRepo =
-          SharingAndPoolRepository(rpcClient: rpc, nasRepository: nasRepo27);
+          SharingAndPoolRepository(rpcClient: rpc, sessionRepository: nasRepo27);
       protectionRepo =
-          DataProtectionRepository(rpcClient: rpc, nasRepository: nasRepo27);
+          DataProtectionRepository(rpcClient: rpc, sessionRepository: nasRepo27);
       netAutoRepo = NetworkAndAutomationRepository(
         rpcClient: rpc,
-        nasRepository: nasRepo27,
+        sessionRepository: nasRepo27,
       );
       virtRepo =
-          VirtualizationRepository(rpcClient: rpc, nasRepository: nasRepo27);
+          VirtualizationRepository(rpcClient: rpc, sessionRepository: nasRepo27);
     });
 
     /// Validates every step in [plan] against the official TrueNAS schema.
@@ -138,7 +140,7 @@ void main() {
       }
     }
 
-    test('NasRepository & SystemOpsRepository plans pass official JSON Schema validation', () {
+    test('SessionRepository & SystemOpsRepository plans pass official JSON Schema validation', () {
       final demoPool = PoolDto.fromJson({
         'id': 1,
         'name': 'tank',
@@ -184,266 +186,294 @@ void main() {
 
       expectPlanSchemaValid(
         'planUpgradeAppsBulk',
-        nasRepo27.planUpgradeAppsBulk(const ['immich', 'scrutiny']),
+        AppsAndCatalogRepository(
+          sessionRepository: nasRepo27,
+          storageRepository: StorageAndSpacesRepository(sessionRepository: nasRepo27),
+        ).planUpgradeAppsBulk(const ['immich', 'scrutiny']),
         v27Only: true,
       );
       expectPlanSchemaValid(
-        'planUpdateMailConfig',
-        opsRepo.planUpdateMailConfig(
-          mailPayload: {'outgoingserver': 'smtp.example.com', 'port': 587},
-          isZh: true,
-        ),
+        'updateMailConfigOp',
+        opsRepo
+            .updateMailConfigOp(
+              mailPayload: {'outgoingserver': 'smtp.example.com', 'port': 587},
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planSendTestMail',
-        opsRepo.planSendTestMail(toEmail: 'admin@example.com', isZh: true),
+        'sendTestMailOp',
+        opsRepo.sendTestMailOp(toEmail: 'admin@example.com').toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planSaveAlertService(create)',
-        opsRepo.planSaveAlertService(
-          payload: {
-            'name': 'Admin Email',
-            'type': 'Mail',
-            'level': 'WARNING',
-            'enabled': true,
-            'attributes': {'email': 'admin@example.com'},
-          },
-          isZh: true,
-        ),
+        'saveAlertServiceOp(create)',
+        opsRepo
+            .saveAlertServiceOp(
+              payload: {
+                'name': 'Admin Email',
+                'type': 'Mail',
+                'level': 'WARNING',
+                'enabled': true,
+                'attributes': {'email': 'admin@example.com'},
+              },
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planSaveAlertService(update)',
-        opsRepo.planSaveAlertService(
-          existingId: 1,
-          payload: {
-            'name': 'Admin Email',
-            'type': 'Mail',
-            'level': 'CRITICAL',
-            'enabled': true,
-            'attributes': {'email': 'admin@example.com'},
-          },
-          isZh: true,
-        ),
+        'saveAlertServiceOp(update)',
+        opsRepo
+            .saveAlertServiceOp(
+              existingId: 1,
+              payload: {
+                'name': 'Admin Email',
+                'type': 'Mail',
+                'level': 'CRITICAL',
+                'enabled': true,
+                'attributes': {'email': 'admin@example.com'},
+              },
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planDeleteAlertService',
-        opsRepo.planDeleteAlertService(service: demoAlertSvc, isZh: true),
+        'deleteAlertServiceOp',
+        opsRepo
+            .deleteAlertServiceOp(service: demoAlertSvc)
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planTestAlertService',
-        opsRepo.planTestAlertService(
-          payload: {
-            'name': 'Admin Email',
-            'type': 'Mail',
-            'level': 'WARNING',
-            'enabled': true,
-            'attributes': {'email': 'admin@example.com'},
-          },
-          isZh: true,
-        ),
+        'testAlertServiceOp',
+        opsRepo
+            .testAlertServiceOp(
+              payload: {
+                'name': 'Admin Email',
+                'type': 'Mail',
+                'level': 'WARNING',
+                'enabled': true,
+                'attributes': {'email': 'admin@example.com'},
+              },
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planUpdateAlertClasses',
-        opsRepo.planUpdateAlertClasses(
-          classesPayload: {
-            'PoolHealthy': {'level': 'CRITICAL', 'policy': 'IMMEDIATELY'},
-          },
-          isZh: true,
-        ),
+        'updateAlertClassesOp',
+        opsRepo
+            .updateAlertClassesOp(
+              classesPayload: {
+                'PoolHealthy': {'level': 'CRITICAL', 'policy': 'IMMEDIATELY'},
+              },
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planSaveScrubTask',
-        opsRepo.planSaveScrubTask(
-          spec: const ScrubScheduleSpec(
-            poolId: 1,
-            poolName: 'tank',
-            thresholdDays: 35,
-            enabled: true,
-            minute: '00',
-            hour: '00',
-            dom: '*',
-            month: '*',
-            dow: 'sun',
-          ),
-          isZh: true,
-        ),
+        'saveScrubTaskOp',
+        opsRepo
+            .saveScrubTaskOp(
+              spec: const ScrubScheduleSpec(
+                poolId: 1,
+                poolName: 'tank',
+                thresholdDays: 35,
+                enabled: true,
+                minute: '00',
+                hour: '00',
+                dom: '*',
+                month: '*',
+                dow: 'sun',
+              ),
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planDeleteScrubTask',
-        opsRepo.planDeleteScrubTask(task: demoScrub, isZh: true),
+        'deleteScrubTaskOp',
+        opsRepo.deleteScrubTaskOp(task: demoScrub).toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planUpdatePoolAutoTrim',
-        opsRepo.planUpdatePoolAutoTrim(
-          pool: demoPool,
-          enable: true,
-          isZh: true,
-        ),
+        'updatePoolAutoTrimOp',
+        opsRepo
+            .updatePoolAutoTrimOp(pool: demoPool, enable: true)
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planUpdateDiskPower',
-        opsRepo.planUpdateDiskPower(
-          spec: const DiskUpdateSpec(
-            identifier: '{serial_lunid}DEMO-01',
-            diskName: 'sda',
-            hddStandby: 'ALWAYS ON',
-            advPowerMgmt: 'DISABLED',
-            description: 'Bay 1',
-          ),
-          isZh: true,
-        ),
+        'updateDiskPowerOp',
+        opsRepo
+            .updateDiskPowerOp(
+              spec: const DiskUpdateSpec(
+                identifier: '{serial_lunid}DEMO-01',
+                diskName: 'sda',
+                hddStandby: 'ALWAYS ON',
+                advPowerMgmt: 'DISABLED',
+                description: 'Bay 1',
+              ),
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planUpdateDataset',
-        opsRepo.planUpdateDataset(
-          spec: const DatasetUpdateSpec(
-            datasetId: 'tank/media',
-            compression: 'LZ4',
-            comments: 'Media',
-          ),
-          isZh: true,
-        ),
+        'updateDatasetOp',
+        opsRepo
+            .updateDatasetOp(
+              spec: const DatasetUpdateSpec(
+                datasetId: 'tank/media',
+                compression: 'LZ4',
+                comments: 'Media',
+              ),
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planUnlockDataset',
-        opsRepo.planUnlockDataset(
-          datasetId: 'tank/vault',
-          isPassphrase: true,
-          recursive: true,
-          isZh: true,
-        ),
+        'unlockDatasetOp',
+        opsRepo
+            .unlockDatasetOp(
+              datasetId: 'tank/vault',
+              isPassphraseHint: true,
+              recursive: true,
+            )
+            .toExecutionPlan(),
         skipParamCheckOnPreviewPlaceholder: true, // redacts passphrase preview
       );
       expectPlanSchemaValid(
-        'planLockDataset',
-        opsRepo.planLockDataset(datasetId: 'tank/vault', isZh: true),
+        'lockDatasetOp',
+        opsRepo.lockDatasetOp(datasetId: 'tank/vault').toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planToggleService',
-        opsRepo.planToggleService(service: demoService, start: true, isZh: true),
+        'toggleServiceOp',
+        opsRepo
+            .toggleServiceOp(service: demoService, start: true)
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planRestartService',
-        opsRepo.planRestartService(service: demoService, isZh: true),
+        'restartServiceOp',
+        opsRepo.restartServiceOp(service: demoService).toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planUpdateUpsConfig',
-        opsRepo.planUpdateUpsConfig(
-          payload: {'mode': 'MASTER', 'identifier': 'ups', 'powerdown': true},
-          enableAndStartService: false,
-          isZh: true,
-        ),
+        'updateUpsConfigOp',
+        opsRepo
+            .updateUpsConfigOp(
+              payload: {'mode': 'MASTER', 'identifier': 'ups', 'powerdown': true},
+              enableAndStartService: false,
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planUpdateSshConfig',
-        opsRepo.planUpdateSshConfig(
-          payload: {'tcpport': 22, 'passwordauth': true},
-          adminHasSshKey: true,
-          isZh: true,
-        ),
+        'updateSshConfigOp',
+        opsRepo
+            .updateSshConfigOp(
+              payload: {'tcpport': 22, 'passwordauth': true},
+              adminHasSshKey: true,
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planUpdateSmbGlobalConfig(27.0)',
-        opsRepo.planUpdateSmbGlobalConfig(
-          payload: {'workgroup': 'WORKGROUP', 'minimum_protocol': 'SMB3'},
-          isZh: true,
-        ),
+        'updateSmbGlobalConfigOp(27.0)',
+        opsRepo
+            .updateSmbGlobalConfigOp(
+              payload: {'workgroup': 'WORKGROUP', 'minimum_protocol': 'SMB3'},
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planUpdateNfsGlobalConfig',
-        opsRepo.planUpdateNfsGlobalConfig(
-          payload: {'protocols': ['NFSV3', 'NFSV4']},
-          isZh: true,
-        ),
+        'updateNfsGlobalConfigOp',
+        opsRepo
+            .updateNfsGlobalConfigOp(
+              payload: {'protocols': ['NFSV3', 'NFSV4']},
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planUpdateFtpGlobalConfig',
-        opsRepo.planUpdateFtpGlobalConfig(
-          payload: {'port': 21, 'clients': 32, 'tls': false},
-          isZh: true,
-        ),
+        'updateFtpGlobalConfigOp',
+        opsRepo
+            .updateFtpGlobalConfigOp(
+              payload: {'port': 21, 'clients': 32, 'tls': false},
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planRenewUser2faSecret',
-        opsRepo.planRenewUser2faSecret(username: 'truenas_admin', isZh: true),
+        'renewUser2faSecretOp',
+        opsRepo.security
+            .renewUser2faSecretOp(username: 'truenas_admin')
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planUnsetUser2faSecret',
-        opsRepo.planUnsetUser2faSecret(username: 'truenas_admin', isZh: true),
+        'unsetUser2faSecretOp',
+        opsRepo.security
+            .unsetUser2faSecretOp(username: 'truenas_admin')
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planUpdateGlobal2fa',
-        opsRepo.planUpdateGlobal2fa(
-          enabled: true,
-          window: 1,
-          sshEnabled: false,
-          isZh: true,
-        ),
+        'updateGlobal2faOp',
+        opsRepo.security
+            .updateGlobal2faOp(enabled: true, window: 1, sshEnabled: false)
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planUpdateSystemGeneral',
-        opsRepo.planUpdateSystemGeneral(
-          payload: {'timezone': 'Asia/Shanghai'},
-          portsChanged: false,
-          isZh: true,
-        ),
+        'updateSystemGeneralOp',
+        opsRepo.security
+            .updateSystemGeneralOp(
+              payload: {'timezone': 'Asia/Shanghai'},
+              portsChanged: false,
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planSaveNtpServer',
-        opsRepo.planSaveNtpServer(
-          payload: {'address': 'time.cloudflare.com', 'iburst': true},
-          isZh: true,
-        ),
+        'saveNtpServerOp',
+        opsRepo.security
+            .saveNtpServerOp(
+              payload: {'address': 'time.cloudflare.com', 'iburst': true},
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planDeleteNtpServer',
-        opsRepo.planDeleteNtpServer(server: demoNtp, isZh: true),
+        'deleteNtpServerOp',
+        opsRepo.security.deleteNtpServerOp(server: demoNtp).toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planCreateApiKey',
-        opsRepo.planCreateApiKey(
-          name: 'PoolDeck-Test',
-          username: 'truenas_admin',
-          isZh: true,
-        ),
+        'createApiKeyOp',
+        opsRepo.security
+            .createApiKeyOp(name: 'PoolDeck-Test', username: 'truenas_admin')
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planDeleteApiKey',
-        opsRepo.planDeleteApiKey(key: demoApiKey, isZh: true),
+        'deleteApiKeyOp',
+        opsRepo.security.deleteApiKeyOp(key: demoApiKey).toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planCreateSelfSignedCertificate',
-        opsRepo.planCreateSelfSignedCertificate(
-          name: 'pd_cert',
-          commonName: 'nas.local',
-          sanList: const ['nas.local'],
-          isZh: true,
-        ),
+        'createSelfSignedCertificateOp',
+        opsRepo.security
+            .createSelfSignedCertificateOp(
+              name: 'pd_cert',
+              commonName: 'nas.local',
+              sanList: const ['nas.local'],
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planSwitchWebUiCertificate',
-        opsRepo.planSwitchWebUiCertificate(cert: demoCert, isZh: true),
+        'switchWebUiCertificateOp',
+        opsRepo.security
+            .switchWebUiCertificateOp(cert: demoCert)
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planDeleteCertificate',
-        opsRepo.planDeleteCertificate(cert: demoCert, isZh: true),
+        'deleteCertificateOp',
+        opsRepo.security
+            .deleteCertificateOp(cert: demoCert)
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planSaveAcmeAuthenticator',
-        opsRepo.planSaveAcmeAuthenticator(
-          payload: {
-            'name': 'cf-main',
-            'attributes': {
-              'authenticator': 'cloudflare',
-              'api_token': 'tok-demo',
-            },
-          },
-          isZh: true,
-        ),
+        'saveAcmeAuthenticatorOp',
+        opsRepo.security
+            .saveAcmeAuthenticatorOp(
+              payload: {
+                'name': 'cf-main',
+                'attributes': {
+                  'authenticator': 'cloudflare',
+                  'api_token': 'tok-demo',
+                },
+              },
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planDeleteAcmeAuthenticator',
-        opsRepo.planDeleteAcmeAuthenticator(auth: demoAcme, isZh: true),
+        'deleteAcmeAuthenticatorOp',
+        opsRepo.security
+            .deleteAcmeAuthenticatorOp(auth: demoAcme)
+            .toExecutionPlan(),
       );
     });
 
@@ -516,179 +546,194 @@ void main() {
       );
 
       expectPlanSchemaValid(
-        'planUpdateSmbShare',
-        sharingRepo.planUpdateSmbShare(
-          share: demoSmb,
-          payload: {'comment': 'Updated', 'enabled': true},
-          isProtectedDataset: false,
-          isZh: true,
-        ),
+        'updateSmbShareOp',
+        sharingRepo
+            .updateSmbShareOp(
+              share: demoSmb,
+              payload: {'comment': 'Updated', 'enabled': true},
+              isProtectedDataset: false,
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planSetSmbShareAcl',
-        sharingRepo.planSetSmbShareAcl(
-          shareName: 'Media',
-          entries: const [
-            SmbShareAclEntryDto(
-              aeWhoSid: 'S-1-1-0',
-              aeWhoStr: 'Everyone',
-              aePerm: 'FULL',
-              aeType: 'ALLOWED',
-            ),
-          ],
-          isZh: true,
-        ),
+        'setSmbShareAclOp',
+        sharingRepo
+            .setSmbShareAclOp(
+              shareName: 'Media',
+              entries: const [
+                SmbShareAclEntryDto(
+                  aeWhoSid: 'S-1-1-0',
+                  aeWhoStr: 'Everyone',
+                  aePerm: 'FULL',
+                  aeType: 'ALLOWED',
+                ),
+              ],
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planSaveNfsShare',
-        sharingRepo.planSaveNfsShare(
-          payload: {'path': '/mnt/tank/media', 'ro': false, 'enabled': true},
-          isZh: true,
-        ),
+        'saveNfsShareOp',
+        sharingRepo
+            .saveNfsShareOp(
+              payload: {'path': '/mnt/tank/media', 'ro': false, 'enabled': true},
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planDeleteNfsShare',
-        sharingRepo.planDeleteNfsShare(share: demoNfs, isZh: true),
+        'deleteNfsShareOp',
+        sharingRepo.deleteNfsShareOp(share: demoNfs).toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planUpdateUserFull',
-        sharingRepo.planUpdateUserFull(
-          user: demoUser,
-          payload: {'full_name': 'Alice Smith', 'smb': true},
-          isZh: true,
-        ),
+        'updateUserFullOp',
+        sharingRepo
+            .updateUserFullOp(
+              user: demoUser,
+              payload: {'full_name': 'Alice Smith', 'smb': true},
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planSaveGroup',
-        sharingRepo.planSaveGroup(
-          payload: {'name': 'family', 'smb': true},
-          isZh: true,
-        ),
+        'saveGroupOp',
+        sharingRepo
+            .saveGroupOp(payload: {'name': 'family', 'smb': true})
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planDeleteGroup',
-        sharingRepo.planDeleteGroup(group: demoGroup, isZh: true),
+        'deleteGroupOp',
+        sharingRepo.deleteGroupOp(group: demoGroup).toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planImportPool',
-        sharingRepo.planImportPool(pool: demoImportPool, isZh: true),
+        'importPoolOp',
+        sharingRepo.importPoolOp(pool: demoImportPool).toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planExpandPool',
-        sharingRepo.planExpandPool(pool: demoPool, isZh: true),
+        'expandPoolOp',
+        sharingRepo.expandPoolOp(pool: demoPool).toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planAttachDiskToVdev',
-        sharingRepo.planAttachDiskToVdev(
-          pool: demoPool,
-          vdev: demoVdev,
-          newDisk: demoDisk,
-          isZh: true,
-        ),
+        'attachDiskToVdevOp',
+        sharingRepo
+            .attachDiskToVdevOp(
+              pool: demoPool,
+              vdev: demoVdev,
+              newDisk: demoDisk,
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planUpgradePool',
-        sharingRepo.planUpgradePool(pool: demoPool, isZh: true),
+        'upgradePoolOp',
+        sharingRepo.upgradePoolOp(pool: demoPool).toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planExportPool',
-        sharingRepo.planExportPool(
-          pool: demoPool,
-          cascade: false,
-          restartServices: false,
-          destroy: false,
-          isZh: true,
-        ),
+        'exportPoolOp',
+        sharingRepo
+            .exportPoolOp(
+              pool: demoPool,
+              cascade: false,
+              restartServices: false,
+              destroy: false,
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planUpdateWebShareConfig',
-        sharingRepo.planUpdateWebShareConfig(
-          payload: {
-            'search': true,
-            'passkey': 'ENABLED',
-            'mcp_enabled': true,
-            'mcp_allowed_groups': ['truenas_webshare'],
-            'mcp_allow_write': false,
-          },
-          isZh: true,
-        ),
+        'updateWebShareConfigOp',
+        sharingRepo.webShareAndS3
+            .updateWebShareConfigOp(
+              payload: {
+                'search': true,
+                'passkey': 'ENABLED',
+                'mcp_enabled': true,
+                'mcp_allowed_groups': ['truenas_webshare'],
+                'mcp_allow_write': false,
+              },
+            )
+            .toExecutionPlan(),
         v27Only: true,
       );
       expectPlanSchemaValid(
-        'planSaveWebShare',
-        sharingRepo.planSaveWebShare(
-          payload: {
-            'name': 'Photos',
-            'path': '/mnt/tank/photos',
-            'enabled': true,
-            'is_home_base': false,
-          },
-          isZh: true,
-        ),
+        'saveWebShareOp',
+        sharingRepo.webShareAndS3
+            .saveWebShareOp(
+              payload: {
+                'name': 'Photos',
+                'path': '/mnt/tank/photos',
+                'enabled': true,
+                'is_home_base': false,
+              },
+            )
+            .toExecutionPlan(),
         v27Only: true,
       );
       expectPlanSchemaValid(
-        'planDeleteWebShare',
-        sharingRepo.planDeleteWebShare(share: demoWebShare, isZh: true),
+        'deleteWebShareOp',
+        sharingRepo.webShareAndS3
+            .deleteWebShareOp(share: demoWebShare)
+            .toExecutionPlan(),
         v27Only: true,
       );
       expectPlanSchemaValid(
-        'planUpdateS3Config',
-        sharingRepo.planUpdateS3Config(
-          payload: {'region': 'us-east-1', 'servers': 2},
-          isZh: true,
-        ),
+        'updateS3ConfigOp',
+        sharingRepo.webShareAndS3
+            .updateS3ConfigOp(payload: {'region': 'us-east-1', 'servers': 2})
+            .toExecutionPlan(),
         v27Only: true,
       );
       expectPlanSchemaValid(
-        'planSaveS3Bucket(create)',
-        sharingRepo.planSaveS3Bucket(
-          payload: {
-            'name': 'media-archive-01',
-            'layout': 'BUCKET',
-            'owner': 'truenas_admin',
-            'enabled': true,
-          },
-          isZh: true,
-        ),
+        'saveS3BucketOp(create)',
+        sharingRepo.webShareAndS3
+            .saveS3BucketOp(
+              payload: {
+                'name': 'media-archive-01',
+                'layout': 'BUCKET',
+                'owner': 'truenas_admin',
+                'enabled': true,
+              },
+            )
+            .toExecutionPlan(),
         v27Only: true,
       );
       expectPlanSchemaValid(
-        'planSaveS3Bucket(update strips immutable dataset/layout)',
-        sharingRepo.planSaveS3Bucket(
-          existingId: 1,
-          payload: {
-            'name': 'media-archive-01',
-            'dataset': 'tank/s3/media-archive-01',
-            'layout': 'BUCKET',
-            'owner': 'truenas_admin',
-            'enabled': false,
-          },
-          isZh: true,
-        ),
+        'saveS3BucketOp(update strips immutable dataset/layout)',
+        sharingRepo.webShareAndS3
+            .saveS3BucketOp(
+              existingId: 1,
+              payload: {
+                'name': 'media-archive-01',
+                'dataset': 'tank/s3/media-archive-01',
+                'layout': 'BUCKET',
+                'owner': 'truenas_admin',
+                'enabled': false,
+              },
+            )
+            .toExecutionPlan(),
         v27Only: true,
       );
       expectPlanSchemaValid(
-        'planDeleteS3Bucket',
-        sharingRepo.planDeleteS3Bucket(bucket: demoBucket, isZh: true),
+        'deleteS3BucketOp',
+        sharingRepo.webShareAndS3
+            .deleteS3BucketOp(bucket: demoBucket)
+            .toExecutionPlan(),
         v27Only: true,
       );
       expectPlanSchemaValid(
-        'planCreateS3AccessKey',
-        sharingRepo.planCreateS3AccessKey(
-          payload: {
-            'name': 'Backup Key',
-            'username': 'truenas_admin',
-            'enabled': true,
-            'manage_buckets': false,
-          },
-          isZh: true,
-        ),
+        'createS3AccessKeyOp',
+        sharingRepo.webShareAndS3
+            .createS3AccessKeyOp(
+              payload: {
+                'name': 'Backup Key',
+                'username': 'truenas_admin',
+                'enabled': true,
+                'manage_buckets': false,
+              },
+            )
+            .toExecutionPlan(),
         v27Only: true,
       );
       expectPlanSchemaValid(
-        'planDeleteS3AccessKey',
-        sharingRepo.planDeleteS3AccessKey(accessKey: demoS3Key, isZh: true),
+        'deleteS3AccessKeyOp',
+        sharingRepo.webShareAndS3
+            .deleteS3AccessKeyOp(accessKey: demoS3Key)
+            .toExecutionPlan(),
         v27Only: true,
       );
     });
@@ -797,201 +842,211 @@ void main() {
 
       // DataProtection
       expectPlanSchemaValid(
-        'planRunSnapshotTask',
-        protectionRepo.planRunSnapshotTask(task: snapTask, isZh: true),
+        'runSnapshotTaskOp',
+        protectionRepo.runSnapshotTaskOp(task: snapTask).toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planDeleteSnapshotTask',
-        protectionRepo.planDeleteSnapshotTask(task: snapTask, isZh: true),
+        'deleteSnapshotTaskOp',
+        protectionRepo.deleteSnapshotTaskOp(task: snapTask).toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planDeleteCloudCredential',
-        protectionRepo.planDeleteCloudCredential(
-          credential: cloudCred,
-          isZh: true,
-        ),
+        'deleteCloudCredentialOp',
+        protectionRepo
+            .deleteCloudCredentialOp(credential: cloudCred)
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planRunCloudSyncTask',
-        protectionRepo.planRunCloudSyncTask(task: cloudSync, isZh: true),
+        'runCloudSyncTaskOp',
+        protectionRepo.runCloudSyncTaskOp(task: cloudSync).toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planAbortCloudSyncTask',
-        protectionRepo.planAbortCloudSyncTask(task: cloudSync, isZh: true),
+        'abortCloudSyncTaskOp',
+        protectionRepo.abortCloudSyncTaskOp(task: cloudSync).toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planDeleteCloudSyncTask',
-        protectionRepo.planDeleteCloudSyncTask(task: cloudSync, isZh: true),
+        'deleteCloudSyncTaskOp',
+        protectionRepo.deleteCloudSyncTaskOp(task: cloudSync).toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planRunCloudBackupTask',
-        protectionRepo.planRunCloudBackupTask(task: cloudBackup, isZh: true),
+        'runCloudBackupTaskOp',
+        protectionRepo
+            .runCloudBackupTaskOp(task: cloudBackup)
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planAbortCloudBackupTask',
-        protectionRepo.planAbortCloudBackupTask(task: cloudBackup, isZh: true),
+        'abortCloudBackupTaskOp',
+        protectionRepo
+            .abortCloudBackupTaskOp(task: cloudBackup)
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planDeleteCloudBackupTask',
-        protectionRepo.planDeleteCloudBackupTask(task: cloudBackup, isZh: true),
+        'deleteCloudBackupTaskOp',
+        protectionRepo
+            .deleteCloudBackupTaskOp(task: cloudBackup)
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planDeleteKeychainCredential',
-        protectionRepo.planDeleteKeychainCredential(
-          credential: keychain,
-          isZh: true,
-        ),
+        'deleteKeychainCredentialOp',
+        protectionRepo
+            .deleteKeychainCredentialOp(credential: keychain)
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planRunReplicationTask(27.0)',
-        protectionRepo.planRunReplicationTask(task: replTask, isZh: true),
+        'runReplicationTaskOp(27.0)',
+        protectionRepo
+            .runReplicationTaskOp(task: replTask)
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planDeleteReplicationTask',
-        protectionRepo.planDeleteReplicationTask(task: replTask, isZh: true),
+        'deleteReplicationTaskOp',
+        protectionRepo
+            .deleteReplicationTaskOp(task: replTask)
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planRunRsyncTask',
-        protectionRepo.planRunRsyncTask(task: rsyncTask, isZh: true),
+        'runRsyncTaskOp',
+        protectionRepo.runRsyncTaskOp(task: rsyncTask).toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planDeleteRsyncTask',
-        protectionRepo.planDeleteRsyncTask(task: rsyncTask, isZh: true),
+        'deleteRsyncTaskOp',
+        protectionRepo.deleteRsyncTaskOp(task: rsyncTask).toExecutionPlan(),
       );
 
       // Network & Automation
       expectPlanSchemaValid(
-        'planSaveInterface',
-        netAutoRepo.planSaveInterface(
-          interfaceId: 'enp0s4',
-          payload: {'ipv4_dhcp': true},
-          isCurrentWebsocketNic: false,
-          isZh: true,
-        ),
+        'saveInterfaceOp',
+        netAutoRepo
+            .saveInterfaceOp(
+              interfaceId: 'enp0s4',
+              payload: {'ipv4_dhcp': true},
+              isCurrentWebsocketNic: false,
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planDeleteInterface',
-        netAutoRepo.planDeleteInterface(iface: iface, isZh: true),
+        'deleteInterfaceOp',
+        netAutoRepo.deleteInterfaceOp(iface: iface).toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planCommitNetworkChanges',
-        netAutoRepo.planCommitNetworkChanges(isZh: true),
+        'commitNetworkChangesOp',
+        netAutoRepo.commitNetworkChangesOp().toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planUpdateNetworkGlobalConfig',
-        netAutoRepo.planUpdateNetworkGlobalConfig(
-          payload: {'hostname': 'home-nas', 'nameserver1': '1.1.1.1'},
-          isZh: true,
-        ),
+        'updateNetworkGlobalConfigOp',
+        netAutoRepo
+            .updateNetworkGlobalConfigOp(
+              payload: {'hostname': 'home-nas', 'nameserver1': '1.1.1.1'},
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planSaveStaticRoute',
-        netAutoRepo.planSaveStaticRoute(
-          payload: {
-            'destination': '10.99.0.0/24',
-            'gateway': '192.0.2.1',
-          },
-          isZh: true,
-        ),
+        'saveStaticRouteOp',
+        netAutoRepo
+            .saveStaticRouteOp(
+              payload: {
+                'destination': '10.99.0.0/24',
+                'gateway': '192.0.2.1',
+              },
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planDeleteStaticRoute',
-        netAutoRepo.planDeleteStaticRoute(route: route, isZh: true),
+        'deleteStaticRouteOp',
+        netAutoRepo.deleteStaticRouteOp(route: route).toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planRunCronJob',
-        netAutoRepo.planRunCronJob(job: cron, isZh: true),
+        'runCronJobOp',
+        netAutoRepo.runCronJobOp(job: cron).toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planDeleteCronJob',
-        netAutoRepo.planDeleteCronJob(job: cron, isZh: true),
+        'deleteCronJobOp',
+        netAutoRepo.deleteCronJobOp(job: cron).toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planDeleteInitScript',
-        netAutoRepo.planDeleteInitScript(script: initScript, isZh: true),
+        'deleteInitScriptOp',
+        netAutoRepo.deleteInitScriptOp(script: initScript).toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planActivateBootEnv',
-        netAutoRepo.planActivateBootEnv(env: bootEnv, isZh: true),
+        'activateBootEnvOp',
+        netAutoRepo.activateBootEnvOp(env: bootEnv).toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planKeepBootEnv',
-        netAutoRepo.planKeepBootEnv(env: bootEnv, keep: true, isZh: true),
+        'setBootEnvKeepOp',
+        netAutoRepo
+            .setBootEnvKeepOp(env: bootEnv, keep: true)
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planCloneBootEnv',
-        netAutoRepo.planCloneBootEnv(
-          source: bootEnv,
-          targetName: '27.0.0-backup',
-          isZh: true,
-        ),
+        'cloneBootEnvOp',
+        netAutoRepo
+            .cloneBootEnvOp(
+              source: bootEnv,
+              targetName: '27.0.0-backup',
+            )
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planDestroyBootEnv',
-        netAutoRepo.planDestroyBootEnv(env: bootEnv, isZh: true),
+        'destroyBootEnvOp',
+        netAutoRepo.destroyBootEnvOp(env: bootEnv).toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planScrubBootPool',
-        netAutoRepo.planScrubBootPool(isZh: true),
+        'scrubBootPoolOp',
+        netAutoRepo.scrubBootPoolOp().toExecutionPlan(),
       );
 
       // Virtualization (VM + 27.0 LXC)
       expectPlanSchemaValid(
-        'planPowerAction(stop)',
-        virtRepo.planPowerAction(
-          vm: vm,
-          action: 'stop',
-          force: false,
-          isZh: true,
-        ),
+        'powerActionOp(stop)',
+        virtRepo
+            .powerActionOp(vm: vm, action: 'stop', force: false)
+            .toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planCloneVm',
-        virtRepo.planCloneVm(vm: vm, newName: 'ubuntu-clone', isZh: true),
+        'cloneVmOp',
+        virtRepo.cloneVmOp(vm: vm, newName: 'ubuntu-clone').toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planDeleteVm',
-        virtRepo.planDeleteVm(vm: vm, deleteZvols: false, isZh: true),
+        'deleteVmOp',
+        virtRepo.deleteVmOp(vm: vm, deleteZvols: false).toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planDeleteVmDevice',
-        virtRepo.planDeleteVmDevice(device: vmDev, isZh: true),
+        'deleteVmDeviceOp',
+        virtRepo.deleteVmDeviceOp(device: vmDev).toExecutionPlan(),
       );
       expectPlanSchemaValid(
-        'planStartContainer',
-        virtRepo.planStartContainer(container: lxc, isZh: true),
+        'startContainerOp',
+        virtRepo.startContainerOp(container: lxc).toExecutionPlan(),
         v27Only: true,
       );
       expectPlanSchemaValid(
-        'planStopContainer',
-        virtRepo.planStopContainer(container: lxc, force: false, isZh: true),
+        'stopContainerOp',
+        virtRepo.stopContainerOp(container: lxc, force: false).toExecutionPlan(),
         v27Only: true,
       );
       expectPlanSchemaValid(
-        'planUpdateContainer',
-        virtRepo.planUpdateContainer(
-          container: lxc,
-          payload: {'autostart': true, 'memory': 2048},
-          isZh: true,
-        ),
+        'updateContainerOp',
+        virtRepo
+            .updateContainerOp(
+              container: lxc,
+              payload: {'autostart': true, 'memory': 2048},
+            )
+            .toExecutionPlan(),
         v27Only: true,
       );
       expectPlanSchemaValid(
-        'planDeleteContainer',
-        virtRepo.planDeleteContainer(
-          container: lxc,
-          force: false,
-          recursive: false,
-          isZh: true,
-        ),
+        'deleteContainerOp',
+        virtRepo
+            .deleteContainerOp(container: lxc, force: false, recursive: false)
+            .toExecutionPlan(),
         v27Only: true,
       );
       expectPlanSchemaValid(
-        'planUpdateLxcConfig',
-        virtRepo.planUpdateLxcConfig(
-          payload: {'preferred_pool': 'tank', 'bridge': 'br0'},
-          isZh: true,
-        ),
+        'updateLxcConfigOp',
+        virtRepo
+            .updateLxcConfigOp(
+              payload: {'preferred_pool': 'tank', 'bridge': 'br0'},
+            )
+            .toExecutionPlan(),
         v27Only: true,
       );
     });
@@ -1005,21 +1060,18 @@ void main() {
         'owner': 'truenas_admin',
         'enabled': true,
       };
-      final plan = sharingRepo.planSaveS3Bucket(
+      final op = sharingRepo.webShareAndS3.saveS3BucketOp(
         existingId: 1,
         payload: rawPayload,
-        isZh: false,
       );
+      final plan = op.toExecutionPlan();
       expect(plan.steps.single.rpcMethod, 'sharing.s3.update');
       final previewObj = plan.steps.single.rpcParamsPreview[1] as Map;
       expect(previewObj.containsKey('dataset'), isFalse);
       expect(previewObj.containsKey('layout'), isFalse);
 
       // Execute against strict 27.0 server — passes zero violations!
-      await sharingRepo.executeSaveS3Bucket(
-        existingId: 1,
-        payload: rawPayload,
-      );
+      await sharingRepo.runOperation(op);
       expect(v27.violations, isEmpty);
     });
   });

@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
-import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/ops/service_config_sheets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
@@ -107,7 +107,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
     }
   }
 
-  String _configBrief(SystemOpsViewModel vm, String svc, bool isZh) {
+  String _configBrief(SystemOpsViewModel vm, String svc) {
     switch (svc) {
       case 'ups':
         return vm.upsConfig.configured
@@ -121,11 +121,17 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
           vm.sshConfig.rootLogin ? l10n.opsOn : l10n.statusOff,
         );
       case 'cifs':
-        return '${vm.smbConfig.workgroup} • Apple:${vm.smbConfig.appleExtensions ? 'ON' : 'OFF'} • Multi:${vm.smbConfig.multichannel ? 'ON' : 'OFF'}';
+        final l10n = AppLocalizations.of(context);
+        return '${vm.smbConfig.workgroup} • ${l10n.svcSmbBrief(vm.smbConfig.appleExtensions ? l10n.opsOn : l10n.statusOff, vm.smbConfig.multichannel ? l10n.opsOn : l10n.statusOff)}';
       case 'nfs':
-        return '${vm.nfsConfig.protocols.join('/')} • NonRoot:${vm.nfsConfig.allowNonRoot ? 'ON' : 'OFF'}';
+        final l10n = AppLocalizations.of(context);
+        return '${vm.nfsConfig.protocols.join('/')} • ${l10n.svcNfsBrief(vm.nfsConfig.allowNonRoot ? l10n.opsOn : l10n.statusOff)}';
       case 'ftp':
-        return 'Port ${vm.ftpConfig.port} • TLS:${vm.ftpConfig.tls ? 'ON' : 'OFF'}';
+        final l10n = AppLocalizations.of(context);
+        return l10n.svcFtpBrief(
+          '${vm.ftpConfig.port}',
+          vm.ftpConfig.tls ? l10n.opsOn : l10n.statusOff,
+        );
       default:
         return '';
     }
@@ -137,15 +143,14 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
     ServiceStatusDto svc,
     bool start,
   ) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final plan = vm.planToggleService(service: svc, start: start, isZh: isZh);
-    await confirmAndRunOpsAction(
+    await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
+      operation: vm.repository.toggleServiceOp(service: svc, start: start),
       riskTier: start ? OperationRiskTier.low : OperationRiskTier.medium,
-      action: () => vm.executeToggleService(
-        serviceName: svc.service,
-        start: start,
+      execute: (op) => vm.executeOperation(
+        op,
+        reloadServices: true,
+        refreshDashboard: true,
       ),
       successMessage: start
           ? AppLocalizations.of(context).svcToggleStarted(svc.service)
@@ -161,7 +166,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
   ) async {
     final theme = Theme.of(context);
     try {
-      await vm.executeSetServiceAutostart(
+      await vm.setServiceAutostart(
         service: svc,
         enable: enable,
       );
@@ -192,13 +197,12 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
     SystemOpsViewModel vm,
     ServiceStatusDto svc,
   ) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final plan = vm.planRestartService(service: svc, isZh: isZh);
-    await confirmAndRunOpsAction(
+    await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () => vm.executeRestartService(svc.service),
-      successMessage: AppLocalizations.of(context).opsServiceRestarted((svc.service).toString()),
+      operation: vm.repository.restartServiceOp(service: svc),
+      execute: (op) => vm.executeOperation(op, reloadServices: true),
+      successMessage:
+          AppLocalizations.of(context).opsServiceRestarted(svc.service),
     );
   }
 
@@ -206,14 +210,13 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
     BuildContext context,
     SystemOpsViewModel vm,
     ServiceStatusDto svc,
-    bool isZh,
     bool showTech,
   ) {
     final colors = context.semanticColors;
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
     final meta = _metaFor(svc.service, l10n);
-    final brief = _configBrief(vm, svc.service, isZh);
+    final brief = _configBrief(vm, svc.service);
     final title = showTech ? '${meta.title} (${svc.service})' : meta.title;
 
     return Padding(
@@ -224,71 +227,11 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
         icon: meta.icon,
         accentColor: svc.isRunning ? colors.healthy : theme.colorScheme.outline,
         statusLabel: svc.isRunning
-            ? (AppLocalizations.of(context).auditCheckRunning)
-            : (AppLocalizations.of(context).auditCheckStopped),
-        summaryHint: svc.enabled
-            ? (AppLocalizations.of(context).opsAutostart)
-            : (AppLocalizations.of(context).opsManual),
+            ? l10n.auditCheckRunning
+            : l10n.auditCheckStopped,
+        summaryHint: svc.enabled ? l10n.opsAutostart : l10n.opsManual,
         inlineTrailingActions: showTech
-            ? [
-                Tooltip(
-                  message: svc.isRunning
-                      ? (AppLocalizations.of(context).opsStopService)
-                      : (AppLocalizations.of(context).opsStartService),
-                  child: Switch(
-                    key: Key('service_inline_run_${svc.service}'),
-                    value: svc.isRunning,
-                    onChanged: (vm.isReadOnlySession || vm.isBusy)
-                        ? null
-                        : (v) => _toggleService(context, vm, svc, v),
-                  ),
-                ),
-                IconButton(
-                  key: Key('service_inline_autostart_${svc.service}'),
-                  tooltip: svc.enabled
-                      ? (AppLocalizations.of(context).opsAutostartOnTapToTurn)
-                      : (AppLocalizations.of(context).opsAutostartOffTapToTurn),
-                  padding: EdgeInsets.zero,
-                  constraints:
-                      const BoxConstraints.tightFor(width: 28, height: 28),
-                  visualDensity: VisualDensity.compact,
-                  onPressed: (vm.isReadOnlySession || vm.isBusy)
-                      ? null
-                      : () => _setAutostart(context, vm, svc, !svc.enabled),
-                  icon: Icon(
-                    Icons.autorenew_rounded,
-                    size: 16,
-                    color: svc.enabled
-                        ? colors.healthy
-                        : theme.colorScheme.onSurfaceVariant
-                            .withValues(alpha: 0.55),
-                  ),
-                ),
-                if (svc.isRunning)
-                  IconButton(
-                    key: Key('service_inline_restart_${svc.service}'),
-                    tooltip: AppLocalizations.of(context).opsRestart,
-                    padding: EdgeInsets.zero,
-                    constraints:
-                        const BoxConstraints.tightFor(width: 28, height: 28),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: (vm.isReadOnlySession || vm.isBusy)
-                        ? null
-                        : () => _restartService(context, vm, svc),
-                    icon: const Icon(Icons.restart_alt_rounded, size: 16),
-                  ),
-                if (_hasNativeConfig(svc.service))
-                  IconButton(
-                    key: Key('service_inline_config_${svc.service}'),
-                    tooltip: AppLocalizations.of(context).opsConfigure279,
-                    padding: EdgeInsets.zero,
-                    constraints:
-                        const BoxConstraints.tightFor(width: 28, height: 28),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () => _openConfigSheet(context, svc.service),
-                    icon: const Icon(Icons.tune_rounded, size: 16),
-                  ),
-              ]
+            ? _buildServiceInlineActions(context, l10n, vm, svc)
             : const [],
         expandedBody: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -303,9 +246,8 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
               const SizedBox(height: 6),
               Text(
                 brief,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(fontWeight: FontWeight.w600),
               ),
             ],
             const SizedBox(height: 10),
@@ -315,7 +257,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
                 key: Key('service_autostart_${svc.service}'),
                 dense: true,
                 contentPadding: EdgeInsets.zero,
-                title: Text(AppLocalizations.of(context).opsStartAutomaticallyAtBoot),
+                title: Text(l10n.opsStartAutomaticallyAtBoot),
                 value: svc.enabled,
                 onChanged: (vm.isReadOnlySession || vm.isBusy)
                     ? null
@@ -323,62 +265,133 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
               ),
             ),
             const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (svc.isRunning)
-                  OutlinedButton.icon(
-                    key: Key('service_stop_${svc.service}'),
-                    onPressed: (vm.isReadOnlySession || vm.isBusy)
-                        ? null
-                        : () => _toggleService(context, vm, svc, false),
-                    icon: const Icon(Icons.stop_circle_outlined, size: 16),
-                    label: Text(AppLocalizations.of(context).appsStopAction),
-                  )
-                else
-                  FilledButton.tonalIcon(
-                    key: Key('service_start_${svc.service}'),
-                    onPressed: (vm.isReadOnlySession || vm.isBusy)
-                        ? null
-                        : () => _toggleService(context, vm, svc, true),
-                    icon: const Icon(Icons.play_arrow_rounded, size: 16),
-                    label: Text(AppLocalizations.of(context).appsStartAction),
-                  ),
-                if (svc.isRunning)
-                  OutlinedButton.icon(
-                    key: Key('service_restart_${svc.service}'),
-                    onPressed: (vm.isReadOnlySession || vm.isBusy)
-                        ? null
-                        : () => _restartService(context, vm, svc),
-                    icon: const Icon(Icons.restart_alt_rounded, size: 16),
-                    label: Text(AppLocalizations.of(context).appWizRestart),
-                  ),
-                if (_hasNativeConfig(svc.service))
-                  FilledButton.icon(
-                    key: Key('service_config_${svc.service}'),
-                    onPressed: () => _openConfigSheet(context, svc.service),
-                    icon: const Icon(Icons.tune_rounded, size: 16),
-                    label: Text(AppLocalizations.of(context).opsConfigure279),
-                  )
-                else if (svc.service == 'iscsitarget' || svc.service == 'nvmet')
-                  OutlinedButton.icon(
-                    onPressed: () =>
-                        context.read<DashboardViewModel>().openNativeWebUi(),
-                    icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                    label: Text(AppLocalizations.of(context).opsConfigureInWebui),
-                  ),
-              ],
-            ),
+            _buildServiceExpandedActions(context, l10n, vm, svc),
           ],
         ),
       ),
     );
   }
 
+  List<Widget> _buildServiceInlineActions(
+    BuildContext context,
+    AppLocalizations l10n,
+    SystemOpsViewModel vm,
+    ServiceStatusDto svc,
+  ) {
+    final colors = context.semanticColors;
+    final theme = Theme.of(context);
+    return [
+      Tooltip(
+        message: svc.isRunning ? l10n.opsStopService : l10n.opsStartService,
+        child: Switch(
+          key: Key('service_inline_run_${svc.service}'),
+          value: svc.isRunning,
+          onChanged: (vm.isReadOnlySession || vm.isBusy)
+              ? null
+              : (v) => _toggleService(context, vm, svc, v),
+        ),
+      ),
+      IconButton(
+        key: Key('service_inline_autostart_${svc.service}'),
+        tooltip: svc.enabled
+            ? l10n.opsAutostartOnTapToTurn
+            : l10n.opsAutostartOffTapToTurn,
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+        visualDensity: VisualDensity.compact,
+        onPressed: (vm.isReadOnlySession || vm.isBusy)
+            ? null
+            : () => _setAutostart(context, vm, svc, !svc.enabled),
+        icon: Icon(
+          Icons.autorenew_rounded,
+          size: 16,
+          color: svc.enabled
+              ? colors.healthy
+              : theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.55),
+        ),
+      ),
+      if (svc.isRunning)
+        IconButton(
+          key: Key('service_inline_restart_${svc.service}'),
+          tooltip: l10n.opsRestart,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+          visualDensity: VisualDensity.compact,
+          onPressed: (vm.isReadOnlySession || vm.isBusy)
+              ? null
+              : () => _restartService(context, vm, svc),
+          icon: const Icon(Icons.restart_alt_rounded, size: 16),
+        ),
+      if (_hasNativeConfig(svc.service))
+        IconButton(
+          key: Key('service_inline_config_${svc.service}'),
+          tooltip: l10n.opsConfigureParams,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+          visualDensity: VisualDensity.compact,
+          onPressed: () => _openConfigSheet(context, svc.service),
+          icon: const Icon(Icons.tune_rounded, size: 16),
+        ),
+    ];
+  }
+
+  Widget _buildServiceExpandedActions(
+    BuildContext context,
+    AppLocalizations l10n,
+    SystemOpsViewModel vm,
+    ServiceStatusDto svc,
+  ) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        if (svc.isRunning)
+          OutlinedButton.icon(
+            key: Key('service_stop_${svc.service}'),
+            onPressed: (vm.isReadOnlySession || vm.isBusy)
+                ? null
+                : () => _toggleService(context, vm, svc, false),
+            icon: const Icon(Icons.stop_circle_outlined, size: 16),
+            label: Text(l10n.appsStopAction),
+          )
+        else
+          FilledButton.tonalIcon(
+            key: Key('service_start_${svc.service}'),
+            onPressed: (vm.isReadOnlySession || vm.isBusy)
+                ? null
+                : () => _toggleService(context, vm, svc, true),
+            icon: const Icon(Icons.play_arrow_rounded, size: 16),
+            label: Text(l10n.appsStartAction),
+          ),
+        if (svc.isRunning)
+          OutlinedButton.icon(
+            key: Key('service_restart_${svc.service}'),
+            onPressed: (vm.isReadOnlySession || vm.isBusy)
+                ? null
+                : () => _restartService(context, vm, svc),
+            icon: const Icon(Icons.restart_alt_rounded, size: 16),
+            label: Text(l10n.appWizRestart),
+          ),
+        if (_hasNativeConfig(svc.service))
+          FilledButton.icon(
+            key: Key('service_config_${svc.service}'),
+            onPressed: () => _openConfigSheet(context, svc.service),
+            icon: const Icon(Icons.tune_rounded, size: 16),
+            label: Text(l10n.opsConfigureParams),
+          )
+        else if (svc.service == 'iscsitarget' || svc.service == 'nvmet')
+          OutlinedButton.icon(
+            onPressed: () =>
+                context.read<DashboardViewModel>().openNativeWebUi(),
+            icon: const Icon(Icons.open_in_new_rounded, size: 16),
+            label: Text(l10n.opsConfigureInWebui),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.watch<SystemOpsViewModel>();
     final prefs = context.watch<AppPreferencesViewModel>();
     final theme = Theme.of(context);
@@ -451,7 +464,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
         ),
         const SizedBox(height: 14),
         for (final svc in primaryServices)
-          _buildServiceRow(context, vm, svc, isZh, prefs.isProMode),
+          _buildServiceRow(context, vm, svc, prefs.isProMode),
         if (otherServices.isNotEmpty) ...[
           const SizedBox(height: 8),
           PoolDeckCollapsibleCard(
@@ -471,7 +484,6 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
                     context,
                     vm,
                     svc,
-                    isZh,
                     prefs.isProMode,
                   ),
               ],

@@ -1,11 +1,67 @@
+import 'package:pooldeck/domain/models/localized_message.dart';
+
 /// Pure-Dart transport value types, job progress snapshots, and TOFU
 /// certificate exceptions shared across Domain, Data, and UI layers.
 abstract class PoolDeckException implements Exception {
   const PoolDeckException(this.message);
   final String message;
 
+  /// Compile-time constant type tag immune to Dart `--obfuscate` `$runtimeType`
+  /// mangling. Concrete subclasses override this with their exact class name.
+  String get errorTypeName => 'PoolDeckException';
+
   @override
-  String toString() => '$runtimeType: $message';
+  String toString() => '$errorTypeName: $message';
+}
+
+/// Unwraps user-facing error text directly from [PoolDeckException] and
+/// [FormatException] without relying on `$runtimeType` or `toString()` class
+/// prefixes (fully immune to Android/iOS `--obfuscate` symbol mangling).
+String unwrapPoolDeckErrorMessage(Object error) {
+  if (error is PoolDeckException) {
+    final direct = error.message.trim();
+    return direct.isNotEmpty ? direct : error.errorTypeName;
+  }
+  if (error is FormatException) {
+    final direct = error.message.trim();
+    if (direct.isNotEmpty) return direct;
+  }
+  var msg = error.toString().trim();
+  const prefixes = <String>[
+    'Exception:',
+    'StateError:',
+    'Bad state:',
+    'FormatException:',
+    'ArgumentError:',
+    'UnsupportedError:',
+    'Invalid argument(s):',
+    'VaultUnavailableException:',
+    'ConfigVaultKeychainUnavailableException:',
+    'ConfigVaultIntegrityException:',
+    'PoolDeckException:',
+    'TrueNasRpcException:',
+    'TrueNasConnectionException:',
+    'TrueNasAuthException:',
+    'TwoFactorRequiredException:',
+    'TrueNasUnsupportedVersionException:',
+    'TrueNasJobFailedException:',
+    'ReadOnlySessionException:',
+    'ApiSchemaIncompatibleException:',
+    'UntrustedCertificateException:',
+    'CertificateMismatchException:',
+    'KeychainPinLookupUnavailableException:',
+  ];
+  var stripped = true;
+  while (stripped) {
+    stripped = false;
+    for (final prefix in prefixes) {
+      if (msg.startsWith(prefix)) {
+        msg = msg.substring(prefix.length).trim();
+        stripped = true;
+      }
+    }
+  }
+  return msg;
 }
 
 /// Normalized TrueNAS middleware async job progress snapshot.
@@ -16,6 +72,7 @@ class TrueNasJobProgress {
     required this.state,
     required this.percent,
     this.description,
+    this.descriptionMessage,
     this.result,
     this.error,
   });
@@ -25,6 +82,7 @@ class TrueNasJobProgress {
   final String state; // WAITING, RUNNING, SUCCESS, FAILED, ABORTED
   final double percent;
   final String? description;
+  final LocalizedMessage? descriptionMessage;
   final dynamic result;
   final String? error;
 
@@ -88,6 +146,9 @@ class UntrustedCertificateException extends PoolDeckException {
 
   final TofuCertificateInfo certificate;
   final Uri? wsUri;
+
+  @override
+  String get errorTypeName => 'UntrustedCertificateException';
 }
 
 /// Thrown when a previously trusted server presents a different TLS certificate
@@ -105,4 +166,51 @@ class CertificateMismatchException extends PoolDeckException {
   final TofuCertificateInfo certificate;
   final String expectedFingerprint;
   final Uri? wsUri;
+
+  @override
+  String get errorTypeName => 'CertificateMismatchException';
+}
+
+/// Thrown when an asynchronous TrueNAS middleware `@job` terminates in a
+/// server-reported `FAILED` or `ABORTED` state (distinct from a transport
+/// disconnect [TrueNasConnectionException], so reboot-tolerant callers like
+/// `config.upload` never misinterpret an explicit failure as a clean reboot).
+class TrueNasJobFailedException extends PoolDeckException {
+  TrueNasJobFailedException(
+    super.message, {
+    required this.jobId,
+    required this.method,
+    required this.state,
+  });
+
+  final int jobId;
+  final String method;
+  final String state;
+
+  @override
+  String get errorTypeName => 'TrueNasJobFailedException';
+}
+
+/// Thrown when the OS Keychain cannot be read while resolving a TOFU TLS
+/// certificate pin (Fail-Closed: never silently falls back to trusting system
+/// CAs or downgrades mismatch detection to first-time trust).
+class KeychainPinLookupUnavailableException extends PoolDeckException {
+  KeychainPinLookupUnavailableException({
+    required this.serverKey,
+    this.presentedCertificate,
+    this.wsUri,
+    this.cause,
+    String? message,
+  }) : super(
+          message ??
+              'OS Keychain could not be read to verify the saved TLS certificate pin for $serverKey.',
+        );
+
+  final String serverKey;
+  final TofuCertificateInfo? presentedCertificate;
+  final Uri? wsUri;
+  final Object? cause;
+
+  @override
+  String get errorTypeName => 'KeychainPinLookupUnavailableException';
 }

@@ -113,6 +113,7 @@ String resolveUseCasePlanL10n(
     UseCasePlanL10nKey.ucPlanRollbackSnapSummary => l10n.ucPlanRollbackSnapSummary(args['p0'] ?? ''),
     UseCasePlanL10nKey.ucPlanRollbackSnapStep => l10n.ucPlanRollbackSnapStep(args['p0'] ?? '', args['p1'] ?? ''),
     UseCasePlanL10nKey.ucPlanRollbackSnapWarn => l10n.ucPlanRollbackSnapWarn,
+    UseCasePlanL10nKey.ucPlanRollbackSnapNewerWarn => l10n.ucPlanRollbackSnapNewerWarn,
     UseCasePlanL10nKey.ucPlanSyncthingPairTitle => l10n.ucPlanSyncthingPairTitle(args['p0'] ?? ''),
     UseCasePlanL10nKey.ucPlanSyncthingHostTitle => l10n.ucPlanSyncthingHostTitle(args['p0'] ?? ''),
     UseCasePlanL10nKey.ucPlanSyncthingPairSummary => l10n.ucPlanSyncthingPairSummary(args['p0'] ?? ''),

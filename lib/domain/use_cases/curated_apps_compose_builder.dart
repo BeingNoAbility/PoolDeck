@@ -8,6 +8,110 @@ extension _CuratedAppsComposeBuilder on CuratedAppsUseCase {
   }) {
     final template = templateFor(req.templateId);
     final appName = req.appName.trim().toLowerCase();
+    final validationError = _validateComposeRequest(
+      req: req,
+      template: template,
+      appName: appName,
+      usedPorts: usedPorts,
+    );
+    if (validationError != null) return validationError;
+
+    final tz = _sanitizeScalar(req.timezone, fallback: 'UTC');
+    final mountPath = _sanitizePath(req.dataMountPath ?? '');
+    final port = req.hostPort ?? template.defaultPort ?? 8085;
+
+    return switch (req.templateId) {
+      CuratedAppId.tailscale => _buildTailscaleCompose(req, template, appName),
+      CuratedAppId.zerotier => _buildZeroTierCompose(req, template, appName),
+      CuratedAppId.filebrowser => _buildFileBrowserCompose(
+          template: template,
+          appName: appName,
+          port: port,
+          tz: tz,
+          mountPath: mountPath,
+          secretOverride: deterministicSecretOverride,
+        ),
+      CuratedAppId.jellyfin => _buildJellyfinCompose(
+          req: req,
+          template: template,
+          appName: appName,
+          port: port,
+          tz: tz,
+          mountPath: mountPath,
+        ),
+      CuratedAppId.syncthing => _buildSyncthingCompose(
+          req: req,
+          template: template,
+          appName: appName,
+          port: port,
+          tz: tz,
+          mountPath: mountPath,
+          secretOverride: deterministicSecretOverride,
+        ),
+      CuratedAppId.qbittorrent => _buildSimpleMediaCompose(
+          appName: appName,
+          yaml: '''
+# managed-by: pooldeck (offline fallback template: qbittorrent)
+services:
+  qbittorrent:
+    image: ${template.pinnedImage}
+    restart: unless-stopped
+    ports:
+      - "$port:8080"
+      - "6881:6881/tcp"
+      - "6881:6881/udp"
+    environment:
+      - PUID=568
+      - PGID=568
+      - TZ=$tz
+      - WEBUI_PORT=8080
+    volumes:
+      - qbittorrent-config:/config
+      - "$mountPath:/downloads"
+volumes:
+  qbittorrent-config:
+''',
+        ),
+      CuratedAppId.openlist => _buildSimpleMediaCompose(
+          appName: appName,
+          yaml: '''
+# managed-by: pooldeck (audited template: openlist)
+services:
+  openlist:
+    image: ${template.pinnedImage}
+    restart: unless-stopped
+    ports:
+      - "$port:5244"
+    environment:
+      - PUID=568
+      - PGID=568
+      - UMASK=022
+      - TZ=$tz
+    volumes:
+      - openlist-data:/opt/openlist/data
+      - "$mountPath:/nas"
+volumes:
+  openlist-data:
+''',
+        ),
+      CuratedAppId.immich => _buildImmichCompose(
+          req: req,
+          template: template,
+          appName: appName,
+          port: port,
+          tz: tz,
+          mountPath: mountPath,
+          secretOverride: deterministicSecretOverride,
+        ),
+    };
+  }
+
+  CuratedAppBuildResult? _validateComposeRequest({
+    required CuratedAppDeployRequest req,
+    required CuratedAppTemplate template,
+    required String appName,
+    required Set<int> usedPorts,
+  }) {
     if (appName.isEmpty ||
         appName.length > 40 ||
         !CuratedAppsUseCase._validAppNameRegex.hasMatch(appName)) {
@@ -17,7 +121,6 @@ extension _CuratedAppsComposeBuilder on CuratedAppsUseCase {
             'App name must be lowercase letters/numbers/hyphens, starting with a letter.',
       );
     }
-
     if (template.needsMediaFolder) {
       final path = (req.dataMountPath ?? '').trim();
       if (path.isEmpty || !path.startsWith('/mnt/')) {
@@ -28,7 +131,6 @@ extension _CuratedAppsComposeBuilder on CuratedAppsUseCase {
         );
       }
     }
-
     if (template.defaultPort != null) {
       final port = req.hostPort ?? template.defaultPort!;
       if (port < 1024 || port > 65535) {
@@ -44,7 +146,6 @@ extension _CuratedAppsComposeBuilder on CuratedAppsUseCase {
         );
       }
     }
-
     if (template.needsAuthKey) {
       final key = (req.tailscaleAuthKey ?? '').trim();
       if (key.isEmpty || key.length < 10) {
@@ -54,7 +155,6 @@ extension _CuratedAppsComposeBuilder on CuratedAppsUseCase {
         );
       }
     }
-
     if (template.needsZeroTierNetworkId) {
       final netId = (req.zeroTierNetworkId ?? '').trim();
       if (!CuratedAppsUseCase._validZeroTierNetworkRegex.hasMatch(netId)) {
@@ -65,25 +165,37 @@ extension _CuratedAppsComposeBuilder on CuratedAppsUseCase {
         );
       }
     }
+    return null;
+  }
 
-    final tz = _sanitizeScalar(req.timezone, fallback: 'UTC');
-    final mountPath = _sanitizePath(req.dataMountPath ?? '');
-    final port = req.hostPort ?? template.defaultPort ?? 8085;
+  CuratedAppBuildResult _buildSimpleMediaCompose({
+    required String appName,
+    required String yaml,
+  }) =>
+      CuratedAppBuildResult(
+        isValid: true,
+        sanitizedAppName: appName,
+        composeYaml: yaml,
+        redactedPreviewYaml: yaml,
+      );
 
-    switch (req.templateId) {
-      case CuratedAppId.tailscale:
-        final realKey = _sanitizeScalar(req.tailscaleAuthKey ?? '');
-        final maskedKey = realKey.length > 14
-            ? '${realKey.substring(0, 10)}***REDACTED***'
-            : '***REDACTED***';
-        final hostname = _sanitizeScalar(
-          req.tailscaleHostname,
-          fallback: 'truenas-pooldeck',
-        );
-        final extraArgs = req.tailscaleAdvertiseExitNode
-            ? '--advertise-exit-node'
-            : '';
-        String renderTailscale(String keyVal) => '''
+  CuratedAppBuildResult _buildTailscaleCompose(
+    CuratedAppDeployRequest req,
+    CuratedAppTemplate template,
+    String appName,
+  ) {
+    final realKey = _sanitizeScalar(req.tailscaleAuthKey ?? '');
+    final maskedKey = realKey.length > 14
+        ? '${realKey.substring(0, 10)}***REDACTED***'
+        : '***REDACTED***';
+    final hostname = _sanitizeScalar(
+      req.tailscaleHostname,
+      fallback: 'truenas-pooldeck',
+    );
+    final extraArgs = req.tailscaleAdvertiseExitNode
+        ? '--advertise-exit-node'
+        : '';
+    String render(String keyVal) => '''
 # managed-by: pooldeck (audited template: tailscale)
 services:
   tailscale:
@@ -104,16 +216,25 @@ ${extraArgs.isNotEmpty ? '      - TS_EXTRA_ARGS=$extraArgs\n' : ''}    volumes:
 volumes:
   tailscale-state:
 ''';
-        return CuratedAppBuildResult(
-          isValid: true,
-          sanitizedAppName: appName,
-          composeYaml: renderTailscale(realKey),
-          redactedPreviewYaml: renderTailscale(maskedKey),
-        );
+    return CuratedAppBuildResult(
+      isValid: true,
+      sanitizedAppName: appName,
+      composeYaml: render(realKey),
+      redactedPreviewYaml: render(maskedKey),
+    );
+  }
 
-      case CuratedAppId.zerotier:
-        final netId = _sanitizeScalar(req.zeroTierNetworkId ?? '').toLowerCase();
-        final yaml = '''
+  CuratedAppBuildResult _buildZeroTierCompose(
+    CuratedAppDeployRequest req,
+    CuratedAppTemplate template,
+    String appName,
+  ) {
+    final netId = _sanitizeScalar(req.zeroTierNetworkId ?? '').toLowerCase();
+    // Probe local daemon liveness via `zerotier-cli info` so joining an
+    // unauthorized private network does not deadlock TrueNAS in DEPLOYING.
+    return _buildSimpleMediaCompose(
+      appName: appName,
+      yaml: '''
 # managed-by: pooldeck (audited template: zerotier)
 services:
   zerotier:
@@ -125,25 +246,30 @@ services:
     devices:
       - /dev/net/tun:/dev/net/tun
     command: ["$netId"]
+    healthcheck:
+      test: ["CMD", "zerotier-cli", "info"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
     volumes:
       - zerotier-state:/var/lib/zerotier-one
 volumes:
   zerotier-state:
-''';
-        return CuratedAppBuildResult(
-          isValid: true,
-          sanitizedAppName: appName,
-          composeYaml: yaml,
-          redactedPreviewYaml: yaml,
-        );
+''',
+    );
+  }
 
-      case CuratedAppId.filebrowser:
-        final adminPass =
-            deterministicSecretOverride ?? _generateStrongSecret();
-        // Avoid placing plaintext password in Compose `environment:` (persists
-        // in `docker inspect` / `/proc/1/environ`). Initialize once in a subshell
-        // only when `/database/filebrowser.db` does not yet exist, then unset.
-        String renderFileBrowser(String passVal) => '''
+  CuratedAppBuildResult _buildFileBrowserCompose({
+    required CuratedAppTemplate template,
+    required String appName,
+    required int port,
+    required String tz,
+    required String mountPath,
+    String? secretOverride,
+  }) {
+    final adminPass = secretOverride ?? _generateStrongSecret();
+    String render(String passVal) => '''
 # managed-by: pooldeck (audited template: filebrowser)
 services:
   filebrowser:
@@ -181,25 +307,29 @@ volumes:
   filebrowser-db:
   filebrowser-config:
 ''';
-        return CuratedAppBuildResult(
-          isValid: true,
-          sanitizedAppName: appName,
-          composeYaml: renderFileBrowser(adminPass),
-          redactedPreviewYaml: renderFileBrowser('***AUTO_GENERATED_SECRET***'),
-          generatedCredentials: {
-            'Username': 'admin',
-            'Password': adminPass,
-          },
-        );
+    return CuratedAppBuildResult(
+      isValid: true,
+      sanitizedAppName: appName,
+      composeYaml: render(adminPass),
+      redactedPreviewYaml: render('***AUTO_GENERATED_SECRET***'),
+      generatedCredentials: {'Username': 'admin', 'Password': adminPass},
+    );
+  }
 
-      case CuratedAppId.jellyfin:
-        final hwSection = req.enableHardwareTranscoding
-            ? '''
-    devices:
-      - /dev/dri:/dev/dri
-'''
-            : '';
-        final yaml = '''
+  CuratedAppBuildResult _buildJellyfinCompose({
+    required CuratedAppDeployRequest req,
+    required CuratedAppTemplate template,
+    required String appName,
+    required int port,
+    required String tz,
+    required String mountPath,
+  }) {
+    final hwSection = req.enableHardwareTranscoding
+        ? '    devices:\n      - /dev/dri:/dev/dri\n'
+        : '';
+    return _buildSimpleMediaCompose(
+      appName: appName,
+      yaml: '''
 # managed-by: pooldeck (audited template: jellyfin)
 services:
   jellyfin:
@@ -216,20 +346,24 @@ $hwSection    volumes:
 volumes:
   jellyfin-config:
   jellyfin-cache:
-''';
-        return CuratedAppBuildResult(
-          isValid: true,
-          sanitizedAppName: appName,
-          composeYaml: yaml,
-          redactedPreviewYaml: yaml,
-        );
+''',
+    );
+  }
 
-      case CuratedAppId.syncthing:
-        final apiKey = (req.syncthingApiKey != null &&
-                req.syncthingApiKey!.trim().isNotEmpty)
-            ? _sanitizeScalar(req.syncthingApiKey!)
-            : (deterministicSecretOverride ?? _generateStrongSecret());
-        String renderSyncthing(String keyVal) => '''
+  CuratedAppBuildResult _buildSyncthingCompose({
+    required CuratedAppDeployRequest req,
+    required CuratedAppTemplate template,
+    required String appName,
+    required int port,
+    required String tz,
+    required String mountPath,
+    String? secretOverride,
+  }) {
+    final apiKey = (req.syncthingApiKey != null &&
+            req.syncthingApiKey!.trim().isNotEmpty)
+        ? _sanitizeScalar(req.syncthingApiKey!)
+        : (secretOverride ?? _generateStrongSecret());
+    String render(String keyVal) => '''
 # managed-by: pooldeck (audited template: syncthing)
 services:
   syncthing:
@@ -261,85 +395,33 @@ services:
 volumes:
   syncthing-config:
 ''';
-        return CuratedAppBuildResult(
-          isValid: true,
-          sanitizedAppName: appName,
-          composeYaml: renderSyncthing(apiKey),
-          redactedPreviewYaml: renderSyncthing('***REDACTED_API_KEY***'),
-          generatedApiKey: apiKey,
-          generatedCredentials: {
-            'REST API Key': apiKey,
-          },
-        );
+    return CuratedAppBuildResult(
+      isValid: true,
+      sanitizedAppName: appName,
+      composeYaml: render(apiKey),
+      redactedPreviewYaml: render('***REDACTED_API_KEY***'),
+      generatedApiKey: apiKey,
+      generatedCredentials: {'REST API Key': apiKey},
+    );
+  }
 
-      case CuratedAppId.qbittorrent:
-        final yaml = '''
-# managed-by: pooldeck (offline fallback template: qbittorrent)
-services:
-  qbittorrent:
-    image: ${template.pinnedImage}
-    restart: unless-stopped
-    ports:
-      - "$port:8080"
-      - "6881:6881/tcp"
-      - "6881:6881/udp"
-    environment:
-      - PUID=568
-      - PGID=568
-      - TZ=$tz
-      - WEBUI_PORT=8080
-    volumes:
-      - qbittorrent-config:/config
-      - "$mountPath:/downloads"
-volumes:
-  qbittorrent-config:
-''';
-        return CuratedAppBuildResult(
-          isValid: true,
-          sanitizedAppName: appName,
-          composeYaml: yaml,
-          redactedPreviewYaml: yaml,
-        );
-
-      case CuratedAppId.openlist:
-        final yaml = '''
-# managed-by: pooldeck (audited template: openlist)
-services:
-  openlist:
-    image: ${template.pinnedImage}
-    restart: unless-stopped
-    ports:
-      - "$port:5244"
-    environment:
-      - PUID=568
-      - PGID=568
-      - UMASK=022
-      - TZ=$tz
-    volumes:
-      - openlist-data:/opt/openlist/data
-      - "$mountPath:/nas"
-volumes:
-  openlist-data:
-''';
-        return CuratedAppBuildResult(
-          isValid: true,
-          sanitizedAppName: appName,
-          composeYaml: yaml,
-          redactedPreviewYaml: yaml,
-        );
-
-      case CuratedAppId.immich:
-        final dbPass = deterministicSecretOverride ?? _generateStrongSecret();
-        final mlImage = req.enableHardwareTranscoding
-            ? 'ghcr.io/immich-app/immich-machine-learning:v1.132.3-openvino'
-            : 'ghcr.io/immich-app/immich-machine-learning:v1.132.3';
-        final driSection = req.enableHardwareTranscoding
-            ? '''
-    devices:
-      - /dev/dri:/dev/dri
-'''
-            : '';
-        String renderImmich(String passVal) => '''
+  CuratedAppBuildResult _buildImmichCompose({
+    required CuratedAppDeployRequest req,
+    required CuratedAppTemplate template,
+    required String appName,
+    required int port,
+    required String tz,
+    required String mountPath,
+    String? secretOverride,
+  }) {
+    final dbPass = secretOverride ?? _generateStrongSecret();
+    final mlImage = req.enableHardwareTranscoding
+        ? 'ghcr.io/immich-app/immich-machine-learning:v1.132.3-openvino'
+        : 'ghcr.io/immich-app/immich-machine-learning:v1.132.3';
+    final driSection = req.enableHardwareTranscoding
+        ? '    devices:\n      - /dev/dri:/dev/dri\n'
+        : '';
+    String render(String passVal) => '''
 # managed-by: pooldeck (audited template: immich)
 services:
   immich-server:
@@ -380,12 +462,11 @@ volumes:
   immich-model-cache:
   immich-pgdata:
 ''';
-        return CuratedAppBuildResult(
-          isValid: true,
-          sanitizedAppName: appName,
-          composeYaml: renderImmich(dbPass),
-          redactedPreviewYaml: renderImmich('***AUTO_GENERATED_SECRET***'),
-        );
-    }
+    return CuratedAppBuildResult(
+      isValid: true,
+      sanitizedAppName: appName,
+      composeYaml: render(dbPass),
+      redactedPreviewYaml: render('***AUTO_GENERATED_SECRET***'),
+    );
   }
 }

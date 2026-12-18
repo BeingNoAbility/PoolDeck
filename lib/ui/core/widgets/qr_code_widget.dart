@@ -50,7 +50,7 @@ class PoolDeckQrCodeWidget extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFE2E8F0)),
+        border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
       ),
       clipBehavior: Clip.antiAlias,
       child: CustomPaint(
@@ -79,7 +79,7 @@ class _QrCodePainter extends CustomPainter {
     canvas.drawRect(Offset.zero & size, bgPaint);
 
     final fgPaint = Paint()
-      ..color = const Color(0xFF0F172A)
+      ..color = Colors.black
       ..isAntiAlias = false;
 
     final count = qrImage.moduleCount;

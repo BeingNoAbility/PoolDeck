@@ -9,12 +9,12 @@ import 'package:pooldeck/data/models/network_and_automation_dtos.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/system_ops_dtos.dart';
 import 'package:pooldeck/data/models/virtualization_dtos.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/files_and_backup_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/repositories/network_and_automation_repository.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
 import 'package:pooldeck/data/repositories/virtualization_repository.dart';
 import 'package:pooldeck/data/services/apps/external_app_store_service.dart';
-import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/ui_preferences_store.dart';
@@ -31,6 +31,10 @@ import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
+
+import '../../tool/arch_guard/check_architecture.dart' as arch_guard;
+import '../fakes/strict_demo_server.dart';
+import '../fakes/test_repository_bundle.dart';
 
 class _LoopbackHttpOverrides extends HttpOverrides {}
 
@@ -193,30 +197,30 @@ void main() {
       expect(ExternalAppStoreService.defaultEnabledSources, isEmpty);
     });
 
-    test('9. v0.6 NasRepository.isWithinRootBoundary strictly enforces trailing-slash & traversal bounds', () {
+    test('9. v0.6 FilesAndBackupRepository.isWithinRootBoundary strictly enforces trailing-slash & traversal bounds', () {
       expect(
-        NasRepository.isWithinRootBoundary(
+        FilesAndBackupRepository.isWithinRootBoundary(
           targetPath: '/mnt/tank/photo/a.jpg',
           rootBoundary: '/mnt/tank/photo',
         ),
         isTrue,
       );
       expect(
-        NasRepository.isWithinRootBoundary(
+        FilesAndBackupRepository.isWithinRootBoundary(
           targetPath: '/mnt/tank/photo2/secret.jpg',
           rootBoundary: '/mnt/tank/photo',
         ),
         isFalse,
       );
       expect(
-        NasRepository.isWithinRootBoundary(
+        FilesAndBackupRepository.isWithinRootBoundary(
           targetPath: '/mnt/tank/photo/../corp/secret.jpg',
           rootBoundary: '/mnt/tank/photo',
         ),
         isFalse,
       );
       expect(
-        NasRepository.isWithinRootBoundary(
+        FilesAndBackupRepository.isWithinRootBoundary(
           targetPath: '/etc/passwd',
           rootBoundary: '/mnt/tank/photo',
         ),
@@ -254,9 +258,9 @@ void main() {
       }
 
       const wizardPaths = [
-        'lib/ui/core/widgets/official_catalog_install_sheet.dart',
-        'lib/ui/core/widgets/app_deployment_wizards.dart',
-        'lib/ui/core/widgets/compose_import_and_adapt_sheet.dart',
+        'lib/ui/apps/official_catalog_install_sheet.dart',
+        'lib/ui/apps/install_curated_app_dialog.dart',
+        'lib/ui/apps/compose_import_and_adapt_sheet.dart',
       ];
       for (final path in wizardPaths) {
         final src = readLibraryWithParts(path);
@@ -272,11 +276,11 @@ void main() {
         );
       }
       final repoSrc =
-          readLibraryWithParts('lib/data/repositories/nas_repository.dart');
+          readLibraryWithParts('lib/data/repositories/storage_and_spaces_repository.dart');
       expect(
         repoSrc,
         contains('DatasetWritePolicy.assertAclPathsAllowed'),
-        reason: 'NasRepository must hard-gate ACL mutations via DatasetWritePolicy',
+        reason: 'StorageAndSpacesRepository must hard-gate ACL mutations via DatasetWritePolicy',
       );
     });
 
@@ -355,11 +359,11 @@ void main() {
         reason: 'app.update mutates apps and must NEVER be in kReadOnlyAllowedMethods',
       );
       final editSheetSrc =
-          File('lib/ui/core/widgets/installed_app_edit_sheet.dart')
+          File('lib/ui/apps/installed_app_edit_sheet.dart')
               .readAsStringSync();
       expect(editSheetSrc, contains('DatasetWritePolicy'));
       expect(editSheetSrc, contains('ComposeAdapterAndLinter'));
-      expect(editSheetSrc, contains('DryRunPreviewDialog'));
+      expect(editSheetSrc, contains('PoolDeckActionRunner'));
     });
   });
 
@@ -455,17 +459,21 @@ void main() {
       );
       volatile = true;
 
-      // Plain non-secret DB backup still succeeds even in volatile mode
-      final plainRec = await vault.saveOfficialBackupBytes(
-        serverId: 'srv-1',
-        hostname: 'nas.local',
-        truenasVersion: 'TrueNAS-25.10.7',
-        filename: 'plain.db',
-        bytes: utf8.encode('sqlite-db'),
-        includesSecretSeed: false,
-        includesPoolKeys: false,
+      // Fail-Closed [SEC-02]: Even plain non-secret DB backups MUST refuse
+      // writing an unsigned backups.json while OS Keychain is volatile (UI
+      // routes users to direct file download/export instead of bricking vault).
+      await expectLater(
+        vault.saveOfficialBackupBytes(
+          serverId: 'srv-1',
+          hostname: 'nas.local',
+          truenasVersion: 'TrueNAS-25.10.7',
+          filename: 'plain.db',
+          bytes: utf8.encode('sqlite-db'),
+          includesSecretSeed: false,
+          includesPoolKeys: false,
+        ),
+        throwsA(isA<ConfigVaultKeychainUnavailableException>()),
       );
-      expect(plainRec.isEncrypted, isFalse);
     });
 
     test('TofuCertVerifier enforces port defaults, uppercase fingerprint normalization & empty pinned SecurityContext', () {
@@ -587,17 +595,18 @@ void main() {
     });
 
     test(
-        'v0.6.1 NasRepository hard-blocks filesystem.setacl on protected CorpAD dataset AND nested subdirectory',
+        'v0.6.1 SessionRepository hard-blocks filesystem.setacl on protected CorpAD dataset AND nested subdirectory',
         () async {
-      final server = EmbeddedDemoTrueNasServer();
+      final server = createStrictDemoServer(versionString: 'TrueNAS-25.10.7').server;
       await server.start();
       final rpc = TrueNasRpcClient();
       final vault = InMemorySecureVaultService();
-      final repo = NasRepository(
+      final bundle = TestRepositoryBundle(
         rpcClient: rpc,
         vaultService: vault,
         endpointResolver: EndpointResolver(),
       );
+      final repo = bundle.session;
       addTearDown(() async {
         await repo.disconnect();
         await rpc.dispose();
@@ -616,7 +625,7 @@ void main() {
 
       // Layer 2 (before snapshot cache is populated): live NFS4 DENY ACL check blocks it!
       await expectLater(
-        () => repo.grantServiceUidAccessToSpace(
+        () => bundle.storage.grantServiceUidAccessToSpace(
           mountPath: '/mnt/pro-vault/corp-ad',
           uid: 568,
         ),
@@ -624,16 +633,16 @@ void main() {
       );
 
       // Layer 1 (after snapshot cache is populated): cached DatasetWritePolicy blocks exact AND nested child path!
-      await repo.fetchDashboardSnapshot();
+      await bundle.snapshot.fetchDashboardSnapshot();
       await expectLater(
-        () => repo.grantServiceUidAccessToSpace(
+        () => bundle.storage.grantServiceUidAccessToSpace(
           mountPath: '/mnt/pro-vault/corp-ad',
           uid: 568,
         ),
         throwsA(isA<ProtectedDatasetAclException>()),
       );
       await expectLater(
-        () => repo.grantServiceUidAccessToSpace(
+        () => bundle.storage.grantServiceUidAccessToSpace(
           mountPath: '/mnt/pro-vault/corp-ad/hr-docs',
           uid: 568,
         ),
@@ -641,7 +650,7 @@ void main() {
       );
 
       // Unprotected writable space succeeds cleanly
-      await repo.grantServiceUidAccessToSpace(
+      await bundle.storage.grantServiceUidAccessToSpace(
         mountPath: '/mnt/tank/photos',
         uid: 568,
       );
@@ -882,27 +891,26 @@ void main() {
       // Red Line 1: vm.delete plan defaults zvols=false
       final rpc = TrueNasRpcClient();
       final vault = InMemorySecureVaultService();
-      final nasRepo = NasRepository(
+      final nasRepo = SessionRepository(
         rpcClient: rpc,
         vaultService: vault,
         endpointResolver: EndpointResolver(),
       );
       final virtRepo = VirtualizationRepository(
         rpcClient: rpc,
-        nasRepository: nasRepo,
+        sessionRepository: nasRepo,
       );
       final netAutoRepo = NetworkAndAutomationRepository(
         rpcClient: rpc,
-        nasRepository: nasRepo,
+        sessionRepository: nasRepo,
       );
       addTearDown(() async {
         await rpc.dispose();
       });
 
-      final deletePlan = virtRepo.planDeleteVm(
-        vm: const VirtualMachineDto(id: 7, name: 'TestVM'),
-        isZh: false,
-      );
+      final deletePlan = virtRepo
+          .deleteVmOp(vm: const VirtualMachineDto(id: 7, name: 'TestVM'))
+          .toExecutionPlan();
       final deleteParams = deletePlan.steps.first.rpcParamsPreview;
       expect((deleteParams[1] as Map)['zvols'], isFalse);
 
@@ -927,22 +935,33 @@ void main() {
       expect(keptEnv.canSafelyDelete, isFalse);
 
       await expectLater(
-        () => netAutoRepo.destroyBootEnv(activeEnv),
+        () => netAutoRepo.runOperation(
+          netAutoRepo.destroyBootEnvOp(env: activeEnv),
+        ),
         throwsA(isA<StateError>()),
       );
       await expectLater(
-        () => netAutoRepo.destroyBootEnv(keptEnv),
+        () => netAutoRepo.runOperation(
+          netAutoRepo.destroyBootEnvOp(env: keptEnv),
+        ),
         throwsA(isA<StateError>()),
       );
 
       // Red Line 3: config.upload refuses read-only session
-      final server = EmbeddedDemoTrueNasServer();
+      final server = createStrictDemoServer(versionString: 'TrueNAS-25.10.7').server;
       await server.start();
       addTearDown(() async {
         await nasRepo.disconnect();
         await server.stop();
       });
-      await nasRepo.connect(
+      final gate17Bundle = TestRepositoryBundle(
+        rpcClient: rpc,
+        vaultService: InMemorySecureVaultService(),
+        endpointResolver: EndpointResolver(),
+      );
+      final gate17Session = gate17Bundle.session;
+      addTearDown(gate17Session.disconnect);
+      await gate17Session.connect(
         profile: NasServerProfile(
           id: 'gate17-ro',
           name: 'Gate17 RO',
@@ -955,7 +974,7 @@ void main() {
         readOnlyMode: true,
       );
       await expectLater(
-        () => nasRepo.uploadOfficialConfigBackup(
+        () => gate17Bundle.files.uploadOfficialConfigBackup(
           bytes: Uint8List.fromList([1, 2, 3, 4]),
           filename: 'backup.tar',
         ),
@@ -1049,19 +1068,21 @@ void main() {
       expect(attrs['application_secret'], '••••••');
       expect(attrs['consumer_key'], '••••••');
 
-      final nasRepo = NasRepository(
+      final nasRepo = SessionRepository(
         rpcClient: rpc,
         vaultService: InMemorySecureVaultService(),
         endpointResolver: EndpointResolver(),
       );
       final opsRepo = SystemOpsRepository(
         rpcClient: rpc,
-        nasRepository: nasRepo,
+        sessionRepository: nasRepo,
       );
       await expectLater(
-        () => opsRepo.executeDeleteCertificate(
-          certId: 1,
-          activeUiCertificateId: 1,
+        () => opsRepo.runOperation(
+          opsRepo.security.deleteCertificateOp(
+            cert: const TlsCertificateDto(id: 1, name: 'default'),
+            activeUiCertificateId: 1,
+          ),
         ),
         throwsA(isA<StateError>()),
       );
@@ -1100,14 +1121,15 @@ void main() {
           .map((e) => (e as Map<String, dynamic>)['name'].toString())
           .toSet();
 
-      final server = EmbeddedDemoTrueNasServer();
+      final server = createStrictDemoServer(versionString: 'TrueNAS-25.10.7').server;
       await server.start();
       final rpc = TrueNasRpcClient();
-      final nasRepo = NasRepository(
+      final bundle = TestRepositoryBundle(
         rpcClient: rpc,
         vaultService: InMemorySecureVaultService(),
         endpointResolver: EndpointResolver(),
       );
+      final nasRepo = bundle.session;
       addTearDown(() async {
         await nasRepo.disconnect();
         await rpc.dispose();
@@ -1125,7 +1147,7 @@ void main() {
         apiKey: '1-demo-pooldeck-key',
         readOnlyMode: true,
       );
-      final snap = await nasRepo.fetchDashboardSnapshot();
+      final snap = await bundle.snapshot.fetchDashboardSnapshot();
       const careUc = RecommendedCarePackUseCase();
       final assessment = careUc.assess(
         snapshot: snap,
@@ -1135,7 +1157,7 @@ void main() {
         ),
         ntpServers: const [],
         cronJobs: const [],
-        isZh: true,
+        preferChinaRegion: true,
       );
       expect(assessment.isFullyCovered, isFalse);
       expect(assessment.pendingCount, greaterThanOrEqualTo(2));
@@ -1143,7 +1165,6 @@ void main() {
       final plan = careUc.buildExecutionPlan(
         assessment: assessment,
         selectedIds: CarePackItemId.values.toSet(),
-        isZh: true,
       );
       expect(plan.hasDestructiveSteps, isFalse);
       expect(plan.steps.length, greaterThanOrEqualTo(4));
@@ -1160,6 +1181,188 @@ void main() {
       final routerSource = File('lib/ui/router/app_router.dart').readAsStringSync();
       expect(routerSource.contains("path: '/config-vault'"), isFalse);
       expect(routerSource.contains("'/device/config-vault'"), isTrue);
+    });
+
+    test(
+        '20. AG-11 hash-suffix guard blocks underscore & camelCase hex codemod suffixes while allowing pure-digit times & semantic names',
+        () {
+      const syntheticKeys = <String>{
+        'opsHourly',
+        'opsHourlyd936',
+        'opsHourly000a',
+        'opsHourly1a2b',
+        'opsHourlydead',
+        'opsHourlyd936ab',
+        'opsHourly_d936',
+        'opsHourly_1234',
+        'opsHourly_1234ab',
+        'opsHourly_123',
+        'opsDaily',
+        'opsDaily0300',
+        'opsHourly0300',
+        'opsHourlySummary',
+        'opsHourlyFeed',
+        'vaultSavedOfficialBackupSha256',
+        'opsClockToleranceWindowRecommended1',
+        'abcd',
+      };
+
+      // Forbidden hash-suffixed keys (underscore case-insensitive + camelCase 4-6 hex with [a-f])
+      expect(arch_guard.isForbiddenHashSuffixedArbKey('opsHourlyd936', syntheticKeys), isTrue);
+      expect(arch_guard.isForbiddenHashSuffixedArbKey('opsHourly000a', syntheticKeys), isTrue);
+      expect(arch_guard.isForbiddenHashSuffixedArbKey('opsHourly1a2b', syntheticKeys), isTrue);
+      expect(arch_guard.isForbiddenHashSuffixedArbKey('opsHourlydead', syntheticKeys), isTrue);
+      expect(arch_guard.isForbiddenHashSuffixedArbKey('opsHourlyd936ab', syntheticKeys), isTrue);
+      expect(arch_guard.isForbiddenHashSuffixedArbKey('opsHourly_d936', syntheticKeys), isTrue);
+      expect(arch_guard.isForbiddenHashSuffixedArbKey('opsHourly_D936', syntheticKeys), isTrue);
+      expect(arch_guard.isForbiddenHashSuffixedArbKey('opsHourly_1234', syntheticKeys), isTrue);
+      expect(arch_guard.isForbiddenHashSuffixedArbKey('opsHourly_1234ab', syntheticKeys), isTrue);
+
+      // Legitimate keys & boundary inputs that MUST NOT be flagged
+      expect(arch_guard.isForbiddenHashSuffixedArbKey('', syntheticKeys), isFalse);
+      expect(arch_guard.isForbiddenHashSuffixedArbKey('@opsHourlyd936', {'@opsHourly'}), isFalse);
+      expect(arch_guard.isForbiddenHashSuffixedArbKey('abcd', syntheticKeys), isFalse);
+      expect(arch_guard.isForbiddenHashSuffixedArbKey('opsHourly', syntheticKeys), isFalse);
+      expect(arch_guard.isForbiddenHashSuffixedArbKey('opsHourly_123', syntheticKeys), isFalse);
+      expect(arch_guard.isForbiddenHashSuffixedArbKey('opsDaily0300', syntheticKeys), isFalse);
+      expect(arch_guard.isForbiddenHashSuffixedArbKey('opsHourly0300', syntheticKeys), isFalse);
+      expect(arch_guard.isForbiddenHashSuffixedArbKey('opsHourlySummary', syntheticKeys), isFalse);
+      expect(arch_guard.isForbiddenHashSuffixedArbKey('opsHourlyFeed', syntheticKeys), isFalse);
+      expect(
+        arch_guard.isForbiddenHashSuffixedArbKey('vaultSavedOfficialBackupSha256', syntheticKeys),
+        isFalse,
+      );
+      expect(
+        arch_guard.isForbiddenHashSuffixedArbKey(
+          'opsClockToleranceWindowRecommended1',
+          syntheticKeys,
+        ),
+        isFalse,
+      );
+
+      // Real app_en.arb parity: 0 current keys flagged, synthetic regression caught
+      final realEnMap = jsonDecode(
+        File('lib/l10n/app_en.arb').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      final realKeys = realEnMap.keys.where((k) => !k.startsWith('@')).toSet();
+      for (final k in realKeys) {
+        expect(
+          arch_guard.isForbiddenHashSuffixedArbKey(k, realKeys),
+          isFalse,
+          reason: 'Unexpected hash-suffix flag on real ARB key "$k"',
+        );
+      }
+      expect(
+        arch_guard.isForbiddenHashSuffixedArbKey(
+          'opsHourlyd936',
+          {...realKeys, 'opsHourlyd936'},
+        ),
+        isTrue,
+      );
+
+      // End-to-end AG-11 file check against temporary mutated ARB pair:
+      // verifies camelCase, uppercase underscore, and single-locale hash keys emit AG-11 violations
+      // while pure-digit times & semantic names emit zero hash-suffix violations.
+      final tmpDir = Directory.systemTemp.createTempSync('pooldeck_ag11_test_');
+      addTearDown(() => tmpDir.deleteSync(recursive: true));
+      final tmpEn = File('${tmpDir.path}/app_en.arb')
+        ..writeAsStringSync(
+          jsonEncode(<String, dynamic>{
+            '@@locale': 'en',
+            'opsHourly': 'Hourly',
+            'opsHourlyd936': 'Hourly duplicate',
+            'opsHourly_D936': 'Hourly underscore uppercase',
+            'opsDaily': 'Daily',
+            'opsDaily0300': 'Daily at 03:00',
+            'opsHourlyFeed': 'Hourly feed',
+            'vaultSavedOfficialBackupSha256': 'SHA-256 verified',
+          }),
+        );
+      final tmpZh = File('${tmpDir.path}/app_zh.arb')
+        ..writeAsStringSync(
+          jsonEncode(<String, dynamic>{
+            '@@locale': 'zh',
+            'opsHourly': '每小时',
+            'opsHourlyd936': '每小时重复',
+            'opsHourly_D936': '每小时下划线大写',
+            'opsHourly1a2b': '仅中文单边哈希键',
+            'opsDaily': '每天',
+            'opsDaily0300': '每天 03:00',
+            'opsHourlyFeed': '每小时订阅',
+            'vaultSavedOfficialBackupSha256': 'SHA-256 已校验',
+          }),
+        );
+      final violations = <arch_guard.GuardViolation>[];
+      arch_guard.checkArbIntegrityAndReuse(
+        const <File>[],
+        violations,
+        enFile: tmpEn,
+        zhFile: tmpZh,
+      );
+      final hashViolations = violations
+          .where((v) => v.ruleId == 'AG-11' && v.message.contains('Hash-suffixed ARB key'))
+          .toList();
+      expect(
+        hashViolations.map((v) => v.message).toList(),
+        unorderedEquals(<String>[
+          'Hash-suffixed ARB key "opsHourlyd936" is forbidden; use a semantic key name.',
+          'Hash-suffixed ARB key "opsHourly_D936" is forbidden; use a semantic key name.',
+          'Hash-suffixed ARB key "opsHourly1a2b" is forbidden; use a semantic key name.',
+        ]),
+      );
+      expect(
+        hashViolations
+            .firstWhere((v) => v.message.contains('"opsHourly1a2b"'))
+            .filePath,
+        'lib/l10n/app_zh.arb',
+      );
+    });
+
+    test('24. AST guardrail gate actively catches AG-01 build() literal-count loophole, AG-20 transport_models inheritance, and AG-12(b) local variable compile-error guard', () {
+      // AG-01: Oversized Widget build() with 10+ ListLiterals & collection-if must NOT bypass 160-LOC limit
+      final hugeBuildBody = StringBuffer()
+        ..writeln('class _HugeWidget {')
+        ..writeln('  Widget build(BuildContext context) {')
+        ..writeln('    return Column(children: [');
+      for (var i = 0; i < 170; i++) {
+        hugeBuildBody.writeln('      if (true) ...[const SizedBox(height: $i)],');
+      }
+      hugeBuildBody
+        ..writeln('    ]);')
+        ..writeln('  }')
+        ..writeln('}');
+      final ag01Violations = arch_guard.checkLibSourceForTesting(
+        path: 'lib/ui/fake_huge_widget.dart',
+        content: hugeBuildBody.toString(),
+      );
+      expect(
+        ag01Violations.any((v) => v.ruleId == 'AG-01' && v.message.contains('Widget build()')),
+        isTrue,
+        reason: 'AG-01 must never exempt oversized Widget build() via literal-count heuristic',
+      );
+
+      // AG-20: TrueNasJobFailedException in lib/domain/models/transport_models.dart must be caught
+      final ag20Violations = arch_guard.checkLibSourceForTesting(
+        path: 'lib/domain/models/transport_models.dart',
+        content: 'class TrueNasJobFailedException extends TrueNasConnectionException {}',
+      );
+      expect(
+        ag20Violations.any((v) => v.ruleId == 'AG-20'),
+        isTrue,
+        reason: 'AG-20 must detect TrueNasJobFailedException extending TrueNasConnectionException in transport_models.dart',
+      );
+
+      // AG-12(b): Local VariableDeclaration isGenuineTestFailure containing Compilation failed must be caught
+      final ag12Violations = <arch_guard.GuardViolation>[];
+      arch_guard.checkMutationRunnerSource(
+        "void f(String out) { final isGenuineTestFailure = out.contains('Compilation failed'); }",
+        ag12Violations,
+      );
+      expect(
+        ag12Violations.any((v) => v.ruleId == 'AG-12'),
+        isTrue,
+        reason: 'AG-12(b) must detect VariableDeclaration isGenuineTestFailure counting Compilation failed as kill',
+      );
     });
   });
 }

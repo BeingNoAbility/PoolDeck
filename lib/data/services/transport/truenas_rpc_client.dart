@@ -8,10 +8,9 @@ import 'dart:isolate';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
 import 'package:pooldeck/data/services/transport/rpc_transport.dart';
 import 'package:pooldeck/data/services/transport/tofu_cert_verifier.dart';
+import 'package:pooldeck/data/services/transport/truenas_readonly_whitelist.dart';
+import 'package:pooldeck/data/services/transport/truenas_rpc_client_jobs.dart';
 import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
-
-part 'truenas_rpc_client_jobs.dart';
-part 'truenas_rpc_client_lifecycle.dart';
 
 class _PendingCall {
   _PendingCall({required this.method, required this.completer});
@@ -26,9 +25,9 @@ class _PendingCall {
 /// - Self-signed TLS certificates via Trust-On-First-Use (TOFU) SHA-256 pinning
 /// - Multiplexed JSON-RPC 2.0 request/response correlation with per-call timeout
 /// - Real-time subscriptions via `core.subscribe` / `core.unsubscribe`
-/// - Long-running background job tracking via `core.get_jobs`
-abstract class _TrueNasRpcClientBase {
-  _TrueNasRpcClientBase({
+/// - Long-running background job tracking via [TrueNasRpcJobTracker]
+class TrueNasRpcClient {
+  TrueNasRpcClient({
     this.certVerifier = const TofuCertVerifier(),
     this.defaultTimeout = const Duration(seconds: 20),
     this.pingInterval = const Duration(seconds: 10),
@@ -37,6 +36,23 @@ abstract class _TrueNasRpcClientBase {
   })  : assert(maxInFlight > 0 && maxInFlight < 20),
         enableIsolateDecode = enableIsolateDecode ??
             !Platform.environment.containsKey('FLUTTER_TEST');
+
+  /// Threshold above which incoming JSON-RPC frames (e.g. 4.6 MB
+  /// `core.get_methods` or 573-item `app.available`) are decoded on a
+  /// background isolate via `Isolate.run` to keep UI frame times under 16ms.
+  static const int kIsolateDecodeThresholdBytes = 65536;
+
+  /// Explicit transport-layer whitelist permitted in Read-Only Inspection Mode.
+  static const Set<String> kReadOnlyAllowedMethods =
+      kTrueNasReadOnlyAllowedMethods;
+
+  late final TrueNasRpcJobTracker _jobTracker = TrueNasRpcJobTracker(
+    assertMethodAllowed: assertMethodAllowed,
+    isConnected: () => isConnected,
+    stateStream: () => stateStream,
+    call: (method, [params = const []]) => call(method, params),
+    subscribe: subscribe,
+  );
 
   final TofuCertVerifier certVerifier;
   final Duration defaultTimeout;
@@ -77,6 +93,7 @@ abstract class _TrueNasRpcClientBase {
   final Map<String, Set<StreamController<Map<String, dynamic>>>> _subscriptions =
       {};
   final Map<String, String> _subscriptionServerIds = {};
+  final Map<String, Future<String?>> _subscribeInFlight = {};
 
   int get inFlightCount => _inFlight;
   int get peakInFlightCount => _peakInFlight;
@@ -209,6 +226,7 @@ abstract class _TrueNasRpcClientBase {
   Future<void> connect(
     Uri wsUri, {
     String? pinnedCertFingerprint,
+    bool forceStrictNoSystemRoots = false,
     Duration connectTimeout = const Duration(seconds: 10),
   }) async {
     await disconnect();
@@ -218,9 +236,15 @@ abstract class _TrueNasRpcClientBase {
     _setState(RpcConnectionState.connecting);
 
     TofuCertificateInfo? rejectedCert;
+    final expectedPort = wsUri.hasPort
+        ? wsUri.port
+        : ((wsUri.scheme == 'wss' || wsUri.scheme == 'https') ? 443 : 80);
     final client = certVerifier.createHttpClient(
       pinnedFingerprint: pinnedCertFingerprint,
       connectionTimeout: connectTimeout,
+      expectedHost: wsUri.host,
+      expectedPort: expectedPort,
+      forceStrictNoSystemRoots: forceStrictNoSystemRoots,
       onRejected: (info) => rejectedCert = info,
     );
     _httpClient = client;
@@ -237,8 +261,12 @@ abstract class _TrueNasRpcClientBase {
       if (connectEpoch != _transportEpoch) {
         try {
           await socket.close();
-        } on SocketException {
-          // Best-effort close of superseded socket.
+        } on SocketException catch (e) {
+          developer.log(
+            'Best-effort close of superseded WebSocket failed.',
+            name: 'pooldeck.rpc',
+            error: e,
+          );
         }
         client.close(force: true);
         return;
@@ -256,9 +284,12 @@ abstract class _TrueNasRpcClientBase {
       );
       _setState(RpcConnectionState.connected);
       _startKeepalive();
-      unawaited(resubscribeAllActive());
     } on HandshakeException catch (e) {
-      await _cleanupTransport();
+      if (connectEpoch == _transportEpoch) {
+        await _cleanupTransport();
+      } else {
+        client.close(force: true);
+      }
       if (rejectedCert != null) {
         if (pinnedCertFingerprint == null || pinnedCertFingerprint.isEmpty) {
           throw UntrustedCertificateException(rejectedCert!, wsUri: wsUri);
@@ -274,19 +305,31 @@ abstract class _TrueNasRpcClientBase {
         cause: e,
       );
     } on TimeoutException catch (e) {
-      await _cleanupTransport();
+      if (connectEpoch == _transportEpoch) {
+        await _cleanupTransport();
+      } else {
+        client.close(force: true);
+      }
       throw TrueNasConnectionException(
         'Timed out connecting to ${wsUri.host}:${wsUri.port}',
         cause: e,
       );
     } on SocketException catch (e) {
-      await _cleanupTransport();
+      if (connectEpoch == _transportEpoch) {
+        await _cleanupTransport();
+      } else {
+        client.close(force: true);
+      }
       throw TrueNasConnectionException(
         'Network error connecting to ${wsUri.host}:${wsUri.port}: ${e.message}',
         cause: e,
       );
     } catch (e) {
-      await _cleanupTransport();
+      if (connectEpoch == _transportEpoch) {
+        await _cleanupTransport();
+      } else {
+        client.close(force: true);
+      }
       if (e is PoolDeckException) rethrow;
       throw TrueNasConnectionException(
         'Failed to open WebSocket to $wsUri: $e',
@@ -302,6 +345,7 @@ abstract class _TrueNasRpcClientBase {
     required Uri displayUri,
   }) async {
     await disconnect();
+    ++_transportEpoch;
     _intentionalDisconnect = false;
     _consecutivePingFailures = 0;
     _setState(RpcConnectionState.connecting);
@@ -376,29 +420,75 @@ abstract class _TrueNasRpcClientBase {
     }
   }
 
-  /// Re-registers all active `core.subscribe` streams after a WebSocket
-  /// reconnection so existing listeners resume receiving middleware events.
+  /// Re-registers all active `core.subscribe` streams after an authenticated
+  /// WebSocket reconnection so surviving listeners resume receiving events.
   Future<void> resubscribeAllActive() async {
     if (!isConnected || _subscriptions.isEmpty) return;
     final epoch = _transportEpoch;
     final eventNames = _subscriptions.keys.toList(growable: false);
     for (final eventName in eventNames) {
       if (!isConnected || epoch != _transportEpoch) return;
-      if (_subscriptionServerIds.containsKey(eventName)) continue;
+      if (_subscriptionServerIds.containsKey(eventName) ||
+          _subscribeInFlight.containsKey(eventName)) {
+        continue;
+      }
       final set = _subscriptions[eventName];
       if (set == null || set.isEmpty) continue;
       try {
-        final res = await call('core.subscribe', [eventName]);
-        final subId = (res is String && res.isNotEmpty) ? res : null;
-        if (subId != null &&
-            epoch == _transportEpoch &&
-            (_subscriptions[eventName]?.isNotEmpty ?? false)) {
-          _subscriptionServerIds[eventName] = subId;
-        }
-      } on PoolDeckException {
-        // Subscription will retry on next reconnect or explicit subscribe.
+        await _ensureServerSubscribed(eventName, epoch);
+      } on PoolDeckException catch (e) {
+        developer.log(
+          'Failed to resubscribe to "$eventName" after reconnect.',
+          name: 'pooldeck.rpc',
+          error: e,
+        );
       }
     }
+  }
+
+  Future<String?> _ensureServerSubscribed(String eventName, int epoch) {
+    final existing = _subscribeInFlight[eventName];
+    if (existing != null) return existing;
+
+    late final Future<String?> future;
+    future = () async {
+      try {
+        final res = await call('core.subscribe', [eventName]);
+        final subId = (res is String && res.isNotEmpty) ? res : null;
+        final currentSet = _subscriptions[eventName];
+        if (currentSet == null || currentSet.isEmpty) {
+          // All listeners cancelled while `core.subscribe` was in flight;
+          // immediately unsubscribe the returned server UUID to avoid leaks.
+          if (subId != null && isConnected && epoch == _transportEpoch) {
+            try {
+              await call(
+                'core.unsubscribe',
+                [subId],
+                const Duration(seconds: 3),
+              );
+            } catch (e) {
+              developer.log(
+                'Failed to unsubscribe orphaned server sub $subId.',
+                name: 'pooldeck.rpc',
+                error: e,
+              );
+            }
+          }
+          return null;
+        }
+        if (subId != null && epoch == _transportEpoch) {
+          _subscriptionServerIds[eventName] = subId;
+        }
+        return subId;
+      } finally {
+        if (identical(_subscribeInFlight[eventName], future)) {
+          final _ = _subscribeInFlight.remove(eventName);
+        }
+      }
+    }();
+
+    _subscribeInFlight[eventName] = future;
+    return future;
   }
 
   /// Subscribes to a TrueNAS middleware event collection via `core.subscribe`.
@@ -407,36 +497,11 @@ abstract class _TrueNasRpcClientBase {
     controller = StreamController<Map<String, dynamic>>(
       onListen: () async {
         final set = _subscriptions.putIfAbsent(eventName, () => {});
-        final needsServerSubscribe =
-            set.isEmpty || !_subscriptionServerIds.containsKey(eventName);
         set.add(controller);
         final epochAtListen = _transportEpoch;
-        if (needsServerSubscribe && isConnected) {
+        if (isConnected && !_subscriptionServerIds.containsKey(eventName)) {
           try {
-            final res = await call('core.subscribe', [eventName]);
-            final subId = (res is String && res.isNotEmpty) ? res : null;
-            final currentSet = _subscriptions[eventName];
-            if (currentSet == null || currentSet.isEmpty) {
-              // Listener already cancelled before `core.subscribe` returned;
-              // clean up server-side subscription immediately to avoid leaks.
-              if (subId != null &&
-                  isConnected &&
-                  epochAtListen == _transportEpoch) {
-                try {
-                  await call('core.unsubscribe', [subId]);
-                } catch (e) {
-                  developer.log(
-                    'Failed to unsubscribe orphaned server sub $subId.',
-                    name: 'pooldeck.rpc',
-                    error: e,
-                  );
-                }
-              }
-              return;
-            }
-            if (subId != null && epochAtListen == _transportEpoch) {
-              _subscriptionServerIds[eventName] = subId;
-            }
+            await _ensureServerSubscribed(eventName, epochAtListen);
           } catch (e) {
             if (!controller.isClosed) {
               controller.addError(e);
@@ -450,13 +515,23 @@ abstract class _TrueNasRpcClientBase {
         if (set != null && set.isEmpty) {
           _subscriptions.remove(eventName);
           final serverSubId = _subscriptionServerIds.remove(eventName);
-          if (isConnected) {
+          // Only issue `core.unsubscribe` when we actually hold a server UUID;
+          // if `core.subscribe` is still in flight, `_ensureServerSubscribed`
+          // detects the empty listener set upon resolution and unsubscribes it.
+          if (serverSubId != null && isConnected) {
             unawaited(
               call(
                 'core.unsubscribe',
-                [serverSubId ?? eventName],
+                [serverSubId],
                 const Duration(seconds: 3),
-              ).catchError((Object _) => null),
+              ).catchError((Object e) {
+                developer.log(
+                  'Best-effort core.unsubscribe failed for $serverSubId.',
+                  name: 'pooldeck.rpc',
+                  error: e,
+                );
+                return null;
+              }),
             );
           }
         }
@@ -467,12 +542,264 @@ abstract class _TrueNasRpcClientBase {
 
 
 
-  void _startKeepalive();
-  void _handleMessage(dynamic raw);
-  void _handleSocketError(Object error);
-  void _handleSocketClosed();
-  void _failAllPending(Object error);
-  Future<void> disconnect();
+  Stream<TrueNasJobProgress> callJob(
+    String method, [
+    List<dynamic> params = const [],
+    Duration pollInterval = const Duration(milliseconds: 1500),
+    Duration? maxWait,
+  ]) =>
+      _jobTracker.callJob(method, params, pollInterval, maxWait);
+
+  Stream<TrueNasJobProgress> trackJobById(
+    int jobId, {
+    String methodLabel = 'job',
+    Duration pollInterval = const Duration(milliseconds: 500),
+    Duration? maxWait,
+  }) =>
+      _jobTracker.trackJobById(
+        jobId,
+        methodLabel: methodLabel,
+        pollInterval: pollInterval,
+        maxWait: maxWait,
+      );
+
+  /// Pauses periodic keepalive pings while the host OS suspends the app in the
+  /// background and resumes them immediately upon returning to foreground.
+  void setAppBackgrounded(bool backgrounded) {
+    if (_appBackgrounded == backgrounded) return;
+    _appBackgrounded = backgrounded;
+    if (backgrounded) {
+      _pingTimer?.cancel();
+      _pingTimer = null;
+      _consecutivePingFailures = 0;
+    } else if (isConnected) {
+      _startKeepalive();
+    }
+  }
+
+  /// Sends a single fast `core.ping` probe (e.g. immediately upon returning
+  /// from Android background).
+  Future<bool> probeConnectionHealth({
+    Duration timeout = const Duration(seconds: 3),
+  }) async {
+    if (!isConnected) return false;
+    try {
+      await call('core.ping', const [], timeout, true);
+      _consecutivePingFailures = 0;
+      return true;
+    } catch (_) {
+      if (isConnected) {
+        await _handleZombieSocket();
+      }
+      return false;
+    }
+  }
+
+  void _startKeepalive() {
+    _pingTimer?.cancel();
+    _consecutivePingFailures = 0;
+    if (_appBackgrounded) return;
+    _pingTimer = Timer.periodic(pingInterval, (_) async {
+      if (!isConnected || _appBackgrounded) return;
+      try {
+        await call('core.ping', const [], const Duration(seconds: 5), true);
+        _consecutivePingFailures = 0;
+      } catch (_) {
+        if (_appBackgrounded) return;
+        _consecutivePingFailures++;
+        if (_consecutivePingFailures >= 2 && isConnected) {
+          await _handleZombieSocket();
+        }
+      }
+    });
+  }
+
+  Future<void> _handleZombieSocket() async {
+    await _cleanupTransport(
+      nextState: RpcConnectionState.reconnecting,
+      failError: const TrueNasConnectionException(
+        'Keepalive ping failed twice; resetting stale WebSocket connection.',
+      ),
+    );
+  }
+
+  void _handleMessage(dynamic raw) {
+    if (raw is! String) return;
+    if (enableIsolateDecode && raw.length > kIsolateDecodeThresholdBytes) {
+      final epoch = _transportEpoch;
+      unawaited(
+        _decodeJsonInIsolate(raw).then(
+          (decoded) {
+            if (epoch != _transportEpoch) return;
+            if (decoded is Map<String, dynamic>) {
+              _dispatchDecodedPayload(decoded);
+            }
+          },
+          onError: (Object _) {
+            if (epoch != _transportEpoch) return;
+            try {
+              final fallback = jsonDecode(raw);
+              if (fallback is Map<String, dynamic>) {
+                _dispatchDecodedPayload(fallback);
+              }
+            } catch (e) {
+              developer.log(
+                'Malformed JSON-RPC frame dropped on fallback decode.',
+                name: 'pooldeck.rpc',
+                error: e,
+              );
+            }
+          },
+        ),
+      );
+      return;
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return;
+      _dispatchDecodedPayload(decoded);
+    } catch (_) {
+      return;
+    }
+  }
+
+  void _dispatchDecodedPayload(Map<String, dynamic> payload) {
+    if (payload.containsKey('id') && payload['id'] != null) {
+      final rawId = payload['id'];
+      final id = rawId is num ? rawId.toInt() : int.tryParse(rawId.toString());
+      if (id == null) return;
+      final pending = _pending.remove(id);
+      if (pending == null || pending.completer.isCompleted) return;
+      if (payload.containsKey('error') && payload['error'] != null) {
+        final error = JsonRpcError.fromJson(
+          Map<String, dynamic>.from(payload['error'] as Map),
+        );
+        pending.completer.completeError(
+          TrueNasRpcException(method: pending.method, error: error),
+        );
+      } else {
+        pending.completer.complete(payload['result']);
+      }
+      return;
+    }
+
+    final method = payload['method'] as String?;
+    final params = payload['params'];
+    if (method == 'collection_update' && params is Map<String, dynamic>) {
+      final collection = params['collection'] as String?;
+      Set<StreamController<Map<String, dynamic>>>? listeners;
+      if (collection != null) {
+        listeners = _subscriptions[collection];
+      }
+      if (listeners == null) {
+        final subId = params['id']?.toString();
+        if (subId != null && subId.isNotEmpty) {
+          for (final entry in _subscriptionServerIds.entries) {
+            if (entry.value == subId) {
+              listeners = _subscriptions[entry.key];
+              break;
+            }
+          }
+        }
+      }
+      if (listeners != null) {
+        for (final controller in List.of(listeners)) {
+          if (!controller.isClosed) {
+            controller.add(params);
+          }
+        }
+      }
+    }
+  }
+
+  void _detachDeadTransport() {
+    _transportEpoch++;
+    _pingTimer?.cancel();
+    _pingTimer = null;
+    final sub = _socketSub;
+    _socketSub = null;
+    if (sub != null) unawaited(sub.cancel());
+    final client = _httpClient;
+    _httpClient = null;
+    client?.close();
+    _transport = null;
+    _socket = null;
+    _connectedUri = null;
+    _subscriptionServerIds.clear();
+    _subscribeInFlight.clear();
+  }
+
+  void _handleSocketError(Object error) {
+    _detachDeadTransport();
+    _setState(
+      _intentionalDisconnect
+          ? RpcConnectionState.disconnected
+          : RpcConnectionState.reconnecting,
+    );
+    _failAllPending(
+      TrueNasConnectionException('WebSocket stream error: $error', cause: error),
+    );
+  }
+
+  void _handleSocketClosed() {
+    _detachDeadTransport();
+    _setState(
+      _intentionalDisconnect
+          ? RpcConnectionState.disconnected
+          : RpcConnectionState.reconnecting,
+    );
+    _failAllPending(
+      const TrueNasConnectionException('WebSocket connection closed by TrueNAS.'),
+    );
+  }
+
+  void _failAllPending(Object error) {
+    final pendingSnapshot = _pending.values.toList(growable: false);
+    _pending.clear();
+    for (final pending in pendingSnapshot) {
+      if (!pending.completer.isCompleted) {
+        pending.completer.completeError(error);
+      }
+    }
+    while (_slotQueue.isNotEmpty) {
+      final waiter = _slotQueue.removeFirst();
+      if (!waiter.isCompleted) {
+        waiter.completeError(error);
+      }
+    }
+    _inFlight = 0;
+  }
+
+  Future<void> disconnect() async {
+    _intentionalDisconnect = true;
+    clearIncompatibleLocks();
+    await _cleanupTransport(
+      nextState: RpcConnectionState.disconnected,
+      failError: const TrueNasConnectionException(
+        'Client disconnected intentionally.',
+      ),
+    );
+    await _closeAllSubscriptions();
+  }
+
+  Future<void> _closeAllSubscriptions() async {
+    final controllers = [
+      for (final set in _subscriptions.values) ...set,
+    ];
+    _subscriptions.clear();
+    _subscriptionServerIds.clear();
+    _subscribeInFlight.clear();
+    for (final controller in controllers) {
+      if (!controller.isClosed) {
+        await controller.close();
+      }
+    }
+  }
+
+  Future<void> dispose() async {
+    await disconnect();
+    await _stateController.close();
+  }
 
   Future<void> _cleanupTransport({
     RpcConnectionState nextState = RpcConnectionState.disconnected,
@@ -490,6 +817,7 @@ abstract class _TrueNasRpcClientBase {
     _httpClient = null;
     _connectedUri = null;
     _subscriptionServerIds.clear();
+    _subscribeInFlight.clear();
     _setState(nextState);
     if (failError != null) {
       _failAllPending(failError);
@@ -520,176 +848,7 @@ abstract class _TrueNasRpcClientBase {
     }
     httpClient?.close(force: true);
   }
-}
 
-class TrueNasRpcClient extends _TrueNasRpcClientBase
-    with
-        _TrueNasRpcClientJobs,
-        _TrueNasRpcClientLifecycle {
-  TrueNasRpcClient({
-    super.certVerifier,
-    super.defaultTimeout,
-    super.pingInterval,
-    super.maxInFlight,
-    super.enableIsolateDecode,
-  });
-
-  /// Threshold above which incoming JSON-RPC frames (e.g. 4.6 MB
-  /// `core.get_methods` or 573-item `app.available`) are decoded on a
-  /// background isolate via `Isolate.run` to keep UI frame times under 16ms.
-  static const int kIsolateDecodeThresholdBytes = 65536;
-
-  /// Explicit transport-layer whitelist permitted in Read-Only Inspection Mode.
-  static const Set<String> kReadOnlyAllowedMethods = {
-    'core.ping',
-    'core.subscribe',
-    'core.unsubscribe',
-    'core.get_jobs',
-    // Security boundary: 'core.download' is intentionally excluded from
-    // the read-only whitelist because core.download can invoke arbitrary
-    // internal methods such as config.save (secretseed + ZFS pool keys).
-    'auth.login_ex',
-    'auth.login_ex_continue',
-    'auth.login_with_api_key',
-    'auth.me',
-    'auth.twofactor.config',
-    'system.version',
-    'system.info',
-    'alert.list',
-    'update.available_versions',
-    'update.status',
-    'pool.query',
-    'pool.scrub.query',
-    'disk.query',
-    'disk.details',
-    'disk.temperatures',
-    'disk.temperature_agg',
-    'disk.temperature_alerts',
-    'pool.dataset.query',
-    'sharing.smb.query',
-    'filesystem.getacl',
-    'filesystem.listdir',
-    'user.query',
-    'pool.snapshot.query',
-    'pool.snapshottask.query',
-    'docker.config',
-    'docker.status',
-    'app.query',
-    'app.config',
-    'app.used_ports',
-    'app.container_ids',
-    'app.available',
-    'app.categories',
-    'app.gpu_choices',
-    'app.upgrade_summary',
-    'app.rollback_versions',
-    'app.outdated_docker_images',
-    'catalog.get_app_details',
-    'filesystem.stat',
-    'service.query',
-    'privilege.query',
-    'ups.config',
-    'replication.query',
-    'cloudsync.query',
-    'vm.query',
-    'ssh.config',
-    'reporting.graphs',
-    'reporting.get_data',
-    // Security & Configuration Audit (strictly read-only)
-    'certificate.query',
-    'system.general.config',
-    'alertservice.query',
-    'interface.query',
-    'cronjob.query',
-    'initshutdownscript.query',
-    'sharing.nfs.query',
-    // Daily Maintenance, Notifications, Services & Security (strictly read-only)
-    'mail.config',
-    'alertclasses.config',
-    'smb.config',
-    'nfs.config',
-    'ftp.config',
-    'ups.driver_choices',
-    'ups.port_choices',
-    'system.general.timezone_choices',
-    'system.ntpserver.query',
-    'api_key.query',
-    'api_key.my_keys',
-    'pool.dataset.compression_choices',
-    'pool.dataset.recordsize_choices',
-    // Data Protection, Sharing, Accounts & Pool Lifecycle (strictly read-only)
-    'cloudsync.providers',
-    'cloudsync.credentials.query',
-    'cloud_backup.query',
-    'keychaincredential.query',
-    'rsynctask.query',
-    'sharing.smb.presets',
-    'sharing.smb.getacl',
-    'iscsi.global.sessions',
-    'iscsi.target.query',
-    'iscsi.extent.query',
-    'nvmet.global.sessions',
-    'nvmet.subsys.query',
-    'nvmet.namespace.query',
-    'user.shell_choices',
-    'group.query',
-    'pool.import_find',
-    'pool.is_upgraded',
-    // VMs, Experimental Instances RO, Network Inspection & Boot Environments (strictly read-only)
-    'vm.status',
-    'vm.supports_virtualization',
-    'vm.get_available_memory',
-    'vm.maximum_supported_vcpus',
-    'vm.bootloader_options',
-    'vm.cpu_model_choices',
-    'vm.device.query',
-    'vm.device.disk_choices',
-    'vm.device.nic_attach_choices',
-    'vm.get_display_devices',
-    'vm.get_display_web_uri',
-    'virt.instance.query',
-    'interface.choices',
-    'interface.bridge_members_choices',
-    // NOTE: `interface.has_pending_changes` and `interface.checkin_waiting`
-    // require `NETWORK_INTERFACE_WRITE` in TrueNAS 25.10/27.0 RBAC and are
-    // intentionally excluded from the read-only whitelist.
-    'interface.websocket_interface',
-    'interface.websocket_local_ip',
-    'network.configuration.config',
-    'network.general.summary',
-    'staticroute.query',
-    'boot.environment.query',
-    'boot.get_state',
-    // Runtime API Compatibility Introspection & TLS/ACME Inspection (strictly read-only)
-    'core.get_methods',
-    'certificate.get_instance',
-    'certificate.acme_server_choices',
-    'system.general.ui_certificate_choices',
-    'acme.dns.authenticator.query',
-    'acme.dns.authenticator.authenticator_schemas',
-    // TrueNAS 27.0+ Read-Only Downgrade, Live SMB, LXC, TrueSearch, WebShare & S3 (read-only)
-    'privilege.become_readonly',
-    'smb.status',
-    'container.query',
-    'container.pool_choices',
-    'container.device.query',
-    'lxc.config',
-    'lxc.bridge_choices',
-    'truesearch.status',
-    'truesearch.query',
-    'webshare.config',
-    'webshare.bindip_choices',
-    'sharing.webshare.query',
-    's3.config',
-    's3.bindip_choices',
-    's3.accesskey.query',
-    'sharing.s3.query',
-    'sharing.s3.recoverable_buckets',
-  };
-
-  /// Top-level/static helper with ZERO `this` closure capture so `Isolate.run`
-  /// never attempts to send `WebSocket` / `StreamController` fields across
-  /// isolate boundaries.
   static Future<dynamic> _decodeJsonInIsolate(String raw) {
     return Isolate.run<dynamic>(() => jsonDecode(raw));
   }

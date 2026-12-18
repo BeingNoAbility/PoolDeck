@@ -5,9 +5,7 @@ import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
-import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
-import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
-import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
@@ -54,81 +52,87 @@ class _RecommendedCarePackSheetState extends State<RecommendedCarePackSheet> {
   }
 
   Future<void> _applySelected(CarePackAssessment assessment) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final plan = _useCase.buildExecutionPlan(
       assessment: assessment,
       selectedIds: _selected,
-      isZh: isZh,
     );
     if (plan.steps.isEmpty) return;
 
     final opsVm = context.read<SystemOpsViewModel>();
     final netAutoVm = context.read<NetworkAndAutomationViewModel>();
 
-    final ok = await confirmAndRunOpsAction(
-      context,
+    final ok = await PoolDeckActionRunner.of(context).runAction(context,
       plan: plan,
       action: () async {
-        setState(() => _applying = true);
+        if (mounted) setState(() => _applying = true);
         try {
           if (_selected.contains(CarePackItemId.timezoneAndHttps)) {
             if (assessment.needsTimezoneUpdate || assessment.needsHttpsRedirect) {
-              await opsVm.executeUpdateSystemGeneral({
-                if (assessment.needsTimezoneUpdate)
-                  'timezone': assessment.recommendedTimezone,
-                if (assessment.needsHttpsRedirect) 'ui_httpsredirect': true,
-              });
+              await opsVm.executeOperation(
+                opsVm.repository.security.updateSystemGeneralOp(
+                  payload: {
+                    if (assessment.needsTimezoneUpdate)
+                      'timezone': assessment.recommendedTimezone,
+                    if (assessment.needsHttpsRedirect) 'ui_httpsredirect': true,
+                  },
+                ),
+                reloadGeneral: true,
+                refreshDashboard: true,
+              );
             }
             if (assessment.needsNtpServer) {
-              await opsVm.executeSaveNtpServer(
-                payload: {
-                  'address': assessment.recommendedNtpAddress,
-                  'iburst': true,
-                  'prefer': true,
-                  'force': false,
-                },
+              await opsVm.executeOperation(
+                opsVm.repository.security.saveNtpServerOp(
+                  payload: {
+                    'address': assessment.recommendedNtpAddress,
+                    'iburst': true,
+                    'prefer': true,
+                    'force': false,
+                  },
+                ),
+                reloadGeneral: true,
               );
             }
           }
           if (_selected.contains(CarePackItemId.poolScrub)) {
             for (final pool in assessment.poolsNeedingScrub) {
-              await opsVm.executeSaveScrubTask(
-                spec: _useCase.buildRecommendedScrubSpec(pool),
+              await opsVm.executeOperation(
+                opsVm.repository.saveScrubTaskOp(
+                  spec: _useCase.buildRecommendedScrubSpec(pool),
+                ),
+                refreshDashboard: true,
               );
             }
           }
           if (_selected.contains(CarePackItemId.ssdAutoTrim)) {
             for (final pool in assessment.poolsNeedingAutoTrim) {
-              await opsVm.executeUpdatePoolAutoTrim(
-                poolId: pool.id,
-                enable: true,
+              await opsVm.executeOperation(
+                opsVm.repository.updatePoolAutoTrimOp(
+                  pool: pool,
+                  enable: true,
+                ),
+                refreshDashboard: true,
               );
             }
           }
           if (_selected.contains(CarePackItemId.smartSelfTests) &&
               assessment.needsSmartSchedules) {
-            final okShort = await netAutoVm.saveCronJob(
-              payload: _useCase.buildRecommendedSmartPayload(
-                mode: SmartTestMode.short,
-                isZh: isZh,
+            await netAutoVm.executeOperation(
+              netAutoVm.repository.saveCronJobOp(
+                payload: _useCase.buildRecommendedSmartPayload(
+                  mode: SmartTestMode.short,
+                ),
               ),
+              reloadAutomation: true,
             );
-            if (!okShort) {
-              throw Exception(
-                netAutoVm.lastActionError ?? 'Failed to save weekly SMART Short test schedule',
-              );
-            }
-            final okLong = await netAutoVm.saveCronJob(
-              payload: _useCase.buildRecommendedSmartPayload(
-                mode: SmartTestMode.long,
-                isZh: isZh,
+            await netAutoVm.executeOperation(
+              netAutoVm.repository.saveCronJobOp(
+                payload: _useCase.buildRecommendedSmartPayload(
+                  mode: SmartTestMode.long,
+                ),
               ),
+              reloadAutomation: true,
             );
-            if (!okLong) {
-              throw Exception(
-                netAutoVm.lastActionError ?? 'Failed to save monthly SMART Long test schedule',
-              );
-            }
           }
         } finally {
           if (mounted) setState(() => _applying = false);
@@ -143,7 +147,6 @@ class _RecommendedCarePackSheetState extends State<RecommendedCarePackSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final dash = context.watch<DashboardViewModel>();
@@ -160,7 +163,7 @@ class _RecommendedCarePackSheetState extends State<RecommendedCarePackSheet> {
       generalConfig: opsVm.generalConfig,
       ntpServers: opsVm.ntpServers,
       cronJobs: netAutoVm.cronJobs,
-      isZh: isZh,
+      preferChinaRegion: Localizations.localeOf(context).languageCode == 'zh',
     );
 
     if (!_initializedSelection &&
@@ -267,7 +270,7 @@ class _RecommendedCarePackSheetState extends State<RecommendedCarePackSheet> {
                       ),
                       SoftBadgePill(
                         label: item.alreadyConfigured
-                            ? (AppLocalizations.of(context).opsActivea733)
+                            ? (AppLocalizations.of(context).opsStatusActive)
                             : (AppLocalizations.of(context).opsRecommended),
                         color: item.alreadyConfigured
                             ? colors.healthy
@@ -289,113 +292,6 @@ class _RecommendedCarePackSheetState extends State<RecommendedCarePackSheet> {
               ),
             ),
           ],
-        ],
-      ),
-    );
-  }
-}
-
-/// Compact Overview prompt card offering the One-Click Care Pack once pools
-/// exist and baseline safeguards still have gaps. Dismissible per session.
-class RecommendedCarePackPromptCard extends StatelessWidget {
-  const RecommendedCarePackPromptCard({super.key});
-
-  static const _useCase = RecommendedCarePackUseCase();
-
-  @override
-  Widget build(BuildContext context) {
-    final dash = context.watch<DashboardViewModel>();
-    final opsVm = Provider.of<SystemOpsViewModel?>(context);
-    final netAutoVm = Provider.of<NetworkAndAutomationViewModel?>(context);
-    final prefs = context.watch<AppPreferencesViewModel>();
-    final snap = dash.snapshot;
-    if (snap == null || snap.pools.isEmpty || opsVm == null || netAutoVm == null) {
-      return const SizedBox.shrink();
-    }
-    if (prefs.isSignpostDismissed('overview_care_pack')) {
-      return const SizedBox.shrink();
-    }
-
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final assessment = _useCase.assess(
-      snapshot: snap,
-      generalConfig: opsVm.generalConfig,
-      ntpServers: opsVm.ntpServers,
-      cronJobs: netAutoVm.cronJobs,
-      isZh: isZh,
-    );
-    if (assessment.isFullyCovered) {
-      return const SizedBox.shrink();
-    }
-
-    final theme = Theme.of(context);
-    final colors = context.semanticColors;
-
-    return Container(
-      key: const Key('overview_care_pack_prompt'),
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: colors.healthyContainer.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colors.healthy.withValues(alpha: 0.35)),
-      ),
-      child: Wrap(
-        spacing: 12,
-        runSpacing: 8,
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SquircleIconBadge(
-                icon: Icons.health_and_safety_rounded,
-                color: colors.healthy,
-                backgroundColor: colors.healthyContainer,
-                size: 36,
-              ),
-              const SizedBox(width: 12),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      AppLocalizations.of(context).opsOneClickAutoCareSafeguard((assessment.pendingCount).toString()),
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      AppLocalizations.of(context).opsSetTimezoneNtpHttpsMonthly,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              FilledButton.tonalIcon(
-                key: const Key('overview_open_care_pack_btn'),
-                onPressed: () => RecommendedCarePackSheet.show(context),
-                icon: const Icon(Icons.auto_fix_high_rounded, size: 17),
-                label: Text(AppLocalizations.of(context).opsConfigure792c),
-              ),
-              const SizedBox(width: 4),
-              IconButton(
-                tooltip: AppLocalizations.of(context).opsDismiss,
-                onPressed: () => prefs.dismissSignpost('overview_care_pack'),
-                icon: const Icon(Icons.close_rounded, size: 17),
-              ),
-            ],
-          ),
         ],
       ),
     );

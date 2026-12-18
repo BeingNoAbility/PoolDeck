@@ -1,13 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
-import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
-part 'service_file_protocol_config_sheets.dart';
+export 'service_file_protocol_config_sheets.dart';
+
 
 /// UPS Battery Power Protection Configuration Sheet (`ups.*`).
 class UpsConfigSheet extends StatefulWidget {
@@ -119,7 +120,6 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
   }
 
   Future<void> _save(BuildContext context, SystemOpsViewModel vm) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final effectiveDriver = _mode == 'MASTER'
         ? _resolveDriverKey(
             vm.upsDrivers,
@@ -161,29 +161,97 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
         'remoteport': int.tryParse(_remotePortCtrl.text.trim()) ?? 3493,
       },
     };
-    final plan = vm.planUpdateUpsConfig(
-      payload: payload,
-      enableAndStartService: _enableAndStart,
-      isZh: isZh,
-    );
-    final ok = await confirmAndRunOpsAction(
+    final ok = await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () => vm.executeUpdateUpsConfig(
+      operation: vm.repository.updateUpsConfigOp(
         payload: payload,
         enableAndStartService: _enableAndStart,
+        upsService: vm.upsService,
       ),
-      successMessage: AppLocalizations.of(context).opsUpsPowerProtectionSettingsSaved,
+      execute: (op) => vm.executeOperation(
+        op,
+        reloadServices: true,
+        refreshDashboard: true,
+      ),
+      successMessage:
+          AppLocalizations.of(context).opsUpsPowerProtectionSettingsSaved,
     );
     if (ok && context.mounted) Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
     final vm = context.watch<SystemOpsViewModel>();
-    final prefs = context.watch<AppPreferencesViewModel>();
+    final isPro = context.watch<AppPreferencesViewModel>().isProMode;
     final theme = Theme.of(context);
 
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.battery_charging_full_rounded,
+                  color: theme.colorScheme.primary),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  l10n.opsUpsPowerProtectionSettings,
+                  style: theme.textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w800),
+                ),
+              ),
+              IconButton(
+                tooltip: l10n.tooltipCloseSheet,
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close_rounded),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
+          SegmentedButton<String>(
+            segments: [
+              ButtonSegment(value: 'MASTER', label: Text(l10n.opsLocalUsbMaster)),
+              ButtonSegment(value: 'SLAVE', label: Text(l10n.opsRemoteNutSlave)),
+            ],
+            selected: {_mode},
+            onSelectionChanged: vm.isReadOnlySession
+                ? null
+                : (s) => setState(() => _mode = s.first),
+          ),
+          const SizedBox(height: 12),
+          if (_mode == 'MASTER')
+            ..._buildMasterModeFields(context, l10n, vm)
+          else
+            ..._buildSlaveModeFields(l10n, vm),
+          const SizedBox(height: 10),
+          ..._buildShutdownAndProFields(context, l10n, vm, isPro: isPro),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerRight,
+            child: FilledButton.icon(
+              key: const Key('ups_config_save_btn'),
+              onPressed: (vm.isReadOnlySession || vm.isBusy)
+                  ? null
+                  : () => _save(context, vm),
+              icon: const Icon(Icons.save_rounded, size: 18),
+              label: Text(l10n.opsPreviewSaveUps),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildMasterModeFields(
+    BuildContext context,
+    AppLocalizations l10n,
+    SystemOpsViewModel vm,
+  ) {
     final rawDrivers = vm.upsDrivers.isNotEmpty
         ? vm.upsDrivers
         : const {
@@ -215,274 +283,215 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
         MapEntry(resolvedDriver, rawDrivers[resolvedDriver] ?? resolvedDriver),
       );
     }
-
     final ports = <String>{'auto', _port, ...vm.upsPorts}.toList();
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+    return [
+      Text(
+        l10n.opsCommonBrandQuickFilter,
+        style: Theme.of(context)
+            .textTheme
+            .labelMedium
+            ?.copyWith(fontWeight: FontWeight.w700),
+      ),
+      const SizedBox(height: 6),
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
         children: [
-          Row(
-            children: [
-              Icon(Icons.battery_charging_full_rounded, color: theme.colorScheme.primary),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  AppLocalizations.of(context).opsUpsPowerProtectionSettings,
-                  style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
-                ),
-              ),
-              IconButton(
-                onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(Icons.close_rounded),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
-          SegmentedButton<String>(
-            segments: [
-              ButtonSegment(
-                value: 'MASTER',
-                label: Text(AppLocalizations.of(context).opsLocalUsbMaster),
-              ),
-              ButtonSegment(
-                value: 'SLAVE',
-                label: Text(AppLocalizations.of(context).opsRemoteNutSlave),
-              ),
-            ],
-            selected: {_mode},
-            onSelectionChanged: vm.isReadOnlySession
+          ActionChip(
+            label: const Text('APC / CyberPower (USB HID)'),
+            onPressed: vm.isReadOnlySession
                 ? null
-                : (s) => setState(() => _mode = s.first),
+                : () => setState(() {
+                      _driverFilterCtrl.text = 'usbhid-ups';
+                      _driver = _resolveDriverKey(rawDrivers, 'usbhid-ups', fallbackHints: const ['apc', 'cyberpower']);
+                      _port = 'auto';
+                    }),
           ),
-          const SizedBox(height: 12),
-          if (_mode == 'MASTER') ...[
-            Text(
-              AppLocalizations.of(context).opsCommonBrandQuickFilter,
-              style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                ActionChip(
-                  label: const Text('APC / CyberPower (USB HID)'),
-                  onPressed: vm.isReadOnlySession
-                      ? null
-                      : () => setState(() {
-                            _driverFilterCtrl.text = 'usbhid-ups';
-                            _driver = _resolveDriverKey(
-                              rawDrivers,
-                              'usbhid-ups',
-                              fallbackHints: const ['apc', 'cyberpower'],
-                            );
-                            _port = 'auto';
-                          }),
-                ),
-                ActionChip(
-                  label: Text(AppLocalizations.of(context).opsSantakNutdrvQx),
-                  onPressed: vm.isReadOnlySession
-                      ? null
-                      : () => setState(() {
-                            _driverFilterCtrl.text = 'nutdrv_qx';
-                            _driver = _resolveDriverKey(
-                              rawDrivers,
-                              'nutdrv_qx',
-                              fallbackHints: const ['blazer_usb', 'santak'],
-                            );
-                            _port = 'auto';
-                          }),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _driverFilterCtrl,
-              enabled: !vm.isReadOnlySession,
-              decoration: InputDecoration(
-                labelText: AppLocalizations.of(context).opsSearchUpsDriver,
-                prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                isDense: true,
-              ),
-              onChanged: (_) => setState(() {}),
-            ),
-            const SizedBox(height: 10),
-            DropdownButtonFormField<String>(
-              key: const Key('ups_driver_dropdown'),
-              initialValue: resolvedDriver,
-              isExpanded: true,
-              decoration: InputDecoration(
-                labelText: AppLocalizations.of(context).opsUpsDriver,
-              ),
-              items: [
-                for (final e in filteredDrivers.take(80))
-                  DropdownMenuItem(
-                    value: e.key,
-                    child: Text(e.value, overflow: TextOverflow.ellipsis),
-                  ),
-              ],
-              onChanged: vm.isReadOnlySession
-                  ? null
-                  : (v) {
-                      if (v != null) setState(() => _driver = v);
-                    },
-            ),
-            const SizedBox(height: 10),
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              key: const Key('ups_port_dropdown'),
-              initialValue: _port,
-              decoration: InputDecoration(
-                labelText: AppLocalizations.of(context).opsPortHostnameAutoForUsb,
-              ),
-              items: [
-                for (final p in ports)
-                  DropdownMenuItem(value: p, child: Text(p)),
-              ],
-              onChanged: vm.isReadOnlySession
-                  ? null
-                  : (v) {
-                      if (v != null) setState(() => _port = v);
-                    },
-            ),
-          ] else ...[
-            TextField(
-              key: const Key('ups_remote_host_input'),
-              controller: _remoteHostCtrl,
-              enabled: !vm.isReadOnlySession,
-              decoration: InputDecoration(
-                labelText: AppLocalizations.of(context).opsRemoteNutServerHostIp,
-                hintText: '192.168.1.10',
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _remotePortCtrl,
-              enabled: !vm.isReadOnlySession,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                labelText: AppLocalizations.of(context).opsRemotePort,
-              ),
-            ),
-          ],
-          const SizedBox(height: 10),
-          DropdownButtonFormField<String>(
-            isExpanded: true,
-            key: const Key('ups_shutdown_mode_dropdown'),
-            initialValue: _shutdown,
-            decoration: InputDecoration(
-              labelText: AppLocalizations.of(context).opsPowerOutageShutdownMode,
-            ),
-            items: [
-              DropdownMenuItem(
-                value: 'LOWBATT',
-                child: Text(AppLocalizations.of(context).opsOnLowBatteryLowbatt),
-              ),
-              DropdownMenuItem(
-                value: 'BATT',
-                child: Text(AppLocalizations.of(context).opsAfterNSecondsOnBattery),
-              ),
-            ],
-            onChanged: vm.isReadOnlySession
+          ActionChip(
+            label: Text(l10n.opsSantakNutdrvQx),
+            onPressed: vm.isReadOnlySession
                 ? null
-                : (v) {
-                    if (v != null) setState(() => _shutdown = v);
-                  },
-          ),
-          if (_shutdown == 'BATT') ...[
-            const SizedBox(height: 10),
-            TextField(
-              key: const Key('ups_shutdown_timer_input'),
-              controller: _timerCtrl,
-              enabled: !vm.isReadOnlySession,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                labelText: AppLocalizations.of(context).opsShutdownTimerSeconds,
-                suffixText: 's',
-              ),
-            ),
-          ],
-          if (prefs.isProMode) ...[
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _identifierCtrl,
-                    enabled: !vm.isReadOnlySession,
-                    decoration: InputDecoration(
-                      labelText: AppLocalizations.of(context).opsIdentifier,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: TextField(
-                    controller: _monUserCtrl,
-                    enabled: !vm.isReadOnlySession,
-                    decoration: InputDecoration(
-                      labelText: AppLocalizations.of(context).opsMonitorUser,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _monPwdCtrl,
-              enabled: !vm.isReadOnlySession,
-              obscureText: true,
-              decoration: InputDecoration(
-                labelText: AppLocalizations.of(context).opsMonitorPasswordBlankToKeep,
-              ),
-            ),
-          ],
-          const SizedBox(height: 8),
-          Material(
-            type: MaterialType.transparency,
-            child: SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(AppLocalizations.of(context).opsPowerOffUpsAfterShutdown),
-              value: _powerdown,
-              onChanged: vm.isReadOnlySession
-                  ? null
-                  : (v) => setState(() => _powerdown = v),
-            ),
-          ),
-          Material(
-            type: MaterialType.transparency,
-            child: CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              value: _enableAndStart,
-              onChanged: vm.isReadOnlySession
-                  ? null
-                  : (v) => setState(() => _enableAndStart = v ?? true),
-              title: Text(
-                AppLocalizations.of(context).opsEnableAtBootAndStart,
-                style: theme.textTheme.bodySmall,
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Align(
-            alignment: Alignment.centerRight,
-            child: FilledButton.icon(
-              key: const Key('ups_config_save_btn'),
-              onPressed: (vm.isReadOnlySession || vm.isBusy)
-                  ? null
-                  : () => _save(context, vm),
-              icon: const Icon(Icons.save_rounded, size: 18),
-              label: Text(AppLocalizations.of(context).opsPreviewSaveUps),
-            ),
+                : () => setState(() {
+                      _driverFilterCtrl.text = 'nutdrv_qx';
+                      _driver = _resolveDriverKey(rawDrivers, 'nutdrv_qx', fallbackHints: const ['blazer_usb', 'santak']);
+                      _port = 'auto';
+                    }),
           ),
         ],
       ),
-    );
+      const SizedBox(height: 10),
+      TextField(
+        controller: _driverFilterCtrl,
+        enabled: !vm.isReadOnlySession,
+        decoration: InputDecoration(
+          labelText: l10n.opsSearchUpsDriver,
+          prefixIcon: const Icon(Icons.search_rounded, size: 18),
+          isDense: true,
+        ),
+        onChanged: (_) => setState(() {}),
+      ),
+      const SizedBox(height: 10),
+      DropdownButtonFormField<String>(
+        key: const Key('ups_driver_dropdown'),
+        initialValue: resolvedDriver,
+        isExpanded: true,
+        decoration: InputDecoration(labelText: l10n.opsUpsDriver),
+        items: [
+          for (final e in filteredDrivers.take(80))
+            DropdownMenuItem(
+              value: e.key,
+              child: Text(e.value, overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        onChanged: vm.isReadOnlySession
+            ? null
+            : (v) {
+                if (v != null) setState(() => _driver = v);
+              },
+      ),
+      const SizedBox(height: 10),
+      DropdownButtonFormField<String>(
+        isExpanded: true,
+        key: const Key('ups_port_dropdown'),
+        initialValue: _port,
+        decoration: InputDecoration(labelText: l10n.opsPortHostnameAutoForUsb),
+        items: [
+          for (final p in ports) DropdownMenuItem(value: p, child: Text(p)),
+        ],
+        onChanged: vm.isReadOnlySession
+            ? null
+            : (v) {
+                if (v != null) setState(() => _port = v);
+              },
+      ),
+    ];
+  }
+
+  List<Widget> _buildSlaveModeFields(
+    AppLocalizations l10n,
+    SystemOpsViewModel vm,
+  ) {
+    return [
+      TextField(
+        key: const Key('ups_remote_host_input'),
+        controller: _remoteHostCtrl,
+        enabled: !vm.isReadOnlySession,
+        decoration: InputDecoration(
+          labelText: l10n.opsRemoteNutServerHostIp,
+          hintText: '192.168.1.10',
+        ),
+      ),
+      const SizedBox(height: 10),
+      TextField(
+        controller: _remotePortCtrl,
+        enabled: !vm.isReadOnlySession,
+        keyboardType: TextInputType.number,
+        decoration: InputDecoration(labelText: l10n.opsRemotePort),
+      ),
+    ];
+  }
+
+  List<Widget> _buildShutdownAndProFields(
+    BuildContext context,
+    AppLocalizations l10n,
+    SystemOpsViewModel vm, {
+    required bool isPro,
+  }) {
+    final theme = Theme.of(context);
+    return [
+      DropdownButtonFormField<String>(
+        isExpanded: true,
+        key: const Key('ups_shutdown_mode_dropdown'),
+        initialValue: _shutdown,
+        decoration: InputDecoration(labelText: l10n.opsPowerOutageShutdownMode),
+        items: [
+          DropdownMenuItem(
+            value: 'LOWBATT',
+            child: Text(l10n.opsOnLowBatteryLowbatt),
+          ),
+          DropdownMenuItem(
+            value: 'BATT',
+            child: Text(l10n.opsAfterNSecondsOnBattery),
+          ),
+        ],
+        onChanged: vm.isReadOnlySession
+            ? null
+            : (v) {
+                if (v != null) setState(() => _shutdown = v);
+              },
+      ),
+      if (_shutdown == 'BATT') ...[
+        const SizedBox(height: 10),
+        TextField(
+          key: const Key('ups_shutdown_timer_input'),
+          controller: _timerCtrl,
+          enabled: !vm.isReadOnlySession,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(
+            labelText: l10n.opsShutdownTimerSeconds,
+            suffixText: 's',
+          ),
+        ),
+      ],
+      if (isPro) ...[
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _identifierCtrl,
+                enabled: !vm.isReadOnlySession,
+                decoration: InputDecoration(labelText: l10n.opsIdentifier),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: TextField(
+                controller: _monUserCtrl,
+                enabled: !vm.isReadOnlySession,
+                decoration: InputDecoration(labelText: l10n.opsMonitorUser),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _monPwdCtrl,
+          enabled: !vm.isReadOnlySession,
+          obscureText: true,
+          decoration:
+              InputDecoration(labelText: l10n.opsMonitorPasswordBlankToKeep),
+        ),
+      ],
+      const SizedBox(height: 8),
+      Material(
+        type: MaterialType.transparency,
+        child: SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(l10n.opsPowerOffUpsAfterShutdown),
+          value: _powerdown,
+          onChanged: vm.isReadOnlySession
+              ? null
+              : (v) => setState(() => _powerdown = v),
+        ),
+      ),
+      Material(
+        type: MaterialType.transparency,
+        child: CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          value: _enableAndStart,
+          onChanged: vm.isReadOnlySession
+              ? null
+              : (v) => setState(() => _enableAndStart = v ?? true),
+          title: Text(
+            l10n.opsEnableAtBootAndStart,
+            style: theme.textTheme.bodySmall,
+          ),
+        ),
+      ),
+    ];
   }
 }
 
@@ -524,19 +533,25 @@ class _SshConfigSheetState extends State<SshConfigSheet> {
   }
 
   Future<void> _save(BuildContext context, SystemOpsViewModel vm) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final port = (int.tryParse(_portCtrl.text.trim()) ?? 22).clamp(1, 65535);
     final payload = <String, dynamic>{
       'tcpport': port,
       'passwordauth': _passwordAuth,
       'tcpfwd': _tcpFwd,
     };
-    final plan = vm.planUpdateSshConfig(payload: payload, isZh: isZh);
-    final ok = await confirmAndRunOpsAction(
+    final ok = await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () => vm.executeUpdateSshConfig(payload),
-      successMessage: AppLocalizations.of(context).opsSshSecuritySettingsUpdated,
+      operation: vm.repository.updateSshConfigOp(
+        payload: payload,
+        adminHasSshKey: vm.currentAdminUser?.hasSshPubKey ?? false,
+      ),
+      execute: (op) => vm.executeOperation(
+        op,
+        reloadServices: true,
+        refreshDashboard: true,
+      ),
+      successMessage:
+          AppLocalizations.of(context).opsSshSecuritySettingsUpdated,
     );
     if (ok && context.mounted) Navigator.of(context).pop();
   }
@@ -566,6 +581,7 @@ class _SshConfigSheetState extends State<SshConfigSheet> {
                 ),
               ),
               IconButton(
+                tooltip: AppLocalizations.of(context).tooltipCloseSheet,
                 onPressed: () => Navigator.of(context).pop(),
                 icon: const Icon(Icons.close_rounded),
               ),

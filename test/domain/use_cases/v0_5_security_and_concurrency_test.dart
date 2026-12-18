@@ -4,9 +4,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/services/apps/syncthing_rest_client.dart';
-import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
@@ -20,6 +19,9 @@ import 'package:pooldeck/domain/use_cases/disk_replacement_use_case.dart';
 import 'package:pooldeck/domain/use_cases/share_space_use_case.dart';
 import 'package:pooldeck/domain/use_cases/syncthing_peer_backup_use_case.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+
+import '../../fakes/strict_demo_server.dart';
+import '../../fakes/test_repository_bundle.dart';
 
 void main() {
   group('v0.5 Phase 1 — Security, Hardware & ACL Guardrails', () {
@@ -351,6 +353,7 @@ void main() {
       expect(zt.isValid, isTrue);
       expect(zt.composeYaml, isNot(contains('SYS_ADMIN')));
       expect(zt.composeYaml, contains('NET_ADMIN'));
+      expect(zt.composeYaml, contains('zerotier-cli'));
 
       final ts = uc.buildCompose(const CuratedAppDeployRequest(
         templateId: CuratedAppId.tailscale,
@@ -391,15 +394,16 @@ void main() {
     });
 
     test('clientReadOnly blocks downloadOfficialConfigBackup', () async {
-      final server = EmbeddedDemoTrueNasServer();
+      final server = createStrictDemoServer(versionString: 'TrueNAS-25.10.7').server;
       await server.start();
       final rpc = TrueNasRpcClient();
-      final repo = NasRepository(
+      final bundle = TestRepositoryBundle(
         rpcClient: rpc,
         vaultService: InMemorySecureVaultService(),
         endpointResolver: EndpointResolver(),
         configVaultService: InMemoryConfigVaultService(),
       );
+      final repo = bundle.session;
 
       try {
         await repo.connect(
@@ -414,9 +418,9 @@ void main() {
           password: server.validPassword,
           readOnlyMode: true,
         );
-        final snap = await repo.fetchDashboardSnapshot();
+        final snap = await bundle.snapshot.fetchDashboardSnapshot();
         await expectLater(
-          () => repo.downloadOfficialConfigBackup(currentSnapshot: snap),
+          () => bundle.files.downloadOfficialConfigBackup(currentSnapshot: snap),
           throwsA(isA<ReadOnlySessionException>()),
         );
       } finally {
@@ -429,7 +433,7 @@ void main() {
 
   group('v0.5 Phase 2 — Concurrency Semaphore, Dedup Lock & SMB-Only ACL', () {
     test('TrueNasRpcClient enforces maxInFlight semaphore and preserves RPC method name on error', () async {
-      final server = EmbeddedDemoTrueNasServer();
+      final server = createStrictDemoServer(versionString: 'TrueNAS-25.10.7').server;
       await server.start();
       final rpc = TrueNasRpcClient(maxInFlight: 4);
 
@@ -459,16 +463,16 @@ void main() {
     });
 
     test('DashboardViewModel.refresh coalesces concurrent calls and skips getacl on non-SMB datasets', () async {
-      final server = EmbeddedDemoTrueNasServer();
+      final server = createStrictDemoServer(versionString: 'TrueNAS-25.10.7').server;
       await server.start();
       final rpc = TrueNasRpcClient(maxInFlight: 6);
-      final repo = NasRepository(
+      final repo = SessionRepository(
         rpcClient: rpc,
         vaultService: InMemorySecureVaultService(),
         endpointResolver: EndpointResolver(),
         configVaultService: InMemoryConfigVaultService(),
       );
-      final vm = DashboardViewModel(repository: repo);
+      final vm = DashboardViewModel(sessionRepository: repo);
 
       try {
         await repo.connect(

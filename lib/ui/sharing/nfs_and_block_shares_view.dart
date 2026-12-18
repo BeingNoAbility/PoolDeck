@@ -4,7 +4,7 @@ import 'package:pooldeck/data/models/sharing_and_accounts_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
-import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
 import 'package:pooldeck/ui/sharing/native_s3_section.dart';
@@ -33,9 +33,7 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.watch<SharingAndPoolViewModel>();
-    final theme = Theme.of(context);
     final colors = context.semanticColors;
     final ro = vm.isReadOnlySession;
 
@@ -43,11 +41,11 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
       return const Center(child: CircularProgressIndicator());
     }
 
-    final unrestrictedCount =
-        vm.nfsShares.where((s) => s.isUnrestricted).length;
-    final block = vm.blockMonitor;
-    final supportsNvmeOf =
-        context.watch<DashboardViewModel>().repository.capabilities.supportsNvmeOf;
+    final supportsNvmeOf = context
+        .watch<DashboardViewModel>()
+        .sessionRepository
+        .capabilities
+        .supportsNvmeOf;
 
     return ListView(
       key: const Key('nfs_and_block_view_list'),
@@ -62,175 +60,204 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
               style: TextStyle(color: colors.critical, fontSize: 12),
             ),
           ),
-
-        // ── 1. NFS Shares CRUD Card ──
-        PoolDeckCollapsibleCard(
-          key: const Key('nfs_shares_card'),
-          title: AppLocalizations.of(context).shrNfsExports,
-          summaryText: unrestrictedCount > 0
-              ? AppLocalizations.of(context).nfsSummaryUnrestricted(
-                  '${vm.nfsShares.length}',
-                  '$unrestrictedCount',
-                )
-              : AppLocalizations.of(context).nfsSummaryRestricted(
-                  '${vm.nfsShares.length}',
-                ),
-          leadingIcon: Icons.lan_rounded,
-          accentColor: unrestrictedCount > 0
-              ? colors.attention
-              : theme.colorScheme.primary,
-          trailingBadge: SoftBadgePill(
-            label: '${vm.nfsShares.length}',
-            color: unrestrictedCount > 0 ? colors.attention : colors.healthy,
-          ),
-          initiallyExpanded: true,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      AppLocalizations.of(context).shrIdealForLinuxServersProxmox,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: AppLocalizations.of(context).actRefresh,
-                    onPressed: vm.loadingNfsAndBlock
-                        ? null
-                        : () => vm.loadNfsAndBlock(force: true),
-                    icon: const Icon(Icons.refresh_rounded, size: 18),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              if (vm.nfsShares.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    AppLocalizations.of(context).shrNoNfsExportsConfiguredYet,
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ),
-              for (final share in vm.nfsShares) ...[
-                _buildNfsRow(context, vm, share, isZh, ro),
-                const SizedBox(height: 8),
-              ],
-              const SizedBox(height: 4),
-              FilledButton.tonalIcon(
-                key: const Key('nfs_add_share_btn'),
-                onPressed: ro
-                    ? null
-                    : () => showPoolDeckActionSheet<bool>(
-                          context: context,
-                          desktopWidth: 540,
-                          builder: (_) => const NfsShareEditorSheet(),
-                        ),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: Text(AppLocalizations.of(context).shrAddNfsShare),
-              ),
-            ],
-          ),
-        ),
+        _buildNfsSharesCard(context, vm, ro),
         const SizedBox(height: 14),
-
-        // ── 2. iSCSI & NVMe-oF Read-Only Block Storage Monitor ──
-        PoolDeckCollapsibleCard(
-          key: const Key('block_storage_monitor_card'),
-          title: supportsNvmeOf
-              ? (AppLocalizations.of(context).shrBlockStorageMonitorIscsiNvme)
-              : (AppLocalizations.of(context).shrBlockStorageMonitorIscsi),
-          summaryText: AppLocalizations.of(context).shrActiveSessionsTargets((block.totalActiveSessions).toString(), (block.totalTargets).toString()),
-          leadingIcon: Icons.storage_rounded,
-          accentColor: block.totalActiveSessions > 0
-              ? colors.healthy
-              : theme.colorScheme.secondary,
-          trailingBadge: SoftBadgePill(
-            label: AppLocalizations.of(context).shrActive((block.totalActiveSessions).toString()),
-            color: block.totalActiveSessions > 0
-                ? colors.healthy
-                : theme.colorScheme.outline,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // iSCSI summary
-              Text(
-                AppLocalizations.of(context).shrIscsiTargetsExtentsSessions((block.iscsiTargetNames.length).toString(), (block.iscsiExtentCount).toString(), (block.iscsiSessions.length).toString()),
-                style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
-              ),
-              if (block.iscsiTargetNames.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4, bottom: 6),
-                  child: Text(
-                    block.iscsiTargetNames.join(' • '),
-                    style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
-                  ),
-                ),
-              for (final sess in block.iscsiSessions)
-                ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.link_rounded, size: 18, color: colors.healthy),
-                  title: Text(
-                    sess.initiator,
-                    style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
-                  ),
-                  subtitle: Text(
-                    '${sess.clientAddress.isNotEmpty ? "${sess.clientAddress} → " : ""}${sess.target}',
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                ),
-              if (supportsNvmeOf) ...[
-                const Divider(height: 18),
-                // NVMe-oF summary
-                Text(
-                  AppLocalizations.of(context).shrNvmeOfSubsystemsNamespacesSessions((block.nvmetSubsysNames.length).toString(), (block.nvmetNamespaceCount).toString(), (block.nvmetSessions.length).toString()),
-                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
-                ),
-                if (block.nvmetSubsysNames.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4, bottom: 6),
-                    child: Text(
-                      block.nvmetSubsysNames.join(' • '),
-                      style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
-                    ),
-                  ),
-                for (final sess in block.nvmetSessions)
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(Icons.bolt_rounded, size: 18, color: colors.healthy),
-                    title: Text(
-                      sess.initiator,
-                      style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
-                    ),
-                    subtitle: Text(
-                      '${sess.clientAddress.isNotEmpty ? "${sess.clientAddress} → " : ""}${sess.target}',
-                      style: const TextStyle(fontSize: 11),
-                    ),
-                  ),
-              ],
-              const SizedBox(height: 10),
-              Text(
-                AppLocalizations.of(context).shrMonitorLiveIscsiNvmeOf,
-                style: theme.textTheme.bodySmall,
-              ),
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                onPressed: () {
-                  final isMobile = MediaQuery.sizeOf(context).width < 760;
-                  context.go(isMobile ? '/device/ops/services' : '/system?tab=services');
-                },
-                icon: const Icon(Icons.miscellaneous_services_rounded, size: 16),
-                label: Text(AppLocalizations.of(context).shrManageInSystemServices),
-              ),
-            ],
-          ),
+        _buildBlockStorageMonitorCard(
+          context,
+          vm.blockMonitor,
+          supportsNvmeOf: supportsNvmeOf,
         ),
         const NativeS3Section(),
       ],
+    );
+  }
+
+  Widget _buildNfsSharesCard(
+    BuildContext context,
+    SharingAndPoolViewModel vm,
+    bool ro,
+  ) {
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    final l10n = AppLocalizations.of(context);
+    final unrestrictedCount =
+        vm.nfsShares.where((s) => s.isUnrestricted).length;
+    return PoolDeckCollapsibleCard(
+      key: const Key('nfs_shares_card'),
+      title: l10n.shrNfsExports,
+      summaryText: unrestrictedCount > 0
+          ? l10n.nfsSummaryUnrestricted(
+              '${vm.nfsShares.length}',
+              '$unrestrictedCount',
+            )
+          : l10n.nfsSummaryRestricted('${vm.nfsShares.length}'),
+      leadingIcon: Icons.lan_rounded,
+      accentColor:
+          unrestrictedCount > 0 ? colors.attention : theme.colorScheme.primary,
+      trailingBadge: SoftBadgePill(
+        label: '${vm.nfsShares.length}',
+        color: unrestrictedCount > 0 ? colors.attention : colors.healthy,
+      ),
+      initiallyExpanded: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  l10n.shrIdealForLinuxServersProxmox,
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+              IconButton(
+                tooltip: l10n.actRefresh,
+                onPressed: vm.loadingNfsAndBlock
+                    ? null
+                    : () => vm.loadNfsAndBlock(force: true),
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (vm.nfsShares.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                l10n.shrNoNfsExportsConfiguredYet,
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+          for (final share in vm.nfsShares) ...[
+            _buildNfsRow(context, vm, share, ro),
+            const SizedBox(height: 8),
+          ],
+          const SizedBox(height: 4),
+          FilledButton.tonalIcon(
+            key: const Key('nfs_add_share_btn'),
+            onPressed: ro
+                ? null
+                : () => showPoolDeckActionSheet<bool>(
+                      context: context,
+                      desktopWidth: 540,
+                      builder: (_) => const NfsShareEditorSheet(),
+                    ),
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: Text(l10n.shrAddNfsShare),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBlockStorageMonitorCard(
+    BuildContext context,
+    BlockStorageMonitorDto block, {
+    required bool supportsNvmeOf,
+  }) {
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    final l10n = AppLocalizations.of(context);
+    return PoolDeckCollapsibleCard(
+      key: const Key('block_storage_monitor_card'),
+      title: supportsNvmeOf
+          ? l10n.shrBlockStorageMonitorIscsiNvme
+          : l10n.shrBlockStorageMonitorIscsi,
+      summaryText: l10n.shrActiveSessionsTargets(
+        block.totalActiveSessions.toString(),
+        block.totalTargets.toString(),
+      ),
+      leadingIcon: Icons.storage_rounded,
+      accentColor: block.totalActiveSessions > 0
+          ? colors.healthy
+          : theme.colorScheme.secondary,
+      trailingBadge: SoftBadgePill(
+        label: l10n.shrActive(block.totalActiveSessions.toString()),
+        color: block.totalActiveSessions > 0
+            ? colors.healthy
+            : theme.colorScheme.outline,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            l10n.shrIscsiTargetsExtentsSessions(
+              block.iscsiTargetNames.length.toString(),
+              block.iscsiExtentCount.toString(),
+              block.iscsiSessions.length.toString(),
+            ),
+            style: theme.textTheme.bodyMedium
+                ?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          if (block.iscsiTargetNames.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 6),
+              child: Text(
+                block.iscsiTargetNames.join(' • '),
+                style:
+                    theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
+              ),
+            ),
+          for (final sess in block.iscsiSessions)
+            _buildBlockSessionTile(sess, Icons.link_rounded, colors.healthy),
+          if (supportsNvmeOf) ...[
+            const Divider(height: 18),
+            Text(
+              l10n.shrNvmeOfSubsystemsNamespacesSessions(
+                block.nvmetSubsysNames.length.toString(),
+                block.nvmetNamespaceCount.toString(),
+                block.nvmetSessions.length.toString(),
+              ),
+              style: theme.textTheme.bodyMedium
+                  ?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            if (block.nvmetSubsysNames.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4, bottom: 6),
+                child: Text(
+                  block.nvmetSubsysNames.join(' • '),
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(fontFamily: 'monospace'),
+                ),
+              ),
+            for (final sess in block.nvmetSessions)
+              _buildBlockSessionTile(sess, Icons.bolt_rounded, colors.healthy),
+          ],
+          const SizedBox(height: 10),
+          Text(l10n.shrMonitorLiveIscsiNvmeOf, style: theme.textTheme.bodySmall),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: () {
+              final isMobile = MediaQuery.sizeOf(context).width < 760;
+              context.go(
+                isMobile ? '/device/ops/services' : '/system?tab=services',
+              );
+            },
+            icon: const Icon(Icons.miscellaneous_services_rounded, size: 16),
+            label: Text(l10n.shrManageInSystemServices),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBlockSessionTile(
+    BlockStorageSessionDto sess,
+    IconData icon,
+    Color color,
+  ) {
+    return ListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(icon, size: 18, color: color),
+      title: Text(
+        sess.initiator,
+        style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+      ),
+      subtitle: Text(
+        '${sess.clientAddress.isNotEmpty ? "${sess.clientAddress} → " : ""}${sess.target}',
+        style: const TextStyle(fontSize: 11),
+      ),
     );
   }
 
@@ -238,7 +265,6 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
     BuildContext context,
     SharingAndPoolViewModel vm,
     NfsShareDto share,
-    bool isZh,
     bool ro,
   ) {
     final colors = context.semanticColors;
@@ -260,7 +286,7 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
           : Icons.folder_shared_outlined,
       accentColor: accent,
       statusLabel: !share.enabled
-          ? (AppLocalizations.of(context).protPaused)
+          ? AppLocalizations.of(context).opsDisabled
           : (share.ro ? (AppLocalizations.of(context).shrRo) : (AppLocalizations.of(context).shrRw)),
       summaryHint:
           '${share.comment.isNotEmpty ? "${share.comment} • " : ""}$allowSummary',
@@ -309,19 +335,21 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
                 key: Key('nfs_delete_btn_${share.id}'),
                 onPressed: ro
                     ? null
-                    : () => confirmAndRunOpsAction(
+                    : () => PoolDeckActionRunner.of(context)
+                            .runOperationAction<void>(
                           context,
-                          plan: vm.planDeleteNfsShare(share: share, isZh: isZh),
-                          action: () async {
-                            final ok = await vm.deleteNfsShare(share.id);
-                            if (!ok) {
-                              throw Exception(vm.lastActionError ?? 'Delete failed');
-                            }
-                          },
-                          successMessage: AppLocalizations.of(context).shrNfsShareDeleted,
+                          operation: vm.repository.deleteNfsShareOp(
+                            share: share,
+                          ),
+                          execute: (op) => vm.executeOperation(
+                            op,
+                            reloadNfs: true,
+                          ),
+                          successMessage:
+                              AppLocalizations.of(context).shrNfsShareDeleted,
                         ),
                 icon: Icon(Icons.delete_outline_rounded, size: 16, color: colors.critical),
-                label: Text(AppLocalizations.of(context).acctDeletef6fd, style: TextStyle(color: colors.critical)),
+                label: Text(AppLocalizations.of(context).acctDeleteAction, style: TextStyle(color: colors.critical)),
               ),
             ],
           ),
@@ -352,6 +380,7 @@ class _NfsShareEditorSheetState extends State<NfsShareEditorSheet> {
   late TextEditingController _mapallGroupCtrl;
   late bool _ro;
   late bool _enabled;
+  bool _submitting = false;
 
   @override
   void initState() {
@@ -395,7 +424,7 @@ class _NfsShareEditorSheetState extends State<NfsShareEditorSheet> {
       .toList(growable: false);
 
   Future<void> _submit() async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    if (_submitting) return;
     final vm = context.read<SharingAndPoolViewModel>();
     final payload = <String, dynamic>{
       'path': _pathCtrl.text.trim(),
@@ -414,190 +443,200 @@ class _NfsShareEditorSheetState extends State<NfsShareEditorSheet> {
         'mapall_group': _mapallGroupCtrl.text.trim(),
     };
 
-    final plan = vm.planSaveNfsShare(
-      shareId: widget.existing?.id,
-      payload: payload,
-      isZh: isZh,
-    );
-    final ok = await confirmAndRunOpsAction(
-      context,
-      plan: plan,
-      action: () async {
-        final saved = await vm.saveNfsShare(
+    setState(() => _submitting = true);
+    try {
+      final ok = await PoolDeckActionRunner.of(context).runOperationAction<void>(
+        context,
+        operation: vm.repository.saveNfsShareOp(
           shareId: widget.existing?.id,
           payload: payload,
-        );
-        if (!saved) throw Exception(vm.lastActionError ?? 'Save failed');
-      },
-      successMessage: AppLocalizations.of(context).shrNfsShareSaved,
-    );
-    if (ok && mounted) Navigator.of(context).pop(true);
+        ),
+        execute: (op) => vm.executeOperation(op, reloadNfs: true),
+        successMessage: AppLocalizations.of(context).shrNfsShareSaved,
+      );
+      if (ok && mounted) Navigator.of(context).pop(true);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final datasets = context.watch<DashboardViewModel>().snapshot?.datasets ?? const [];
+    final l10n = AppLocalizations.of(context);
+    final datasets =
+        context.watch<DashboardViewModel>().snapshot?.datasets ?? const [];
+    final readOnly = isPoolDeckReadOnly(context);
 
     return PoolDeckSheetScaffold(
       icon: Icons.folder_shared_outlined,
-      title: widget.existing != null
-          ? (AppLocalizations.of(context).shrEditNfsShare)
-          : (AppLocalizations.of(context).shrNewNfsShare),
-      subtitle: AppLocalizations.of(context).shrConfigureExportPathAndAllowed,
+      title: widget.existing != null ? l10n.shrEditNfsShare : l10n.shrNewNfsShare,
+      subtitle: l10n.shrConfigureExportPathAndAllowed,
+      requiresWriteAccess: true,
+      isBusy: _submitting,
       body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-              if (datasets.isNotEmpty)
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: datasets
-                      .where((d) => d.dataset.mountpoint.startsWith('/mnt/'))
-                      .take(4)
-                      .map(
-                        (d) => ActionChip(
-                          label: Text(d.dataset.name, style: const TextStyle(fontSize: 11)),
-                          onPressed: () =>
-                              setState(() => _pathCtrl.text = d.dataset.mountpoint),
-                        ),
-                      )
-                      .toList(),
-                ),
-              const SizedBox(height: 8),
-              TextField(
-                key: const Key('nfs_path_field'),
-                controller: _pathCtrl,
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context).shrExportPathMnt,
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const Key('nfs_comment_field'),
-                controller: _commentCtrl,
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context).shrComment,
-                  hintText: AppLocalizations.of(context).shrEGProxmoxVmStore,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                AppLocalizations.of(context).shrQuickLanSubnetPresets,
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  ActionChip(
-                    label: const Text('192.168.1.0/24', style: TextStyle(fontSize: 11)),
-                    onPressed: () => setState(() => _networksCtrl.text = '192.168.1.0/24'),
-                  ),
-                  ActionChip(
-                    label: const Text('10.0.0.0/24', style: TextStyle(fontSize: 11)),
-                    onPressed: () => setState(() => _networksCtrl.text = '10.0.0.0/24'),
-                  ),
-                  ActionChip(
-                    label: const Text('172.16.0.0/16', style: TextStyle(fontSize: 11)),
-                    onPressed: () => setState(() => _networksCtrl.text = '172.16.0.0/16'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                key: const Key('nfs_networks_field'),
-                controller: _networksCtrl,
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context).shrAuthorizedNetworksCidr,
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _hostsCtrl,
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context).shrAuthorizedHostsOptional,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Material(
-                type: MaterialType.transparency,
-                child: SwitchListTile(
-                  key: const Key('nfs_ro_switch'),
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(AppLocalizations.of(context).shrReadOnlyExport),
-                  value: _ro,
-                  onChanged: (v) => setState(() => _ro = v),
-                ),
-              ),
-              Material(
-                type: MaterialType.transparency,
-                child: SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(AppLocalizations.of(context).shrEnableddf17),
-                  value: _enabled,
-                  onChanged: (v) => setState(() => _enabled = v),
-                ),
-              ),
-              const SizedBox(height: 8),
-              PoolDeckCollapsibleCard(
-                title: AppLocalizations.of(context).shrProUserGroupMapping,
-                summaryText: AppLocalizations.of(context).shrOptionalMaprootMapall,
-                leadingIcon: Icons.tune_rounded,
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _maprootUserCtrl,
-                            decoration: const InputDecoration(labelText: 'maproot_user', isDense: true),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: _maprootGroupCtrl,
-                            decoration: const InputDecoration(labelText: 'maproot_group', isDense: true),
-                          ),
-                        ),
-                      ],
+          if (datasets.isNotEmpty)
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: datasets
+                  .where((d) => d.dataset.mountpoint.startsWith('/mnt/'))
+                  .take(4)
+                  .map(
+                    (d) => ActionChip(
+                      label: Text(d.dataset.name,
+                          style: const TextStyle(fontSize: 11)),
+                      onPressed: () =>
+                          setState(() => _pathCtrl.text = d.dataset.mountpoint),
                     ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _mapallUserCtrl,
-                            decoration: const InputDecoration(labelText: 'mapall_user', isDense: true),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: _mapallGroupCtrl,
-                            decoration: const InputDecoration(labelText: 'mapall_group', isDense: true),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
+                  )
+                  .toList(),
+            ),
+          const SizedBox(height: 8),
+          TextField(
+            key: const Key('nfs_path_field'),
+            controller: _pathCtrl,
+            decoration: InputDecoration(labelText: l10n.shrExportPathMnt),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const Key('nfs_comment_field'),
+            controller: _commentCtrl,
+            decoration: InputDecoration(
+              labelText: l10n.shrComment,
+              hintText: l10n.shrEGProxmoxVmStore,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            l10n.shrQuickLanSubnetPresets,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final cidr in const [
+                '192.168.1.0/24',
+                '10.0.0.0/24',
+                '172.16.0.0/16',
+              ])
+                ActionChip(
+                  label: Text(cidr, style: const TextStyle(fontSize: 11)),
+                  onPressed: () => setState(() => _networksCtrl.text = cidr),
                 ),
-              ),
             ],
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            key: const Key('nfs_networks_field'),
+            controller: _networksCtrl,
+            decoration:
+                InputDecoration(labelText: l10n.shrAuthorizedNetworksCidr),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _hostsCtrl,
+            decoration:
+                InputDecoration(labelText: l10n.shrAuthorizedHostsOptional),
+          ),
+          const SizedBox(height: 8),
+          Material(
+            type: MaterialType.transparency,
+            child: SwitchListTile(
+              key: const Key('nfs_ro_switch'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.shrReadOnlyExport),
+              value: _ro,
+              onChanged: (v) => setState(() => _ro = v),
+            ),
+          ),
+          Material(
+            type: MaterialType.transparency,
+            child: SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.shrEnabledShare),
+              value: _enabled,
+              onChanged: (v) => setState(() => _enabled = v),
+            ),
+          ),
+          const SizedBox(height: 8),
+          _buildProUserGroupMappingCard(l10n),
+        ],
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: Text(AppLocalizations.of(context).tofuCancel),
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(false),
+          child: Text(l10n.tofuCancel),
         ),
         FilledButton(
           key: const Key('nfs_save_btn'),
-          onPressed: _submit,
-          child: Text(AppLocalizations.of(context).acctReviewSave),
+          onPressed: (_submitting || readOnly) ? null : _submit,
+          child: Text(l10n.acctReviewSave),
         ),
       ],
+    );
+  }
+
+  Widget _buildProUserGroupMappingCard(AppLocalizations l10n) {
+    return PoolDeckCollapsibleCard(
+      title: l10n.shrProUserGroupMapping,
+      summaryText: l10n.shrOptionalMaprootMapall,
+      leadingIcon: Icons.tune_rounded,
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _maprootUserCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'maproot_user',
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  controller: _maprootGroupCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'maproot_group',
+                    isDense: true,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _mapallUserCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'mapall_user',
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  controller: _mapallGroupCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'mapall_group',
+                    isDense: true,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

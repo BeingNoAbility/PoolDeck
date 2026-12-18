@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/app.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
@@ -14,7 +14,7 @@ import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/core/widgets/pool_and_space_wizards.dart';
+import 'package:pooldeck/ui/storage/pool_and_space_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/router/app_router.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -58,7 +58,7 @@ class _BiometricTestVault extends InMemorySecureVaultService {
 
 class _StaticSnapshotDashboardViewModel extends DashboardViewModel {
   _StaticSnapshotDashboardViewModel({
-    required super.repository,
+    required super.sessionRepository,
     required this.seededSnapshot,
   });
 
@@ -567,7 +567,7 @@ void main() {
 
       final rpc = TrueNasRpcClient();
       final vault = InMemorySecureVaultService();
-      final repo = NasRepository(
+      final repo = SessionRepository(
         rpcClient: rpc,
         vaultService: vault,
         endpointResolver: EndpointResolver(),
@@ -616,7 +616,7 @@ void main() {
       );
 
       final dashVm = _StaticSnapshotDashboardViewModel(
-        repository: repo,
+        sessionRepository: repo,
         seededSnapshot: seeded,
       );
       final prefsVm = AppPreferencesViewModel(vaultService: vault);

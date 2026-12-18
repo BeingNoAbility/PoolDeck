@@ -174,7 +174,7 @@ class DatasetWritePolicy {
     return writable.isEmpty ? null : writable.first;
   }
 
-  /// Defense-in-depth validator invoked by BOTH use cases AND `NasRepository`
+  /// Defense-in-depth validator invoked by BOTH use cases AND `StorageAndSpacesRepository`
   /// before any `filesystem.setacl` call. Throws [ProtectedDatasetAclException]
   /// if any path is unsafe or belongs to a Read-Only Protected dataset.
   static List<String> assertAclPathsAllowed({

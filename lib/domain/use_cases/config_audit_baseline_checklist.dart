@@ -3,10 +3,25 @@ part of 'config_audit_use_case.dart';
 extension _ConfigAuditBaselineChecklist on ConfigAuditUseCase {
   List<ConfigDiffItem> _evaluateBaselineChecklistImpl(
     ConfigAuditSnapshot current, {
-    required bool isChinese,
     required bool updateCheckPending,
   }) {
     final checks = <ConfigDiffItem>[];
+    _addStorageBaselineChecks(checks, current);
+    _addProtectionBaselineChecks(checks, current);
+    _addSecurityNetworkChecks(checks, current);
+    _addSecurityAuthAndUpdateChecks(
+      checks,
+      current,
+      updateCheckPending: updateCheckPending,
+    );
+    _addRuntimeBaselineChecks(checks, current);
+    return checks;
+  }
+
+  void _addStorageBaselineChecks(
+    List<ConfigDiffItem> checks,
+    ConfigAuditSnapshot current,
+  ) {
     final hasNoPools = current.poolSummaries.isEmpty;
 
     // ──────────────── 1. Storage & Hardware Health (storage) ────────────────
@@ -49,7 +64,7 @@ extension _ConfigAuditBaselineChecklist on ConfigAuditUseCase {
           beforeValue: 'Recommended: Keep ZFS pool usage below 80% to avoid fragmentation & write slowdown',
           beforeMessage: const LocalizedMessage(ConfigAuditL10nKey.auditCheckRecommendedKeepZfsPoolUsage),
           afterValue: (hasHigh ? 'Pools over 80%: ${current.highUsagePools.join(', ')}' : 'All storage pools have healthy capacity headroom (< 80%)'),
-          afterMessage: (hasHigh ? LocalizedMessage(ConfigAuditL10nKey.auditCheckPoolsOver80, {'p0': (current.highUsagePools.join(', ')).toString(), 'p1': (current.highUsagePools.join(', ')).toString()}) : const LocalizedMessage(ConfigAuditL10nKey.auditCheckAllStoragePoolsHaveHealthy)),
+          afterMessage: (hasHigh ? LocalizedMessage(ConfigAuditL10nKey.auditCheckPoolsOver80, {'p0': current.highUsagePools.join(', ')}) : const LocalizedMessage(ConfigAuditL10nKey.auditCheckAllStoragePoolsHaveHealthy)),
           recommendedRoute: '/storage',
         ),
       );
@@ -125,6 +140,12 @@ extension _ConfigAuditBaselineChecklist on ConfigAuditUseCase {
     }
 
     // ──────────────── 2. Data Protection & DR (protection) ────────────────
+  }
+
+  void _addProtectionBaselineChecks(
+    List<ConfigDiffItem> checks,
+    ConfigAuditSnapshot current,
+  ) {
 
     final hasAutoSnapshots = current.snapshotTaskSummaries.isNotEmpty;
     final hasUnprotected = current.unprotectedSharedDatasets.isNotEmpty;
@@ -144,7 +165,7 @@ extension _ConfigAuditBaselineChecklist on ConfigAuditUseCase {
         beforeValue: 'Recommended: Every SMB-backed dataset covered by a periodic snapshot schedule',
           beforeMessage: const LocalizedMessage(ConfigAuditL10nKey.auditCheckRecommendedEverySmbBackedDataset),
         afterValue: (hasUnprotected ? 'Shared datasets without snapshot schedule: ${current.unprotectedSharedDatasets.join(', ')}' : (hasAutoSnapshots ? 'All shared datasets covered (${current.snapshotTaskSummaries.length} schedule(s))' : 'No automatic snapshot schedules configured')),
-          afterMessage: (hasUnprotected ? LocalizedMessage(ConfigAuditL10nKey.auditCheckSharedDatasetsWithoutSnapshotSchedul, {'p0': (current.unprotectedSharedDatasets.join(', ')).toString(), 'p1': (current.unprotectedSharedDatasets.join(', ')).toString()}) : (hasAutoSnapshots ? LocalizedMessage(ConfigAuditL10nKey.auditCheckAllSharedDatasetsCoveredSchedule, {'p0': (current.snapshotTaskSummaries.length).toString()}) : const LocalizedMessage(ConfigAuditL10nKey.auditCheckNoAutomaticSnapshotSchedulesConfigur))),
+          afterMessage: (hasUnprotected ? LocalizedMessage(ConfigAuditL10nKey.auditCheckSharedDatasetsWithoutSnapshotSchedul, {'p0': current.unprotectedSharedDatasets.join(', ')}) : (hasAutoSnapshots ? LocalizedMessage(ConfigAuditL10nKey.auditCheckAllSharedDatasetsCoveredSchedule, {'p0': (current.snapshotTaskSummaries.length).toString()}) : const LocalizedMessage(ConfigAuditL10nKey.auditCheckNoAutomaticSnapshotSchedulesConfigur))),
         recommendedRoute: '/spaces',
       ),
     );
@@ -184,7 +205,7 @@ extension _ConfigAuditBaselineChecklist on ConfigAuditUseCase {
             ? ConfigDiffType.baselineOk
             : ConfigDiffType.baselineWarning,
         summaryValue: (current.upsConfigured ? 'Active' : 'Not set'),
-          summaryMessage: (current.upsConfigured ? const LocalizedMessage(ConfigAuditL10nKey.auditCheckActivea733) : const LocalizedMessage(ConfigAuditL10nKey.auditCheckNotSet)),
+          summaryMessage: (current.upsConfigured ? const LocalizedMessage(ConfigAuditL10nKey.auditCheckStatusActive) : const LocalizedMessage(ConfigAuditL10nKey.auditCheckNotSet)),
         beforeValue: 'Recommended: Configure UPS for clean shutdown during power outages',
           beforeMessage: const LocalizedMessage(ConfigAuditL10nKey.auditCheckRecommendedConfigureUpsForClean),
         afterValue: (current.upsConfigured ? 'UPS configured & active' : 'No UPS configured'),
@@ -194,6 +215,12 @@ extension _ConfigAuditBaselineChecklist on ConfigAuditUseCase {
     );
 
     // ──────────────── 3. Accounts & Network Security (security) ────────────────
+  }
+
+  void _addSecurityNetworkChecks(
+    List<ConfigDiffItem> checks,
+    ConfigAuditSnapshot current,
+  ) {
 
     if (current.activeCertDaysRemaining != null) {
       final days = current.activeCertDaysRemaining!;
@@ -254,7 +281,7 @@ extension _ConfigAuditBaselineChecklist on ConfigAuditUseCase {
               ? ConfigDiffType.baselineOk
               : ConfigDiffType.baselineWarning,
           summaryValue: (hasAlerts ? '${current.enabledAlertServiceCount} active' : 'None'),
-          summaryMessage: (hasAlerts ? LocalizedMessage(ConfigAuditL10nKey.auditCheckActivec249, {'p0': (current.enabledAlertServiceCount).toString()}) : const LocalizedMessage(ConfigAuditL10nKey.auditCheckNone)),
+          summaryMessage: (hasAlerts ? LocalizedMessage(ConfigAuditL10nKey.auditCheckActiveChannelsCount, {'p0': (current.enabledAlertServiceCount).toString()}) : const LocalizedMessage(ConfigAuditL10nKey.auditCheckNone)),
           beforeValue: 'Recommended: Enable >= 1 alert service (Email / Telegram / Webhook) so disk failures are never missed',
           beforeMessage: const LocalizedMessage(ConfigAuditL10nKey.auditCheckRecommendedEnable1AlertService),
           afterValue: (hasAlerts ? '${current.enabledAlertServiceCount} alert notification service(s) active' : 'No external alert notification service enabled'),
@@ -282,7 +309,7 @@ extension _ConfigAuditBaselineChecklist on ConfigAuditUseCase {
           beforeValue: 'Recommended: Disable Guest Access on private SMB shares',
           beforeMessage: const LocalizedMessage(ConfigAuditL10nKey.auditCheckRecommendedDisableGuestAccessOn),
           afterValue: (hasGuest ? 'Guest-accessible SMB shares: ${current.guestOkShares.join(', ')}' : 'All SMB shares require authentication'),
-          afterMessage: (hasGuest ? LocalizedMessage(ConfigAuditL10nKey.auditCheckGuestAccessibleSmbShares, {'p0': (current.guestOkShares.join(', ')).toString(), 'p1': (current.guestOkShares.join(', ')).toString()}) : const LocalizedMessage(ConfigAuditL10nKey.auditCheckAllSmbSharesRequireAuthentication)),
+          afterMessage: (hasGuest ? LocalizedMessage(ConfigAuditL10nKey.auditCheckGuestAccessibleSmbShares, {'p0': current.guestOkShares.join(', ')}) : const LocalizedMessage(ConfigAuditL10nKey.auditCheckAllSmbSharesRequireAuthentication)),
           recommendedRoute: '/spaces',
         ),
       );
@@ -303,12 +330,19 @@ extension _ConfigAuditBaselineChecklist on ConfigAuditUseCase {
           beforeValue: 'Recommended: Restrict NFS exports by authorized networks or hosts',
           beforeMessage: const LocalizedMessage(ConfigAuditL10nKey.auditCheckRecommendedRestrictNfsExportsBy),
           afterValue: 'NFS exports with no network/host restriction: ${current.unrestrictedNfsShares.join(', ')}',
-          afterMessage: LocalizedMessage(ConfigAuditL10nKey.auditCheckNfsExportsWithNoNetwork, {'p0': (current.unrestrictedNfsShares.join(', ')).toString(), 'p1': (current.unrestrictedNfsShares.join(', ')).toString()}),
+          afterMessage: LocalizedMessage(ConfigAuditL10nKey.auditCheckNfsExportsWithNoNetwork, {'p0': current.unrestrictedNfsShares.join(', ')}),
           recommendedRoute: '/spaces?tab=nfs',
         ),
       );
     }
 
+  }
+
+  void _addSecurityAuthAndUpdateChecks(
+    List<ConfigDiffItem> checks,
+    ConfigAuditSnapshot current, {
+    required bool updateCheckPending,
+  }) {
     if (current.twoFactorEnabled != null) {
       checks.add(
         ConfigDiffItem(
@@ -395,13 +429,27 @@ extension _ConfigAuditBaselineChecklist on ConfigAuditUseCase {
         beforeValue: 'Recommended: Keep TrueNAS on the latest official stable release',
           beforeMessage: const LocalizedMessage(ConfigAuditL10nKey.auditCheckRecommendedKeepTruenasOnThe),
         afterValue: (current.updateAvailableVersion != null ? 'Update available: ${current.updateAvailableVersion}' : (updateCheckPending ? 'Checking for official updates…' : 'Up to date (${current.truenasVersion})')),
-          afterMessage: (current.updateAvailableVersion != null ? LocalizedMessage(ConfigAuditL10nKey.auditCheckUpdateAvailable, {'p0': (current.updateAvailableVersion).toString()}) : (updateCheckPending ? const LocalizedMessage(ConfigAuditL10nKey.auditCheckCheckingForOfficialUpdates) : LocalizedMessage(ConfigAuditL10nKey.auditCheckUpToDate2dd3, {'p0': (current.truenasVersion).toString()}))),
+          afterMessage: (current.updateAvailableVersion != null ? LocalizedMessage(ConfigAuditL10nKey.auditCheckUpdateAvailable, {'p0': (current.updateAvailableVersion).toString()}) : (updateCheckPending ? const LocalizedMessage(ConfigAuditL10nKey.auditCheckCheckingForOfficialUpdates) : LocalizedMessage(ConfigAuditL10nKey.auditCheckUpToDateVersion, {'p0': (current.truenasVersion).toString()}))),
         recommendedRoute: '/overview',
       ),
     );
 
     // ──────────────── 4. Apps & Virtualization Runtime (runtime) ────────────────
+  }
 
+  void _addRuntimeBaselineChecks(
+    List<ConfigDiffItem> checks,
+    ConfigAuditSnapshot current,
+  ) {
+
+    _addRuntimeWorkloadsChecks(checks, current);
+    _addRuntimeConnectivityChecks(checks, current);
+  }
+
+  void _addRuntimeWorkloadsChecks(
+    List<ConfigDiffItem> checks,
+    ConfigAuditSnapshot current,
+  ) {
     if (current.appSummaries.isNotEmpty) {
       final hasCrashed = current.crashedAppNames.isNotEmpty;
       final hasLatest = current.latestTagApps.isNotEmpty;
@@ -426,7 +474,7 @@ extension _ConfigAuditBaselineChecklist on ConfigAuditUseCase {
               ? ConfigDiffType.baselineWarning
               : ConfigDiffType.baselineOk,
           summaryValue: (hasCrashed ? '${current.crashedAppNames.length} crashed' : (hasLatest ? '${current.latestTagApps.length} :latest' : '${current.appSummaries.length} healthy')),
-          summaryMessage: (hasCrashed ? LocalizedMessage(ConfigAuditL10nKey.auditCheckCrashed, {'p0': (current.crashedAppNames.length).toString()}) : (hasLatest ? LocalizedMessage(ConfigAuditL10nKey.auditCheckLatest, {'p0': (current.latestTagApps.length).toString()}) : LocalizedMessage(ConfigAuditL10nKey.auditCheckHealthyb4cc, {'p0': (current.appSummaries.length).toString()}))),
+          summaryMessage: (hasCrashed ? LocalizedMessage(ConfigAuditL10nKey.auditCheckCrashed, {'p0': (current.crashedAppNames.length).toString()}) : (hasLatest ? LocalizedMessage(ConfigAuditL10nKey.auditCheckLatest, {'p0': (current.latestTagApps.length).toString()}) : LocalizedMessage(ConfigAuditL10nKey.auditCheckHealthyAppsCount, {'p0': (current.appSummaries.length).toString()}))),
           details: details,
           detailMessages: detailMessages,
           beforeValue: 'Recommended: Zero CRASHED containers and pinned image tags instead of :latest in custom Compose apps',
@@ -451,17 +499,23 @@ extension _ConfigAuditBaselineChecklist on ConfigAuditUseCase {
               ? ConfigDiffType.baselineWarning
               : ConfigDiffType.baselineOk,
           summaryValue: (hasVmErr ? '${current.errorVmNames.length} error' : '${current.vmSummaries.length} healthy'),
-          summaryMessage: (hasVmErr ? LocalizedMessage(ConfigAuditL10nKey.auditCheckError, {'p0': (current.errorVmNames.length).toString()}) : LocalizedMessage(ConfigAuditL10nKey.auditCheckHealthy2b4, {'p0': (current.vmSummaries.length).toString()})),
+          summaryMessage: (hasVmErr ? LocalizedMessage(ConfigAuditL10nKey.auditCheckError, {'p0': (current.errorVmNames.length).toString()}) : LocalizedMessage(ConfigAuditL10nKey.auditCheckHealthyVmsCount, {'p0': (current.vmSummaries.length).toString()})),
           details: current.errorVmNames,
           beforeValue: 'Recommended: Review VMs reporting ERROR (often PCIe/USB passthrough changes on stopped VMs)',
           beforeMessage: const LocalizedMessage(ConfigAuditL10nKey.auditCheckRecommendedReviewVmsReportingError),
           afterValue: (hasVmErr ? 'VMs reporting ERROR: ${current.errorVmNames.join(', ')}' : 'All ${current.vmSummaries.length} VMs normal'),
-          afterMessage: (hasVmErr ? LocalizedMessage(ConfigAuditL10nKey.auditCheckVmsReportingError, {'p0': (current.errorVmNames.join(', ')).toString(), 'p1': (current.errorVmNames.join(', ')).toString()}) : LocalizedMessage(ConfigAuditL10nKey.auditCheckAllVmsNormal, {'p0': (current.vmSummaries.length).toString()})),
+          afterMessage: (hasVmErr ? LocalizedMessage(ConfigAuditL10nKey.auditCheckVmsReportingError, {'p0': current.errorVmNames.join(', ')}) : LocalizedMessage(ConfigAuditL10nKey.auditCheckAllVmsNormal, {'p0': (current.vmSummaries.length).toString()})),
           recommendedRoute: '/apps?tab=vms',
         ),
       );
     }
 
+  }
+
+  void _addRuntimeConnectivityChecks(
+    List<ConfigDiffItem> checks,
+    ConfigAuditSnapshot current,
+  ) {
     if (current.interfaceSummaries.isNotEmpty) {
       final hasDowngrade = current.downgradedInterfaces.isNotEmpty;
       checks.add(
@@ -480,7 +534,7 @@ extension _ConfigAuditBaselineChecklist on ConfigAuditUseCase {
           beforeValue: 'Recommended: Ensure physical NICs are not downgraded to 100Mbps/10Mbps due to cabling',
           beforeMessage: const LocalizedMessage(ConfigAuditL10nKey.auditCheckRecommendedEnsurePhysicalNicsAre),
           afterValue: (hasDowngrade ? 'Potential link-speed downgrade: ${current.downgradedInterfaces.join(', ')}' : 'Active physical interfaces negotiating normally'),
-          afterMessage: (hasDowngrade ? LocalizedMessage(ConfigAuditL10nKey.auditCheckPotentialLinkSpeedDowngrade, {'p0': (current.downgradedInterfaces.join(', ')).toString(), 'p1': (current.downgradedInterfaces.join(', ')).toString()}) : const LocalizedMessage(ConfigAuditL10nKey.auditCheckActivePhysicalInterfacesNegotiatingN)),
+          afterMessage: (hasDowngrade ? LocalizedMessage(ConfigAuditL10nKey.auditCheckPotentialLinkSpeedDowngrade, {'p0': current.downgradedInterfaces.join(', ')}) : const LocalizedMessage(ConfigAuditL10nKey.auditCheckActivePhysicalInterfacesNegotiatingN)),
           recommendedRoute: '/system?tab=network',
         ),
       );
@@ -504,7 +558,7 @@ extension _ConfigAuditBaselineChecklist on ConfigAuditUseCase {
         beforeValue: 'Recommended: Bind a VPN IP or domain (Tailscale / ZeroTier / WireGuard / DDNS)',
           beforeMessage: const LocalizedMessage(ConfigAuditL10nKey.auditCheckRecommendedBindAVpnIp),
         afterValue: (hasRemote ? current.remoteHost : (hasDetectedRemoteApp ? 'Detected on NAS (${current.detectedRemoteApps.join(', ')}) — bind remote address in PoolDeck' : 'Not configured yet')),
-          afterMessage: (hasRemote ? LocalizedMessage.literal(current.remoteHost ?? '') : (hasDetectedRemoteApp ? LocalizedMessage(ConfigAuditL10nKey.auditCheckDetectedOnNasBindRemote, {'p0': (current.detectedRemoteApps.join(', ')).toString(), 'p1': (current.detectedRemoteApps.join(', ')).toString()}) : const LocalizedMessage(ConfigAuditL10nKey.auditCheckNotConfiguredYet))),
+          afterMessage: (hasRemote ? LocalizedMessage.literal(current.remoteHost ?? '') : (hasDetectedRemoteApp ? LocalizedMessage(ConfigAuditL10nKey.auditCheckDetectedOnNasBindRemote, {'p0': current.detectedRemoteApps.join(', ')}) : const LocalizedMessage(ConfigAuditL10nKey.auditCheckNotConfiguredYet))),
         recommendedRoute: '/apps',
       ),
     );
@@ -534,6 +588,5 @@ extension _ConfigAuditBaselineChecklist on ConfigAuditUseCase {
       );
     }
 
-    return checks;
   }
 }

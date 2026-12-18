@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/services/apps/external_app_store_service.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
@@ -12,8 +12,8 @@ import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/core/widgets/config_vault_page.dart';
-import 'package:pooldeck/ui/core/widgets/time_machine_and_replace_wizards.dart';
+import 'package:pooldeck/ui/config_vault/config_vault_page.dart';
+import 'package:pooldeck/ui/storage/time_machine_and_replace_wizards.dart';
 import 'package:pooldeck/ui/desktop/desktop_onboarding_page.dart';
 import 'package:pooldeck/ui/desktop/desktop_secondary_pages.dart';
 import 'package:pooldeck/ui/mobile/mobile_onboarding_page.dart';
@@ -91,7 +91,7 @@ void main() {
         final server = EmbeddedDemoTrueNasServer(appsPoolConfigured: true);
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final repo = NasRepository(
+        final repo = SessionRepository(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
@@ -99,7 +99,7 @@ void main() {
         final prefsVm = AppPreferencesViewModel(vaultService: vault);
         final extStore = ExternalAppStoreService(inMemoryOnly: true);
         final dashVm = DashboardViewModel(
-          repository: repo,
+          sessionRepository: repo,
           externalStoreService: extStore,
         );
 
@@ -271,13 +271,13 @@ void main() {
           useTls: true,
         );
         await vault.saveProfile(savedProfile);
-        final repo = NasRepository(
+        final repo = SessionRepository(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
         );
         final prefsVm = AppPreferencesViewModel(vaultService: vault);
-        final dashVm = DashboardViewModel(repository: repo);
+        final dashVm = DashboardViewModel(sessionRepository: repo);
         final connVm = ConnectionViewModel(
           repository: repo,
           vaultService: vault,
@@ -355,13 +355,13 @@ void main() {
           useTls: true,
         );
         await vault.saveProfile(savedProfile);
-        final repo = NasRepository(
+        final repo = SessionRepository(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
         );
         final prefsVm = AppPreferencesViewModel(vaultService: vault);
-        final dashVm = DashboardViewModel(repository: repo);
+        final dashVm = DashboardViewModel(sessionRepository: repo);
         final connVm = ConnectionViewModel(
           repository: repo,
           vaultService: vault,

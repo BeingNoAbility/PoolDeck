@@ -1,50 +1,27 @@
-import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
-import 'package:pooldeck/domain/models/domain_messages.dart';
-import 'package:pooldeck/domain/use_cases/recommended_care_pack_use_case.dart';
 import 'package:pooldeck/domain/use_cases/share_space_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/accounts/users_and_groups_view.dart';
-import 'package:pooldeck/ui/core/formatters.dart';
-import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
+import 'package:pooldeck/ui/core/controllers/spaces_action_coordinator.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/core/widgets/app_center_hub.dart';
-import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
-import 'package:pooldeck/ui/core/widgets/first_launch_welcome_view.dart';
-import 'package:pooldeck/ui/core/widgets/pool_and_space_wizards.dart';
-import 'package:pooldeck/ui/core/widgets/time_machine_and_replace_wizards.dart';
-import 'package:pooldeck/ui/core/widgets/pool_capacity_bays_card.dart';
-import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
-import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
-import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
-import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
-import 'package:pooldeck/ui/core/widgets/space_file_browser_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
-import 'package:pooldeck/ui/ops/dataset_edit_and_unlock_sheet.dart';
-import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
-import 'package:pooldeck/ui/ops/recommended_care_pack_sheet.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/ops/service_config_sheets.dart';
-import 'package:pooldeck/ui/protection/data_protection_hub_view.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
-import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
-import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:pooldeck/ui/sharing/nfs_and_block_shares_view.dart';
 import 'package:pooldeck/ui/sharing/smb_live_sessions_card.dart';
-import 'package:pooldeck/ui/sharing/smb_share_edit_sheet.dart';
 import 'package:pooldeck/ui/sharing/webshare_card.dart';
-import 'package:pooldeck/ui/storage/pool_lifecycle_sheets.dart';
-import 'package:pooldeck/ui/storage/smart_self_tests_card.dart';
-import 'package:pooldeck/ui/storage/storage_datasets_and_zvols_view.dart';
 import 'package:provider/provider.dart';
+import 'desktop_spaces_master_list.dart';
+import 'desktop_spaces_detail_inspector.dart';
 
-part 'desktop_storage_apps_settings_pages.dart';
-part 'desktop_spaces_master_list.dart';
-part 'desktop_spaces_detail_inspector.dart';
+export 'desktop_storage_apps_settings_pages.dart';
+
 
 /// Master-Detail Desktop Spaces view with 4-in-1 Creation, live Family
 /// Permission Matrix, Family Connection Cards, Guardrails, 1-Click SMB Mount,
@@ -60,18 +37,18 @@ class DesktopSpacesPage extends StatefulWidget {
   final String? focusShare;
 
   @override
-  State<DesktopSpacesPage> createState() => _DesktopSpacesPageState();
+  State<DesktopSpacesPage> createState() => DesktopSpacesPageState();
 }
 
-class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
-  void _rebuild(VoidCallback fn) => setState(fn);
+class DesktopSpacesPageState extends State<DesktopSpacesPage> {
+  void rebuild(VoidCallback fn) => setState(fn);
 
-  String? _selectedId;
+  String? selectedId;
   late String _activeTab; // smb, tree, nfs, accounts
-  bool get _showAllTree => _activeTab == 'tree';
-  set _showAllTree(bool v) => _activeTab = v ? 'tree' : 'smb';
-  final Set<String> _expandedTreeIds = {};
-  bool _expandSystemGroup = false;
+  bool get showAllTree => _activeTab == 'tree';
+  set showAllTree(bool v) => _activeTab = v ? 'tree' : 'smb';
+  final Set<String> expandedTreeIds = {};
+  bool expandSystemGroup = false;
   final Map<String, Map<int, FamilyAccessLevel>> _draftAccessBySpace = {};
 
   String _normalizeSpacesTab(String? raw) {
@@ -105,7 +82,7 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
         widget.focusShare != null &&
         widget.focusShare!.trim().isNotEmpty) {
       _activeTab = 'smb';
-      _selectedId = null;
+      selectedId = null;
     }
   }
 
@@ -118,14 +95,14 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
     }
   }
 
-  Map<int, FamilyAccessLevel> _currentAccessFor(DatasetSpaceSummary space) {
+  Map<int, FamilyAccessLevel> currentAccessFor(DatasetSpaceSummary space) {
     return _draftAccessBySpace.putIfAbsent(
       space.dataset.id,
       () => Map<int, FamilyAccessLevel>.from(space.familyAccess),
     );
   }
 
-  bool _isAccessDirty(DatasetSpaceSummary space) {
+  bool isAccessDirty(DatasetSpaceSummary space) {
     final draft = _draftAccessBySpace[space.dataset.id];
     if (draft == null) return false;
     final original = space.familyAccess;
@@ -138,102 +115,59 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
     return false;
   }
 
-  Future<void> _savePermissions(
+  Future<void> savePermissions(
     BuildContext context,
     DashboardViewModel vm,
     DatasetSpaceSummary space,
     bool showTech,
   ) async {
-    final access = _currentAccessFor(space);
+    final access = currentAccessFor(space);
     final plan = vm.shareSpaceUseCase.buildUpdatePermissionsPlan(
       space: space,
       accessByUid: access,
     );
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (_) => DryRunPreviewDialog(
-        plan: plan,
-        initiallyExpanded: showTech,
+    final ok = await PoolDeckActionRunner.of(context).runJob(
+      context,
+      plan: plan,
+      initiallyExpanded: showTech,
+      startJob: () => vm.updateSpacePermissions(
+        space: space,
+        accessByUid: access,
       ),
     );
-    if (confirmed != true || !context.mounted) return;
-
-    final ok = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => JobProgressDialog(
-        title: AppLocalizations.of(context).resolvePlan(plan).title,
-        progressStream: vm.updateSpacePermissions(
-          space: space,
-          accessByUid: access,
-        ),
-      ),
-    );
-    if (ok == true && mounted) {
+    if (ok && mounted) {
       _draftAccessBySpace.remove(space.dataset.id);
       await vm.refresh();
     }
   }
 
-  void _openFamilyCard(
+  void openFamilyCard(
     BuildContext context,
     DashboardViewModel vm,
     String shareName, {
     DatasetSpaceSummary? space,
-  }) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final members = vm.snapshot?.familyMembers ?? const [];
-    String? suggestedUser;
-    if (space != null) {
-      for (final m in members) {
-        final lvl = space.familyAccess[m.uid];
-        if (lvl != null && lvl != FamilyAccessLevel.hidden) {
-          suggestedUser = m.username;
-          break;
-        }
-      }
-    }
-    suggestedUser ??= members.firstOrNull?.username;
-    final card = vm.buildFamilyConnectionCard(
-      shareName: shareName,
-      suggestedUsername: suggestedUser,
-      isChinese: isZh,
-    );
-    if (card == null) return;
-    showDialog<void>(
-      context: context,
-      builder: (_) => FamilyConnectionCardDialog(card: card),
-    );
-  }
+  }) =>
+      SpacesActionCoordinator.openFamilyCard(
+        context,
+        vm,
+        shareName,
+        space: space,
+      );
 
-  Future<void> _deleteManagedSpace(
+  Future<void> deleteManagedSpace(
     BuildContext context,
     DashboardViewModel vm,
     DatasetSpaceSummary space,
     bool showTech,
   ) async {
-    final plan = vm.shareSpaceUseCase.buildDeleteManagedSpacePlan(space);
-    final confirmTarget = space.smbShare?.name ?? space.dataset.name;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (_) => DryRunPreviewDialog(
-        plan: plan,
-        initiallyExpanded: showTech,
-        confirmationTextTarget: confirmTarget,
-      ),
+    final deleted = await SpacesActionCoordinator.deleteManagedSpace(
+      context,
+      vm,
+      space,
+      showTechnicalPreview: showTech,
     );
-    if (confirmed != true || !context.mounted) return;
-    try {
-      await vm.deleteManagedSpace(space);
-      if (mounted) {
-        setState(() => _selectedId = null);
-      }
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString())),
-        );
-      }
+    if (deleted && mounted) {
+      setState(() => selectedId = null);
     }
   }
 
@@ -257,11 +191,11 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
         )
         .toList(growable: false);
     final items =
-        (_showAllTree || sharedItems.isEmpty) ? treeItems : sharedItems;
+        (showAllTree || sharedItems.isEmpty) ? treeItems : sharedItems;
     final showViewToggle = sharedItems.isNotEmpty &&
         (allDatasets.length > sharedDatasetsCount ||
             sharedItems.any((i) => i.isSubdirectoryShare));
-    final isTreeMode = _showAllTree || sharedItems.isEmpty;
+    final isTreeMode = showAllTree || sharedItems.isEmpty;
     final datasetTree = snap?.datasetTree ??
         (
           userRoots: const <DatasetTreeNode>[],
@@ -275,7 +209,7 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
 
     final focusShareQuery = widget.focusShare?.trim().toLowerCase();
     SharedSpaceViewItem? matchedFocusItem;
-    if (_selectedId == null &&
+    if (selectedId == null &&
         focusShareQuery != null &&
         focusShareQuery.isNotEmpty) {
       for (final candidate in allSelectableItems) {
@@ -293,8 +227,8 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
         : matchedFocusItem ??
             allSelectableItems.firstWhere(
               (it) =>
-                  it.itemKey == _selectedId ||
-                  it.backingDataset.dataset.id == _selectedId,
+                  it.itemKey == selectedId ||
+                  it.backingDataset.dataset.id == selectedId,
               orElse: () => items.first,
             );
     final selected = selectedItem?.backingDataset;
@@ -303,77 +237,11 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
     final allExpandableIds = <String>{};
     _collectExpandableIds(datasetTree.userRoots, allExpandableIds);
     _collectExpandableIds(datasetTree.systemRoots, allExpandableIds);
-    final anyExpanded = _expandedTreeIds.isNotEmpty || _expandSystemGroup;
+    final anyExpanded = expandedTreeIds.isNotEmpty || expandSystemGroup;
 
 
     final hasSharingPoolVm =
         Provider.of<SharingAndPoolViewModel?>(context, listen: false) != null;
-
-    Widget buildBody() {
-      if (_activeTab == 'nfs' && hasSharingPoolVm) {
-        return const NfsAndBlockSharesView();
-      }
-      if (_activeTab == 'accounts' && hasSharingPoolVm) {
-        return const UsersAndGroupsView();
-      }
-      return Column(
-        children: [
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 220),
-            child: const SingleChildScrollView(
-              padding: EdgeInsets.fromLTRB(20, 8, 20, 0),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SmbLiveSessionsCard(),
-                  WebShareCard(),
-                ],
-              ),
-            ),
-          ),
-          Expanded(
-            child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // Left Master List + Single Create Space Toolbar
-        _buildDesktopSpacesMasterList(
-          context: context,
-          l10n: l10n,
-          vm: vm,
-          prefs: prefs,
-          colors: colors,
-          hasSharingPoolVm: hasSharingPoolVm,
-          showViewToggle: showViewToggle,
-          isTreeMode: isTreeMode,
-          items: items,
-          selectedItem: selectedItem,
-          datasetTree: datasetTree,
-          allExpandableIds: allExpandableIds,
-          anyExpanded: anyExpanded,
-        ),
-        const VerticalDivider(width: 1),
-        // Right Detail Inspector
-        _buildDesktopSpaceInspector(
-          context: context,
-          l10n: l10n,
-          vm: vm,
-          prefs: prefs,
-          colors: colors,
-          snap: snap,
-          selectedItem: selectedItem,
-          selected: selected,
-          selectedShare: selectedShare,
-          familyMembers: familyMembers,
-          hasSharingPoolVm: hasSharingPoolVm,
-        ),
-      ],
-            ),
-          ),
-        ],
-      );
-    }
-
     final sharingVm = Provider.of<SharingAndPoolViewModel?>(context);
     final isPro = prefs.isProMode;
     final hasNfs = sharingVm?.nfsShares.isNotEmpty ?? false;
@@ -384,88 +252,206 @@ class _DesktopSpacesPageState extends State<DesktopSpacesPage> {
     return Column(
       children: [
         if (hasSharingPoolVm) ...[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
-            child: Row(
-              children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: SegmentedButton<String>(
-                      key: const Key('desktop_spaces_tab_selector'),
-                      segments: [
-                        ButtonSegment(
-                          value: 'smb',
-                          icon: const Icon(Icons.folder_shared_outlined, size: 16),
-                          label: Text(
-                            isPro
-                                ? l10n.spacesTabSmb
-                                : (AppLocalizations.of(context).deskSharedFolders),
-                          ),
-                        ),
-                        if (showNfsTab)
-                          ButtonSegment(
-                            value: 'nfs',
-                            icon: const Icon(Icons.lan_outlined, size: 16),
-                            label: Text(
-                              isPro
-                                  ? (supportsS3
-                                      ? (AppLocalizations.of(context).deskNfsBlockS3)
-                                      : l10n.spacesTabNfs)
-                                  : (hasS3
-                                      ? 'NFS / S3'
-                                      : 'NFS (${sharingVm?.nfsShares.length ?? 0})'),
-                            ),
-                          ),
-                        ButtonSegment(
-                          value: 'accounts',
-                          icon: const Icon(Icons.people_outline_rounded, size: 16),
-                          label: Text(
-                            isPro
-                                ? l10n.spacesTabAccounts
-                                : (AppLocalizations.of(context).deskFamilyMembers),
-                          ),
-                        ),
-                      ],
-                      selected: {_activeTab == 'tree' ? 'smb' : _activeTab},
-                      onSelectionChanged: (s) =>
-                          setState(() => _activeTab = s.first),
-                    ),
-                  ),
-                ),
-                if (_activeTab == 'smb' || _activeTab == 'nfs') ...[
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    key: const Key('spaces_service_settings_btn'),
-                    onPressed: vm.isReadOnlySession
-                        ? null
-                        : () {
-                            if (_activeTab == 'smb') {
-                              SmbGlobalConfigSheet.show(context);
-                            } else {
-                              NfsGlobalConfigSheet.show(context);
-                            }
-                          },
-                    icon: const Icon(Icons.settings_outlined, size: 16),
-                    label: Text(
-                      _activeTab == 'smb'
-                          ? (AppLocalizations.of(context).deskSmbSettings)
-                          : (AppLocalizations.of(context).deskNfsSettings),
-                    ),
-                  ),
-                ],
-              ],
-            ),
+          _buildSpacesTabBar(
+            context,
+            l10n: l10n,
+            vm: vm,
+            sharingVm: sharingVm,
+            isPro: isPro,
+            hasS3: hasS3,
+            supportsS3: supportsS3,
+            showNfsTab: showNfsTab,
           ),
           const Divider(height: 1),
         ],
-        Expanded(child: buildBody()),
+        Expanded(
+          child: _buildSpacesTabBody(
+            context,
+            l10n: l10n,
+            vm: vm,
+            prefs: prefs,
+            colors: colors,
+            snap: snap,
+            hasSharingPoolVm: hasSharingPoolVm,
+            showViewToggle: showViewToggle,
+            isTreeMode: isTreeMode,
+            items: items,
+            selectedItem: selectedItem,
+            selected: selected,
+            selectedShare: selectedShare,
+            datasetTree: datasetTree,
+            allExpandableIds: allExpandableIds,
+            anyExpanded: anyExpanded,
+            familyMembers: familyMembers,
+          ),
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
           child: ProModeSignpostBanner(
             signpostId: 'spaces_pro',
             margin: const EdgeInsets.only(top: 8),
             message: AppLocalizations.of(context).signpostSpacesPro,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSpacesTabBar(
+    BuildContext context, {
+    required AppLocalizations l10n,
+    required DashboardViewModel vm,
+    required SharingAndPoolViewModel? sharingVm,
+    required bool isPro,
+    required bool hasS3,
+    required bool supportsS3,
+    required bool showNfsTab,
+  }) =>
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
+        child: Row(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SegmentedButton<String>(
+                  key: const Key('desktop_spaces_tab_selector'),
+                  segments: [
+                    ButtonSegment(
+                      value: 'smb',
+                      icon: const Icon(Icons.folder_shared_outlined, size: 16),
+                      label: Text(
+                        isPro
+                            ? l10n.spacesTabSmb
+                            : (AppLocalizations.of(context).deskSharedFolders),
+                      ),
+                    ),
+                    if (showNfsTab)
+                      ButtonSegment(
+                        value: 'nfs',
+                        icon: const Icon(Icons.lan_outlined, size: 16),
+                        label: Text(
+                          isPro
+                              ? (supportsS3
+                                  ? (AppLocalizations.of(context).deskNfsBlockS3)
+                                  : l10n.spacesTabNfs)
+                              : (hasS3
+                                  ? 'NFS / S3'
+                                  : 'NFS (${sharingVm?.nfsShares.length ?? 0})'),
+                        ),
+                      ),
+                    ButtonSegment(
+                      value: 'accounts',
+                      icon: const Icon(Icons.people_outline_rounded, size: 16),
+                      label: Text(
+                        isPro
+                            ? l10n.spacesTabAccounts
+                            : (AppLocalizations.of(context).deskFamilyMembers),
+                      ),
+                    ),
+                  ],
+                  selected: {_activeTab == 'tree' ? 'smb' : _activeTab},
+                  onSelectionChanged: (s) => setState(() => _activeTab = s.first),
+                ),
+              ),
+            ),
+            if (_activeTab == 'smb' || _activeTab == 'nfs') ...[
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                key: const Key('spaces_service_settings_btn'),
+                onPressed: vm.isReadOnlySession
+                    ? null
+                    : () {
+                        if (_activeTab == 'smb') {
+                          SmbGlobalConfigSheet.show(context);
+                        } else {
+                          NfsGlobalConfigSheet.show(context);
+                        }
+                      },
+                icon: const Icon(Icons.settings_outlined, size: 16),
+                label: Text(
+                  _activeTab == 'smb'
+                      ? (AppLocalizations.of(context).deskSmbSettings)
+                      : (AppLocalizations.of(context).deskNfsSettings),
+                ),
+              ),
+            ],
+          ],
+        ),
+      );
+
+  Widget _buildSpacesTabBody(
+    BuildContext context, {
+    required AppLocalizations l10n,
+    required DashboardViewModel vm,
+    required AppPreferencesViewModel prefs,
+    required PoolDeckSemanticColors colors,
+    required DashboardSnapshot? snap,
+    required bool hasSharingPoolVm,
+    required bool showViewToggle,
+    required bool isTreeMode,
+    required List<SharedSpaceViewItem> items,
+    required SharedSpaceViewItem? selectedItem,
+    required DatasetSpaceSummary? selected,
+    required SmbShareDto? selectedShare,
+    required ({List<DatasetTreeNode> userRoots, List<DatasetTreeNode> systemRoots}) datasetTree,
+    required Set<String> allExpandableIds,
+    required bool anyExpanded,
+    required List<NasUserDto> familyMembers,
+  }) {
+    if (_activeTab == 'nfs' && hasSharingPoolVm) {
+      return const NfsAndBlockSharesView();
+    }
+    if (_activeTab == 'accounts' && hasSharingPoolVm) {
+      return const UsersAndGroupsView();
+    }
+    return Column(
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 220),
+          child: const SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(20, 8, 20, 0),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [SmbLiveSessionsCard(), WebShareCard()],
+            ),
+          ),
+        ),
+        Expanded(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              buildDesktopSpacesMasterList(
+                context: context,
+                l10n: l10n,
+                vm: vm,
+                prefs: prefs,
+                colors: colors,
+                hasSharingPoolVm: hasSharingPoolVm,
+                showViewToggle: showViewToggle,
+                isTreeMode: isTreeMode,
+                items: items,
+                selectedItem: selectedItem,
+                datasetTree: datasetTree,
+                allExpandableIds: allExpandableIds,
+                anyExpanded: anyExpanded,
+              ),
+              const VerticalDivider(width: 1),
+              buildDesktopSpaceInspector(
+                context: context,
+                l10n: l10n,
+                vm: vm,
+                prefs: prefs,
+                colors: colors,
+                snap: snap,
+                selectedItem: selectedItem,
+                selected: selected,
+                selectedShare: selectedShare,
+                familyMembers: familyMembers,
+                hasSharingPoolVm: hasSharingPoolVm,
+              ),
+            ],
           ),
         ),
       ],

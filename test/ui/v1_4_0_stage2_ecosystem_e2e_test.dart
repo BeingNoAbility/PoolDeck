@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/app.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/repositories/sharing_and_pool_repository.dart';
 import 'package:pooldeck/data/repositories/virtualization_repository.dart';
 import 'package:pooldeck/data/services/apps/scrutiny_rest_client.dart';
@@ -17,7 +17,7 @@ import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
-import 'package:pooldeck/ui/core/widgets/space_file_browser_sheet.dart';
+import 'package:pooldeck/ui/storage/space_file_browser_sheet.dart';
 import 'package:pooldeck/ui/router/app_router.dart';
 import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -105,22 +105,22 @@ void main() {
       });
       final vault = InMemorySecureVaultService();
       final rpc = TrueNasRpcClient();
-      final nasRepo = NasRepository(
+      final nasRepo = SessionRepository(
         rpcClient: rpc,
         vaultService: vault,
         endpointResolver: EndpointResolver(),
       );
       final sharingRepo = SharingAndPoolRepository(
         rpcClient: rpc,
-        nasRepository: nasRepo,
+        sessionRepository: nasRepo,
       );
       final virtRepo = VirtualizationRepository(
         rpcClient: rpc,
-        nasRepository: nasRepo,
+        sessionRepository: nasRepo,
       );
       final compatVm = ApiCompatibilityViewModel(
         rpcClient: rpc,
-        nasRepository: nasRepo,
+        sessionRepository: nasRepo,
       );
 
       addTearDown(() async {
@@ -151,9 +151,9 @@ void main() {
       expect(compatVm.summary.incompatibleCount, 0);
 
       // 1. TrueSearch status & recursive query
-      final tsStatus = await sharingRepo.fetchTrueSearchStatus();
+      final tsStatus = await sharingRepo.webShareAndS3.fetchTrueSearchStatus();
       expect(tsStatus?.running, isTrue);
-      final hits = await sharingRepo.queryTrueSearch(
+      final hits = await sharingRepo.webShareAndS3.queryTrueSearch(
         path: '/mnt/tank/photos',
         query: 'IMG_2041',
       );
@@ -161,94 +161,126 @@ void main() {
       expect(hits.first.path, contains('2026-Kyoto-Trip/IMG_2041.HEIC'));
 
       // 2. WebShare CRUD + AI MCP global config
-      final wsBefore = await sharingRepo.fetchWebShares();
+      final wsBefore = await sharingRepo.webShareAndS3.fetchWebShares();
       expect(wsBefore.length, 1);
-      await sharingRepo.executeSaveWebShare(
-        payload: {
-          'name': 'MediaWeb',
-          'path': '/mnt/tank/photos',
-          'enabled': true,
-          'is_home_base': false,
-        },
+      await sharingRepo.runOperation(
+        sharingRepo.webShareAndS3.saveWebShareOp(
+          payload: {
+            'name': 'MediaWeb',
+            'path': '/mnt/tank/photos',
+            'enabled': true,
+            'is_home_base': false,
+          },
+        ),
       );
-      final wsAfterCreate = await sharingRepo.fetchWebShares();
+      final wsAfterCreate = await sharingRepo.webShareAndS3.fetchWebShares();
       expect(wsAfterCreate.length, 2);
-      final updatedWsCfg = await sharingRepo.executeUpdateWebShareConfig({
-        'search': true,
-        'passkey': 'REQUIRED',
-        'mcp_enabled': true,
-        'mcp_allowed_groups': ['truenas_webshare'],
-        'mcp_allow_write': false,
-      });
+      final updatedWsCfg = await sharingRepo.runOperation(
+        sharingRepo.webShareAndS3.updateWebShareConfigOp(
+          payload: {
+            'search': true,
+            'passkey': 'REQUIRED',
+            'mcp_enabled': true,
+            'mcp_allowed_groups': ['truenas_webshare'],
+            'mcp_allow_write': false,
+          },
+        ),
+      );
       expect(updatedWsCfg.passkeyPolicy, 'REQUIRED');
       expect(updatedWsCfg.mcpEnabled, isTrue);
-      await sharingRepo.executeDeleteWebShare(wsAfterCreate.last.id);
-      expect((await sharingRepo.fetchWebShares()).length, 1);
+      await sharingRepo.runOperation(
+        sharingRepo.webShareAndS3.deleteWebShareOp(share: wsAfterCreate.last),
+      );
+      expect((await sharingRepo.webShareAndS3.fetchWebShares()).length, 1);
 
       // 3. LXC Container Day-2 lifecycle + global config
       final containers = await virtRepo.fetchLxcContainers();
       expect(containers.length, 2);
       final stopped = containers.firstWhere((c) => !c.isRunning);
-      await virtRepo.startContainer(stopped.id);
+      await virtRepo.runOperation(virtRepo.startContainerOp(container: stopped));
       final runningNow = (await virtRepo.fetchLxcContainers())
           .firstWhere((c) => c.id == stopped.id);
       expect(runningNow.isRunning, isTrue);
 
-      await virtRepo.updateContainer(
-        containerId: stopped.id,
-        payload: {'memory': 6144, 'autostart': true},
+      await virtRepo.runOperation(
+        virtRepo.updateContainerOp(
+          container: stopped,
+          payload: {'memory': 6144, 'autostart': true},
+        ),
       );
       final edited = (await virtRepo.fetchLxcContainers())
           .firstWhere((c) => c.id == stopped.id);
       expect(edited.memoryMiB, 6144);
       expect(edited.autostart, isTrue);
 
-      await virtRepo.stopContainer(containerId: stopped.id, force: false);
-      await virtRepo.deleteContainer(
-        containerId: stopped.id,
-        force: false,
-        recursive: false,
+      await virtRepo.runOperation(
+        virtRepo.stopContainerOp(container: stopped, force: false),
+      );
+      await virtRepo.runOperation(
+        virtRepo.deleteContainerOp(
+          container: stopped,
+          force: false,
+          recursive: false,
+        ),
       );
       expect((await virtRepo.fetchLxcContainers()).length, 1);
 
-      final updatedLxcCfg = await virtRepo.updateLxcConfig({
-        'preferred_pool': 'pro-vault',
-        'bridge': 'br0',
-        'v4_network': '10.77.0.1/24',
-      });
+      final updatedLxcCfg = await virtRepo.runOperation(
+        virtRepo.updateLxcConfigOp(
+          payload: {
+            'preferred_pool': 'pro-vault',
+            'bridge': 'br0',
+            'v4_network': '10.77.0.1/24',
+          },
+        ),
+      );
       expect(updatedLxcCfg.preferredPool, 'pro-vault');
 
       // 4. Native S3 Buckets, SigV4 Access Keys (one-time secret) & Service Config
-      final bucketsBefore = await sharingRepo.fetchS3Buckets();
+      final bucketsBefore = await sharingRepo.webShareAndS3.fetchS3Buckets();
       expect(bucketsBefore.length, 2);
-      await sharingRepo.executeSaveS3Bucket(
-        payload: {
-          'name': 'restic-offsite-2026',
-          'layout': 'BUCKET',
-          'enabled': true,
-          'owner': 'truenas_admin',
-        },
+      await sharingRepo.runOperation(
+        sharingRepo.webShareAndS3.saveS3BucketOp(
+          payload: {
+            'name': 'restic-offsite-2026',
+            'layout': 'BUCKET',
+            'enabled': true,
+            'owner': 'truenas_admin',
+          },
+        ),
       );
-      final bucketsAfter = await sharingRepo.fetchS3Buckets();
+      final bucketsAfter = await sharingRepo.webShareAndS3.fetchS3Buckets();
       expect(bucketsAfter.length, 3);
-      await sharingRepo.executeDeleteS3Bucket(bucketsAfter.last.id);
-      expect((await sharingRepo.fetchS3Buckets()).length, 2);
+      await sharingRepo.runOperation(
+        sharingRepo.webShareAndS3.deleteS3BucketOp(bucket: bucketsAfter.last),
+      );
+      expect((await sharingRepo.webShareAndS3.fetchS3Buckets()).length, 2);
 
-      final createdKey = await sharingRepo.executeCreateS3AccessKey({
-        'name': 'Mobile Backup Key',
-        'username': 'truenas_admin',
-        'enabled': true,
-        'manage_buckets': false,
-      });
+      final createdKey = await sharingRepo.runOperation(
+        sharingRepo.webShareAndS3.createS3AccessKeyOp(
+          payload: {
+            'name': 'Mobile Backup Key',
+            'username': 'truenas_admin',
+            'enabled': true,
+            'manage_buckets': false,
+          },
+        ),
+      );
       expect(createdKey.secret, isNotEmpty);
       expect(createdKey.key.accessKey, startsWith('PDMOCKKEY'));
-      await sharingRepo.executeDeleteS3AccessKey(createdKey.key.id);
+      await sharingRepo.runOperation(
+        sharingRepo.webShareAndS3.deleteS3AccessKeyOp(accessKey: createdKey.key),
+      );
 
-      final updatedS3Cfg = await sharingRepo.executeUpdateS3Config({
-        'region': 'ap-east-1',
-        'managed_root_dataset': 'tank/s3',
-        'servers': 4,
-      });
+      final updatedS3Cfg = await sharingRepo.runOperation(
+        sharingRepo.webShareAndS3.updateS3ConfigOp(
+          payload: {
+            'region': 'ap-east-1',
+            'managed_root_dataset': 'tank/s3',
+            'servers': 4,
+          },
+        ),
+      );
       expect(updatedS3Cfg.region, 'ap-east-1');
       expect(updatedS3Cfg.servers, 4);
     });

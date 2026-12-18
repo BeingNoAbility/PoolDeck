@@ -172,5 +172,12 @@ String resolveDomainModelL10n(
     DomainModelL10nKey.carePackSmartTitle => l10n.carePackSmartTitle,
     DomainModelL10nKey.carePackSmartDone => l10n.carePackSmartDone(args['p0'] ?? ''),
     DomainModelL10nKey.carePackSmartPending => l10n.carePackSmartPending,
+    DomainModelL10nKey.jobDescSpaceReady => l10n.wireJobDescSpaceReady(args['p0'] ?? ''),
+    DomainModelL10nKey.jobDescGrantingAcl => l10n.wireJobDescGrantingAcl(args['p0'] ?? '', args['p1'] ?? ''),
+    DomainModelL10nKey.jobDescCreatingDataset => l10n.wireJobDescCreatingDataset(args['p0'] ?? ''),
+    DomainModelL10nKey.jobDescApplyingPerms => l10n.wireJobDescApplyingPerms,
+    DomainModelL10nKey.jobDescPublishingSmb => l10n.wireJobDescPublishingSmb(args['p0'] ?? ''),
+    DomainModelL10nKey.jobDescEnablingSmb => l10n.wireJobDescEnablingSmb,
+    DomainModelL10nKey.jobDescConfiguringSnaps => l10n.wireJobDescConfiguringSnaps,
   };
 }

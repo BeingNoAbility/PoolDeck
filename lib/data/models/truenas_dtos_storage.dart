@@ -1,4 +1,4 @@
-part of 'truenas_dtos.dart';
+import 'package:pooldeck/data/adapters/truenas_api_dialect.dart';
 
 class DatasetDto {
   const DatasetDto({

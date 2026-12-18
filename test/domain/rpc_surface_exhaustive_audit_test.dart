@@ -38,8 +38,11 @@ void main() {
         raw['name'].toString(): raw,
     };
 
-    final anyRpcPattern = RegExp(
-      r'''(?:\.(?:call|callJob|run|runJob|submitJob|startJob|awaitShortJob|dispatchBackgroundJob)|rpcMethod\s*:)\s*(?:<[^>]+>)?\(?\s*['"]([a-z][a-z0-9_]*\.[a-z0-9_.]+)['"]''',
+    final anyRpcBlockPattern = RegExp(
+      r'''(?:\.(?:call|callJob|run|runJob|submitJob|startJob|awaitShortJob|dispatchBackgroundJob)\s*(?:<[^>]+>)?\(([^,\)]+)|(?:rpcMethod\s*:|final\s+method\s*=)([^,\);]+)|preFlightMethods\s*:\s*(?:const\s*)?\[([^\]]+)\])''',
+    );
+    final rpcStringLiteralPattern = RegExp(
+      r'''['"]([a-z][a-z0-9_]*\.[a-z0-9_.]+)['"]''',
     );
     final plainCallPattern = RegExp(
       r'''\.call\s*(?:<[^>]+>)?\(\s*['"]([a-z][a-z0-9_]*\.[a-z0-9_.]+)['"]''',
@@ -54,13 +57,15 @@ void main() {
       final normalizedPath = entity.path.replaceAll('\\', '/');
       if (normalizedPath.contains('embedded_demo_truenas_server.dart') ||
           normalizedPath.contains('truenas_api_dialect.dart') ||
-          normalizedPath.contains('api_compatibility_models.dart') ||
-          normalizedPath.contains('truenas_schema_validator.dart')) {
+          normalizedPath.contains('api_compatibility_models.dart')) {
         continue;
       }
       final content = entity.readAsStringSync();
-      for (final m in anyRpcPattern.allMatches(content)) {
-        allLibRpcMethods.add(m.group(1)!);
+      for (final m in anyRpcBlockPattern.allMatches(content)) {
+        final expr = m.group(1) ?? m.group(2) ?? m.group(3)!;
+        for (final lit in rpcStringLiteralPattern.allMatches(expr)) {
+          allLibRpcMethods.add(lit.group(1)!);
+        }
       }
       if (normalizedPath.contains('truenas_rpc_client.dart') ||
           normalizedPath.contains('truenas_job_runner.dart')) {
@@ -266,6 +271,7 @@ void main() {
       ];
 
       final dartCorpus = StringBuffer();
+      final domainAndDataCorpus = StringBuffer();
       for (final entity in Directory('lib').listSync(recursive: true)) {
         if (entity is! File) continue;
         final rel = entity.path.replaceAll('\\', '/');
@@ -276,7 +282,15 @@ void main() {
         if (!rel.endsWith('.dart') && !rel.endsWith('.arb')) continue;
         final content = entity.readAsStringSync();
         if (rel.endsWith('.dart') && !rel.startsWith('lib/l10n/generated/')) {
-          dartCorpus.writeln(content);
+          // Exclude enum declarations from unused-ARB matching (resolvers map
+          // active L10nKey values, which are separately audited below).
+          if (!rel.startsWith('lib/domain/models/l10n_keys/')) {
+            dartCorpus.writeln(content);
+          }
+          if (!rel.startsWith('lib/domain/models/l10n_keys/') &&
+              !rel.startsWith('lib/ui/core/l10n/')) {
+            domainAndDataCorpus.writeln(content);
+          }
           for (final line in content.split('\n')) {
             if (line.contains('Scrutiny') || line.contains('scrutiny')) {
               continue;
@@ -293,11 +307,28 @@ void main() {
         }
       }
 
-      for (final entity in Directory('test').listSync(recursive: true)) {
-        if (entity is File && entity.path.endsWith('.dart')) {
-          dartCorpus.writeln(entity.readAsStringSync());
+      // Verify every L10nKey enum member is genuinely used outside l10n_keys/ and resolvers
+      final deadL10nKeys = <String>[];
+      final activeCodeText = domainAndDataCorpus.toString();
+      final l10nKeysDir = Directory('lib/domain/models/l10n_keys');
+      if (l10nKeysDir.existsSync()) {
+        for (final entity in l10nKeysDir.listSync()) {
+          if (entity is! File || !entity.path.endsWith('.dart')) continue;
+          final enumText = entity.readAsStringSync();
+          for (final m in RegExp(r'^\s+([a-z][A-Za-z0-9_]*)\s*[,;]', multiLine: true)
+              .allMatches(enumText)) {
+            final member = m.group(1)!;
+            if (!RegExp('\\.$member\\b').hasMatch(activeCodeText)) {
+              deadL10nKeys.add('${entity.path.split('/').last}:$member');
+            }
+          }
         }
       }
+      expect(
+        deadL10nKeys,
+        isEmpty,
+        reason: 'Remove dead L10nKey enum values never emitted by lib/: $deadL10nKeys',
+      );
 
       expect(milestoneFiles, isEmpty,
           reason: 'lib/ must use domain-named files rather than milestone prefixes.');

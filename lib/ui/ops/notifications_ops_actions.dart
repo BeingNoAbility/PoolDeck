@@ -51,7 +51,6 @@ extension _NotificationsOpsActions on _NotificationsOpsViewState {
   }
 
   Future<void> _saveMailConfig(BuildContext context, SystemOpsViewModel vm) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final fromEmail = _fromEmailCtrl.text.trim();
     final server = _serverCtrl.text.trim();
     final port = int.tryParse(_portCtrl.text.trim()) ?? 587;
@@ -92,25 +91,22 @@ extension _NotificationsOpsActions on _NotificationsOpsViewState {
     final shouldCreateAlert = _autoCreateEmailAlert &&
         !vm.alertServices.any((a) => a.type.toLowerCase() == 'mail' && a.enabled);
 
-    final plan = vm.planUpdateMailConfig(
-      mailPayload: payload,
-      adminUserId: adminEmailToSave != null ? admin?.id : null,
-      adminUsername: admin?.username,
-      adminEmail: adminEmailToSave,
-      createDefaultEmailAlertService: shouldCreateAlert,
-      isZh: isZh,
-    );
-
-    final ok = await confirmAndRunOpsAction(
+    final ok = await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () => vm.executeUpdateMailConfig(
+      operation: vm.repository.updateMailConfigOp(
         mailPayload: payload,
         adminUserId: adminEmailToSave != null ? admin?.id : null,
+        adminUsername: admin?.username,
         adminEmail: adminEmailToSave,
         createDefaultEmailAlertService: shouldCreateAlert,
       ),
-      successMessage: AppLocalizations.of(context).opsEmailAlertNotificationSettingsSaved,
+      execute: (op) => vm.executeOperation(
+        op,
+        reloadNotifications: true,
+        refreshDashboard: true,
+      ),
+      successMessage:
+          AppLocalizations.of(context).opsEmailAlertNotificationSettingsSaved,
     );
     if (ok && mounted) {
       _passCtrl.clear();
@@ -119,17 +115,16 @@ extension _NotificationsOpsActions on _NotificationsOpsViewState {
   }
 
   Future<void> _sendTestEmail(BuildContext context, SystemOpsViewModel vm) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final recipient = _adminEmailCtrl.text.trim().isNotEmpty
         ? _adminEmailCtrl.text.trim()
         : _fromEmailCtrl.text.trim();
-    final plan = vm.planSendTestMail(toEmail: recipient, isZh: isZh);
-    await confirmAndRunOpsAction(
+    await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
+      operation: vm.repository.sendTestMailOp(toEmail: recipient),
       riskTier: OperationRiskTier.low,
-      action: () => vm.executeSendTestMail(toEmail: recipient, isZh: isZh),
-      successMessage: AppLocalizations.of(context).opsTestEmailSentSuccessfullyCheck,
+      execute: (op) => vm.executeOperation(op),
+      successMessage:
+          AppLocalizations.of(context).opsTestEmailSentSuccessfullyCheck,
     );
   }
 
@@ -140,7 +135,7 @@ extension _NotificationsOpsActions on _NotificationsOpsViewState {
   }) async {
     final saved = await showDialog<bool>(
       context: context,
-      builder: (_) => _AlertServiceEditorDialog(
+      builder: (_) => AlertServiceEditorDialog(
         existing: existing,
         defaultEmail: _adminEmailCtrl.text.trim().isNotEmpty
             ? _adminEmailCtrl.text.trim()
@@ -156,137 +151,157 @@ extension _NotificationsOpsActions on _NotificationsOpsViewState {
     BuildContext context,
     SystemOpsViewModel vm,
   ) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final classCtrl = TextEditingController();
-    String selectedPolicy = 'NEVER';
-    String selectedLevel = 'WARNING';
-    final commonClasses = const [
-      'ScrubFinished',
-      'SMART',
-      'PoolUpgraded',
-      'ReplicationSuccess',
-      'SmbLegacyProtocol',
-      'CertificateIsExpiringSoon',
-    ];
-
-    final confirmed = await showDialog<bool>(
+    final result = await showDialog<({String className, String policy, String level})>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => AlertDialog(
-          title: Text(AppLocalizations.of(context).opsAddAlertClassPolicyRule),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  AppLocalizations.of(context).opsChooseACommonTruenasAlert,
-                  style: Theme.of(ctx).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 10),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final cls in commonClasses)
-                      ActionChip(
-                        label: Text(cls, style: const TextStyle(fontSize: 12)),
-                        onPressed: () => setModalState(() => classCtrl.text = cls),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  key: const Key('alert_class_name_input'),
-                  controller: classCtrl,
-                  decoration: InputDecoration(
-                    labelText: AppLocalizations.of(context).opsAlertClassName,
-                    hintText: 'ScrubFinished',
-                  ),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  initialValue: selectedPolicy,
-                  decoration: InputDecoration(
-                    labelText: AppLocalizations.of(context).opsNotificationFrequency,
-                  ),
-                  items: [
-                    DropdownMenuItem(
-                      value: 'IMMEDIATELY',
-                      child: Text(AppLocalizations.of(context).opsImmediately),
-                    ),
-                    DropdownMenuItem(
-                      value: 'HOURLY',
-                      child: Text(AppLocalizations.of(context).opsHourlyd936),
-                    ),
-                    DropdownMenuItem(
-                      value: 'DAILY',
-                      child: Text(AppLocalizations.of(context).opsDaily),
-                    ),
-                    DropdownMenuItem(
-                      value: 'NEVER',
-                      child: Text(AppLocalizations.of(context).opsNeverMute),
-                    ),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setModalState(() => selectedPolicy = v);
-                  },
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  isExpanded: true,
-                  initialValue: selectedLevel,
-                  decoration: InputDecoration(
-                    labelText: AppLocalizations.of(context).opsSeverityLevel,
-                  ),
-                  items: const [
-                    DropdownMenuItem(value: 'INFO', child: Text('INFO')),
-                    DropdownMenuItem(value: 'NOTICE', child: Text('NOTICE')),
-                    DropdownMenuItem(value: 'WARNING', child: Text('WARNING')),
-                    DropdownMenuItem(value: 'ERROR', child: Text('ERROR')),
-                    DropdownMenuItem(value: 'CRITICAL', child: Text('CRITICAL')),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setModalState(() => selectedLevel = v);
-                  },
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: Text(AppLocalizations.of(context).tofuCancel),
-            ),
-            FilledButton(
-              key: const Key('alert_class_rule_save_btn'),
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: Text(AppLocalizations.of(context).bayPreviewSave),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => const _AlertClassRuleDialog(),
     );
-
-    final clsName = classCtrl.text.trim();
-    classCtrl.dispose();
-    if (confirmed != true || clsName.isEmpty || !context.mounted) return;
+    if (result == null || result.className.isEmpty || !context.mounted) return;
 
     final nextMap = <String, Map<String, dynamic>>{
       for (final e in vm.alertClasses.rules.entries) e.key: e.value.toJson(),
-      clsName: {'level': selectedLevel, 'policy': selectedPolicy},
+      result.className: {'level': result.level, 'policy': result.policy},
     };
-    final plan = vm.planUpdateAlertClasses(
-      classesPayload: nextMap,
-      isZh: isZh,
-    );
-    await confirmAndRunOpsAction(
+    await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () => vm.executeUpdateAlertClasses(nextMap),
-      successMessage: AppLocalizations.of(context).opsAlertClassPolicyForSaved((clsName).toString()),
+      operation: vm.repository.updateAlertClassesOp(classesPayload: nextMap),
+      execute: (op) => vm.executeOperation(op, reloadNotifications: true),
+      successMessage: AppLocalizations.of(context)
+          .opsAlertClassPolicyForSaved(result.className),
     );
   }
+}
 
+class _AlertClassRuleDialog extends StatefulWidget {
+  const _AlertClassRuleDialog();
+
+  @override
+  State<_AlertClassRuleDialog> createState() => _AlertClassRuleDialogState();
+}
+
+class _AlertClassRuleDialogState extends State<_AlertClassRuleDialog> {
+  static const _commonClasses = [
+    'ScrubFinished',
+    'SMART',
+    'PoolUpgraded',
+    'ReplicationSuccess',
+    'SmbLegacyProtocol',
+    'CertificateIsExpiringSoon',
+  ];
+
+  final _classCtrl = TextEditingController();
+  String _selectedPolicy = 'NEVER';
+  String _selectedLevel = 'WARNING';
+
+  @override
+  void dispose() {
+    _classCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    Navigator.of(context).pop((
+      className: _classCtrl.text.trim(),
+      policy: _selectedPolicy,
+      level: _selectedLevel,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return PoolDeckDialog(
+      title: Text(l10n.opsAddAlertClassPolicyRule),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            l10n.opsChooseACommonTruenasAlert,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final cls in _commonClasses)
+                ActionChip(
+                  label: Text(cls, style: const TextStyle(fontSize: 12)),
+                  onPressed: () => setState(() => _classCtrl.text = cls),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('alert_class_name_input'),
+            controller: _classCtrl,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _submit(),
+            decoration: InputDecoration(
+              labelText: l10n.opsAlertClassName,
+              hintText: 'ScrubFinished',
+            ),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            initialValue: _selectedPolicy,
+            decoration: InputDecoration(
+              labelText: l10n.opsNotificationFrequency,
+            ),
+            items: [
+              DropdownMenuItem(
+                value: 'IMMEDIATELY',
+                child: Text(l10n.opsImmediately),
+              ),
+              DropdownMenuItem(
+                value: 'HOURLY',
+                child: Text(l10n.opsHourlySummary),
+              ),
+              DropdownMenuItem(
+                value: 'DAILY',
+                child: Text(l10n.opsDaily),
+              ),
+              DropdownMenuItem(
+                value: 'NEVER',
+                child: Text(l10n.opsNeverMute),
+              ),
+            ],
+            onChanged: (v) {
+              if (v != null) setState(() => _selectedPolicy = v);
+            },
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            isExpanded: true,
+            initialValue: _selectedLevel,
+            decoration: InputDecoration(
+              labelText: l10n.opsSeverityLevel,
+            ),
+            items: const [
+              DropdownMenuItem(value: 'INFO', child: Text('INFO')),
+              DropdownMenuItem(value: 'NOTICE', child: Text('NOTICE')),
+              DropdownMenuItem(value: 'WARNING', child: Text('WARNING')),
+              DropdownMenuItem(value: 'ERROR', child: Text('ERROR')),
+              DropdownMenuItem(value: 'CRITICAL', child: Text('CRITICAL')),
+            ],
+            onChanged: (v) {
+              if (v != null) setState(() => _selectedLevel = v);
+            },
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.tofuCancel),
+        ),
+        FilledButton(
+          key: const Key('alert_class_rule_save_btn'),
+          onPressed: _submit,
+          child: Text(l10n.bayPreviewSave),
+        ),
+      ],
+    );
+  }
 }

@@ -1,19 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/network_and_automation_dtos.dart';
-import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
-import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
 import 'package:provider/provider.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'network_ops_interface_editors.dart';
 
-part 'network_ops_interface_editors.dart';
 part 'network_ops_actions_and_routes.dart';
 
 /// Anti-Lockout Network Management View (`/system?tab=network`, Mobile `/device/ops/network`).
@@ -79,7 +78,6 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = context.semanticColors;
     final vm = context.watch<NetworkAndAutomationViewModel>();
     final isPro =
         Provider.of<AppPreferencesViewModel?>(context)?.isProMode ?? false;
@@ -93,16 +91,14 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
     if (!vm.networkLoaded && vm.networkError == null) {
       return const Center(child: CircularProgressIndicator());
     }
-
     if (vm.networkLoaded && !_globalSynced) {
       _syncGlobalFields(vm.globalConfig);
     }
 
     final countdown = vm.checkinCountdownSeconds;
-    final isTestingWindow = countdown != null && countdown > 0;
+    final isTestingWindow =
+        vm.pendingState.isWaitingCheckin || (countdown != null && countdown > 0);
     final hasPendingDraft = vm.pendingState.hasPendingChanges && !isTestingWindow;
-    final wsNic = vm.pendingState.websocketInterface;
-    final wsIp = vm.pendingState.websocketLocalIp;
 
     return SingleChildScrollView(
       key: const Key('network_ops_view'),
@@ -111,609 +107,697 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-        if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
-        const ApiCompatLockBanner(domain: 'network', nativeWebUiPath: '/network'),
-        if (vm.networkError != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Card(
-              color: theme.colorScheme.errorContainer.withValues(alpha: 0.45),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Row(
-                  children: [
-                    Icon(Icons.error_outline, color: theme.colorScheme.error),
-                    const SizedBox(width: 10),
-                    Expanded(child: Text(vm.networkError!)),
-                    TextButton(
-                      onPressed: () => vm.loadNetwork(force: true),
-                      child: Text(AppLocalizations.of(context).opsRetry),
-                    ),
-                  ],
-                ),
-              ),
+            if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
+            const ApiCompatLockBanner(
+              domain: 'network',
+              nativeWebUiPath: '/network',
             ),
-          ),
-
-        // 0A. LIVE 60-SECOND ANTI-LOCKOUT COUNTDOWN BANNER IS HOISTED GLOBALLY
-        // IN `GlobalShellBanners` so it remains visible even after navigating away.
-        // Render only a subtle inline note here when testing window is active.
-        if (isTestingWindow)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Text(
-              AppLocalizations.of(context).opsAntiLockoutCountdownSIs((countdown).toString()),
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: colors.attention,
-                fontWeight: FontWeight.w700,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ),
-
-        // 0B. PENDING STAGED DRAFT BANNER
-        if (hasPendingDraft)
-          Container(
-            key: const Key('network_pending_banner'),
-            margin: const EdgeInsets.only(bottom: 14),
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: colors.attentionContainer,
-              borderRadius: BorderRadius.circular(context.poolDeckCardRadius),
-              border: Border.all(color: colors.attention, width: 1.2),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.pending_actions_rounded,
-                      color: colors.attention,
-                      size: 22,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        AppLocalizations.of(context).opsYouHaveStagedNetworkInterface,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: colors.attention,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  AppLocalizations.of(context).opsChangesAreSafelyStagedWithout,
-                  style: theme.textTheme.bodySmall,
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  children: [
-                    FilledButton.icon(
-                      key: const Key('network_test_commit_btn'),
-                      onPressed: (vm.isReadOnlySession || vm.isBusy || commitLocked)
-                          ? null
-                          : () => _testCommitChanges(vm),
-                      icon: const Icon(Icons.shield_outlined, size: 18),
-                      label: Text(
-                        AppLocalizations.of(context).opsTestChanges60sAutoRollback,
-                      ),
-                    ),
-                    OutlinedButton.icon(
-                      key: const Key('network_discard_draft_btn'),
-                      onPressed: (vm.isReadOnlySession || vm.isBusy)
-                          ? null
-                          : () => _rollbackChanges(vm),
-                      icon: const Icon(Icons.close_rounded, size: 18),
-                      label: Text(AppLocalizations.of(context).opsDiscardDraft),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-
-        // 1. Active Management Channel Strip + Quick Wizards
-        Container(
-          padding: const EdgeInsets.all(16),
-          margin: const EdgeInsets.only(bottom: 14),
-          decoration: BoxDecoration(
-            color: theme.cardTheme.color ?? theme.colorScheme.surface,
-            borderRadius: BorderRadius.circular(context.poolDeckCardRadius),
-            border: Border.all(color: colors.cardBorder),
-          ),
-          child: Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  SoftBadgePill(
-                    label: wsNic.isNotEmpty
-                        ? (AppLocalizations.of(context).opsMgmtNic((wsNic).toString()))
-                        : (AppLocalizations.of(context).opsMgmtConnected),
-                    color: colors.healthy,
-                  ),
-                  if (wsIp.isNotEmpty)
-                    SoftBadgePill(
-                      label: wsIp,
-                      color: theme.colorScheme.primary,
-                    ),
-                  SoftBadgePill(
-                    label: AppLocalizations.of(context).opsInterfaces((vm.interfaces.length).toString()),
-                    color: theme.colorScheme.secondary,
-                  ),
-                ],
-              ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  if (isPro) ...[
-                    FilledButton.tonalIcon(
-                      key: const Key('network_bridge_wizard_btn'),
-                      onPressed: (vm.isReadOnlySession || ifaceLocked)
-                          ? null
-                          : () => _VmBridgeWizardSheet.show(context),
-                      icon: Icon(
-                        ifaceLocked
-                            ? Icons.lock_outline_rounded
-                            : Icons.device_hub_rounded,
-                        size: 18,
-                      ),
-                      label: Text(
-                        AppLocalizations.of(context).opsVmBridgeBr0Wizard,
-                      ),
-                    ),
-                    OutlinedButton.icon(
-                      key: const Key('network_create_interface_btn'),
-                      onPressed: (vm.isReadOnlySession || ifaceLocked)
-                          ? null
-                          : () => _NetworkInterfaceEditorSheet.show(context),
-                      icon: const Icon(Icons.add_rounded, size: 18),
-                      label: Text(AppLocalizations.of(context).opsNewInterface),
-                    ),
-                  ],
-                ],
-              ),
-            ],
-          ),
-        ),
-
-        // 2. Network Interfaces Card
-        PoolDeckCollapsibleCard(
-          headerKey: const Key('network_interfaces_card'),
-          title: isPro
-              ? (AppLocalizations.of(context).opsNetworkInterfacesBridges)
-              : (AppLocalizations.of(context).opsNetworkInterfaceStaticIp),
-          summaryText: isPro
-              ? (AppLocalizations.of(context).opsInterfaceSStaticIpDhcp((vm.interfaces.length).toString()))
-              : (AppLocalizations.of(context).opsConfigureStaticLanIpWith),
-          leadingIcon: Icons.lan_rounded,
-          accentColor: theme.colorScheme.primary,
-          initiallyExpanded: true,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: vm.interfaces.map((iface) {
-              final isWsNic = wsNic.isNotEmpty && iface.name == wsNic;
-              final ipSummary = iface.displayIps.isNotEmpty
-                  ? iface.displayIps.join(', ')
-                  : (iface.ipv4Dhcp
-                      ? 'DHCP'
-                      : (AppLocalizations.of(context).opsNoIp));
-              final statusLabel = isWsNic
-                  ? (AppLocalizations.of(context).opsMgmtNic5f15)
-                  : (iface.isLinkUp
-                      ? (iface.activeMedia.isNotEmpty ? iface.activeMedia : 'UP')
-                      : 'DOWN');
-              final accent = isWsNic
-                  ? colors.healthy
-                  : (iface.isLinkUp
-                      ? theme.colorScheme.primary
-                      : theme.colorScheme.onSurfaceVariant);
-
-              return PoolDeckCollapsibleRow(
-                rowKey: Key('network_iface_row_${iface.id}'),
-                title: isPro ? '${iface.name} (${iface.type})' : iface.name,
-                summaryHint: ipSummary,
-                statusLabel: statusLabel,
-                icon: iface.isBridge
-                    ? Icons.device_hub_rounded
-                    : Icons.settings_ethernet_rounded,
-                accentColor: accent,
-                inlineTrailingActions: [
-                  IconButton(
-                    key: Key('network_inline_edit_${iface.id}'),
-                    tooltip: AppLocalizations.of(context).opsEditInterface,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints.tightFor(
-                      width: 28,
-                      height: 28,
-                    ),
-                    visualDensity: VisualDensity.compact,
-                    onPressed: vm.isReadOnlySession
-                        ? null
-                        : () => _NetworkInterfaceEditorSheet.show(
-                              context,
-                              existing: iface,
-                            ),
-                    icon: const Icon(Icons.edit_outlined, size: 16),
-                  ),
-                ],
-                expandedBody: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        SoftBadgePill(
-                          label: 'MTU ${iface.mtu}',
-                          color: theme.colorScheme.secondary,
-                        ),
-                        SoftBadgePill(
-                          label: iface.ipv4Dhcp
-                              ? 'IPv4 DHCP'
-                              : (AppLocalizations.of(context).opsStaticIp),
-                          color: theme.colorScheme.primary,
-                        ),
-                        if (iface.activeMedia.isNotEmpty)
-                          SoftBadgePill(
-                            label: iface.activeMedia,
-                            color: colors.healthy,
-                          ),
-                        if (iface.bridgeMembers.isNotEmpty)
-                          SoftBadgePill(
-                            label: AppLocalizations.of(context).opsMembers((iface.bridgeMembers.join(", ")).toString()),
-                            color: theme.colorScheme.tertiary,
-                          ),
-                      ],
-                    ),
-                    if (iface.description.isNotEmpty) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        iface.description,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        OutlinedButton.icon(
-                          key: Key('network_edit_iface_${iface.id}'),
-                          onPressed: vm.isReadOnlySession
-                              ? null
-                              : () => _NetworkInterfaceEditorSheet.show(
-                                    context,
-                                    existing: iface,
-                                  ),
-                          icon: const Icon(Icons.edit_outlined, size: 16),
-                          label: Text(AppLocalizations.of(context).opsEditInterface),
-                        ),
-                        if (!iface.isPhysical)
-                          TextButton.icon(
-                            key: Key('network_delete_iface_${iface.id}'),
-                            style: TextButton.styleFrom(
-                              foregroundColor: theme.colorScheme.error,
-                            ),
-                            onPressed: (vm.isReadOnlySession || vm.isBusy)
-                                ? null
-                                : () => _deleteInterface(vm, iface),
-                            icon: const Icon(Icons.delete_outline_rounded, size: 16),
-                            label: Text(AppLocalizations.of(context).opsDelete),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              );
-            }).toList(growable: false),
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        // 3. Global Network Configuration (Hostname / DNS / Default Gateway)
-        PoolDeckCollapsibleCard(
-          headerKey: const Key('network_global_card'),
-          title: AppLocalizations.of(context).opsGlobalNetworkHostnameDnsGateway,
-          summaryText:
-              '${vm.globalConfig.hostname}.${vm.globalConfig.domain} · GW ${vm.globalConfig.ipv4Gateway.isEmpty ? "--" : vm.globalConfig.ipv4Gateway} · DNS ${vm.globalConfig.nameserver1.isEmpty ? "--" : vm.globalConfig.nameserver1}',
-          leadingIcon: Icons.dns_rounded,
-          accentColor: theme.colorScheme.secondary,
-          initiallyExpanded: false,
-          child: Form(
-            key: _globalFormKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  AppLocalizations.of(context).opsQuickPublicDnsPresets,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    ActionChip(
-                      key: const Key('dns_preset_alidns'),
-                      label: Text(AppLocalizations.of(context).opsAlidns223555),
-                      onPressed: vm.isReadOnlySession
-                          ? null
-                          : () => setState(() {
-                                _dns1Ctrl.text = '223.5.5.5';
-                                _dns2Ctrl.text = '223.6.6.6';
-                              }),
-                    ),
-                    ActionChip(
-                      key: const Key('dns_preset_dnspod'),
-                      label: Text(AppLocalizations.of(context).opsDnspod119292929),
-                      onPressed: vm.isReadOnlySession
-                          ? null
-                          : () => setState(() {
-                                _dns1Ctrl.text = '119.29.29.29';
-                                _dns2Ctrl.text = '223.5.5.5';
-                              }),
-                    ),
-                    ActionChip(
-                      key: const Key('dns_preset_cloudflare'),
-                      label: const Text('Cloudflare (1.1.1.1)'),
-                      onPressed: vm.isReadOnlySession
-                          ? null
-                          : () => setState(() {
-                                _dns1Ctrl.text = '1.1.1.1';
-                                _dns2Ctrl.text = '1.0.0.1';
-                              }),
-                    ),
-                    ActionChip(
-                      key: const Key('dns_preset_google'),
-                      label: const Text('Google (8.8.8.8)'),
-                      onPressed: vm.isReadOnlySession
-                          ? null
-                          : () => setState(() {
-                                _dns1Ctrl.text = '8.8.8.8';
-                                _dns2Ctrl.text = '8.8.4.4';
-                              }),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        key: const Key('network_hostname_field'),
-                        controller: _hostnameCtrl,
-                        enabled: !vm.isReadOnlySession,
-                        decoration: InputDecoration(
-                          labelText: AppLocalizations.of(context).opsHostname,
-                        ),
-                        validator: (v) => (v?.trim().isEmpty ?? true)
-                            ? (AppLocalizations.of(context).opsRequired2ee)
-                            : null,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _domainCtrl,
-                        enabled: !vm.isReadOnlySession,
-                        decoration: InputDecoration(
-                          labelText: AppLocalizations.of(context).opsDomain,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        key: const Key('network_gw4_field'),
-                        controller: _gw4Ctrl,
-                        enabled: !vm.isReadOnlySession,
-                        decoration: InputDecoration(
-                          labelText: AppLocalizations.of(context).opsIpv4DefaultGateway,
-                          hintText: '192.168.1.1',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _gw6Ctrl,
-                        enabled: !vm.isReadOnlySession,
-                        decoration: InputDecoration(
-                          labelText: AppLocalizations.of(context).opsIpv6DefaultGateway,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextFormField(
-                        key: const Key('network_dns1_field'),
-                        controller: _dns1Ctrl,
-                        enabled: !vm.isReadOnlySession,
-                        decoration: InputDecoration(
-                          labelText: AppLocalizations.of(context).opsNameserver1,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextFormField(
-                        controller: _dns2Ctrl,
-                        enabled: !vm.isReadOnlySession,
-                        decoration: InputDecoration(
-                          labelText: AppLocalizations.of(context).opsNameserver2,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                if (isPro) ...[
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextFormField(
-                          controller: _dns3Ctrl,
-                          enabled: !vm.isReadOnlySession,
-                          decoration: InputDecoration(
-                            labelText: AppLocalizations.of(context).opsNameserver3Optional,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: TextFormField(
-                          controller: _proxyCtrl,
-                          enabled: !vm.isReadOnlySession,
-                          decoration: InputDecoration(
-                            labelText: AppLocalizations.of(context).opsHttpProxyOptional,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 14),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: FilledButton.icon(
-                    key: const Key('network_global_save_btn'),
-                    onPressed: (vm.isReadOnlySession || vm.isBusy)
-                        ? null
-                        : () => _saveGlobalConfig(vm),
-                    icon: const Icon(Icons.save_outlined, size: 18),
-                    label: Text(AppLocalizations.of(context).opsPreviewSaveGlobalConfig),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        // 4. Static Routes Card (Pro Mode or Smart Presence if configured)
-        if (isPro || vm.staticRoutes.isNotEmpty)
-        PoolDeckCollapsibleCard(
-          headerKey: const Key('network_routes_card'),
-          title: AppLocalizations.of(context).opsStaticRoutes,
-          summaryText: AppLocalizations.of(context).opsStaticRouteSForMulti((vm.staticRoutes.length).toString()),
-          leadingIcon: Icons.alt_route_rounded,
-          accentColor: theme.colorScheme.tertiary,
-          initiallyExpanded: false,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (vm.staticRoutes.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Text(
-                    AppLocalizations.of(context).opsNoCustomStaticRoutesConfigured,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                )
-              else
-                ...vm.staticRoutes.map(
-                  (route) => Container(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: colors.cardBorder),
-                      color: theme.colorScheme.surfaceContainerLowest,
-                    ),
+            if (vm.networkError != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Card(
+                  color: theme.colorScheme.errorContainer.withValues(alpha: 0.45),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
                     child: Row(
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                '${route.destination}  →  ${route.gateway}',
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              if (route.description.isNotEmpty)
-                                Text(
-                                  route.description,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: AppLocalizations.of(context).opsEditRoute,
-                          onPressed: vm.isReadOnlySession
-                              ? null
-                              : () => _StaticRouteEditorSheet.show(
-                                    context,
-                                    existing: route,
-                                  ),
-                          icon: const Icon(Icons.edit_outlined, size: 18),
-                        ),
-                        IconButton(
-                          tooltip: AppLocalizations.of(context).opsDeleteRoute,
-                          onPressed: (vm.isReadOnlySession || vm.isBusy)
-                              ? null
-                              : () => _deleteRoute(vm, route),
-                          icon: Icon(
-                            Icons.delete_outline_rounded,
-                            size: 18,
-                            color: theme.colorScheme.error,
-                          ),
+                        Icon(Icons.error_outline, color: theme.colorScheme.error),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text(vm.networkError!)),
+                        TextButton(
+                          onPressed: () => vm.loadNetwork(force: true),
+                          child: Text(AppLocalizations.of(context).opsRetry),
                         ),
                       ],
                     ),
                   ),
                 ),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: OutlinedButton.icon(
-                  key: const Key('network_add_route_btn'),
-                  onPressed: vm.isReadOnlySession
-                      ? null
-                      : () => _StaticRouteEditorSheet.show(context),
-                  icon: const Icon(Icons.add_rounded, size: 18),
-                  label: Text(AppLocalizations.of(context).opsAddStaticRoute),
+              ),
+            if (isTestingWindow)
+              _buildTestingCountdownRow(context, vm, countdown ?? 0),
+            if (hasPendingDraft)
+              _buildPendingDraftBanner(context, vm, commitLocked: commitLocked),
+            _buildMgmtChannelStrip(
+              context,
+              vm,
+              isPro: isPro,
+              ifaceLocked: ifaceLocked,
+            ),
+            _buildInterfacesCard(context, vm, isPro: isPro),
+            const SizedBox(height: 12),
+            _buildGlobalNetworkCard(context, vm, isPro: isPro),
+            const SizedBox(height: 12),
+            if (isPro || vm.staticRoutes.isNotEmpty)
+              _buildStaticRoutesCard(context, vm),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTestingCountdownRow(
+    BuildContext context,
+    NetworkAndAutomationViewModel vm,
+    int countdown,
+  ) {
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    final l10n = AppLocalizations.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Wrap(
+        spacing: 10,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            l10n.opsAntiLockoutCountdownSIs(countdown.toString()),
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: colors.attention,
+              fontWeight: FontWeight.w700,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+          OutlinedButton(
+            key: const Key('network_inline_rollback_btn'),
+            style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+            onPressed: vm.isBusy || vm.isReadOnlySession
+                ? null
+                : () async {
+                    final ok = await vm.rollbackNetworkChanges();
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          ok
+                              ? l10n.bnrRolledBackToPreviousNetwork
+                              : l10n.bnrRollbackFailed(
+                                  vm.lastActionError.toString(),
+                                ),
+                        ),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  },
+            child: Text(l10n.bnrRollback),
+          ),
+          FilledButton(
+            key: const Key('network_inline_checkin_btn'),
+            style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
+            onPressed: vm.isBusy || vm.isReadOnlySession
+                ? null
+                : () async {
+                    final ok = await vm.checkinNetworkChanges();
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          ok
+                              ? l10n.bnrNetworkChangesPermanentlySaved
+                              : l10n.bnrCheckInFailed(
+                                  vm.lastActionError.toString(),
+                                ),
+                        ),
+                        behavior: SnackBarBehavior.floating,
+                      ),
+                    );
+                  },
+            child: Text(l10n.bnrKeepChanges),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPendingDraftBanner(
+    BuildContext context,
+    NetworkAndAutomationViewModel vm, {
+    required bool commitLocked,
+  }) {
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    final l10n = AppLocalizations.of(context);
+    return Container(
+      key: const Key('network_pending_banner'),
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: colors.attentionContainer,
+        borderRadius: BorderRadius.circular(context.poolDeckCardRadius),
+        border: Border.all(color: colors.attention, width: 1.2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.pending_actions_rounded,
+                  color: colors.attention, size: 22),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  l10n.opsYouHaveStagedNetworkInterface,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: colors.attention,
+                  ),
                 ),
               ),
             ],
           ),
+          const SizedBox(height: 6),
+          Text(l10n.opsChangesAreSafelyStagedWithout,
+              style: theme.textTheme.bodySmall),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                key: const Key('network_test_commit_btn'),
+                onPressed: (vm.isReadOnlySession || vm.isBusy || commitLocked)
+                    ? null
+                    : () => _testCommitChanges(vm),
+                icon: const Icon(Icons.shield_outlined, size: 18),
+                label: Text(l10n.opsTestChanges60sAutoRollback),
+              ),
+              OutlinedButton.icon(
+                key: const Key('network_discard_draft_btn'),
+                onPressed: (vm.isReadOnlySession || vm.isBusy)
+                    ? null
+                    : () => _rollbackChanges(vm),
+                icon: const Icon(Icons.close_rounded, size: 18),
+                label: Text(l10n.opsDiscardDraft),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMgmtChannelStrip(
+    BuildContext context,
+    NetworkAndAutomationViewModel vm, {
+    required bool isPro,
+    required bool ifaceLocked,
+  }) {
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    final l10n = AppLocalizations.of(context);
+    final wsNic = vm.pendingState.websocketInterface;
+    final wsIp = vm.pendingState.websocketLocalIp;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      margin: const EdgeInsets.only(bottom: 14),
+      decoration: BoxDecoration(
+        color: theme.cardTheme.color ?? theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(context.poolDeckCardRadius),
+        border: Border.all(color: colors.cardBorder),
+      ),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 10,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SoftBadgePill(
+                label: wsNic.isNotEmpty
+                    ? l10n.opsMgmtNic(wsNic)
+                    : l10n.opsMgmtConnected,
+                color: colors.healthy,
+              ),
+              if (wsIp.isNotEmpty)
+                SoftBadgePill(label: wsIp, color: theme.colorScheme.primary),
+              SoftBadgePill(
+                label: l10n.opsInterfaces(vm.interfaces.length.toString()),
+                color: theme.colorScheme.secondary,
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (isPro) ...[
+                FilledButton.tonalIcon(
+                  key: const Key('network_bridge_wizard_btn'),
+                  onPressed: (vm.isReadOnlySession || ifaceLocked)
+                      ? null
+                      : () => VmBridgeWizardSheet.show(context),
+                  icon: Icon(
+                    ifaceLocked
+                        ? Icons.lock_outline_rounded
+                        : Icons.device_hub_rounded,
+                    size: 18,
+                  ),
+                  label: Text(l10n.opsVmBridgeBr0Wizard),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('network_create_interface_btn'),
+                  onPressed: (vm.isReadOnlySession || ifaceLocked)
+                      ? null
+                      : () => NetworkInterfaceEditorSheet.show(context),
+                  icon: const Icon(Icons.add_rounded, size: 18),
+                  label: Text(l10n.opsNewInterface),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInterfacesCard(
+    BuildContext context,
+    NetworkAndAutomationViewModel vm, {
+    required bool isPro,
+  }) {
+    final l10n = AppLocalizations.of(context);
+    return PoolDeckCollapsibleCard(
+      headerKey: const Key('network_interfaces_card'),
+      title: isPro
+          ? l10n.opsNetworkInterfacesBridges
+          : l10n.opsNetworkInterfaceStaticIp,
+      summaryText: isPro
+          ? l10n.opsInterfaceSStaticIpDhcp(vm.interfaces.length.toString())
+          : l10n.opsConfigureStaticLanIpWith,
+      leadingIcon: Icons.lan_rounded,
+      accentColor: Theme.of(context).colorScheme.primary,
+      initiallyExpanded: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: vm.interfaces
+            .map((iface) => _buildInterfaceRow(context, vm, iface, isPro: isPro))
+            .toList(growable: false),
+      ),
+    );
+  }
+
+  Widget _buildInterfaceRow(
+    BuildContext context,
+    NetworkAndAutomationViewModel vm,
+    NetworkInterfaceFullDto iface, {
+    required bool isPro,
+  }) {
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    final l10n = AppLocalizations.of(context);
+    final wsNic = vm.pendingState.websocketInterface;
+    final isWsNic = wsNic.isNotEmpty && iface.name == wsNic;
+    final ipSummary = iface.displayIps.isNotEmpty
+        ? iface.displayIps.join(', ')
+        : (iface.ipv4Dhcp ? 'DHCP' : l10n.opsNoIp);
+    final statusLabel = isWsNic
+        ? l10n.opsMgmtNicLabel
+        : (iface.isLinkUp
+            ? (iface.activeMedia.isNotEmpty ? iface.activeMedia : 'UP')
+            : l10n.opsServiceDown);
+    final accent = isWsNic
+        ? colors.healthy
+        : (iface.isLinkUp
+            ? theme.colorScheme.primary
+            : theme.colorScheme.onSurfaceVariant);
+
+    return PoolDeckCollapsibleRow(
+      rowKey: Key('network_iface_row_${iface.id}'),
+      title: isPro
+          ? '${iface.name} (${iface.type == 'PHYSICAL' ? l10n.opsInterfacePhysical : iface.type})'
+          : iface.name,
+      summaryHint: ipSummary,
+      statusLabel: statusLabel,
+      icon: iface.isBridge
+          ? Icons.device_hub_rounded
+          : Icons.settings_ethernet_rounded,
+      accentColor: accent,
+      inlineTrailingActions: [
+        IconButton(
+          key: Key('network_inline_edit_${iface.id}'),
+          tooltip: l10n.opsEditInterface,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+          visualDensity: VisualDensity.compact,
+          onPressed: vm.isReadOnlySession
+              ? null
+              : () =>
+                  NetworkInterfaceEditorSheet.show(context, existing: iface),
+          icon: const Icon(Icons.edit_outlined, size: 16),
         ),
       ],
+      expandedBody: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              SoftBadgePill(
+                label: 'MTU ${iface.mtu}',
+                color: theme.colorScheme.secondary,
+              ),
+              SoftBadgePill(
+                label: iface.ipv4Dhcp ? l10n.opsIpv4Dhcp : l10n.opsStaticIp,
+                color: theme.colorScheme.primary,
+              ),
+              if (iface.activeMedia.isNotEmpty)
+                SoftBadgePill(label: iface.activeMedia, color: colors.healthy),
+              if (iface.bridgeMembers.isNotEmpty)
+                SoftBadgePill(
+                  label: l10n.opsMembers(iface.bridgeMembers.join(', ')),
+                  color: theme.colorScheme.tertiary,
+                ),
+            ],
+          ),
+          if (iface.description.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              iface.description,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                key: Key('network_edit_iface_${iface.id}'),
+                onPressed: vm.isReadOnlySession
+                    ? null
+                    : () => NetworkInterfaceEditorSheet.show(
+                          context,
+                          existing: iface,
+                        ),
+                icon: const Icon(Icons.edit_outlined, size: 16),
+                label: Text(l10n.opsEditInterface),
+              ),
+              if (!iface.isPhysical)
+                TextButton.icon(
+                  key: Key('network_delete_iface_${iface.id}'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: theme.colorScheme.error,
+                  ),
+                  onPressed: (vm.isReadOnlySession || vm.isBusy)
+                      ? null
+                      : () => _deleteInterface(vm, iface),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                  label: Text(l10n.opsDelete),
+                ),
+            ],
+          ),
+        ],
       ),
+    );
+  }
+
+  Widget _buildGlobalNetworkCard(
+    BuildContext context,
+    NetworkAndAutomationViewModel vm, {
+    required bool isPro,
+  }) {
+    final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context);
+    return PoolDeckCollapsibleCard(
+      headerKey: const Key('network_global_card'),
+      title: l10n.opsGlobalNetworkHostnameDnsGateway,
+      summaryText:
+          '${vm.globalConfig.hostname}.${vm.globalConfig.domain} · ${l10n.opsGatewayPrefix(vm.globalConfig.ipv4Gateway.isEmpty ? "--" : vm.globalConfig.ipv4Gateway)} · DNS ${vm.globalConfig.nameserver1.isEmpty ? "--" : vm.globalConfig.nameserver1}',
+      leadingIcon: Icons.dns_rounded,
+      accentColor: theme.colorScheme.secondary,
+      initiallyExpanded: false,
+      child: Form(
+        key: _globalFormKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildDnsPresetChips(context, l10n, vm),
+            const SizedBox(height: 14),
+            ..._buildGlobalNetworkFields(l10n, vm, isPro: isPro),
+            const SizedBox(height: 14),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.icon(
+                key: const Key('network_global_save_btn'),
+                onPressed: (vm.isReadOnlySession || vm.isBusy)
+                    ? null
+                    : () => _saveGlobalConfig(vm),
+                icon: const Icon(Icons.save_outlined, size: 18),
+                label: Text(l10n.opsPreviewSaveGlobalConfig),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDnsPresetChips(
+    BuildContext context,
+    AppLocalizations l10n,
+    NetworkAndAutomationViewModel vm,
+  ) {
+    final presets = [
+      ('dns_preset_alidns', l10n.opsAlidns223555, '223.5.5.5', '223.6.6.6'),
+      ('dns_preset_dnspod', l10n.opsDnspod119292929, '119.29.29.29', '223.5.5.5'),
+      ('dns_preset_cloudflare', 'Cloudflare (1.1.1.1)', '1.1.1.1', '1.0.0.1'),
+      ('dns_preset_google', 'Google (8.8.8.8)', '8.8.8.8', '8.8.4.4'),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          l10n.opsQuickPublicDnsPresets,
+          style: Theme.of(context)
+              .textTheme
+              .labelMedium
+              ?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final p in presets)
+              ActionChip(
+                key: Key(p.$1),
+                label: Text(p.$2),
+                onPressed: vm.isReadOnlySession
+                    ? null
+                    : () => setState(() {
+                          _dns1Ctrl.text = p.$3;
+                          _dns2Ctrl.text = p.$4;
+                        }),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _buildGlobalNetworkFields(
+    AppLocalizations l10n,
+    NetworkAndAutomationViewModel vm, {
+    required bool isPro,
+  }) {
+    final editable = !vm.isReadOnlySession;
+    return [
+      Row(
+        children: [
+          Expanded(
+            child: TextFormField(
+              key: const Key('network_hostname_field'),
+              controller: _hostnameCtrl,
+              enabled: editable,
+              decoration: InputDecoration(labelText: l10n.opsHostname),
+              validator: (v) =>
+                  (v?.trim().isEmpty ?? true) ? l10n.opsFieldRequired : null,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: TextFormField(
+              controller: _domainCtrl,
+              enabled: editable,
+              decoration: InputDecoration(labelText: l10n.opsDomain),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      Row(
+        children: [
+          Expanded(
+            child: TextFormField(
+              key: const Key('network_gw4_field'),
+              controller: _gw4Ctrl,
+              enabled: editable,
+              decoration: InputDecoration(
+                labelText: l10n.opsIpv4DefaultGateway,
+                hintText: '192.168.1.1',
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: TextFormField(
+              controller: _gw6Ctrl,
+              enabled: editable,
+              decoration: InputDecoration(labelText: l10n.opsIpv6DefaultGateway),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      Row(
+        children: [
+          Expanded(
+            child: TextFormField(
+              key: const Key('network_dns1_field'),
+              controller: _dns1Ctrl,
+              enabled: editable,
+              decoration: InputDecoration(labelText: l10n.opsNameserver1),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: TextFormField(
+              controller: _dns2Ctrl,
+              enabled: editable,
+              decoration: InputDecoration(labelText: l10n.opsNameserver2),
+            ),
+          ),
+        ],
+      ),
+      if (isPro) ...[
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: TextFormField(
+                controller: _dns3Ctrl,
+                enabled: editable,
+                decoration:
+                    InputDecoration(labelText: l10n.opsNameserver3Optional),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: TextFormField(
+                controller: _proxyCtrl,
+                enabled: editable,
+                decoration: InputDecoration(labelText: l10n.opsHttpProxyOptional),
+              ),
+            ),
+          ],
+        ),
+      ],
+    ];
+  }
+
+  Widget _buildStaticRoutesCard(
+    BuildContext context,
+    NetworkAndAutomationViewModel vm,
+  ) {
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    final l10n = AppLocalizations.of(context);
+    return PoolDeckCollapsibleCard(
+      headerKey: const Key('network_routes_card'),
+      title: l10n.opsStaticRoutes,
+      summaryText: l10n.opsStaticRouteSForMulti(vm.staticRoutes.length.toString()),
+      leadingIcon: Icons.alt_route_rounded,
+      accentColor: theme.colorScheme.tertiary,
+      initiallyExpanded: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (vm.staticRoutes.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text(
+                l10n.opsNoCustomStaticRoutesConfigured,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            )
+          else
+            ...vm.staticRoutes.map(
+              (route) => Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: colors.cardBorder),
+                  color: theme.colorScheme.surfaceContainerLowest,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${route.destination}  →  ${route.gateway}',
+                            style: theme.textTheme.titleSmall
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          if (route.description.isNotEmpty)
+                            Text(
+                              route.description,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: l10n.opsEditRoute,
+                      onPressed: vm.isReadOnlySession
+                          ? null
+                          : () => _StaticRouteEditorSheet.show(
+                                context,
+                                existing: route,
+                              ),
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                    ),
+                    IconButton(
+                      tooltip: l10n.opsDeleteRoute,
+                      onPressed: (vm.isReadOnlySession || vm.isBusy)
+                          ? null
+                          : () => _deleteRoute(vm, route),
+                      icon: Icon(
+                        Icons.delete_outline_rounded,
+                        size: 18,
+                        color: theme.colorScheme.error,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              key: const Key('network_add_route_btn'),
+              onPressed: vm.isReadOnlySession
+                  ? null
+                  : () => _StaticRouteEditorSheet.show(context),
+              icon: const Icon(Icons.add_rounded, size: 18),
+              label: Text(l10n.opsAddStaticRoute),
+            ),
+          ),
+        ],
       ),
     );
   }

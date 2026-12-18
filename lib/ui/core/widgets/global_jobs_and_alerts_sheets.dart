@@ -134,12 +134,3 @@ class GlobalAlertsDrawerSheet {
     return GlobalActivityCenterSheet.show(context, initialTab: 0);
   }
 }
-
-/// Convenience wrapper opening the unified Activity Center focused on Jobs.
-class GlobalJobsDrawerSheet {
-  const GlobalJobsDrawerSheet._();
-
-  static Future<void> show(BuildContext context) {
-    return GlobalActivityCenterSheet.show(context, initialTab: 1);
-  }
-}

@@ -224,6 +224,9 @@ class ScrutinySmartDetailsDto {
     this.nvmeAvailableSpareThreshold,
     this.nvmeMediaErrors,
     this.nvmeCriticalWarning,
+    this.scsiGrownDefectList,
+    this.scsiUncorrectedReadErrors,
+    this.scsiUncorrectedWriteErrors,
     this.anomalousAttributes = const [],
     this.snapshotDate,
   });
@@ -248,6 +251,11 @@ class ScrutinySmartDetailsDto {
   final int? nvmeAvailableSpareThreshold; // manufacturer threshold (e.g. 5 or 10)
   final int? nvmeMediaErrors;
   final int? nvmeCriticalWarning;
+
+  // Enterprise SAS / SCSI defect counters
+  final int? scsiGrownDefectList;
+  final int? scsiUncorrectedReadErrors;
+  final int? scsiUncorrectedWriteErrors;
 
   /// Any SMART / NVMe attribute flagged with a non-zero Scrutiny `status`
   /// (e.g. SMART 199 UDMA CRC errors), preserving Scrutiny's own `status_reason`.
@@ -279,9 +287,15 @@ class ScrutinySmartDetailsDto {
   bool get hasElevatedNvmeWear =>
       !hasCriticalNvmeAlert && (nvmePercentageUsed ?? 0) >= 80;
 
+  bool get hasCriticalScsiDefects =>
+      (scsiGrownDefectList ?? 0) > 0 ||
+      (scsiUncorrectedReadErrors ?? 0) > 0 ||
+      (scsiUncorrectedWriteErrors ?? 0) > 0;
+
   bool get hasCriticalSignal =>
       summary.isSmartFailed ||
       hasCriticalAtaDefects ||
+      hasCriticalScsiDefects ||
       hasCriticalNvmeAlert ||
       anomalousAttributes.any((a) => a.isSmartFailed);
 
@@ -299,7 +313,11 @@ class ScrutinySmartDetailsDto {
     return (100 - used).clamp(0, 100);
   }
 
-  /// Reads an ATA SMART integer attribute, preferring `raw_value` over normalized `value`.
+  /// Reads an ATA/SCSI SMART raw defect counter strictly from `raw_value`
+  /// (or the leading integer of `raw_string`).
+  ///
+  /// CRITICAL: NEVER falls back to ATA normalized health score `value`
+  /// (where `100` or `200` means 100% healthy, 0 defects!).
   static int? _readAtaAttrInt(
     Map<String, dynamic> attrs,
     List<String> keys,
@@ -307,11 +325,16 @@ class ScrutinySmartDetailsDto {
     for (final k in keys) {
       final entry = attrs[k];
       if (entry is Map) {
-        if (entry['raw_value'] is num) {
-          return (entry['raw_value'] as num).toInt();
+        final raw = entry['raw_value'];
+        if (raw is num) {
+          return raw.toInt();
         }
-        if (entry['value'] is num) {
-          return (entry['value'] as num).toInt();
+        final rawStr = entry['raw_string']?.toString().trim() ?? '';
+        if (rawStr.isNotEmpty) {
+          final m = RegExp(r'^-?\d+').firstMatch(rawStr);
+          if (m != null) {
+            return int.tryParse(m.group(0)!);
+          }
         }
       } else if (entry is num) {
         return entry.toInt();
@@ -483,10 +506,33 @@ class ScrutinySmartDetailsDto {
           _readAtaAttrInt(attrs, const ['198', 'Offline_Uncorrectable']),
       nvmePercentageUsed: _readNvmeAttrInt(attrs, const ['percentage_used']),
       nvmeAvailableSpare: _readNvmeAttrInt(attrs, const ['available_spare']),
-      nvmeAvailableSpareThreshold:
+      nvmeAvailableSpareThreshold: _readNvmeAttrInt(
+            attrs,
+            const ['available_spare_threshold'],
+          ) ??
           _readAttrThreshold(attrs, const ['available_spare']),
       nvmeMediaErrors: _readNvmeAttrInt(attrs, const ['media_errors']),
       nvmeCriticalWarning: _readNvmeAttrInt(attrs, const ['critical_warning']),
+      scsiGrownDefectList: _readAtaAttrInt(
+        attrs,
+        const ['scsi_grown_defect_list', 'grown_defect_list'],
+      ),
+      scsiUncorrectedReadErrors: _readAtaAttrInt(
+        attrs,
+        const [
+          'read_total_uncorrected_errors',
+          'scsi_read_uncorrected_errors',
+          'scsi_error_counter_log_read_total_uncorrected_errors',
+        ],
+      ),
+      scsiUncorrectedWriteErrors: _readAtaAttrInt(
+        attrs,
+        const [
+          'write_total_uncorrected_errors',
+          'scsi_write_uncorrected_errors',
+          'scsi_error_counter_log_write_total_uncorrected_errors',
+        ],
+      ),
       anomalousAttributes: _extractAnomalousAttributes(attrs),
       snapshotDate: DateTime.tryParse(latest['date']?.toString() ?? '') ??
           effectiveSummary.lastCollectedAt,

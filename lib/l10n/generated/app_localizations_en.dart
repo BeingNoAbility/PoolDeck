@@ -217,7 +217,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get dryRunSubtitle =>
-      'Review the exact TrueNAS JSON-RPC actions before applying changes.';
+      'Review the exact TrueNAS actions before applying changes.';
 
   @override
   String dryRunStepCount(int count) {
@@ -232,9 +232,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get dryRunConfirm => 'Run Now';
-
-  @override
-  String get dryRunCancel => 'Cancel';
 
   @override
   String get settingsAppearance => 'Appearance';
@@ -429,9 +426,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get timeMachinePolicyTitle => 'Automatic Protection Schedule';
-
-  @override
-  String get timeMachinePresetOff => 'Off';
 
   @override
   String get timeMachinePresetLight => '7-Day Daily';
@@ -676,18 +670,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get loginAccessModeTitle => 'Access Mode';
-
-  @override
-  String get loginModeReadOnlyDesc =>
-      'Allows read-only queries only, blocks all write requests on the client, and skips creating an API key.';
-
-  @override
   String get loginModeFullAdminTitle => 'Full Management';
-
-  @override
-  String get loginModeFullAdminDesc =>
-      'Enable pool, space, snapshot, disk swap, and app wizards (every write still shows an action preview confirmation).';
 
   @override
   String get readOnlyBadgeClient => 'Read-Only Safe Mode';
@@ -873,31 +856,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Disabled for TrueNAS Read-Only Role: TrueNAS restricts config.save archive exports to Full Admin accounts because backups can include encryption keys. Declarative audit snapshots and local notes remain fully available below.';
 
   @override
-  String opsUpsConfigured(String mode) {
-    return 'UPS Protected ($mode)';
-  }
-
-  @override
-  String opsReplicationStatus(int count) {
-    return 'Replication: $count task(s)';
-  }
-
-  @override
-  String opsCloudSyncStatus(int count) {
-    return 'Cloud Sync: $count task(s)';
-  }
-
-  @override
-  String opsVmsSummary(int running, int total) {
-    return 'VMs: $running/$total running';
-  }
-
-  @override
-  String opsVmErrorAlert(int count) {
-    return '$count VM Error — Inspect';
-  }
-
-  @override
   String get storageZvolsTitle =>
       'Block Storage Volumes (ZVOLs for VMs / iSCSI)';
 
@@ -1069,12 +1027,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get opsPlanCreateAlertService4a2f => 'Create alert service';
-
-  @override
-  String get opsPlanUpdateAlertServicef5a7 => 'Update alert service';
-
-  @override
   String opsPlanDeleteAlertService(Object p0) {
     return 'Delete Alert Service \"$p0\"';
   }
@@ -1082,9 +1034,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get opsPlanTruenasWillStopSendingAlert =>
       'TrueNAS will stop sending alert notifications to this channel.';
-
-  @override
-  String get opsPlanDeleteAlertService1d61 => 'Delete alert service';
 
   @override
   String opsPlanTestAlertService(Object p0) {
@@ -1366,9 +1315,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get opsPlanCreateNtpServer => 'Create NTP server';
 
   @override
-  String get opsPlanUpdateNtpServer5437 => 'Update NTP server';
-
-  @override
   String opsPlanDeleteNtpServer(Object p0) {
     return 'Delete NTP Server \"$p0\"';
   }
@@ -1376,9 +1322,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get opsPlanRemovesThisNtpServerFrom =>
       'Removes this NTP server from TrueNAS time synchronization.';
-
-  @override
-  String get opsPlanDeleteNtpServer6b65 => 'Delete NTP server';
 
   @override
   String opsPlanCreateApiKey(Object p0) {
@@ -1477,8 +1420,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String opsPlanRemovesDns01Authenticator(Object p0) {
-    return 'Removes DNS-01 authenticator \"$p0\".';
+  String opsPlanRemovesDns01Authenticator(String p0) {
+    return 'Removes DNS-01 authenticator \"$p0\". ACME certificates depending on it will no longer auto-renew.';
   }
 
   @override
@@ -1498,7 +1441,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get netPlanStagesConfigurationChangesSafelyWithout =>
-      'Stages configuration changes safely without dropping the network immediately. Click \"Test Changes (60s auto-rollback)\" next to apply safely.';
+      'Stages configuration changes safely without dropping the network immediately. Click \"Test Changes (60s Auto-Rollback)\" next to apply safely.';
 
   @override
   String netPlanNoticeCarriesYourActivePooldeck(Object p0) {
@@ -1521,13 +1464,13 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String netPlanMigratesFromOntoNewBridge(Object p0, Object p1, Object p2) {
+  String netPlanMigratesFromOntoNewBridge(String p0, String p1, String p2) {
     return 'Migrates $p0 from $p1 onto new bridge $p2 so VMs can reach the TrueNAS host. Staged first for safe 60s test commit.';
   }
 
   @override
   String get netPlanAfterStagingClickTestChanges =>
-      'After staging, click \"Test Changes (60s auto-rollback)\" and then \"Keep Changes\" once verified.';
+      'After staging, click \"Test Changes (60s Auto-Rollback)\" and then \"Keep Changes\" once verified.';
 
   @override
   String netPlanClearIpDhcpOn(Object p0) {
@@ -1626,16 +1569,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String netPlanUpdateCronJob1032(Object p0) {
-    return 'Update cron job #$p0';
-  }
-
-  @override
-  String netPlanCreateCronJobb8be(Object p0) {
-    return 'Create cron job \"$p0\"';
-  }
-
-  @override
   String get netPlanRunCronJobNow => 'Run Cron Job Now';
 
   @override
@@ -1654,11 +1587,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String netPlanRemovesCronJob(Object p0) {
     return 'Removes Cron job \"$p0\".';
-  }
-
-  @override
-  String netPlanDeleteCronJobe58e(Object p0) {
-    return 'Delete cron job #$p0';
   }
 
   @override
@@ -1741,9 +1669,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String netPlanClonesInto(Object p0, Object p1) {
     return 'Clones \"$p0\" into \"$p1\".';
   }
-
-  @override
-  String get netPlanCloneBootEnvironment53c5 => 'Clone boot environment';
 
   @override
   String netPlanDestroyBootEnvironment(Object p0) {
@@ -1865,11 +1790,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String protPlanRemovesCloudCredentialEnsureNo(Object p0) {
     return 'Removes cloud credential \"$p0\" (ensure no tasks reference it).';
-  }
-
-  @override
-  String protPlanDeleteCloudCredentialdcd4(Object p0) {
-    return 'Delete cloud credential #$p0';
   }
 
   @override
@@ -2092,16 +2012,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String protPlanUpdateRsyncTask3186(Object p0) {
-    return 'Update rsync task #$p0';
-  }
-
-  @override
-  String protPlanCreateRsyncTask2cea(Object p0) {
-    return 'Create rsync task \"$p0\"';
-  }
-
-  @override
   String get protPlanRunRsyncTaskNow => 'Run Rsync Task Now';
 
   @override
@@ -2123,11 +2033,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String protPlanDeleteRsyncTask90fc(Object p0) {
-    return 'Delete rsync task #$p0';
-  }
-
-  @override
   String sharePlanUpdateSmbShare(Object p0) {
     return 'Update SMB Share \"$p0\"';
   }
@@ -2135,11 +2040,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get sharePlanUpdatesSmbShareStatusPurpose =>
       'Updates SMB share status, purpose preset, guest access, and browsing options.';
-
-  @override
-  String sharePlanUpdateSmbShare1998(Object p0) {
-    return 'Update SMB share #$p0';
-  }
 
   @override
   String get sharePlanUpdateSmbShareAcl => 'Update SMB Share ACL';
@@ -2198,11 +2098,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String sharePlanUpdateUser5e8f(Object p0) {
-    return 'Update user \"$p0\"';
-  }
-
-  @override
   String sharePlanUpdateGroup(Object p0) {
     return 'Update Group \"$p0\"';
   }
@@ -2217,16 +2112,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Configures group GID, SMB support, and member assignments.';
 
   @override
-  String sharePlanUpdateGroup5d0c(Object p0) {
-    return 'Update group #$p0';
-  }
-
-  @override
-  String sharePlanCreateGroupc313(Object p0) {
-    return 'Create group \"$p0\"';
-  }
-
-  @override
   String sharePlanDeleteGroup(Object p0) {
     return 'Delete Group \"$p0\"';
   }
@@ -2234,11 +2119,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String sharePlanDeletesLocalGroupGidMember(Object p0, Object p1) {
     return 'Deletes local group \"$p0\" (GID $p1); member user accounts remain.';
-  }
-
-  @override
-  String sharePlanDeleteGroupa823(Object p0) {
-    return 'Delete group #$p0';
   }
 
   @override
@@ -2262,13 +2142,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String sharePlanExpandsZfsPoolOnlineTo(Object p0) {
+  String sharePlanExpandsZfsPoolOnlineTo(String p0) {
     return 'Expands ZFS pool \"$p0\" online to claim full capacity after upgrading member drives.';
-  }
-
-  @override
-  String sharePlanExpandPoolfab8(Object p0) {
-    return 'Expand pool \"$p0\"';
   }
 
   @override
@@ -2278,12 +2153,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String sharePlanAttachesUnusedDriveToVdev(
-    Object p0,
-    Object p1,
-    Object p2,
-    Object p3,
+    String p0,
+    String p1,
+    String p2,
+    String p3,
   ) {
-    return 'Attaches unused drive $p0 ($p1) to $p2 vdev for mirror redundancy.';
+    return 'Attaches unused drive $p0 ($p1) to $p2 vdev ($p3) for mirror redundancy.';
   }
 
   @override
@@ -2437,12 +2312,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get sharePlanUpdateS3Bucket2cb4 => 'Update S3 bucket';
-
-  @override
-  String get sharePlanCreateS3Bucketb5cb => 'Create S3 bucket';
-
-  @override
   String sharePlanDeregisterS3Bucket(Object p0) {
     return 'Deregister S3 Bucket \"$p0\"';
   }
@@ -2451,9 +2320,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String sharePlanStopsServingS3BucketIts(Object p0, Object p1) {
     return 'Stops serving S3 bucket \"$p0\". Its underlying ZFS dataset ($p1) and objects remain safely intact on disk.';
   }
-
-  @override
-  String get sharePlanDeregisterS3Bucket75b2 => 'Deregister S3 bucket';
 
   @override
   String sharePlanCreateS3AccessKey(Object p0) {
@@ -2479,10 +2345,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get sharePlanDeleteS3AccessKey4415 => 'Delete S3 access key';
-
-  @override
-  String vmPlanImmediatelyCutsPowerToUnsaved(Object p0) {
+  String vmPlanImmediatelyCutsPowerToUnsaved(String p0) {
     return 'Immediately cuts power to \"$p0\" — unsaved guest data may be lost.';
   }
 
@@ -2506,15 +2369,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get vmPlanUpdatesVmCpuMemoryBootloader =>
-      'Updates VM CPU, memory, bootloader, and autostart settings.';
-
-  @override
-  String vmPlanUpdateVme11f(Object p0) {
-    return 'Update VM #$p0';
-  }
-
-  @override
   String vmPlanAttachVirtualDevice(Object p0) {
     return 'Attach virtual device ($p0)';
   }
@@ -2525,13 +2379,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String vmPlanClonesIntoNewVm(Object p0, Object p1) {
+  String vmPlanClonesIntoNewVm(String p0, String p1) {
     return 'Clones \"$p0\" into new VM \"$p1\".';
-  }
-
-  @override
-  String vmPlanCloneVm61f8(Object p0, Object p1) {
-    return 'Clone VM #$p0 -> $p1';
   }
 
   @override
@@ -2552,11 +2401,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get vmPlanZvolsTrueIsEnabledAll =>
       'zvols=true is enabled: all data on attached ZVOL disks will be permanently erased!';
-
-  @override
-  String vmPlanDeleteVm76d7(Object p0) {
-    return 'Delete VM #$p0';
-  }
 
   @override
   String vmPlanUpdateVmDevice(Object p0) {
@@ -2627,19 +2471,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Immediately kills container processes; unsaved guest writes may be lost.';
 
   @override
-  String vmPlanSendsCleanShutdownSignalFalls(Object p0) {
+  String vmPlanSendsCleanShutdownSignalFalls(String p0) {
     return 'Sends clean shutdown signal (falls back to force after ${p0}s).';
   }
 
   @override
   String get vmPlanCautionForceKillTerminatesImmediately =>
       'Caution: Force kill terminates immediately; use only when unresponsive.';
-
-  @override
-  String get vmPlanForceKillContainerd6d7 => 'Force kill container';
-
-  @override
-  String get vmPlanGracefullyStopContainer2776 => 'Gracefully stop container';
 
   @override
   String vmPlanUpdateLxcContainer(Object p0) {
@@ -2741,7 +2579,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Recommended: Keep ZFS pool usage below 80% to avoid fragmentation & write slowdown';
 
   @override
-  String auditCheckPoolsOver80(Object p0, Object p1) {
+  String auditCheckPoolsOver80(String p0) {
     return 'Pools over 80%: $p0';
   }
 
@@ -2827,7 +2665,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Recommended: Every SMB-backed dataset covered by a periodic snapshot schedule';
 
   @override
-  String auditCheckSharedDatasetsWithoutSnapshotSchedul(Object p0, Object p1) {
+  String auditCheckSharedDatasetsWithoutSnapshotSchedul(String p0) {
     return 'Shared datasets without snapshot schedule: $p0';
   }
 
@@ -2856,9 +2694,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get auditCheckUpsBatteryPowerProtection =>
       'UPS Battery Power Protection';
-
-  @override
-  String get auditCheckActivea733 => 'Active';
 
   @override
   String get auditCheckNotSet => 'Not set';
@@ -2906,9 +2741,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'WebUI Force HTTP -> HTTPS Redirect';
 
   @override
-  String get auditCheckEnabled => 'Enabled';
-
-  @override
   String get auditCheckOff => 'Off';
 
   @override
@@ -2925,11 +2757,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get auditCheckAlertNotificationChannels =>
       'Alert Notification Channels';
-
-  @override
-  String auditCheckActivec249(Object p0) {
-    return '$p0 active';
-  }
 
   @override
   String get auditCheckNone => 'None';
@@ -2964,7 +2791,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Recommended: Disable Guest Access on private SMB shares';
 
   @override
-  String auditCheckGuestAccessibleSmbShares(Object p0, Object p1) {
+  String auditCheckGuestAccessibleSmbShares(String p0) {
     return 'Guest-accessible SMB shares: $p0';
   }
 
@@ -2985,7 +2812,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Recommended: Restrict NFS exports by authorized networks or hosts';
 
   @override
-  String auditCheckNfsExportsWithNoNetwork(Object p0, Object p1) {
+  String auditCheckNfsExportsWithNoNetwork(String p0) {
     return 'NFS exports with no network/host restriction: $p0';
   }
 
@@ -3005,14 +2832,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get auditCheckDisabledEnableInSystemOps =>
-      'Disabled (enable in System Ops > 2FA & Security)';
+      'Disabled (enable in System > 2FA & TLS)';
 
   @override
   String get auditCheckSshKeyOnlyNoRoot => 'SSH Key-Only & No-Root Hardening';
 
   @override
-  String auditCheckNeedsHardening(Object p0) {
-    return 'Needs hardening';
+  String auditCheckNeedsHardening(String p0) {
+    return '$p0 items need hardening';
   }
 
   @override
@@ -3049,11 +2876,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Checking for official updates…';
 
   @override
-  String auditCheckUpToDate2dd3(Object p0) {
-    return 'Up to date ($p0)';
-  }
-
-  @override
   String get auditCheckDockerAppsHealthImagePinning =>
       'Docker Apps Health & Image Pinning';
 
@@ -3065,11 +2887,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String auditCheckLatest(Object p0) {
     return '$p0 :latest';
-  }
-
-  @override
-  String auditCheckHealthyb4cc(Object p0) {
-    return '$p0 healthy';
   }
 
   @override
@@ -3096,16 +2913,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String auditCheckHealthy2b4(Object p0) {
-    return '$p0 healthy';
-  }
-
-  @override
   String get auditCheckRecommendedReviewVmsReportingError =>
       'Recommended: Review VMs reporting ERROR (often PCIe/USB passthrough changes on stopped VMs)';
 
   @override
-  String auditCheckVmsReportingError(Object p0, Object p1) {
+  String auditCheckVmsReportingError(String p0) {
     return 'VMs reporting ERROR: $p0';
   }
 
@@ -3125,7 +2937,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Recommended: Ensure physical NICs are not downgraded to 100Mbps/10Mbps due to cabling';
 
   @override
-  String auditCheckPotentialLinkSpeedDowngrade(Object p0, Object p1) {
+  String auditCheckPotentialLinkSpeedDowngrade(String p0) {
     return 'Potential link-speed downgrade: $p0';
   }
 
@@ -3148,7 +2960,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Recommended: Bind a VPN IP or domain (Tailscale / ZeroTier / WireGuard / DDNS)';
 
   @override
-  String auditCheckDetectedOnNasBindRemote(Object p0, Object p1) {
+  String auditCheckDetectedOnNasBindRemote(String p0) {
     return 'Detected on NAS ($p0) — bind remote address in PoolDeck';
   }
 
@@ -4529,6 +4341,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'CRITICAL: In-place rollback PERMANENTLY DESTROYS all changes made AFTER this snapshot! Prefer Safe Clone Recovery.';
 
   @override
+  String get ucPlanRollbackSnapNewerWarn =>
+      'Any newer snapshots taken after this point may prevent rollback unless removed first.';
+
+  @override
   String ucPlanSyncthingPairTitle(Object p0) {
     return 'Pair Encrypted Off-site Backup → $p0';
   }
@@ -5049,9 +4865,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get acctGroupDeleted => 'Group deleted';
 
   @override
-  String get acctDeletef6fd => 'Delete';
-
-  @override
   String acctUserUpdated(String p0) {
     return 'User \"$p0\" updated';
   }
@@ -5127,11 +4940,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get acctGroupMembers => 'Group Members';
 
   @override
-  String acctResetPassword3f28(String p0) {
-    return 'Reset Password: $p0';
-  }
-
-  @override
   String get acctNewPasswordMin4Chars => 'New Password (min 4 chars)';
 
   @override
@@ -5187,17 +4995,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appHubStores => 'Stores';
 
   @override
-  String appHubStores86e0(String p0) {
-    return 'Stores ($p0)';
-  }
-
-  @override
   String appHubMyApps(String p0) {
     return 'My Apps ($p0)';
   }
-
-  @override
-  String get appHubCurated0c0c => 'Curated';
 
   @override
   String get appHubMarketplace => 'Marketplace';
@@ -5289,9 +5089,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appHubTruenasOfficial => 'TrueNAS Official';
 
   @override
-  String get appHubOfficialTruenasCatalog99cb => 'Official TrueNAS Catalog';
-
-  @override
   String get appHubOneClickAdaptedInstall => 'One-click adapted install';
 
   @override
@@ -5309,11 +5106,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appHubAllSources => 'All Sources';
-
-  @override
-  String appHubTruenasOfficial6b8f(String p0) {
-    return 'TrueNAS Official ($p0)';
-  }
 
   @override
   String get appHubAddStore => 'Add Store';
@@ -5337,9 +5129,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get appHubNoMatchingAppsFoundTry =>
       'No matching apps found. Try another keyword.';
-
-  @override
-  String get appHubSyncOfficialCatalog9543 => 'Sync Official Catalog';
 
   @override
   String get appHubManageCommunityStores => 'Manage Community Stores';
@@ -5394,9 +5183,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String appWizInstalledSuccessfully(String p0, String p1) {
     return '$p0 (\"$p1\") Installed Successfully!';
   }
-
-  @override
-  String get appWizDismiss70af => 'Dismiss';
 
   @override
   String get appWizOpenAppNow => 'Open App Now';
@@ -5494,10 +5280,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get appWizEnterAValidTailscaleMagicdns =>
       'Enter a valid Tailscale MagicDNS hostname or 100.x IP.';
-
-  @override
-  String get appWizEnterAValidTailscaleMagicdns42eb =>
-      'Enter a valid Tailscale MagicDNS hostname or 100.x IP first.';
 
   @override
   String appWizReachableMs(String p0, String p1, String p2) {
@@ -5632,7 +5414,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String cmpThisTemplateReferencesVariablesWithout(String p0, String p1) {
+  String cmpThisTemplateReferencesVariablesWithout(String p0) {
     return 'This template references variables without defaults: $p0. TrueNAS will expand them to empty strings unless you fill them in the Final YAML below before deploying.';
   }
 
@@ -5728,11 +5510,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String vaultUploadedToTruenasSystemWillcb63(String p0) {
-    return 'Uploaded \"$p0\" to TrueNAS; system will reboot to apply';
-  }
-
-  @override
   String get vaultDeleteLocalBackup => 'Delete Local Backup?';
 
   @override
@@ -5781,7 +5558,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get vaultNoteThisBacksUpTruenas =>
-      'Note: This backs up TrueNAS OS settings & accounts (a few MB), not your photos/files. Use \"Storage & Backup\" for file backups.';
+      'Note: This backs up TrueNAS OS settings & accounts (a few MB), not your photos/files. Use \"Storage -> Backup / Data Protection\" for file backups.';
 
   @override
   String get vaultBackUpYourPoolsShared =>
@@ -5793,7 +5570,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get vaultOsKeychainIsUnavailableVolatile =>
-      'OS Keychain is unavailable (volatile session): encrypted secret backups are blocked so you never create an archive that cannot be decrypted after restart. Restore your OS Keychain or toggle off secrets to save a plain database backup.';
+      'OS Keychain is unavailable (volatile session): encrypted secret backups are blocked so you never create an archive that cannot be decrypted after restart. Restore your OS Keychain or use Direct Save to File.';
 
   @override
   String get vaultContainsPasswordSecretseedZfsPool =>
@@ -5805,7 +5582,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get vaultClientReadOnlyInspectionMode =>
-      'Client Read-Only Inspection Mode is active: unlock Full Management from the top bar before downloading official config archives.';
+      'Client Read-Only Inspection Mode is active: tap the Read-Only badge in the top bar to unlock Full Management before downloading official config archives.';
 
   @override
   String get vaultRestoreFromLocalFileDb =>
@@ -5894,9 +5671,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get vaultChanged => 'CHANGED';
 
   @override
-  String get vaultIgnoredfabf => 'IGNORED';
-
-  @override
   String get vaultReview => 'REVIEW';
 
   @override
@@ -5908,18 +5682,13 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String vaultAndMore(String p0, String p1) {
+  String vaultAndMore(String p0) {
     return '…and $p0 more';
   }
 
   @override
   String vaultBeforeTarget(String p0) {
     return 'Before / Target: $p0';
-  }
-
-  @override
-  String vaultNotecf40(String p0) {
-    return 'Note: $p0';
   }
 
   @override
@@ -5943,9 +5712,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get vaultDecryptExport => 'Decrypt & Export';
-
-  @override
-  String get vaultExportBackup84bf => 'Export Backup';
 
   @override
   String get vaultTargetItem => 'Target Item';
@@ -6090,10 +5856,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get connUsername => 'Username';
 
   @override
-  String get connSavePasswordInOsKeychain8dda =>
-      'Save password in OS Keychain (zero NAS writes)';
-
-  @override
   String get connConnect => 'Connect';
 
   @override
@@ -6148,9 +5910,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get connLocksWriteRpcsOnConnect =>
       'Locks write RPCs on connect until you explicitly unlock Full Management.';
-
-  @override
-  String get connUsername84c2 => 'Username';
 
   @override
   String connStoredCredentialsCurrent(String p0) {
@@ -6535,12 +6294,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String actSendAbortSignalToTruenas(String p0, String p1) {
+  String actSendAbortSignalToTruenas(String p0) {
     return 'Send abort signal to TrueNAS for \"$p0\". In-flight operations may stop partway.';
   }
-
-  @override
-  String get actAbortJobf0a8 => 'Abort Job';
 
   @override
   String get actJustNow => 'Just now';
@@ -6708,9 +6464,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appEdCopiedComposeYaml => 'Copied Compose YAML';
-
-  @override
-  String get appEdInvalidComposeYamle119 => 'Invalid Compose YAML';
 
   @override
   String appEdDetectedDockerComposeIncludeExternal(String p0) {
@@ -6894,12 +6647,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get psWizNoRedundancy => 'No Redundancy';
 
   @override
-  String psWizSwitchToOptimalZeroWaste(
-    String p0,
-    String p1,
-    String p2,
-    String p3,
-  ) {
+  String psWizSwitchToOptimalZeroWaste(String p0, String p1, String p2) {
     return 'Switch to Optimal Zero-Waste Layout ($p0 matched drives • $p1 • $p2 usable)';
   }
 
@@ -6957,10 +6705,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Please enter the member display name.';
 
   @override
-  String get psWizPasswordMustBeAtLeast3962 =>
-      'Password must be at least 4 characters.';
-
-  @override
   String get psWizPasswordsDoNotMatch => 'Passwords do not match.';
 
   @override
@@ -6989,11 +6733,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String bayFree(String p0) {
-    return '$p0 free';
-  }
-
-  @override
-  String bayFree8195(String p0) {
     return '$p0 free';
   }
 
@@ -7076,9 +6815,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get bayWriteLogSlog => 'Write Log (SLOG)';
-
-  @override
-  String get bayWriteLogSlog4604 => 'Write Log (SLOG)';
 
   @override
   String get bayHotSparesSpare => 'Hot Spares (SPARE)';
@@ -7221,7 +6957,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get bayQuickWipeClearsPartitionTables =>
-      'Quick Wipe clears partition tables and leftover ZFS labels on this unused drive so it can join a new pool. Requires Dry-Run confirmation.';
+      'Quick Wipe clears partition tables and leftover pool labels on this unused drive so it can join a new pool. Requires confirmation before running.';
 
   @override
   String get bayQuickWipeUnusedDrive => 'Quick Wipe Unused Drive';
@@ -7354,7 +7090,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pdUiWaitingForTruenasMiddleware =>
-      'Waiting for TrueNAS middleware...';
+      'Waiting for TrueNAS background task…';
 
   @override
   String get pdUiOk => 'OK';
@@ -7407,16 +7143,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pdUiCreateSpace => 'Create Space';
-
-  @override
-  String pdUiVmError(String p0) {
-    return 'VM error: $p0';
-  }
-
-  @override
-  String pdUiVmErrors(String p0, String p1) {
-    return 'VM errors: $p0, $p1';
-  }
 
   @override
   String pdUiTruenasIsOlderThanThe(String p0) {
@@ -7579,9 +7305,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get fbrNewFolder => 'New Folder';
-
-  @override
-  String get fbrUpload8bdf => 'Upload';
 
   @override
   String get fbrQuickViewerUploaderPreviewDownload =>
@@ -7770,7 +7493,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get modeDismissTip => 'Dismiss tip';
 
   @override
-  String modeViewingProSectionViaDirect(String p0, String p1) {
+  String modeViewingProSectionViaDirect(String p0) {
     return 'Viewing pro section \"$p0\" via direct link while in Simple Mode.';
   }
 
@@ -7811,11 +7534,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get deskSharesApps => 'Shares & Apps';
 
   @override
-  String deskSharesAppsc5fa(String p0, String p1) {
-    return '$p0 Shares · $p1 Apps';
-  }
-
-  @override
   String deskVmsActive(String p0, String p1) {
     return '$p0/$p1 VMs active';
   }
@@ -7830,9 +7548,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String deskUpdate(String p0) {
     return 'Update $p0';
   }
-
-  @override
-  String get deskChecking820d => 'Checking…';
 
   @override
   String get deskUpToDate => 'Up to Date';
@@ -7893,11 +7608,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String deskCrit3bd8(String p0) {
-    return '$p0 Crit';
-  }
-
-  @override
   String deskWarn(String p0) {
     return '$p0 Warn';
   }
@@ -7942,9 +7652,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String deskOn(String p0) {
     return '$p0 on';
   }
-
-  @override
-  String get deskNone => 'None';
 
   @override
   String get desk321Protection => '3-2-1 Protection';
@@ -8011,9 +7718,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get deskManagebf58 => 'Manage';
-
-  @override
   String deskChild(String p0) {
     return '$p0 child';
   }
@@ -8052,7 +7756,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get deskCouldNotLaunchOsSmb => 'Could not launch OS SMB mount';
+  String get deskCouldNotLaunchOsSmb =>
+      'Could not launch OS SMB mount. Use \"Family Connection Card\" to connect manually.';
 
   @override
   String get deskBrowseFiles => 'Browse Files';
@@ -8141,18 +7846,18 @@ class AppLocalizationsEn extends AppLocalizations {
       'Simple Mode: calm plain-language home deck; advanced ops hidden until needed';
 
   @override
-  String get deskAlwaysPreviewLowRiskRpc => 'Always Preview Low-Risk RPC Calls';
+  String get deskAlwaysPreviewLowRiskRpc => 'Always Confirm Low-Risk Actions';
 
   @override
   String get deskWhenOffReversibleActionsRun =>
-      'When off, reversible actions run directly with a \"View RPC\" SnackBar; turn on to confirm every call';
+      'When off, quick reversible actions run directly with a details button; turn on to confirm every change.';
 
   @override
   String get deskAutoRefreshFrequency => 'Auto-Refresh Frequency';
 
   @override
   String get deskLightPulseRefreshesCpuRam =>
-      'Light pulse refreshes CPU/RAM/NIC (1 cheap RPC); pauses automatically in background';
+      'Light pulse refreshes CPU, memory & network traffic; pauses automatically in background.';
 
   @override
   String get deskScreenCaptureProtection => 'Screen Capture Protection';
@@ -8320,17 +8025,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mobFamily => 'Family';
 
   @override
-  String get mobAlertsUps => 'Alerts & UPS';
-
-  @override
-  String get mobAlertsUps4d9f => 'Alerts & UPS';
-
-  @override
   String get mobEmailAlertsUpsAutoShutdown =>
       'Email alerts & UPS auto-shutdown';
-
-  @override
-  String get mobSecurityAudit => 'Security & Audit';
 
   @override
   String get mobSecurityAuditVault => 'Security Audit & Vault';
@@ -8346,9 +8042,6 @@ class AppLocalizationsEn extends AppLocalizations {
       '2FA TOTP login & TLS certificates';
 
   @override
-  String get mobNetworkServices => 'Network & Services';
-
-  @override
   String get mobNetworkStaticIp => 'Network & Static IP';
 
   @override
@@ -8359,9 +8052,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Start, stop & configure services';
 
   @override
-  String get mobSystemAutomation => 'System & Automation';
-
-  @override
   String get mobCronJobsScriptsBootEnvs => 'Cron jobs, scripts & Boot Envs';
 
   @override
@@ -8369,9 +8059,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mobTimezoneNtpApiKeysCompat => 'Timezone, NTP, API keys & compat';
-
-  @override
-  String get mobClientPreferences => 'Client Preferences';
 
   @override
   String get mobReadOnlySafetyLock => 'Read-Only Safety Lock';
@@ -8385,7 +8072,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mobWhenOffReversibleActionsRun =>
-      'When off, reversible actions run directly with a \"View RPC\" SnackBar';
+      'When off, quick reversible actions run directly with a details link.';
 
   @override
   String get mobPausesInBackgroundToSave =>
@@ -8456,9 +8143,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mobImport => 'Import';
 
   @override
-  String get mobImportd6fb => 'Import';
-
-  @override
   String get mobManage => 'Manage';
 
   @override
@@ -8515,18 +8199,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String opsLocked7b43(String p0) {
-    return 'Locked ($p0)';
-  }
-
-  @override
   String opsRbac(String p0) {
     return 'RBAC ($p0)';
-  }
-
-  @override
-  String opsCompatible6c96(String p0) {
-    return 'Compatible ($p0)';
   }
 
   @override
@@ -8774,7 +8448,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get opsDom => 'DoM';
 
   @override
-  String get opsMon => 'Mon';
+  String get opsMon => 'Month';
 
   @override
   String get opsDow => 'DoW';
@@ -8791,9 +8465,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get opsInitShutdownScriptSaved => 'Init/Shutdown script saved';
-
-  @override
-  String get opsAddInitShutdownScript808d => 'Add Init / Shutdown Script';
 
   @override
   String get opsEditInitShutdownScript => 'Edit Init / Shutdown Script';
@@ -8832,25 +8503,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get opsScriptFileScript => 'Script File (SCRIPT)';
 
   @override
-  String get opsShellCommandb1cc => 'Shell Command';
-
-  @override
   String get opsRequired => 'Required';
 
   @override
   String get opsScriptPath => 'Script Path';
 
   @override
-  String get opsRequiredeed6 => 'Required';
-
-  @override
   String get opsComment => 'Comment';
-
-  @override
-  String get opsTimeoutS5584 => 'Timeout (s)';
-
-  @override
-  String get opsEnableddf17 => 'Enabled';
 
   @override
   String get opsPleaseEnterAQuotaGreater =>
@@ -9028,9 +8687,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get opsNoIp => 'No IP';
 
   @override
-  String get opsMgmtNic5f15 => 'Mgmt NIC';
-
-  @override
   String get opsEditInterface => 'Edit Interface';
 
   @override
@@ -9059,9 +8715,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get opsHostname => 'Hostname';
-
-  @override
-  String get opsRequired2ee => 'Required';
 
   @override
   String get opsDomain => 'Domain';
@@ -9125,7 +8778,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String opsBridgeStagedClickTestChanges(String p0) {
-    return 'Bridge $p0 staged! Click \"Test Changes (60s)\" at the top to apply';
+    return 'Bridge $p0 staged! Click \"Test Changes (60s Auto-Rollback)\" at the top to apply.';
   }
 
   @override
@@ -9151,9 +8804,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get opsBridgeStaticIpv4 => 'Bridge Static IPv4';
-
-  @override
-  String get opsRequired3ee => 'Required';
 
   @override
   String get opsEnter60sAntiLockoutTest =>
@@ -9193,9 +8843,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get opsInterfaceName => 'Interface Name';
 
   @override
-  String get opsDescription55f8 => 'Description';
-
-  @override
   String get opsEnableIpv4Dhcp => 'Enable IPv4 DHCP';
 
   @override
@@ -9233,13 +8880,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get opsDestinationCidr => 'Destination (CIDR)';
 
   @override
-  String get opsRequired4ee => 'Required';
-
-  @override
   String get opsGatewayIp => 'Gateway IP';
-
-  @override
-  String get opsRequired5ee => 'Required';
 
   @override
   String get opsDescriptionOptional => 'Description (optional)';
@@ -9271,9 +8912,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get opsImmediately => 'Immediately';
-
-  @override
-  String get opsHourlyd936 => 'Hourly';
 
   @override
   String get opsDaily => 'Daily';
@@ -9415,9 +9053,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'No external alert services configured yet.';
 
   @override
-  String get opsEnabled2df => 'Enabled';
-
-  @override
   String get opsDisabled => 'Disabled';
 
   @override
@@ -9509,9 +9144,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get opsChatIdsCommaSeparated => 'Chat IDs (comma-separated)';
 
   @override
-  String get opsChannelNamed5eb => 'Channel Name';
-
-  @override
   String get opsServiceAttributesJson => 'Service Attributes (JSON)';
 
   @override
@@ -9578,16 +9210,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get opsThresholdDays => 'Threshold Days';
 
   @override
-  String get opsDescription255 => 'Description';
-
-  @override
   String get opsHour => 'Hour';
-
-  @override
-  String get opsDom61f6 => 'DOM';
-
-  @override
-  String get opsDowc348 => 'DOW';
 
   @override
   String get opsCreateScrubSchedule => 'Create Scrub Schedule';
@@ -9651,25 +9274,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'All 4 core maintenance safeguards are already active!';
 
   @override
-  String get opsActivea733 => 'Active';
-
-  @override
   String get opsRecommended => 'Recommended';
-
-  @override
-  String opsOneClickAutoCareSafeguard(String p0) {
-    return 'One-Click Auto-Care ($p0 safeguard(s) recommended)';
-  }
-
-  @override
-  String get opsSetTimezoneNtpHttpsMonthly =>
-      'Set timezone, NTP, HTTPS, monthly Scrub, Auto-TRIM & SMART tests in one step';
-
-  @override
-  String get opsConfigure792c => 'Configure';
-
-  @override
-  String get opsDismiss => 'Dismiss';
 
   @override
   String get opsNew2faTotpSecretIssued =>
@@ -9705,9 +9310,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get opsGlobal2faIsCurrentlyOff =>
       'Global 2FA is currently OFF. Follow the 3-step anti-lockout guide below to enable it safely.';
-
-  @override
-  String get opsOffe3de => 'Off';
 
   @override
   String get opsDisableGlobal2fa => 'Disable Global 2FA';
@@ -9927,9 +9529,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get opsWorkgroup => 'Workgroup';
 
   @override
-  String get opsDescription355 => 'Description';
-
-  @override
   String get opsEnableAppleSmb23Extensions => 'Enable Apple SMB2/3 Extensions';
 
   @override
@@ -9998,9 +9597,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get opsMaxClients => 'Max Clients';
 
   @override
-  String get opsTimeoutS255 => 'Timeout (s)';
-
-  @override
   String get opsAllowLocalUsersOnlyNo =>
       'Allow Local Users Only (No Anonymous)';
 
@@ -10045,9 +9641,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get opsRestart => 'Restart';
-
-  @override
-  String get opsConfigure279 => 'Configure';
 
   @override
   String get opsStartAutomaticallyAtBoot => 'Start Automatically at Boot';
@@ -10267,11 +9860,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get opsExpired => 'Expired';
 
   @override
-  String opsDLeft(String p0) {
-    return '${p0}d left';
-  }
-
-  @override
   String get opsCreateSelfSignedCert => 'Create Self-Signed Cert';
 
   @override
@@ -10287,11 +9875,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String opsExpiredD(String p0) {
     return ' · Expired ${p0}d';
-  }
-
-  @override
-  String opsDLeft0a55(String p0) {
-    return ' · ${p0}d left';
   }
 
   @override
@@ -10426,8 +10009,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get protLocalUndoSnapshots => 'Local Undo Snapshots';
 
   @override
-  String protEnabled(String p0, String p1, String p2) {
-    return '$p0 ($p1 enabled)';
+  String protEnabled(int count, int enabled) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count tasks',
+      one: '1 task',
+    );
+    return '$_temp0 ($enabled enabled)';
   }
 
   @override
@@ -10444,8 +10033,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get protEncryptedCloudBackup => 'Encrypted Cloud Backup';
 
   @override
-  String protS3B2WebdavSftp(String p0, String p1) {
-    return 'S3 / B2 / WebDAV / SFTP • $p0';
+  String protS3B2WebdavSftp(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count tasks',
+      one: '1 task',
+    );
+    return 'S3 / Aliyun OSS / B2 / WebDAV / SFTP • $_temp0';
   }
 
   @override
@@ -10460,8 +10055,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Encrypted Cloud Backup (Restic)';
 
   @override
-  String protDeduplicatedEncryptedBackups(String p0, String p1) {
-    return 'Deduplicated encrypted backups • $p0';
+  String protDeduplicatedEncryptedBackups(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count tasks',
+      one: '1 task',
+    );
+    return 'Deduplicated encrypted backups • $_temp0';
   }
 
   @override
@@ -10475,8 +10076,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get protZfsReplicationTasks => 'ZFS Replication Tasks';
 
   @override
-  String protLocalOrSshZfsReplication(String p0, String p1) {
-    return 'Local or SSH ZFS replication • $p0';
+  String protLocalOrSshZfsReplication(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count tasks',
+      one: '1 task',
+    );
+    return 'Local or SSH ZFS replication • $_temp0';
   }
 
   @override
@@ -10490,8 +10097,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get protRsyncSynchronizationTasks => 'Rsync Synchronization Tasks';
 
   @override
-  String protCrossNasFileSynchronization(String p0, String p1) {
-    return 'Cross-NAS file synchronization • $p0';
+  String protCrossNasFileSynchronization(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count tasks',
+      one: '1 task',
+    );
+    return 'Cross-NAS file synchronization • $_temp0';
   }
 
   @override
@@ -10506,11 +10119,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get protSavedCloudCredentials => 'Saved Cloud Credentials';
-
-  @override
-  String protCloudCredentialsSshKeychaind6da(String p0, String p1) {
-    return '$p0 Cloud Credentials • $p1 SSH Keychain';
-  }
 
   @override
   String protSavedCloudAccountS(String p0) {
@@ -10528,9 +10136,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get protSshKeychain => 'SSH Keychain';
-
-  @override
-  String get protAdd61cc => 'Add';
 
   @override
   String get protCopyPublicKey => 'Copy Public Key';
@@ -10563,9 +10168,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get protCloudSyncCompleted => 'Cloud Sync completed';
 
   @override
-  String get protPausedcd5d => 'PAUSED';
-
-  @override
   String get protSyncNow => 'Sync Now';
 
   @override
@@ -10590,16 +10192,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get protReplicationCompleted => 'Replication completed';
 
   @override
-  String get protRunNow4ee8 => 'Run Now';
-
-  @override
   String get protReplicationDeleted => 'Replication deleted';
 
   @override
   String get protRsyncCompleted => 'Rsync completed';
-
-  @override
-  String get protRunNow24e => 'Run Now';
 
   @override
   String get protRsyncTaskDeleted => 'Rsync task deleted';
@@ -10663,7 +10259,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get protTaskEnabled => 'Task enabled';
 
   @override
-  String protVerifiedOk(String p0, String p1) {
+  String protVerifiedOk(String p0) {
     return 'Verified OK: $p0';
   }
 
@@ -10807,9 +10403,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get protEncryptionSaltOptional => 'Encryption Salt (optional)';
 
   @override
-  String get protTaskEnabledaa44 => 'Task enabled';
-
-  @override
   String get protResticBackupRequiresAnEncryption =>
       'Restic backup requires an encryption password';
 
@@ -10839,9 +10432,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get protKeepLast => 'Keep Last';
-
-  @override
-  String get protEnableddf17 => 'Enabled';
 
   @override
   String get protSshKeychainCredentialSaved => 'SSH keychain credential saved';
@@ -10898,22 +10488,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get protLocal => 'LOCAL';
 
   @override
-  String get protDirectionfd8e => 'Direction';
-
-  @override
   String get protPush => 'PUSH';
 
   @override
   String get protPull => 'PULL';
 
   @override
-  String get protSshConnectionffc7 => 'SSH Connection';
-
-  @override
   String get protSourceDataset => 'Source Dataset';
-
-  @override
-  String get protTargetDataseted3d => 'Target Dataset';
 
   @override
   String get protBindPeriodicSnapshotTasksRecommended =>
@@ -10939,9 +10520,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get protRecursive => 'Recursive';
 
   @override
-  String get protEnabled2df => 'Enabled';
-
-  @override
   String get protRsyncTaskSaved => 'Rsync task saved';
 
   @override
@@ -10959,9 +10537,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get protManualHostUserPrivateKey => 'Manual Host + User Private Key';
-
-  @override
-  String get protRemoteHost857d => 'Remote Host';
 
   @override
   String get protSshPort => 'SSH Port';
@@ -10987,12 +10562,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Delete extra files on destination';
 
   @override
-  String get protEnabled3df => 'Enabled';
-
-  @override
-  String get prot321BackupWizard05ab => '3-2-1 Backup Wizard';
-
-  @override
   String get protGolden321Rule =>
       'Golden 3-2-1 rule: 3 copies, 2 media types, 1 offsite copy. Pick a folder and protection layer to prefill safe defaults.';
 
@@ -11016,9 +10585,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get protCloudSyncS3B2Webdav => 'Cloud Sync (S3 / B2 / WebDAV)';
-
-  @override
-  String get protEncryptedCloudBackup4bb7 => 'Encrypted Cloud Backup';
 
   @override
   String get protScheduledOffsiteCloudSync => 'Scheduled offsite cloud sync';
@@ -11296,9 +10862,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get shrReadOnlyExport => 'Read-Only Export';
-
-  @override
-  String get shrEnableddf17 => 'Enabled';
 
   @override
   String get shrProUserGroupMapping => 'Pro: User/Group Mapping';
@@ -11633,11 +11196,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String stgPoolExportedSafely(String p0) {
     return 'Pool \"$p0\" exported safely';
-  }
-
-  @override
-  String stgExportDisconnectPool(String p0) {
-    return 'Export / Disconnect Pool \"$p0\"';
   }
 
   @override
@@ -11989,11 +11547,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String virtDeleteLxcContainer(String p0) {
-    return 'Delete LXC Container \"$p0\"';
-  }
-
-  @override
   String get virtSafeDefaultKeepsRecursiveFalse =>
       'Safe default keeps recursive=false: deletion is refused if child datasets or snapshots exist.';
 
@@ -12071,9 +11624,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get virtUpdatedGlobalLxcSettings => 'Updated global LXC settings';
-
-  @override
-  String get virtGlobalLxcSettings5f3a => 'Global LXC Settings';
 
   @override
   String get virtPreferredPool => 'Preferred Pool';
@@ -12202,20 +11752,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get virtPowerOff => 'Power Off';
 
   @override
-  String get virtEdit5301 => 'Edit';
-
-  @override
   String virtDevices(String p0) {
     return 'Devices ($p0)';
   }
 
   @override
   String get virtAttachedVirtualHardware => 'Attached Virtual Hardware';
-
-  @override
-  String virtCloneVm(String p0) {
-    return 'Clone VM \"$p0\"';
-  }
 
   @override
   String get virtNewVmName => 'New VM Name';
@@ -12343,24 +11885,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get virtEditVirtualMachine => 'Edit Virtual Machine';
 
   @override
-  String get virtVcpusad0b => 'vCPUs';
-
-  @override
-  String get virtCores8c42 => 'Cores';
-
-  @override
-  String get virtThreadsbb12 => 'Threads';
-
-  @override
-  String get virtMemoryMib2406 => 'Memory (MiB)';
-
-  @override
-  String get virtBootloaderc0d7 => 'Bootloader';
-
-  @override
-  String get virtAutostartOnBoota6db => 'Autostart on boot';
-
-  @override
   String get virtVmDeviceSaved => 'VM device saved';
 
   @override
@@ -12370,9 +11894,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get virtVmHardwareDevices => 'VM Hardware Devices';
-
-  @override
-  String get virtDevices7281 => 'devices';
 
   @override
   String get virtNoVirtualDevicesAttachedYet =>
@@ -12475,9 +11996,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get catLabelStorage => 'Storage';
-
-  @override
-  String get catLabelBackup => 'Backup';
 
   @override
   String get catLabelDownloads => 'Downloads';
@@ -13000,7 +12518,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get acctUserSshSet => 'Set';
 
   @override
-  String get acctUserSshNone => 'None';
+  String get acctUserSshNone => 'Not configured';
 
   @override
   String get acctUserLocked => 'Locked';
@@ -13115,9 +12633,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get cmdHintRun => 'Run';
-
-  @override
-  String get cmdHintClose => 'Close';
 
   @override
   String cmdMatchCount(String p0) {
@@ -13514,4 +13029,689 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get opsOn => 'ON';
+
+  @override
+  String get poolStatusSuspended => 'Suspended / I/O Halted';
+
+  @override
+  String get jobProgressStreamInterrupted =>
+      'The connection ended before TrueNAS reported a final result. Check Recent Activity or refresh to verify the task status.';
+
+  @override
+  String get tofuKeychainUnavailableTitle =>
+      'Keychain Unavailable — Verify Certificate';
+
+  @override
+  String get tofuKeychainUnavailableBody =>
+      'PoolDeck could not read the saved certificate fingerprint from your device keychain. To protect against interception, PoolDeck will not fall back to system root CAs. Verify the SHA-256 fingerprint below before continuing.';
+
+  @override
+  String get tofuKeychainLinuxHint =>
+      'On Linux desktops, make sure your keyring service (for example gnome-keyring / Secret Service) is unlocked, then retry.';
+
+  @override
+  String get tofuRetryKeychainButton => 'Retry Keychain';
+
+  @override
+  String get tofuTrustSessionOnlyButton => 'Trust for This Session Only';
+
+  @override
+  String get vaultKeychainUnavailableTitle =>
+      'Config Vault Locked (Keychain Unavailable)';
+
+  @override
+  String get vaultKeychainUnavailableBody =>
+      'The OS keychain is currently unavailable, so PoolDeck cannot verify vault signatures or write new vault entries. Retry unlocking the keychain, or download a backup directly to a local file.';
+
+  @override
+  String get vaultDirectSaveBackupAction => 'Download & Save Directly to File';
+
+  @override
+  String get vaultIntegrityRestoreFromFileAction =>
+      'Restore from Local .tar / .db File';
+
+  @override
+  String get vaultOpenFolderAction => 'Copy Vault Folder Path';
+
+  @override
+  String get protNoDatasetsAvailableHint =>
+      'No storage pools or datasets are available yet. Create a storage pool first before adding this task.';
+
+  @override
+  String get vaultNoTargetsForNoteHint =>
+      'No pools, spaces, or apps are available yet to attach a note.';
+
+  @override
+  String get manageDeleteProfileConfirmTitle => 'Delete Saved Server Profile?';
+
+  @override
+  String manageDeleteProfileConfirmBody(String p0) {
+    return 'This permanently removes \"$p0\", its saved API key in the keychain, and its local config vault data on this device. Your TrueNAS server data will not be affected.';
+  }
+
+  @override
+  String get tofuForgetPinConfirmTitle => 'Forget Trusted Certificate?';
+
+  @override
+  String tofuForgetPinConfirmBody(String p0) {
+    return 'Next time you connect to \"$p0\", you will need to verify and trust its TLS SHA-256 fingerprint again.';
+  }
+
+  @override
+  String get extStoreRemoveConfirmTitle => 'Remove External App Store?';
+
+  @override
+  String extStoreRemoveConfirmBody(String p0) {
+    return 'Remove \"$p0\" from your synced catalog list? Already installed apps on TrueNAS are unaffected.';
+  }
+
+  @override
+  String get copiedToClipboard => 'Copied to clipboard';
+
+  @override
+  String get opsNetmaskInvalidError =>
+      'Enter a valid CIDR prefix length (1-32 for IPv4, 1-128 for IPv6).';
+
+  @override
+  String get vmInvalidNumericError => 'Enter a valid positive whole number.';
+
+  @override
+  String get bayReadCacheSimple => 'Read Cache';
+
+  @override
+  String get bayWriteLogSimple => 'Write Cache';
+
+  @override
+  String get bayDedupSimple => 'Dedup Table';
+
+  @override
+  String get bayHotSpareSimple => 'Hot Spare';
+
+  @override
+  String get mobNoDataLoaded => 'No data loaded yet';
+
+  @override
+  String get syncthingApiKeyRequired =>
+      'Please enter the Syncthing REST API key.';
+
+  @override
+  String get syncthingHttpsTofu => 'HTTPS (Trusted Cert)';
+
+  @override
+  String syncthingActiveVaultsCount(String p0) {
+    return 'Active Vaults ($p0)';
+  }
+
+  @override
+  String get spaceCreatePoolFirst => 'Create a storage pool first.';
+
+  @override
+  String appUpgradeTargetVersion(String p0) {
+    return 'Target version: $p0';
+  }
+
+  @override
+  String driveIoErrorsSummary(String p0, String p1, String p2) {
+    return 'Read: $p0 • Write: $p1 • Checksum: $p2';
+  }
+
+  @override
+  String poolRawCapacityLabel(String p0) {
+    return 'Raw $p0';
+  }
+
+  @override
+  String extStoreAppsCount(String p0, String p1) {
+    return '$p0 apps · $p1';
+  }
+
+  @override
+  String get datasetEncryptedLocked => 'ENCRYPTED (LOCKED)';
+
+  @override
+  String datasetRecordSizeLabel(String p0) {
+    return 'Record size: $p0';
+  }
+
+  @override
+  String lxcDatasetLabel(String p0) {
+    return 'Dataset: $p0';
+  }
+
+  @override
+  String get poolDeckLogoSemantics => 'PoolDeck logo';
+
+  @override
+  String get demoServerDefaultName => 'Home TrueNAS (Demo)';
+
+  @override
+  String diskReplacementTooSmall(String p0, String p1) {
+    return 'Too small ($p0 < required $p1)';
+  }
+
+  @override
+  String svcSmbBrief(String p0, String p1) {
+    return 'Apple: $p0 • Multi-channel: $p1';
+  }
+
+  @override
+  String svcNfsBrief(String p0) {
+    return 'Non-root mount: $p0';
+  }
+
+  @override
+  String svcFtpBrief(String p0, String p1) {
+    return 'Port $p0 • TLS: $p1';
+  }
+
+  @override
+  String vmMaxSupportedVcpus(String p0) {
+    return 'Max $p0 vCPU';
+  }
+
+  @override
+  String get tlsStatusValid => 'Valid';
+
+  @override
+  String tlsDaysShort(String p0) {
+    return '${p0}d';
+  }
+
+  @override
+  String get opsAwsAccessKeyId => 'AWS Access Key ID';
+
+  @override
+  String get opsOvhAppKey => 'OVH Application Key';
+
+  @override
+  String get opsCloudflareApiToken => 'Cloudflare API Token';
+
+  @override
+  String get opsSecretAccessKey => 'Secret Access Key / Application Secret';
+
+  @override
+  String get opsOvhConsumerKey => 'OVH Consumer Key';
+
+  @override
+  String get opsSmtpSsl465 => 'SSL / Implicit TLS (465)';
+
+  @override
+  String get opsSmtpTls587 => 'STARTTLS / TLS (587)';
+
+  @override
+  String get opsSmtpPlain25 => 'Plain (25 — LAN Relay only)';
+
+  @override
+  String get opsWarningRecommended => 'WARNING (Recommended)';
+
+  @override
+  String get opsIncomingWebhookUrl => 'Incoming Webhook URL';
+
+  @override
+  String get opsDefaultLabel => 'DEFAULT';
+
+  @override
+  String get opsTotpWindowStrict => '0 (Strict 30s)';
+
+  @override
+  String get opsTotpWindowRecommended => '1 (±30s, Recommended)';
+
+  @override
+  String get opsHttpPortLabel => 'HTTP Port';
+
+  @override
+  String get opsHttpsPortLabel => 'HTTPS Port';
+
+  @override
+  String get opsNtpPreferPrefix => 'Prefer • ';
+
+  @override
+  String get opsStandardLabel => 'Standard';
+
+  @override
+  String opsGatewayPrefix(String p0) {
+    return 'GW $p0';
+  }
+
+  @override
+  String get opsIpv4Dhcp => 'IPv4 DHCP';
+
+  @override
+  String get s3AccessKeyIdLabel => 'Access Key ID';
+
+  @override
+  String get s3SecretAccessKeyLabel => 'Secret Access Key';
+
+  @override
+  String get smbDefaultShareParams => 'Default share parameters';
+
+  @override
+  String get smbLegacyShareParams => 'Legacy share parameters';
+
+  @override
+  String get smbMultiUserTimeMachine => 'Multi-user Time Machine';
+
+  @override
+  String get smbPermFull => 'Full Control';
+
+  @override
+  String get smbPermChange => 'Read & Write';
+
+  @override
+  String get tooltipShowPassword => 'Show password';
+
+  @override
+  String get tooltipHidePassword => 'Hide password';
+
+  @override
+  String get tooltipClearSearch => 'Clear search';
+
+  @override
+  String get tooltipCopyDeviceId => 'Copy Device ID';
+
+  @override
+  String get tooltipCloseSheet => 'Close panel';
+
+  @override
+  String get opsActionFailedFallback => 'Operation failed';
+
+  @override
+  String get opsServiceDown => 'DOWN';
+
+  @override
+  String get opsInterfacePhysical => 'PHYSICAL';
+
+  @override
+  String get acctDeleteAction => 'Delete';
+
+  @override
+  String acctResetPasswordTitle(String p0) {
+    return 'Reset Password: $p0';
+  }
+
+  @override
+  String get actAbortJobConfirm => 'Abort Job';
+
+  @override
+  String get appEdInvalidComposeYamlHint => 'Invalid Compose YAML';
+
+  @override
+  String get appHubCuratedTab => 'Curated';
+
+  @override
+  String get appHubOfficialTruenasCatalogBadge => 'Official TrueNAS Catalog';
+
+  @override
+  String appHubStoresCount(String p0) {
+    return 'Stores ($p0)';
+  }
+
+  @override
+  String get appHubSyncOfficialCatalogAction => 'Sync Official Catalog';
+
+  @override
+  String appHubTruenasOfficialCount(String p0) {
+    return 'TrueNAS Official ($p0)';
+  }
+
+  @override
+  String get appWizDismissBanner => 'Dismiss';
+
+  @override
+  String get appWizEnterAValidTailscaleMagicdnsHint =>
+      'Enter a valid Tailscale MagicDNS hostname or 100.x IP first.';
+
+  @override
+  String get auditCheckStatusActive => 'Active';
+
+  @override
+  String auditCheckActiveChannelsCount(Object p0) {
+    return '$p0 active';
+  }
+
+  @override
+  String auditCheckHealthyVmsCount(Object p0) {
+    return '$p0 healthy';
+  }
+
+  @override
+  String auditCheckHealthyAppsCount(Object p0) {
+    return '$p0 healthy';
+  }
+
+  @override
+  String auditCheckUpToDateVersion(Object p0) {
+    return 'Up to date ($p0)';
+  }
+
+  @override
+  String bayFreeAmount(String p0) {
+    return '$p0 free';
+  }
+
+  @override
+  String get connSavePasswordInOsKeychainZeroNas =>
+      'Save password in OS Keychain (zero NAS writes)';
+
+  @override
+  String get connLoginUsername => 'Username';
+
+  @override
+  String get deskCheckingUpdates => 'Checking…';
+
+  @override
+  String deskCritCount(String p0) {
+    return '$p0 Crit';
+  }
+
+  @override
+  String get deskManageAction => 'Manage';
+
+  @override
+  String deskSharesAppsSummary(String p0, String p1) {
+    return '$p0 Shares · $p1 Apps';
+  }
+
+  @override
+  String get fbrUploadFileAction => 'Upload';
+
+  @override
+  String get mobAlertsUpsItem => 'Alerts & UPS';
+
+  @override
+  String get mobImportPoolAction => 'Import';
+
+  @override
+  String get netPlanCloneBootEnvironmentStep => 'Clone boot environment';
+
+  @override
+  String netPlanCreateCronJobStep(Object p0) {
+    return 'Create cron job \"$p0\"';
+  }
+
+  @override
+  String netPlanDeleteCronJobStep(Object p0) {
+    return 'Delete cron job #$p0';
+  }
+
+  @override
+  String netPlanUpdateCronJobStep(Object p0) {
+    return 'Update cron job #$p0';
+  }
+
+  @override
+  String get opsStatusActive => 'Active';
+
+  @override
+  String get opsAddInitShutdownScriptAction => 'Add Init / Shutdown Script';
+
+  @override
+  String get opsAlertChannelName => 'Channel Name';
+
+  @override
+  String opsCompatibleCount(String p0) {
+    return 'Compatible ($p0)';
+  }
+
+  @override
+  String get opsConfigureParams => 'Configure';
+
+  @override
+  String opsDaysLeftInline(String p0) {
+    return ' · ${p0}d left';
+  }
+
+  @override
+  String get opsDescriptionNote => 'Description';
+
+  @override
+  String get opsDescriptionDetail => 'Description';
+
+  @override
+  String get opsDescriptionInterface => 'Description';
+
+  @override
+  String get opsDomShort => 'Day of Month (DoM)';
+
+  @override
+  String get opsDowShort => 'Day of Week (DoW)';
+
+  @override
+  String get opsEnabledStatus => 'Enabled';
+
+  @override
+  String get opsEnabledScript => 'Enabled';
+
+  @override
+  String get opsHourlySummary => 'Hourly';
+
+  @override
+  String opsLockedCount(String p0) {
+    return 'Locked ($p0)';
+  }
+
+  @override
+  String get opsMgmtNicLabel => 'Mgmt NIC';
+
+  @override
+  String get opsStatusOff => 'Off';
+
+  @override
+  String get opsPlanCreateAlertServiceStep => 'Create alert service';
+
+  @override
+  String get opsPlanDeleteAlertServiceStep => 'Delete alert service';
+
+  @override
+  String get opsPlanDeleteNtpServerStep => 'Delete NTP server';
+
+  @override
+  String get opsPlanUpdateAlertServiceStep => 'Update alert service';
+
+  @override
+  String get opsPlanUpdateNtpServerStep => 'Update NTP server';
+
+  @override
+  String get opsFieldRequired => 'Required';
+
+  @override
+  String get opsStaticIpRequired => 'Required';
+
+  @override
+  String get opsTargetNetworkRequired => 'Required';
+
+  @override
+  String get opsGatewayIpRequired => 'Required';
+
+  @override
+  String get opsScriptPathRequired => 'Required';
+
+  @override
+  String get opsShellCommandLabel => 'Shell Command';
+
+  @override
+  String get opsTimeoutSecondsShort => 'Timeout (s)';
+
+  @override
+  String get opsTimeoutSecondsLabel => 'Command Timeout (s)';
+
+  @override
+  String get prot321BackupWizardTitle => '3-2-1 Backup Wizard';
+
+  @override
+  String get protAddSshCredential => 'Add';
+
+  @override
+  String protCloudCredentialsSshKeychainSummary(String p0, String p1) {
+    return '$p0 Cloud Credentials • $p1 SSH Keychain';
+  }
+
+  @override
+  String get protReplicationDirection => 'Direction';
+
+  @override
+  String get protEnabledReplication => 'Enabled';
+
+  @override
+  String get protEnabledTask => 'Enabled';
+
+  @override
+  String get protEnabledScheduled => 'Enabled';
+
+  @override
+  String get protEncryptedCloudBackupOption => 'Encrypted Cloud Backup';
+
+  @override
+  String get protPausedBadge => 'PAUSED';
+
+  @override
+  String protPlanCreateRsyncTaskStep(Object p0) {
+    return 'Create rsync task \"$p0\"';
+  }
+
+  @override
+  String protPlanDeleteCloudCredentialStep(Object p0) {
+    return 'Delete cloud credential #$p0';
+  }
+
+  @override
+  String protPlanDeleteRsyncTaskStep(Object p0) {
+    return 'Delete rsync task #$p0';
+  }
+
+  @override
+  String protPlanUpdateRsyncTaskStep(Object p0) {
+    return 'Update rsync task #$p0';
+  }
+
+  @override
+  String get protRemoteHostIp => 'Remote Host';
+
+  @override
+  String get protRunNowSync => 'Run Now';
+
+  @override
+  String get protRunNowReplicate => 'Run Now';
+
+  @override
+  String get protSshConnectionCred => 'SSH Connection';
+
+  @override
+  String get protTargetDatasetPath => 'Target Dataset';
+
+  @override
+  String get protTaskEnabledSchedule => 'Schedule enabled';
+
+  @override
+  String get psWizPasswordMinLengthError =>
+      'Password must be at least 4 characters.';
+
+  @override
+  String sharePlanCreateGroupStep(Object p0) {
+    return 'Create group \"$p0\"';
+  }
+
+  @override
+  String get sharePlanCreateS3BucketStep => 'Create S3 bucket';
+
+  @override
+  String sharePlanDeleteGroupStep(Object p0) {
+    return 'Delete group #$p0';
+  }
+
+  @override
+  String get sharePlanDeleteS3AccessKeyStep => 'Delete S3 access key';
+
+  @override
+  String get sharePlanDeregisterS3BucketStep => 'Deregister S3 bucket';
+
+  @override
+  String sharePlanExpandPoolStep(Object p0) {
+    return 'Expand pool \"$p0\"';
+  }
+
+  @override
+  String sharePlanUpdateGroupStep(Object p0) {
+    return 'Update group #$p0';
+  }
+
+  @override
+  String get sharePlanUpdateS3BucketStep => 'Update S3 bucket';
+
+  @override
+  String sharePlanUpdateSmbShareStep(Object p0) {
+    return 'Update SMB share #$p0';
+  }
+
+  @override
+  String sharePlanUpdateUserStep(Object p0) {
+    return 'Update user \"$p0\"';
+  }
+
+  @override
+  String get shrEnabledShare => 'Enabled';
+
+  @override
+  String get vaultExportBackupAction => 'Export Backup';
+
+  @override
+  String get vaultIgnoredBadge => 'IGNORED';
+
+  @override
+  String vaultNoteWithValue(String p0) {
+    return 'Note: $p0';
+  }
+
+  @override
+  String vaultUploadedToTruenasSystemWillReboot(String p0) {
+    return 'Uploaded \"$p0\" to TrueNAS; system will reboot to apply';
+  }
+
+  @override
+  String get virtAutostartOnBootLabel => 'Autostart on boot';
+
+  @override
+  String get virtBootloaderMode => 'Bootloader';
+
+  @override
+  String get virtCoresField => 'Cores';
+
+  @override
+  String get virtDevicesUnit => 'devices';
+
+  @override
+  String get virtEditConfig => 'Edit';
+
+  @override
+  String get virtGlobalLxcSettingsTitle => 'Global LXC Settings';
+
+  @override
+  String get virtMemoryMibField => 'Memory (MiB)';
+
+  @override
+  String get virtThreadsField => 'Threads';
+
+  @override
+  String get virtVcpusField => 'vCPUs';
+
+  @override
+  String vmPlanCloneVmStep(Object p0, Object p1) {
+    return 'Clone VM #$p0 -> $p1';
+  }
+
+  @override
+  String vmPlanDeleteVmStep(Object p0) {
+    return 'Delete VM #$p0';
+  }
+
+  @override
+  String get vmPlanForceKillContainerStep => 'Force kill container';
+
+  @override
+  String get vmPlanGracefullyStopContainerStep => 'Gracefully stop container';
+
+  @override
+  String vmPlanUpdateVmStep(Object p0) {
+    return 'Update VM #$p0';
+  }
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -57,7 +58,10 @@ class ExternalAppStoreService {
     Directory? storageDirectory,
     this.inMemoryOnly = false,
     this.allowLoopbackForTests = false,
+    this.dnsLookupOverride,
   }) : _explicitDir = storageDirectory;
+
+  final Future<List<InternetAddress>> Function(String host)? dnsLookupOverride;
 
   final Directory? _explicitDir;
   final bool inMemoryOnly;
@@ -212,6 +216,7 @@ class ExternalAppStoreService {
     dynamic decoded;
     try {
       decoded = loadYaml(yamlText);
+      ComposeAdapterAndLinter.validateYamlBudget(decoded);
     } catch (_) {
       return null;
     }
@@ -378,39 +383,52 @@ class ExternalAppStoreService {
     );
   }
 
+  static String _normalizeHost(String rawHost) =>
+      rawHost.trim().toLowerCase().replaceFirst(RegExp(r'\.+$'), '');
+
+  static bool isPrivateOrLoopbackAddress(InternetAddress ip) {
+    if (ip.isLoopback || ip.isLinkLocal || ip.isMulticast) return true;
+    final b = ip.rawAddress;
+    if (b.every((x) => x == 0)) return true; // 0.0.0.0 and :: unspecified
+    if (ip.type == InternetAddressType.IPv4) {
+      if (b[0] == 0 || b[0] == 10 || b[0] == 127) return true;
+      if (b[0] == 169 && b[1] == 254) return true;
+      if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return true;
+      if (b[0] == 192 && b[1] == 168) return true;
+      if (b[0] == 100 && b[1] >= 64 && b[1] <= 127) return true;
+    } else if (ip.type == InternetAddressType.IPv6) {
+      // fc00::/7 Unique Local, fe80::/10 Link-Local, ::ffff:0:0/96 IPv4-mapped
+      if ((b[0] & 0xfe) == 0xfc) return true;
+      if (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) return true;
+      final isV4Mapped = b.take(10).every((x) => x == 0) &&
+          b[10] == 0xff &&
+          b[11] == 0xff;
+      if (isV4Mapped) {
+        final v4 = InternetAddress(
+          '${b[12]}.${b[13]}.${b[14]}.${b[15]}',
+          type: InternetAddressType.IPv4,
+        );
+        return isPrivateOrLoopbackAddress(v4);
+      }
+    }
+    return false;
+  }
+
   static bool _isPrivateOrLoopbackHost(String rawHost) {
-    final host = rawHost.trim().toLowerCase();
+    final host = _normalizeHost(rawHost);
     if (host.isEmpty) return true;
     if (host == 'localhost' ||
         host == '::1' ||
+        host == '::' ||
         host == '0.0.0.0' ||
         host.endsWith('.local') ||
-        host.endsWith('.localhost')) {
+        host.endsWith('.localhost') ||
+        host.endsWith('.internal')) {
       return true;
     }
     final ip = InternetAddress.tryParse(host);
     if (ip != null) {
-      if (ip.isLoopback || ip.isLinkLocal || ip.isMulticast) return true;
-      if (ip.type == InternetAddressType.IPv4) {
-        final b = ip.rawAddress;
-        if (b[0] == 0 || b[0] == 10 || b[0] == 127) return true;
-        if (b[0] == 169 && b[1] == 254) return true;
-        if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return true;
-        if (b[0] == 192 && b[1] == 168) return true;
-        if (b[0] == 100 && b[1] >= 64 && b[1] <= 127) return true;
-      } else if (ip.type == InternetAddressType.IPv6) {
-        final b = ip.rawAddress;
-        // fc00::/7 Unique Local, fe80::/10 Link-Local, ::ffff:0:0/96 IPv4-mapped
-        if ((b[0] & 0xfe) == 0xfc) return true;
-        if (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) return true;
-        final isV4Mapped = b.take(10).every((x) => x == 0) &&
-            b[10] == 0xff &&
-            b[11] == 0xff;
-        if (isV4Mapped) {
-          final v4 = '${b[12]}.${b[13]}.${b[14]}.${b[15]}';
-          return _isPrivateOrLoopbackHost(v4);
-        }
-      }
+      return isPrivateOrLoopbackAddress(ip);
     }
     return false;
   }
@@ -420,7 +438,7 @@ class ExternalAppStoreService {
     bool allowLoopbackForTests = false,
     bool isRedirectTarget = false,
   }) {
-    final host = uri.host.trim().toLowerCase();
+    final host = _normalizeHost(uri.host);
     if (host.isEmpty) return false;
     if (allowLoopbackForTests &&
         !isRedirectTarget &&
@@ -438,6 +456,116 @@ class ExternalAppStoreService {
     return true;
   }
 
+  Future<List<InternetAddress>> _resolveAndValidatePublicAddresses(
+    Uri targetUri,
+  ) async {
+    final cleanHost = _normalizeHost(targetUri.host);
+    final isLoopbackTestHttp = allowLoopbackForTests &&
+        targetUri.scheme == 'http' &&
+        (cleanHost == '127.0.0.1' || cleanHost == 'localhost');
+    final parsedIp = InternetAddress.tryParse(cleanHost);
+    final List<InternetAddress> resolved;
+    if (parsedIp != null) {
+      resolved = [parsedIp];
+    } else {
+      final lookup = dnsLookupOverride ?? InternetAddress.lookup;
+      resolved = await lookup(cleanHost);
+    }
+    if (resolved.isEmpty) {
+      throw UnsafeExternalStoreArchiveException(
+        'DNS lookup returned no addresses for "$cleanHost".',
+      );
+    }
+    if (!isLoopbackTestHttp) {
+      for (final addr in resolved) {
+        if (isPrivateOrLoopbackAddress(addr)) {
+          throw UnsafeExternalStoreArchiveException(
+            'Blocked SSRF connection: "$cleanHost" resolved to private/loopback address ${addr.address}.',
+          );
+        }
+      }
+    }
+    return resolved;
+  }
+
+  Future<ConnectionTask<Socket>> _pinnedConnectionFactory(
+    Uri targetUri,
+    String? proxyHost,
+    int? proxyPort,
+  ) async {
+    final cleanHost = _normalizeHost(targetUri.host);
+    final port = targetUri.hasPort
+        ? targetUri.port
+        : (targetUri.isScheme('https') ? 443 : 80);
+    final isHttps = targetUri.isScheme('https');
+
+    // Resolve and SSRF-validate BEFORE constructing ConnectionTask so DNS /
+    // private-IP rejections fail the awaited connectionFactory Future directly
+    // (never racing dart:_http's listener attachment with an uncaught zone error).
+    final addrs = await _resolveAndValidatePublicAddresses(targetUri);
+
+    var cancelled = false;
+    ConnectionTask<Socket>? activeTcpTask;
+    Socket? openedSocket;
+
+    final socketFuture = () async {
+      Object? lastErr;
+      for (final addr in addrs) {
+        if (cancelled) {
+          throw const SocketException('Connection cancelled.');
+        }
+        try {
+          final task = await Socket.startConnect(addr, port);
+          activeTcpTask = task;
+          if (cancelled) {
+            task.cancel();
+            throw const SocketException('Connection cancelled.');
+          }
+          final tcpSocket = await task.socket;
+          openedSocket = tcpSocket;
+          if (cancelled) {
+            tcpSocket.destroy();
+            throw const SocketException('Connection cancelled.');
+          }
+          if (!isHttps) {
+            return tcpSocket;
+          }
+          final secure = await SecureSocket.secure(
+            tcpSocket,
+            host: cleanHost,
+          );
+          openedSocket = secure;
+          if (cancelled) {
+            secure.destroy();
+            throw const SocketException('Connection cancelled.');
+          }
+          return secure;
+        } catch (e) {
+          lastErr = e;
+          openedSocket?.destroy();
+          openedSocket = null;
+          if (e is UnsafeExternalStoreArchiveException || cancelled) {
+            rethrow;
+          }
+        }
+      }
+      throw lastErr ??
+          SocketException('Unable to connect to validated host "$cleanHost".');
+    }();
+    // Prevent an unhandled zone error if dart:_http attaches to task.socket on
+    // a subsequent microtask while still propagating the exact error to callers.
+    socketFuture.ignore();
+
+    return ConnectionTask.fromSocket<Socket>(
+      socketFuture,
+      () {
+        cancelled = true;
+        activeTcpTask?.cancel();
+        openedSocket?.destroy();
+      },
+    );
+  }
+
   Future<List<int>> _downloadZipBytes(
     Uri uri, {
     required Duration timeout,
@@ -450,18 +578,33 @@ class ExternalAppStoreService {
         'External app store URLs must use HTTPS targeting a public host.',
       );
     }
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
+    final deadline = DateTime.now().add(timeout);
+    Duration remainingBudget() {
+      final rem = deadline.difference(DateTime.now());
+      if (rem <= Duration.zero) {
+        throw TimeoutException(
+          'External store download exceeded overall ${timeout.inSeconds}s deadline.',
+          timeout,
+        );
+      }
+      return rem;
+    }
+
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 20)
+      ..findProxy = ((_) => 'DIRECT')
+      ..connectionFactory = _pinnedConnectionFactory;
     try {
       var currentUri = uri;
       HttpClientResponse? finalResp;
       for (var hop = 0; hop <= 5; hop++) {
-        final req = await client.getUrl(currentUri).timeout(timeout);
-        req.headers.set(HttpHeaders.userAgentHeader, 'PoolDeck/1.6');
+        final req = await client.getUrl(currentUri).timeout(remainingBudget());
+        req.headers.set(HttpHeaders.userAgentHeader, 'PoolDeck/1.7');
         req.followRedirects = false;
-        final resp = await req.close().timeout(timeout);
+        final resp = await req.close().timeout(remainingBudget());
         if (resp.isRedirect) {
           final loc = resp.headers.value(HttpHeaders.locationHeader);
-          await resp.drain<void>().timeout(timeout);
+          await resp.drain<void>().timeout(remainingBudget());
           if (loc == null || loc.trim().isEmpty) {
             throw HttpException(
               'Store redirect missing Location header (HTTP ${resp.statusCode})',
@@ -476,12 +619,13 @@ class ExternalAppStoreService {
               'Blocked insecure redirect downgrade to non-HTTPS URL.',
             );
           }
+          final curHost = _normalizeHost(currentUri.host);
+          final nxtHost = _normalizeHost(nextUri.host);
           final sameLoopbackTestHop = allowLoopbackForTests &&
               currentUri.scheme == 'http' &&
               nextUri.scheme == 'http' &&
-              (currentUri.host == '127.0.0.1' ||
-                  currentUri.host == 'localhost') &&
-              (nextUri.host == '127.0.0.1' || nextUri.host == 'localhost');
+              (curHost == '127.0.0.1' || curHost == 'localhost') &&
+              (nxtHost == '127.0.0.1' || nxtHost == 'localhost');
           if (!sameLoopbackTestHop &&
               !isAllowedStoreUri(
                 nextUri,
@@ -518,15 +662,19 @@ class ExternalAppStoreService {
       }
       final builder = BytesBuilder(copy: false);
       var totalBytes = 0;
-      await for (final chunk in finalResp.timeout(timeout)) {
-        totalBytes += chunk.length;
-        if (totalBytes > kMaxDownloadBytes) {
-          throw UnsafeExternalStoreArchiveException(
-            'Store archive exceeded the $limitMb MB streaming download limit.',
-          );
+      await () async {
+        await for (final chunk in finalResp!) {
+          remainingBudget();
+          totalBytes += chunk.length;
+          if (totalBytes > kMaxDownloadBytes) {
+            throw UnsafeExternalStoreArchiveException(
+              'Store archive exceeded the $limitMb MB streaming download limit.',
+            );
+          }
+          builder.add(chunk);
         }
-        builder.add(chunk);
-      }
+      }()
+          .timeout(remainingBudget());
       return builder.takeBytes();
     } finally {
       client.close(force: true);

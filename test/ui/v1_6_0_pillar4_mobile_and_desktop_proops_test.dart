@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/app.dart';
 import 'package:pooldeck/data/models/network_and_automation_dtos.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/repositories/network_and_automation_repository.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
@@ -46,6 +46,7 @@ Future<void> _pumpUntilFound(
     await tester.pump(const Duration(milliseconds: 25));
     if (finder.evaluate().isNotEmpty) return;
   }
+  expect(finder, findsAtLeastNWidgets(1));
 }
 
 Future<void> _cleanupApp(WidgetTester tester) async {
@@ -84,12 +85,10 @@ void main() {
         );
         final simpleNav = PoolDeckNavRegistry.buildDesktopNavItems(
           l10n: l10n,
-          isZh: true,
           showVirtualizationNav: false,
         );
         final proNav = PoolDeckNavRegistry.buildDesktopNavItems(
           l10n: l10n,
-          isZh: true,
           showVirtualizationNav: true,
         );
         expect(simpleNav[4].branchIndex, equals(4)); // System
@@ -117,13 +116,13 @@ void main() {
         await vault.saveProfile(profile);
 
         final rpc = TrueNasRpcClient();
-        final repo = NasRepository(
+        final repo = SessionRepository(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
         );
         final prefs = AppPreferencesViewModel(vaultService: vault);
-        final dash = DashboardViewModel(repository: repo);
+        final dash = DashboardViewModel(sessionRepository: repo);
         final conn = ConnectionViewModel(
           repository: repo,
           vaultService: vault,
@@ -387,15 +386,15 @@ void main() {
         await tester.runAsync(server.start);
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final repo = NasRepository(
+        final repo = SessionRepository(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
         );
-        final dashVm = DashboardViewModel(repository: repo);
+        final dashVm = DashboardViewModel(sessionRepository: repo);
         final netRepo = NetworkAndAutomationRepository(
           rpcClient: rpc,
-          nasRepository: repo,
+          sessionRepository: repo,
         );
         final netVm = NetworkAndAutomationViewModel(
           repository: netRepo,
@@ -421,7 +420,10 @@ void main() {
               apiKey: '1-demo-pooldeck-key',
             );
             await netVm.loadNetwork(force: true);
-            await netVm.commitNetworkChanges(checkinTimeoutSeconds: 60);
+            await netVm.executeOperation(
+              netVm.repository.commitNetworkChangesOp(checkinTimeoutSeconds: 60),
+              reloadNetwork: true,
+            );
           });
 
           await tester.pumpWidget(

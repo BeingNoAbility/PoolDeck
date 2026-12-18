@@ -1,9 +1,24 @@
-part of 'embedded_demo_truenas_server.dart';
 
-extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
-  void _seedProtectionVirtAndV27Fixtures() {
+import 'package:pooldeck/data/services/demo/embedded_demo_fixtures_shares_and_heavy.dart';
+import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
+
+extension DemoFixturesOpsAndV27Extension on EmbeddedDemoTrueNasServer {
+  void seedProtectionVirtAndV27Fixtures() {
+    _seedDataProtectionFixtures();
+    _seedSharingAndGroupFixtures();
+    _seedVirtAndInstanceFixtures();
+    _seedNetworkAndBootFixtures();
+    _seedCertsAndAcmeFixtures();
+    _seedLxcFixtures();
+    _seedWebShareAndS3Fixtures();
+    if (scalePreset == DemoScalePreset.heavyPowerUser) {
+      seedHeavyPowerUserTopology();
+    }
+  }
+
+  void _seedDataProtectionFixtures() {
     // Data Protection, Sharing & Accounts fixtures
-    _cloudCredentials
+    state.cloudCredentials
       ..clear()
       ..addAll([
         {
@@ -26,15 +41,15 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
           },
         },
       ]);
-    _cloudSyncTasks.clear();
-    _cloudBackupTasks
+    state.cloudSyncTasks.clear();
+    state.cloudBackupTasks
       ..clear()
       ..addAll([
         {
           'id': 1,
           'description': 'Encrypted Photos Restic Offsite',
           'path': '/mnt/tank/photos',
-          'credentials': _cloudCredentials.first,
+          'credentials': state.cloudCredentials.first,
           'attributes': {'bucket': 'family-restic-vault', 'folder': 'photos'},
           'keep_last': 14,
           'schedule': {'minute': '30', 'hour': '02', 'dom': '*', 'month': '*', 'dow': '*'},
@@ -42,7 +57,7 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
           'state': {'state': 'FINISHED'},
         },
       ]);
-    _keychainCredentials
+    state.keychainCredentials
       ..clear()
       ..addAll([
         {
@@ -55,7 +70,7 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
           },
         },
       ]);
-    _replicationTasks
+    state.replicationTasks
       ..clear()
       ..addAll([
         {
@@ -73,7 +88,7 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
           'state': {'state': 'FINISHED'},
         },
       ]);
-    _rsyncTasks
+    state.rsyncTasks
       ..clear()
       ..addAll([
         {
@@ -93,7 +108,10 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
           'job': {'state': 'PENDING'},
         },
       ]);
-    _smbShareAcls
+  }
+
+  void _seedSharingAndGroupFixtures() {
+    state.smbShareAcls
       ..clear()
       ..addAll({
         'FamilyPhotos': [
@@ -113,7 +131,7 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
           },
         ],
       });
-    _nfsShares
+    state.nfsShares
       ..clear()
       ..addAll([
         {
@@ -130,7 +148,7 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
           'enabled': true,
         },
       ]);
-    _groups
+    state.groups
       ..clear()
       ..addAll([
         {
@@ -170,7 +188,7 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
           'roles': <String>[],
         },
       ]);
-    _importablePools
+    state.importablePools
       ..clear()
       ..addAll([
         {
@@ -181,15 +199,18 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
           'vdev_summary': 'MIRROR (2x 4TB HDD)',
         },
       ]);
-    _poolUpgradedState
+    state.poolUpgradedState
       ..clear()
       ..addAll({
         1: false, // tank has pending ZFS feature flag upgrades for demo
         2: true,
       });
 
+  }
+
+  void _seedVirtAndInstanceFixtures() {
     // Virtualization, Networking & Automation fixtures
-    _vms
+    state.vms
       ..clear()
       ..addAll([
         {
@@ -219,7 +240,7 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
           'autostart': false,
         },
       ]);
-    _vmDevices
+    state.vmDevices
       ..clear()
       ..addAll([
         {
@@ -254,7 +275,7 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
           },
         },
       ]);
-    _experimentalInstances
+    state.experimentalInstances
       ..clear()
       ..addAll([
         {
@@ -267,7 +288,15 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
           'memory': 1073741824,
         },
       ]);
-    _committedInterfaces = [
+  }
+
+  void _seedNetworkAndBootFixtures() {
+    _seedNetworkFixtures();
+    _seedAutomationAndBootFixtures();
+  }
+
+  void _seedNetworkFixtures() {
+    state.committedInterfaces = [
       {
         'id': 'enp1s0',
         'name': 'enp1s0',
@@ -303,10 +332,10 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
         },
       },
     ];
-    _stagedInterfaces = EmbeddedDemoTrueNasServer._cloneListOfMaps(_committedInterfaces);
-    _hasPendingNetworkChanges = false;
-    _networkCheckinDeadline = null;
-    _networkGlobalConfig = {
+    state.stagedInterfaces = DemoServerState.cloneListOfMaps(state.committedInterfaces);
+    state.hasPendingNetworkChanges = false;
+    state.networkCheckinDeadline = null;
+    state.networkGlobalConfig = {
       'hostname': hostname,
       'domain': 'local',
       'ipv4gateway': '192.168.1.1',
@@ -316,7 +345,7 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
       'nameserver3': '',
       'httpproxy': '',
     };
-    _staticRoutes
+    state.staticRoutes
       ..clear()
       ..addAll([
         {
@@ -326,7 +355,10 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
           'description': 'Lab Subnet Gateway',
         },
       ]);
-    _cronJobs
+  }
+
+  void _seedAutomationAndBootFixtures() {
+    state.cronJobs
       ..clear()
       ..addAll([
         {
@@ -340,7 +372,7 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
           'schedule': {'minute': '00', 'hour': '03', 'dom': '*', 'month': '*', 'dow': '*'},
         },
       ]);
-    _initScripts
+    state.initScripts
       ..clear()
       ..addAll([
         {
@@ -354,7 +386,7 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
           'comment': 'Enable Wake-on-LAN',
         },
       ]);
-    _bootEnvs
+    state.bootEnvs
       ..clear()
       ..addAll([
         {
@@ -389,9 +421,12 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
         },
       ]);
 
+  }
+
+  void _seedCertsAndAcmeFixtures() {
     // TLS Certificates & ACME DNS Authenticators fixtures
     final now = DateTime.now();
-    _certificates
+    state.certificates
       ..clear()
       ..addAll([
         {
@@ -423,7 +458,7 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
           'key_type': 'RSA',
         },
       ]);
-    _acmeAuthenticators
+    state.acmeAuthenticators
       ..clear()
       ..addAll([
         {
@@ -434,15 +469,18 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
         },
       ]);
 
+  }
+
+  void _seedLxcFixtures() {
     // TrueNAS 27.0+ fixtures (LXC Containers, WebShare, Native S3)
-    _lxcConfig = {
+    state.lxcConfig = {
       'id': 1,
       'preferred_pool': 'tank',
       'bridge': 'br0',
       'v4_network': '10.66.0.1/24',
       'v6_network': 'fd42:66::1/64',
     };
-    _lxcContainers
+    state.lxcContainers
       ..clear()
       ..addAll([
         {
@@ -512,7 +550,10 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
           },
         },
       ]);
-    _webShareConfig = {
+  }
+
+  void _seedWebShareAndS3Fixtures() {
+    state.webShareConfig = {
       'id': 1,
       'bindip': ['0.0.0.0'],
       'search': true,
@@ -522,7 +563,7 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
       'mcp_allowed_groups': ['truenas_webshare'],
       'mcp_allow_write': false,
     };
-    _webShares
+    state.webShares
       ..clear()
       ..addAll([
         {
@@ -534,7 +575,7 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
           'is_home_base': false,
         },
       ]);
-    _s3Config = {
+    state.s3Config = {
       'id': 1,
       'listeners': [
         {'address': '0.0.0.0', 'port': 9000, 'tls': false},
@@ -546,7 +587,7 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
       'default_audit': const <String>[],
       'managed_root_dataset': 'tank/s3',
     };
-    _s3Buckets
+    state.s3Buckets
       ..clear()
       ..addAll([
         {
@@ -572,7 +613,7 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
           'permissions_model': 'MULTIPROTOCOL',
         },
       ]);
-    _s3AccessKeys
+    state.s3AccessKeys
       ..clear()
       ..addAll([
         {
@@ -596,8 +637,5 @@ extension _EmbeddedDemoFixturesOpsAndV27 on EmbeddedDemoTrueNasServer {
           'status': 'ENABLED',
         },
       ]);
-    if (scalePreset == DemoScalePreset.heavyPowerUser) {
-      _seedHeavyPowerUserTopology();
-    }
   }
 }

@@ -1,4 +1,9 @@
-part of 'service_config_sheets.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
+import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
+import 'package:provider/provider.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// Global SMB Service Configuration Sheet (`smb.*`).
 class SmbGlobalConfigSheet extends StatefulWidget {
@@ -45,7 +50,6 @@ class _SmbGlobalConfigSheetState extends State<SmbGlobalConfigSheet> {
   }
 
   Future<void> _save(BuildContext context, SystemOpsViewModel vm) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final payload = vm.buildSmbUpdatePayload(
       netbiosName: _netbiosCtrl.text.trim(),
       workgroup: _workgroupCtrl.text.trim().isEmpty
@@ -56,11 +60,10 @@ class _SmbGlobalConfigSheetState extends State<SmbGlobalConfigSheet> {
       multichannel: _multichannel,
       minimumProtocol: _minimumProtocol,
     );
-    final plan = vm.planUpdateSmbGlobalConfig(payload: payload, isZh: isZh);
-    final ok = await confirmAndRunOpsAction(
+    final ok = await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () => vm.executeUpdateSmbGlobalConfig(payload),
+      operation: vm.repository.updateSmbGlobalConfigOp(payload: payload),
+      execute: (op) => vm.executeOperation(op, reloadServices: true),
       successMessage: AppLocalizations.of(context).opsGlobalSmbSettingsSaved,
     );
     if (ok && context.mounted) Navigator.of(context).pop();
@@ -87,6 +90,7 @@ class _SmbGlobalConfigSheetState extends State<SmbGlobalConfigSheet> {
                 ),
               ),
               IconButton(
+                tooltip: AppLocalizations.of(context).tooltipCloseSheet,
                 onPressed: () => Navigator.of(context).pop(),
                 icon: const Icon(Icons.close_rounded),
               ),
@@ -114,7 +118,7 @@ class _SmbGlobalConfigSheetState extends State<SmbGlobalConfigSheet> {
             controller: _descCtrl,
             enabled: !vm.isReadOnlySession,
             decoration: InputDecoration(
-              labelText: AppLocalizations.of(context).opsDescription355,
+              labelText: AppLocalizations.of(context).opsDescriptionDetail,
             ),
           ),
           const SizedBox(height: 8),
@@ -234,17 +238,15 @@ class _NfsGlobalConfigSheetState extends State<NfsGlobalConfigSheet> {
   }
 
   Future<void> _save(BuildContext context, SystemOpsViewModel vm) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final payload = <String, dynamic>{
       'protocols': _nfsV4 ? ['NFSV3', 'NFSV4'] : ['NFSV3'],
       'allow_nonroot': _allowNonRoot,
       'v4_krb': _v4Krb,
     };
-    final plan = vm.planUpdateNfsGlobalConfig(payload: payload, isZh: isZh);
-    final ok = await confirmAndRunOpsAction(
+    final ok = await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () => vm.executeUpdateNfsGlobalConfig(payload),
+      operation: vm.repository.updateNfsGlobalConfigOp(payload: payload),
+      execute: (op) => vm.executeOperation(op, reloadServices: true),
       successMessage: AppLocalizations.of(context).opsGlobalNfsSettingsSaved,
     );
     if (ok && context.mounted) Navigator.of(context).pop();
@@ -271,6 +273,7 @@ class _NfsGlobalConfigSheetState extends State<NfsGlobalConfigSheet> {
                 ),
               ),
               IconButton(
+                tooltip: AppLocalizations.of(context).tooltipCloseSheet,
                 onPressed: () => Navigator.of(context).pop(),
                 icon: const Icon(Icons.close_rounded),
               ),
@@ -380,7 +383,6 @@ class _FtpGlobalConfigSheetState extends State<FtpGlobalConfigSheet> {
   }
 
   Future<void> _save(BuildContext context, SystemOpsViewModel vm) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final effectiveCertId = _sslTlsCertificateId ??
         vm.generalConfig.uiCertificateId ??
         vm.certificates.firstOrNull?.id;
@@ -402,11 +404,10 @@ class _FtpGlobalConfigSheetState extends State<FtpGlobalConfigSheet> {
       'ssltls_certificate': _tls ? effectiveCertId : null,
       'onlylocal': _onlyLocal,
     };
-    final plan = vm.planUpdateFtpGlobalConfig(payload: payload, isZh: isZh);
-    final ok = await confirmAndRunOpsAction(
+    final ok = await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () => vm.executeUpdateFtpGlobalConfig(payload),
+      operation: vm.repository.updateFtpGlobalConfigOp(payload: payload),
+      execute: (op) => vm.executeOperation(op, reloadServices: true),
       successMessage: AppLocalizations.of(context).opsFtpSettingsSaved,
     );
     if (ok && context.mounted) Navigator.of(context).pop();
@@ -433,6 +434,7 @@ class _FtpGlobalConfigSheetState extends State<FtpGlobalConfigSheet> {
                 ),
               ),
               IconButton(
+                tooltip: AppLocalizations.of(context).tooltipCloseSheet,
                 onPressed: () => Navigator.of(context).pop(),
                 icon: const Icon(Icons.close_rounded),
               ),
@@ -465,7 +467,7 @@ class _FtpGlobalConfigSheetState extends State<FtpGlobalConfigSheet> {
                   controller: _timeoutCtrl,
                   enabled: !vm.isReadOnlySession,
                   keyboardType: TextInputType.number,
-                  decoration: InputDecoration(labelText: AppLocalizations.of(context).opsTimeoutS255),
+                  decoration: InputDecoration(labelText: AppLocalizations.of(context).opsTimeoutSecondsShort),
                 ),
               ),
             ],

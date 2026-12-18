@@ -5,6 +5,7 @@ import 'package:pooldeck/data/services/transport/tofu_cert_verifier.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 
 import '../../fakes/fake_truenas_server.dart';
+import '../../fakes/strict_demo_server.dart';
 
 void main() {
   group('TrueNasRpcClient over plain WS', () {
@@ -12,7 +13,7 @@ void main() {
     late TrueNasRpcClient client;
 
     setUp(() async {
-      server = EmbeddedDemoTrueNasServer();
+      server = createStrictDemoServer(versionString: 'TrueNAS-25.10.7').server;
       await server.start();
       client = TrueNasRpcClient();
     });
@@ -76,9 +77,10 @@ void main() {
     setUp(() async {
       certA = await SelfSignedTestCert.generate();
       certB = await SelfSignedTestCert.generate();
-      tlsServer = EmbeddedDemoTrueNasServer(
+      tlsServer = createStrictDemoServer(
+        versionString: 'TrueNAS-25.10.7',
         securityContext: certA.securityContext,
-      );
+      ).server;
       await tlsServer.start();
       client = TrueNasRpcClient();
     });
@@ -152,6 +154,27 @@ void main() {
       final resolved = await resolver.resolve(profile);
       expect(resolved.type, equals(ActiveEndpointType.remote));
       expect(resolved.wsUri.host, equals('nas.tail9999.ts.net'));
+    });
+
+    test('short-circuits Demo sandbox profile without TCP probing', () async {
+      var probeCalled = false;
+      final resolver = EndpointResolver(
+        probe: (host, port, timeout) async {
+          probeCalled = true;
+          return false;
+        },
+      );
+      final resolved = await resolver.resolve(
+        const NasServerProfile(
+          id: 'demo-sandbox',
+          name: 'Demo',
+          lanHost: '127.0.0.1',
+          lanPort: 8443,
+          isDemo: true,
+        ),
+      );
+      expect(probeCalled, isFalse);
+      expect(resolved.type, equals(ActiveEndpointType.demo));
     });
   });
 }

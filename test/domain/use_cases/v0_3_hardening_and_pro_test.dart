@@ -3,8 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
-import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
@@ -18,18 +17,23 @@ import 'package:pooldeck/domain/use_cases/config_audit_use_case.dart';
 import 'package:pooldeck/domain/use_cases/curated_apps_use_case.dart';
 import 'package:pooldeck/domain/use_cases/snapshot_time_machine_use_case.dart';
 
+import '../../fakes/strict_demo_server.dart';
+import '../../fakes/test_repository_bundle.dart';
+
 void main() {
   group('v0.3 2FA (TOTP) Login Flow & Server RBAC Boundaries', () {
     test('handles OTP_REQUIRED challenge via auth.login_ex_continue in both Full & Read-Only modes', () async {
-      final server = EmbeddedDemoTrueNasServer(
+      final server = createStrictDemoServer(
+        versionString: 'TrueNAS-25.10.7',
         requireTwoFactor: true,
         validOtpCode: '654321',
-      );
+        throwOnViolation: true,
+      ).server;
       await server.start();
       addTearDown(server.stop);
 
       final rpc = TrueNasRpcClient();
-      final repo = NasRepository(
+      final repo = SessionRepository(
         rpcClient: rpc,
         vaultService: InMemorySecureVaultService(),
         endpointResolver: EndpointResolver(),
@@ -92,17 +96,22 @@ void main() {
     });
 
     test('serverReadOnly blocks config.save download and excludes READONLY_ADMIN from familyMembers', () async {
-      final server = EmbeddedDemoTrueNasServer(simulateReadOnlyUser: true);
+      final server = createStrictDemoServer(
+        versionString: 'TrueNAS-25.10.7',
+        simulateReadOnlyUser: true,
+        throwOnViolation: true,
+      ).server;
       await server.start();
       addTearDown(server.stop);
 
       final rpc = TrueNasRpcClient();
-      final repo = NasRepository(
+      final bundle = TestRepositoryBundle(
         rpcClient: rpc,
         vaultService: InMemorySecureVaultService(),
         endpointResolver: EndpointResolver(),
         configVaultService: InMemoryConfigVaultService(),
       );
+      final repo = bundle.session;
       addTearDown(rpc.dispose);
 
       final profile = NasServerProfile(
@@ -121,7 +130,7 @@ void main() {
       );
       expect(repo.accessMode, equals(SessionAccessMode.serverReadOnly));
 
-      final snap = await repo.fetchDashboardSnapshot(includeOfficialUpdate: false);
+      final snap = await bundle.snapshot.fetchDashboardSnapshot(includeOfficialUpdate: false);
       expect(snap.officialUpdate, isNull);
       expect(snap.zvols.map((z) => z.name), contains('tank/vm-haos-disk'));
       expect(
@@ -131,12 +140,12 @@ void main() {
 
       // Official config.save download is cleanly rejected for serverReadOnly
       await expectLater(
-        () => repo.downloadOfficialConfigBackup(currentSnapshot: snap),
+        () => bundle.files.downloadOfficialConfigBackup(currentSnapshot: snap),
         throwsA(isA<TrueNasAuthException>()),
       );
 
       // Background update fetch populates cache
-      final update = await repo.fetchOfficialUpdateCached();
+      final update = await bundle.snapshot.fetchOfficialUpdateCached();
       expect(update?.isAvailable, isTrue);
 
       // Verify READONLY_ADMIN & SHARING_ADMIN are excluded from familyMembers

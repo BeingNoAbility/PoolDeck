@@ -1,0 +1,39 @@
+name: PoolDeck Reusable Verification Gates
+
+on:
+  workflow_call:
+    inputs:
+      flutter-version:
+        type: string
+        default: '3.50.1'
+      mutation-jobs:
+        type: number
+        default: 2
+
+jobs:
+  verify:
+    name: Analyze, Guardrails (AG-01..AG-23), Tests, Contracts & Mutations
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ inputs.flutter-version }}
+          channel: stable
+          cache: true
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Static analysis (0 issues)
+        run: flutter analyze
+      - name: Architecture, Security & Design-System Guardrail Gate (AG-01..AG-23)
+        run: dart run tool/arch_guard/check_architecture.dart
+      - name: Full test suite (security, parity, l10n, multi-viewport UI)
+        run: flutter test
+      - name: TrueNAS 25.10.7 API contract & parameter schema verification
+        run: dart run tool/api_contract_test/check_contracts.dart --fixture test/fixtures/truenas_25_10_7_contracts_schema.json
+      - name: TrueNAS 27.0.0 API contract & parameter schema verification
+        run: dart run tool/api_contract_test/check_contracts.dart --fixture test/fixtures/truenas_27_0_0_contracts_schema.json
+      - name: Verify KVM Lab controller Python syntax
+        run: python3 -m py_compile tool/vm_lab/labctl.py
+      - name: Sandboxed security & domain mutation testing gate (100% real kills)
+        run: dart run tool/mutation_test/run_mutations.dart --jobs ${{ inputs.mutation-jobs }}

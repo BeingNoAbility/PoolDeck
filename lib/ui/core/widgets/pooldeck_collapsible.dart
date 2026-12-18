@@ -301,167 +301,185 @@ class _PoolDeckCollapsibleCardState extends State<PoolDeckCollapsibleCard> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Semantics(
-              button: true,
-              expanded: _isExpanded,
-              label: widget.title,
-              child: InkWell(
-                key: widget.headerKey,
-                onTap: _toggle,
-                child: Padding(
-                padding: effectiveHeaderPad,
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final narrowHeader = constraints.maxWidth < 460;
-                    final hasBadge = widget.trailingBadge != null;
-                    final titleWidget = Text(
-                      widget.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    );
-                    return Row(
-                      children: [
-                        if (widget.leadingWidget != null) ...[
-                          widget.leadingWidget!,
-                          SizedBox(width: narrowHeader ? 8 : 10),
-                        ] else if (widget.leadingIcon != null) ...[
-                          SquircleIconBadge(
-                            icon: widget.leadingIcon!,
-                            color: accent,
-                            backgroundColor: widget.accentBackgroundColor,
-                            size: widget.embedded
-                                ? 28
-                                : (isCompactPro ? 32 : 36),
-                            iconSize: widget.embedded
-                                ? 15
-                                : (isCompactPro ? 17 : 19),
-                          ),
-                          SizedBox(width: narrowHeader ? 8 : 10),
-                        ],
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (narrowHeader && hasBadge)
-                                Wrap(
-                                  spacing: 6,
-                                  runSpacing: 3,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    titleWidget,
-                                    widget.trailingBadge!,
-                                  ],
-                                )
-                              else
-                                titleWidget,
-                              if ((widget.summaryText != null &&
-                                      widget.summaryText!.isNotEmpty) ||
-                                  (widget.subtitle != null &&
-                                      widget.subtitle!.isNotEmpty)) ...[
-                                const SizedBox(height: 2),
-                                Text(
-                                  widget.summaryText ?? widget.subtitle!,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                        if (!narrowHeader && hasBadge) ...[
-                          const SizedBox(width: 8),
-                          Flexible(
-                            flex: 0,
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: constraints.maxWidth * 0.42,
-                              ),
-                              child: widget.trailingBadge!,
-                            ),
-                          ),
-                        ],
-                        if (widget.inlineHeaderActions.isNotEmpty) ...[
-                          const SizedBox(width: 4),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: widget.inlineHeaderActions,
-                          ),
-                          const SizedBox(width: 6),
-                          Container(
-                            width: 1,
-                            height: 16,
-                            color: colors.cardBorder,
-                          ),
-                          const SizedBox(width: 4),
-                        ],
-                        SizedBox(width: narrowHeader ? 2 : 6),
-                        AnimatedRotation(
-                          turns: _isExpanded ? 0.5 : 0.0,
-                          duration: duration,
-                          curve: Curves.easeOutCubic,
-                          child: Icon(
-                            Icons.keyboard_arrow_down_rounded,
-                            size: 20,
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ),
-              ),
+            _buildCardHeader(
+              context,
+              theme: theme,
+              colors: colors,
+              accent: accent,
+              isCompactPro: isCompactPro,
+              duration: duration,
+              effectiveHeaderPad: effectiveHeaderPad,
             ),
-            if (disableAnimations)
-              if (_isExpanded)
-                Padding(
-                  padding: effectiveContentPad,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Divider(
-                        height: 1,
-                        color: colors.cardBorder.withValues(alpha: 0.7),
-                      ),
-                      const SizedBox(height: 10),
-                      scopedChild,
-                    ],
-                  ),
-                )
-              else
-                const SizedBox.shrink()
-            else
-              AnimatedSize(
-                duration: duration,
-                curve: Curves.easeOutCubic,
-                alignment: Alignment.topCenter,
-                child: _isExpanded
-                    ? Padding(
-                        padding: effectiveContentPad,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Divider(
-                              height: 1,
-                              color: colors.cardBorder.withValues(alpha: 0.7),
-                            ),
-                            const SizedBox(height: 10),
-                            scopedChild,
-                          ],
-                        ),
-                      )
-                    : const SizedBox(width: double.infinity, height: 0),
-              ),
+            _buildExpandableContent(
+              colors: colors,
+              disableAnimations: disableAnimations,
+              duration: duration,
+              effectiveContentPad: effectiveContentPad,
+              scopedChild: scopedChild,
+            ),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildCardHeader(
+    BuildContext context, {
+    required ThemeData theme,
+    required PoolDeckSemanticColors colors,
+    required Color accent,
+    required bool isCompactPro,
+    required Duration duration,
+    required EdgeInsetsGeometry effectiveHeaderPad,
+  }) {
+    return Semantics(
+      button: true,
+      expanded: _isExpanded,
+      label: widget.title,
+      child: InkWell(
+        key: widget.headerKey,
+        onTap: _toggle,
+        child: Padding(
+          padding: effectiveHeaderPad,
+          child: LayoutBuilder(
+            builder: (context, constraints) => _buildHeaderRow(
+              theme: theme,
+              colors: colors,
+              accent: accent,
+              isCompactPro: isCompactPro,
+              duration: duration,
+              maxWidth: constraints.maxWidth,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeaderRow({
+    required ThemeData theme,
+    required PoolDeckSemanticColors colors,
+    required Color accent,
+    required bool isCompactPro,
+    required Duration duration,
+    required double maxWidth,
+  }) {
+    final narrowHeader = maxWidth < 460;
+    final hasBadge = widget.trailingBadge != null;
+    final titleWidget = Text(
+      widget.title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+    );
+    return Row(
+      children: [
+        if (widget.leadingWidget != null) ...[
+          widget.leadingWidget!,
+          SizedBox(width: narrowHeader ? 8 : 10),
+        ] else if (widget.leadingIcon != null) ...[
+          SquircleIconBadge(
+            icon: widget.leadingIcon!,
+            color: accent,
+            backgroundColor: widget.accentBackgroundColor,
+            size: widget.embedded ? 28 : (isCompactPro ? 32 : 36),
+            iconSize: widget.embedded ? 15 : (isCompactPro ? 17 : 19),
+          ),
+          SizedBox(width: narrowHeader ? 8 : 10),
+        ],
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (narrowHeader && hasBadge)
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 3,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [titleWidget, widget.trailingBadge!],
+                )
+              else
+                titleWidget,
+              if ((widget.summaryText != null &&
+                      widget.summaryText!.isNotEmpty) ||
+                  (widget.subtitle != null && widget.subtitle!.isNotEmpty)) ...[
+                const SizedBox(height: 2),
+                Text(
+                  widget.summaryText ?? widget.subtitle!,
+                  maxLines: narrowHeader ? 2 : 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (!narrowHeader && hasBadge) ...[
+          const SizedBox(width: 8),
+          Flexible(
+            flex: 0,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxWidth * 0.42),
+              child: widget.trailingBadge!,
+            ),
+          ),
+        ],
+        if (widget.inlineHeaderActions.isNotEmpty) ...[
+          const SizedBox(width: 4),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: widget.inlineHeaderActions,
+          ),
+          const SizedBox(width: 6),
+          Container(width: 1, height: 16, color: colors.cardBorder),
+          const SizedBox(width: 4),
+        ],
+        SizedBox(width: narrowHeader ? 2 : 6),
+        AnimatedRotation(
+          turns: _isExpanded ? 0.5 : 0.0,
+          duration: duration,
+          curve: Curves.easeOutCubic,
+          child: Icon(
+            Icons.keyboard_arrow_down_rounded,
+            size: 20,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildExpandableContent({
+    required PoolDeckSemanticColors colors,
+    required bool disableAnimations,
+    required Duration duration,
+    required EdgeInsetsGeometry effectiveContentPad,
+    required Widget scopedChild,
+  }) {
+    final content = Padding(
+      padding: effectiveContentPad,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Divider(height: 1, color: colors.cardBorder.withValues(alpha: 0.7)),
+          const SizedBox(height: 10),
+          scopedChild,
+        ],
+      ),
+    );
+    if (disableAnimations) {
+      return _isExpanded ? content : const SizedBox.shrink();
+    }
+    return AnimatedSize(
+      duration: duration,
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topCenter,
+      child: _isExpanded
+          ? content
+          : const SizedBox(width: double.infinity, height: 0),
     );
   }
 }

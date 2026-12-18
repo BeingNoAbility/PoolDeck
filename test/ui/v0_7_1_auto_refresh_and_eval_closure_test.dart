@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
@@ -15,9 +15,9 @@ import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/core/widgets/installed_app_edit_sheet.dart';
-import 'package:pooldeck/ui/core/widgets/pool_and_space_wizards.dart';
-import 'package:pooldeck/ui/core/widgets/pool_capacity_bays_card.dart';
+import 'package:pooldeck/ui/apps/installed_app_edit_sheet.dart';
+import 'package:pooldeck/ui/storage/pool_and_space_wizards.dart';
+import 'package:pooldeck/ui/storage/pool_capacity_bays_card.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/system_pulse_card.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -64,7 +64,7 @@ Widget _wrapApp({
 Future<({
   EmbeddedDemoTrueNasServer server,
   TrueNasRpcClient rpc,
-  NasRepository repo,
+  SessionRepository repo,
   DashboardViewModel dashVm,
   InMemorySecureVaultService vault,
   Directory tmpDir,
@@ -78,7 +78,7 @@ Future<({
   final vault = InMemorySecureVaultService();
   final tmpDir = Directory.systemTemp.createTempSync('pooldeck_v071_');
   final configVault = LocalFileConfigVaultService(rootDirectory: tmpDir);
-  final repo = NasRepository(
+  final repo = SessionRepository(
     rpcClient: rpc,
     vaultService: vault,
     configVaultService: configVault,
@@ -98,7 +98,7 @@ Future<({
     readOnlyMode: accessMode == SessionAccessMode.clientReadOnly,
   );
   final dashVm = DashboardViewModel(
-    repository: repo,
+    sessionRepository: repo,
     enableDemoPeriodicTimers: enableDemoPeriodicTimers,
   );
   await dashVm.refresh();
@@ -115,7 +115,7 @@ Future<({
 Future<void> _disposeDemo(({
   EmbeddedDemoTrueNasServer server,
   TrueNasRpcClient rpc,
-  NasRepository repo,
+  SessionRepository repo,
   DashboardViewModel dashVm,
   InMemorySecureVaultService vault,
   Directory tmpDir,
@@ -368,11 +368,10 @@ services:
       }
 
       expect(find.byKey(const Key('app_edit_yaml_input')), findsOneWidget);
-      // Save button is absent or disabled in read-only mode
+      // Save button MUST be present and strictly disabled in read-only mode
       final saveFinder = find.byKey(const Key('app_edit_save_compose_btn'));
-      if (saveFinder.evaluate().isNotEmpty) {
-        expect(tester.widget<FilledButton>(saveFinder).onPressed, isNull);
-      }
+      expect(saveFinder, findsOneWidget);
+      expect(tester.widget<FilledButton>(saveFinder).onPressed, isNull);
     });
   });
 

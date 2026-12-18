@@ -2,8 +2,12 @@
 /// Compatibility Engine (`core.get_methods` live schema introspection).
 library;
 
-part 'api_compatibility_contracts_core.dart';
-part 'api_compatibility_contracts_writes.dart';
+import 'api_compatibility_contracts_core.dart';
+import 'api_compatibility_contracts_writes.dart';
+
+export 'api_compatibility_contracts_core.dart';
+export 'api_compatibility_contracts_writes.dart';
+
 
 /// Semantic compatibility classification for a single TrueNAS JSON-RPC method.
 enum ApiCompatSeverity {
@@ -246,6 +250,6 @@ String computePoolDeckContractFingerprint([
 /// Core built-in expected contract registry covering PoolDeck's key read & write
 /// domains across TrueNAS 25.10 / 26.x / 27.x / 28.x.
 const List<ExpectedRpcContract> kPoolDeckExpectedContracts = [
-  ..._kCoreExpectedContracts,
-  ..._kWriteExpectedContracts,
+  ...kCoreExpectedContracts,
+  ...kWriteExpectedContracts,
 ];

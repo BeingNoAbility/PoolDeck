@@ -5,19 +5,13 @@ extension _AutomationAndBootActions on _AutomationAndBootViewState {
     NetworkAndAutomationViewModel vm,
     CronJobFullDto job,
   ) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final plan = vm.planRunCronJob(job: job, isZh: isZh);
-    await confirmAndRunOpsAction(
+    await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
+      operation: vm.repository.runCronJobOp(job: job),
       riskTier: OperationRiskTier.low,
-      action: () async {
-        final ok = await vm.runCronJob(job.id);
-        if (!ok) {
-          throw Exception(vm.lastActionError ?? 'Cron run failed');
-        }
-      },
-      successMessage: AppLocalizations.of(context).opsTriggeredCronJob((job.displayTitle).toString()),
+      execute: (op) => vm.executeOperation(op),
+      successMessage:
+          AppLocalizations.of(context).opsTriggeredCronJob(job.displayTitle),
     );
   }
 
@@ -26,25 +20,14 @@ extension _AutomationAndBootActions on _AutomationAndBootViewState {
     CronJobFullDto job,
     bool enabled,
   ) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final payload = <String, dynamic>{
-      'enabled': enabled,
-    };
-    final plan = vm.planSaveCronJob(
-      jobId: job.id,
-      payload: payload,
-      isZh: isZh,
-    );
-    await confirmAndRunOpsAction(
+    await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
+      operation: vm.repository.saveCronJobOp(
+        jobId: job.id,
+        payload: {'enabled': enabled},
+      ),
       riskTier: OperationRiskTier.low,
-      action: () async {
-        final ok = await vm.saveCronJob(jobId: job.id, payload: payload);
-        if (!ok) {
-          throw Exception(vm.lastActionError ?? 'Cron update failed');
-        }
-      },
+      execute: (op) => vm.executeOperation(op, reloadAutomation: true),
       successMessage: enabled
           ? AppLocalizations.of(context).cronJobEnabledToast(job.displayTitle)
           : AppLocalizations.of(context).cronJobPausedToast(job.displayTitle),
@@ -55,18 +38,12 @@ extension _AutomationAndBootActions on _AutomationAndBootViewState {
     NetworkAndAutomationViewModel vm,
     CronJobFullDto job,
   ) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final plan = vm.planDeleteCronJob(job: job, isZh: isZh);
-    await confirmAndRunOpsAction(
+    await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () async {
-        final ok = await vm.deleteCronJob(job.id);
-        if (!ok) {
-          throw Exception(vm.lastActionError ?? 'Delete cron job failed');
-        }
-      },
-      successMessage: AppLocalizations.of(context).opsDeletedCronJob((job.displayTitle).toString()),
+      operation: vm.repository.deleteCronJobOp(job: job),
+      execute: (op) => vm.executeOperation(op, reloadAutomation: true),
+      successMessage:
+          AppLocalizations.of(context).opsDeletedCronJob(job.displayTitle),
     );
   }
 
@@ -74,18 +51,12 @@ extension _AutomationAndBootActions on _AutomationAndBootViewState {
     NetworkAndAutomationViewModel vm,
     InitShutdownScriptFullDto script,
   ) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final plan = vm.planDeleteInitScript(script: script, isZh: isZh);
-    await confirmAndRunOpsAction(
+    await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () async {
-        final ok = await vm.deleteInitScript(script.id);
-        if (!ok) {
-          throw Exception(vm.lastActionError ?? 'Delete script failed');
-        }
-      },
-      successMessage: AppLocalizations.of(context).opsDeletedInitShutdownScript((script.displayTitle).toString()),
+      operation: vm.repository.deleteInitScriptOp(script: script),
+      execute: (op) => vm.executeOperation(op, reloadAutomation: true),
+      successMessage: AppLocalizations.of(context)
+          .opsDeletedInitShutdownScript(script.displayTitle),
     );
   }
 
@@ -93,18 +64,12 @@ extension _AutomationAndBootActions on _AutomationAndBootViewState {
     NetworkAndAutomationViewModel vm,
     BootEnvironmentDto env,
   ) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final plan = vm.planActivateBootEnv(env: env, isZh: isZh);
-    await confirmAndRunOpsAction(
+    await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () async {
-        final ok = await vm.activateBootEnv(env.id);
-        if (!ok) {
-          throw Exception(vm.lastActionError ?? 'Activate boot env failed');
-        }
-      },
-      successMessage: AppLocalizations.of(context).opsSetAsNextBootEnvironment((env.realname).toString()),
+      operation: vm.repository.activateBootEnvOp(env: env),
+      execute: (op) => vm.executeOperation(op, reloadAutomation: true),
+      successMessage: AppLocalizations.of(context)
+          .opsSetAsNextBootEnvironment(env.realname),
     );
   }
 
@@ -112,19 +77,14 @@ extension _AutomationAndBootActions on _AutomationAndBootViewState {
     NetworkAndAutomationViewModel vm,
     BootEnvironmentDto env,
   ) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final nextKeep = !env.keep;
-    final plan = vm.planKeepBootEnv(env: env, keep: nextKeep, isZh: isZh);
-    await confirmAndRunOpsAction(
+    await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () async {
-        final ok = await vm.setBootEnvKeep(envId: env.id, keep: nextKeep);
-        if (!ok) {
-          throw Exception(vm.lastActionError ?? 'Keep flag update failed');
-        }
-      },
-      successMessage: (nextKeep ? (AppLocalizations.of(context).opsLockedAgainstPruning((env.realname).toString())) : (AppLocalizations.of(context).opsUnlocked((env.realname).toString()))),
+      operation: vm.repository.setBootEnvKeepOp(env: env, keep: nextKeep),
+      execute: (op) => vm.executeOperation(op, reloadAutomation: true),
+      successMessage: nextKeep
+          ? AppLocalizations.of(context).opsLockedAgainstPruning(env.realname)
+          : AppLocalizations.of(context).opsUnlocked(env.realname),
     );
   }
 
@@ -132,55 +92,27 @@ extension _AutomationAndBootActions on _AutomationAndBootViewState {
     NetworkAndAutomationViewModel vm,
     BootEnvironmentDto source,
   ) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final ctrl = TextEditingController(text: '${source.realname}-backup');
-    final targetName = await showDialog<String>(
+    final l10n = AppLocalizations.of(context);
+    final targetName = await showPoolDeckInputDialog(
       context: context,
-      builder: (dialogCtx) => AlertDialog(
-        title: Text(
-          AppLocalizations.of(context).opsCloneBootEnvironment((source.realname).toString()),
-        ),
-        content: TextField(
-          key: const Key('boot_env_clone_name_field'),
-          controller: ctrl,
-          decoration: InputDecoration(
-            labelText: AppLocalizations.of(context).opsNewBootEnvironmentName,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogCtx).pop(),
-            child: Text(AppLocalizations.of(context).tofuCancel),
-          ),
-          FilledButton(
-            key: const Key('boot_env_clone_confirm_btn'),
-            onPressed: () => Navigator.of(dialogCtx).pop(ctrl.text.trim()),
-            child: Text(AppLocalizations.of(context).vaultContinue),
-          ),
-        ],
-      ),
+      title: l10n.opsCloneBootEnvironment(source.realname),
+      labelText: l10n.opsNewBootEnvironmentName,
+      initialValue: '${source.realname}-backup',
+      fieldKey: const Key('boot_env_clone_name_field'),
+      confirmButtonKey: const Key('boot_env_clone_confirm_btn'),
+      confirmLabel: l10n.vaultContinue,
     );
-    ctrl.dispose();
     if (targetName == null || targetName.isEmpty || !mounted) return;
 
-    final plan = vm.planCloneBootEnv(
-      source: source,
-      targetName: targetName,
-      isZh: isZh,
-    );
-    await confirmAndRunOpsAction(
+    await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () async {
-        final ok = await vm.cloneBootEnv(
-          sourceId: source.id,
-          targetName: targetName,
-        );
-        if (!ok) {
-          throw Exception(vm.lastActionError ?? 'Clone boot env failed');
-        }
-      },
-      successMessage: AppLocalizations.of(context).opsClonedBootEnvironment((targetName).toString()),
+      operation: vm.repository.cloneBootEnvOp(
+        source: source,
+        targetName: targetName,
+      ),
+      execute: (op) => vm.executeOperation(op, reloadAutomation: true),
+      successMessage:
+          AppLocalizations.of(context).opsClonedBootEnvironment(targetName),
     );
   }
 
@@ -189,35 +121,22 @@ extension _AutomationAndBootActions on _AutomationAndBootViewState {
     BootEnvironmentDto env,
   ) async {
     if (!env.canSafelyDelete) return;
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final plan = vm.planDestroyBootEnv(env: env, isZh: isZh);
-    await confirmAndRunOpsAction(
+    await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () async {
-        final ok = await vm.destroyBootEnv(env);
-        if (!ok) {
-          throw Exception(vm.lastActionError ?? 'Destroy boot env failed');
-        }
-      },
-      successMessage: AppLocalizations.of(context).opsDeletedBootEnvironment((env.realname).toString()),
+      operation: vm.repository.destroyBootEnvOp(env: env),
+      execute: (op) => vm.executeOperation(op, reloadAutomation: true),
+      successMessage:
+          AppLocalizations.of(context).opsDeletedBootEnvironment(env.realname),
     );
   }
 
   Future<void> _scrubBootPool(NetworkAndAutomationViewModel vm) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final plan = vm.planScrubBootPool(isZh: isZh);
-    await confirmAndRunOpsAction(
+    await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () async {
-        final ok = await vm.scrubBootPool();
-        if (!ok) {
-          throw Exception(vm.lastActionError ?? 'Boot scrub failed');
-        }
-      },
-      successMessage: AppLocalizations.of(context).opsStartedBootPoolIntegrityScrub,
+      operation: vm.repository.scrubBootPoolOp(),
+      execute: (op) => vm.executeOperation(op, reloadAutomation: true),
+      successMessage:
+          AppLocalizations.of(context).opsStartedBootPoolIntegrityScrub,
     );
   }
-
 }

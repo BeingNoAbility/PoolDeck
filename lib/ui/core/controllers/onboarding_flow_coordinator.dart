@@ -1,0 +1,105 @@
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/data/models/server_profile.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
+import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+import 'package:provider/provider.dart';
+
+/// Shared Desktop & Mobile onboarding flow controller uniting TOFU certificate
+/// challenges, 2FA/OTP dialogs, saved-server connections, and Demo Sandbox
+/// activation into one canonical path (AG-16).
+class OnboardingFlowCoordinator {
+  bool _showingTofuDialog = false;
+
+  Future<void> handlePendingTwoFactor(
+    BuildContext context,
+    ConnectionViewModel vm,
+  ) async {
+    final username = vm.pendingTwoFactorUsername;
+    if (username == null || !context.mounted) return;
+    final code = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => TwoFactorOtpDialog(username: username),
+    );
+    if (!context.mounted) return;
+    if (code != null && code.trim().isNotEmpty) {
+      final ok = await vm.submitTwoFactorCode(code.trim());
+      if (ok && context.mounted) {
+        await context.read<DashboardViewModel>().refresh();
+        if (context.mounted) context.go('/overview');
+      } else if (context.mounted && vm.pendingTwoFactorChallenge) {
+        await handlePendingTwoFactor(context, vm);
+      }
+    } else {
+      vm.dismissTwoFactorChallenge();
+    }
+  }
+
+  Future<void> handlePendingChallenge(
+    BuildContext context,
+    ConnectionViewModel vm,
+  ) async {
+    final challenge = vm.pendingCertChallenge;
+    if (challenge == null || _showingTofuDialog || !context.mounted) return;
+    _showingTofuDialog = true;
+    final ok = await TofuTrustDialog.resolvePendingChallenge(context, vm);
+    _showingTofuDialog = false;
+    if (!context.mounted) return;
+    if (ok) {
+      await context.read<DashboardViewModel>().refresh();
+      if (context.mounted) context.go('/overview');
+    } else if (vm.pendingTwoFactorChallenge) {
+      await handlePendingTwoFactor(context, vm);
+    } else if (vm.pendingCertChallenge != null) {
+      await handlePendingChallenge(context, vm);
+    }
+  }
+
+  Future<void> connectSavedProfile(
+    BuildContext context,
+    ConnectionViewModel vm,
+    NasServerProfile profile, {
+    required bool readOnlyMode,
+    required Future<void> Function() onMissingCredential,
+  }) async {
+    if (!vm.hasStoredCredential(profile.id)) {
+      if (!context.mounted) return;
+      await onMissingCredential();
+      return;
+    }
+
+    final ok = await vm.connectServer(
+      profile: profile,
+      readOnlyMode: readOnlyMode,
+    );
+    if (!context.mounted) return;
+    if (ok) {
+      await context.read<DashboardViewModel>().refresh();
+      if (context.mounted) context.go('/overview');
+    } else if (vm.pendingCertChallenge != null) {
+      await handlePendingChallenge(context, vm);
+    } else if (vm.pendingTwoFactorChallenge) {
+      await handlePendingTwoFactor(context, vm);
+    }
+  }
+
+  Future<void> connectDemo(
+    BuildContext context,
+    ConnectionViewModel vm, {
+    bool readOnlyMode = false,
+  }) async {
+    context.read<AppPreferencesViewModel>().completeWelcomeGuide();
+    final ok = await vm.connectDemoSandbox(
+      readOnlyMode: readOnlyMode,
+      displayName: AppLocalizations.of(context).demoServerDefaultName,
+    );
+    if (ok && context.mounted) {
+      await context.read<DashboardViewModel>().refresh();
+      if (context.mounted) context.go('/overview');
+    }
+  }
+}

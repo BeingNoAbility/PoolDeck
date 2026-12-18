@@ -65,26 +65,33 @@ class SmartTestScheduleUseCase {
             '\'index(\$0,"SERIAL=\\"" s "\\"") && index(\$0,"ROTA=\\"1\\"") && '
             '!index(\$0,"TRAN=\\"nvme\\"") && !index(\$0,"TRAN=\\"usb\\"") '
             '{if (match(\$0,/NAME="[^"]+"/)) {print substr(\$0,RSTART+6,RLENGTH-7); exit}}\'); '
-            'if [ -n "\$d" ] && [ -b "\$d" ]; then smartctl -t $cliMode "\$d" || rc=1; fi; done; exit \$rc';
+            'if [ -n "\$d" ] && [ -b "\$d" ]; then smartctl -t $cliMode "\$d" || rc=1; else rc=1; fi; done; exit \$rc';
       }
       return 'rc=0; for s in $serialList; do '
           'd=\$(lsblk -dnPpo NAME,SERIAL | awk -v s="\$s" '
           '\'index(\$0,"SERIAL=\\"" s "\\"") '
           '{if (match(\$0,/NAME="[^"]+"/)) {print substr(\$0,RSTART+6,RLENGTH-7); exit}}\'); '
-          'if [ -n "\$d" ] && [ -b "\$d" ]; then smartctl -t $cliMode "\$d" || rc=1; fi; done; exit \$rc';
+          'if [ -n "\$d" ] && [ -b "\$d" ]; then smartctl -t $cliMode "\$d" || rc=1; else rc=1; fi; done; exit \$rc';
     }
+
+    // Exclude virtual block devices (`/dev/zd*` ZVOLs, `zram*`, `loop*`,
+    // `dm-*`, `vd*`) which report `TYPE="disk"` but do not support SMART.
+    const excludeVirtualAwk =
+        '\$0 !~ /NAME="\\/dev\\/(zd|zram|loop|dm-|vd)/';
 
     if (scope == SmartTestTargetScope.allHddOnly ||
         mode == SmartTestMode.conveyance) {
       return 'rc=0; for d in \$(lsblk -dnPpo NAME,TYPE,ROTA,TRAN | '
           'awk \'index(\$0,"TYPE=\\"disk\\"") && index(\$0,"ROTA=\\"1\\"") && '
-          '!index(\$0,"TRAN=\\"nvme\\"") && !index(\$0,"TRAN=\\"usb\\"") '
+          '!index(\$0,"TRAN=\\"nvme\\"") && !index(\$0,"TRAN=\\"usb\\"") && '
+          '$excludeVirtualAwk '
           '{if (match(\$0,/NAME="[^"]+"/)) print substr(\$0,RSTART+6,RLENGTH-7)}\'); '
           'do [ -b "\$d" ] && { smartctl -t $cliMode "\$d" || rc=1; }; done; exit \$rc';
     }
 
     return 'rc=0; for d in \$(lsblk -dnPpo NAME,TYPE,TRAN | '
-        'awk \'index(\$0,"TYPE=\\"disk\\"") && !index(\$0,"TRAN=\\"usb\\"") '
+        'awk \'index(\$0,"TYPE=\\"disk\\"") && !index(\$0,"TRAN=\\"usb\\"") && '
+        '$excludeVirtualAwk '
         '{if (match(\$0,/NAME="[^"]+"/)) print substr(\$0,RSTART+6,RLENGTH-7)}\'); '
         'do [ -b "\$d" ] && { smartctl -t $cliMode "\$d" || rc=1; }; done; exit \$rc';
   }

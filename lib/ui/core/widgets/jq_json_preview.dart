@@ -4,60 +4,11 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/theme/palette_tokens.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
-/// Palette tokens mirroring `jq`'s terminal color semantics while maintaining
-/// WCAG AA contrast across both PoolDeck Light and Dark themes.
-class JqJsonColorPalette {
-  const JqJsonColorPalette({
-    required this.surface,
-    required this.headerSurface,
-    required this.border,
-    required this.punctuation,
-    required this.key,
-    required this.string,
-    required this.number,
-    required this.boolean,
-    required this.nullValue,
-  });
-
-  final Color surface;
-  final Color headerSurface;
-  final Color border;
-  final Color punctuation;
-  final Color key;
-  final Color string;
-  final Color number;
-  final Color boolean;
-  final Color nullValue;
-
-  static JqJsonColorPalette of(Brightness brightness) {
-    if (brightness == Brightness.dark) {
-      return const JqJsonColorPalette(
-        surface: Color(0xFF0B1220),
-        headerSurface: Color(0xFF111B2E),
-        border: Color(0xFF23324D),
-        punctuation: Color(0xFF94A3B8),
-        key: Color(0xFF7DD3FC), // jq bright cyan/blue object keys
-        string: Color(0xFF86EFAC), // jq emerald strings
-        number: Color(0xFFFCD34D), // amber numbers
-        boolean: Color(0xFFC4B5FD), // violet booleans
-        nullValue: Color(0xFF94A3B8), // WCAG AA slate null (7.5:1 on #0B1220)
-      );
-    }
-    return const JqJsonColorPalette(
-      surface: Color(0xFFF7F9FC),
-      headerSurface: Color(0xFFEEF3F9),
-      border: Color(0xFFD5DFEC),
-      punctuation: Color(0xFF475569),
-      key: Color(0xFF0369A1), // deep WCAG AA blue keys
-      string: Color(0xFF15803D), // crisp green strings
-      number: Color(0xFFB45309), // warm amber numbers
-      boolean: Color(0xFF6D28D9), // deep violet booleans
-      nullValue: Color(0xFF475569), // WCAG AA slate null (7.1:1 on #F7F9FC)
-    );
-  }
-}
+export 'package:pooldeck/ui/core/theme/palette_tokens.dart'
+    show JqJsonColorPalette;
 
 /// Pure, zero-dependency `jq`-style JSON pretty-printer and O(N) lexical
 /// syntax highlighter.
@@ -118,116 +69,56 @@ class JqJsonFormatter {
 
     while (i < len) {
       final ch = formattedJson.codeUnitAt(i);
-
-      // Whitespace (preserve exact jq indentation & newlines)
-      if (ch == 0x20 || ch == 0x0A || ch == 0x0D || ch == 0x09) {
-        final start = i;
-        while (i < len) {
-          final c = formattedJson.codeUnitAt(i);
-          if (c == 0x20 || c == 0x0A || c == 0x0D || c == 0x09) {
-            i++;
-          } else {
-            break;
-          }
-        }
+      if (_isWhitespace(ch)) {
+        final end = _scanWhile(formattedJson, i, _isWhitespace);
         spans.add(
           TextSpan(
-            text: formattedJson.substring(start, i),
+            text: formattedJson.substring(i, end),
             style: effectiveBase,
           ),
         );
+        i = end;
         continue;
       }
-
-      // String literal: distinguish object key ("foo":) from string value ("bar")
       if (ch == 0x22) {
-        final start = i;
-        i++; // skip opening quote
-        while (i < len) {
-          final c = formattedJson.codeUnitAt(i);
-          if (c == 0x5C && i + 1 < len) {
-            i += 2; // escaped char
-            continue;
-          }
-          i++;
-          if (c == 0x22) break;
-        }
-        final token = formattedJson.substring(start, i);
-
-        // Look ahead past optional spaces to check if followed by ':'
-        var look = i;
-        while (look < len &&
-            (formattedJson.codeUnitAt(look) == 0x20 ||
-                formattedJson.codeUnitAt(look) == 0x09)) {
-          look++;
-        }
-        final isKey = look < len && formattedJson.codeUnitAt(look) == 0x3A;
-        if (isKey) {
-          addSpan(token, palette.key, weight: FontWeight.w700);
-        } else {
-          addSpan(token, palette.string);
-        }
+        final end = _scanQuotedString(formattedJson, i);
+        final isKey = _isFollowedByColon(formattedJson, end);
+        addSpan(
+          formattedJson.substring(i, end),
+          isKey ? palette.key : palette.string,
+          weight: isKey ? FontWeight.w700 : null,
+        );
+        i = end;
         continue;
       }
-
-      // Structural punctuation: { } [ ] : ,
-      if (ch == 0x7B ||
-          ch == 0x7D ||
-          ch == 0x5B ||
-          ch == 0x5D ||
-          ch == 0x3A ||
-          ch == 0x2C) {
-        final start = i;
-        i++;
+      if (_isPunctuation(ch)) {
         addSpan(
-          formattedJson.substring(start, i),
+          formattedJson.substring(i, i + 1),
           palette.punctuation,
           weight: (ch == 0x7B || ch == 0x7D || ch == 0x5B || ch == 0x5D)
               ? FontWeight.w700
               : null,
         );
+        i++;
         continue;
       }
-
-      // Numbers: -123, 3.14, 1e-5
       if (ch == 0x2D || (ch >= 0x30 && ch <= 0x39)) {
-        final start = i;
-        i++;
-        while (i < len) {
-          final c = formattedJson.codeUnitAt(i);
-          if ((c >= 0x30 && c <= 0x39) ||
-              c == 0x2E ||
-              c == 0x65 ||
-              c == 0x45 ||
-              c == 0x2B ||
-              c == 0x2D) {
-            i++;
-          } else {
-            break;
-          }
-        }
+        final end = _scanWhile(formattedJson, i + 1, _isNumberBody);
         addSpan(
-          formattedJson.substring(start, i),
+          formattedJson.substring(i, end),
           palette.number,
           weight: FontWeight.w600,
         );
+        i = end;
         continue;
       }
-
-      // Booleans: true / false
       if (formattedJson.startsWith('true', i)) {
         addSpan('true', palette.boolean, weight: FontWeight.w700);
         i += 4;
-        continue;
-      }
-      if (formattedJson.startsWith('false', i)) {
+      } else if (formattedJson.startsWith('false', i)) {
         addSpan('false', palette.boolean, weight: FontWeight.w700);
         i += 5;
-        continue;
-      }
-
-      // Null
-      if (formattedJson.startsWith('null', i)) {
+      } else if (formattedJson.startsWith('null', i)) {
         addSpan(
           'null',
           palette.nullValue,
@@ -235,15 +126,57 @@ class JqJsonFormatter {
           fontStyle: FontStyle.italic,
         );
         i += 4;
-        continue;
+      } else {
+        addSpan(formattedJson[i], palette.punctuation);
+        i++;
       }
+    }
+    return TextSpan(style: effectiveBase, children: spans);
+  }
 
-      // Fallback single character
-      addSpan(formattedJson[i], palette.punctuation);
+  static bool _isWhitespace(int c) =>
+      c == 0x20 || c == 0x0A || c == 0x0D || c == 0x09;
+
+  static bool _isPunctuation(int c) =>
+      c == 0x7B || c == 0x7D || c == 0x5B || c == 0x5D || c == 0x3A || c == 0x2C;
+
+  static bool _isNumberBody(int c) =>
+      (c >= 0x30 && c <= 0x39) ||
+      c == 0x2E ||
+      c == 0x65 ||
+      c == 0x45 ||
+      c == 0x2B ||
+      c == 0x2D;
+
+  static int _scanWhile(String s, int start, bool Function(int) pred) {
+    var i = start;
+    while (i < s.length && pred(s.codeUnitAt(i))) {
       i++;
     }
+    return i;
+  }
 
-    return TextSpan(style: effectiveBase, children: spans);
+  static int _scanQuotedString(String s, int start) {
+    var i = start + 1;
+    while (i < s.length) {
+      final c = s.codeUnitAt(i);
+      if (c == 0x5C && i + 1 < s.length) {
+        i += 2;
+        continue;
+      }
+      i++;
+      if (c == 0x22) break;
+    }
+    return i;
+  }
+
+  static bool _isFollowedByColon(String s, int afterQuote) {
+    var look = afterQuote;
+    while (look < s.length &&
+        (s.codeUnitAt(look) == 0x20 || s.codeUnitAt(look) == 0x09)) {
+      look++;
+    }
+    return look < s.length && s.codeUnitAt(look) == 0x3A;
   }
 }
 
@@ -321,14 +254,14 @@ class _JqJsonPreviewState extends State<JqJsonPreview> {
                     else
                       Expanded(
                         child: Text(
-                          AppLocalizations.of(context).uiJsonPayloadPreview,
+                          AppLocalizations.of(ctx).uiJsonPayloadPreview,
                           style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
                                 fontWeight: FontWeight.w800,
                               ),
                         ),
                       ),
                     IconButton(
-                      tooltip: AppLocalizations.of(context).uiClose,
+                      tooltip: AppLocalizations.of(ctx).uiClose,
                       onPressed: () => Navigator.of(ctx).pop(),
                       icon: const Icon(Icons.close_rounded),
                     ),
@@ -404,102 +337,7 @@ class _JqJsonPreviewState extends State<JqJsonPreview> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (hasHeader) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              color: palette.headerSurface,
-              child: Row(
-                children: [
-                  if (widget.headerLeading != null)
-                    Expanded(child: widget.headerLeading!)
-                  else
-                    const Spacer(),
-                  if (widget.headerBadges.isNotEmpty) ...[
-                    const SizedBox(width: 6),
-                    Wrap(
-                      spacing: 4,
-                      runSpacing: 4,
-                      children: widget.headerBadges,
-                    ),
-                  ],
-                  if (lineCount > 1) ...[
-                    const SizedBox(width: 6),
-                    Text(
-                      AppLocalizations.of(context).uiLines((lineCount).toString()),
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: palette.punctuation,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
-                  if (widget.allowFullscreenExpand && lineCount >= 8) ...[
-                    const SizedBox(width: 4),
-                    Tooltip(
-                      message: AppLocalizations.of(context).uiExpandFullscreen,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(6),
-                        onTap: () => _openFullscreenDialog(context, copyPayload),
-                        child: Padding(
-                          padding: const EdgeInsets.all(4),
-                          child: Icon(
-                            Icons.open_in_full_rounded,
-                            size: 13.5,
-                            color: palette.punctuation,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                  if (widget.showCopyButton) ...[
-                    const SizedBox(width: 6),
-                    Tooltip(
-                      message: _copied
-                          ? (AppLocalizations.of(context).uiCopied)
-                          : (AppLocalizations.of(context).uiCopyFormattedJson),
-                      child: InkWell(
-                        key: widget.copyButtonKey,
-                        borderRadius: BorderRadius.circular(6),
-                        onTap: () => _copyToClipboard(copyPayload),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 3,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                _copied
-                                    ? Icons.check_rounded
-                                    : Icons.copy_rounded,
-                                size: 13.5,
-                                color: _copied
-                                    ? context.semanticColors.healthy
-                                    : palette.punctuation,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                _copied
-                                    ? (AppLocalizations.of(context).uiCopied)
-                                    : (AppLocalizations.of(context).appWizCopy),
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: _copied
-                                      ? context.semanticColors.healthy
-                                      : palette.punctuation,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+            _buildHeaderBar(context, palette, lineCount, copyPayload),
             Divider(height: 1, thickness: 1, color: palette.border),
           ],
           ConstrainedBox(
@@ -523,6 +361,108 @@ class _JqJsonPreviewState extends State<JqJsonPreview> {
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeaderBar(
+    BuildContext context,
+    JqJsonColorPalette palette,
+    int lineCount,
+    String copyPayload,
+  ) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      color: palette.headerSurface,
+      child: Row(
+        children: [
+          if (widget.headerLeading != null)
+            Expanded(child: widget.headerLeading!)
+          else
+            const Spacer(),
+          if (widget.headerBadges.isNotEmpty) ...[
+            const SizedBox(width: 6),
+            Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              children: widget.headerBadges,
+            ),
+          ],
+          if (lineCount > 1) ...[
+            const SizedBox(width: 6),
+            Text(
+              AppLocalizations.of(context).uiLines((lineCount).toString()),
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: palette.punctuation,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+          if (widget.allowFullscreenExpand && lineCount >= 8) ...[
+            const SizedBox(width: 4),
+            Tooltip(
+              message: AppLocalizations.of(context).uiExpandFullscreen,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(6),
+                onTap: () => _openFullscreenDialog(context, copyPayload),
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(
+                    Icons.open_in_full_rounded,
+                    size: 13.5,
+                    color: palette.punctuation,
+                  ),
+                ),
+              ),
+            ),
+          ],
+          if (widget.showCopyButton) ...[
+            const SizedBox(width: 6),
+            Tooltip(
+              message: _copied
+                  ? (AppLocalizations.of(context).uiCopied)
+                  : (AppLocalizations.of(context).uiCopyFormattedJson),
+              child: InkWell(
+                key: widget.copyButtonKey,
+                borderRadius: BorderRadius.circular(6),
+                onTap: () => _copyToClipboard(copyPayload),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 3,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _copied ? Icons.check_rounded : Icons.copy_rounded,
+                        size: 13.5,
+                        color: _copied
+                            ? context.semanticColors.healthy
+                            : palette.punctuation,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        _copied
+                            ? (AppLocalizations.of(context).uiCopied)
+                            : (AppLocalizations.of(context).appWizCopy),
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: _copied
+                              ? context.semanticColors.healthy
+                              : palette.punctuation,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

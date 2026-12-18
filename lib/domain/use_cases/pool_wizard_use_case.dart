@@ -169,20 +169,16 @@ class PoolWizardUseCase {
   /// ZFS labels on an unused/reclaimed disk (`disk.wipe`).
   ExecutionPlan buildWipeDiskPlan(DiskDto disk) {
     return ExecutionPlan(
-      title: 'Quick-Wipe Unused Drive "${disk.name}"',
       titleMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanWipeTitle,
         {'p0': disk.name},
       ),
-      summary:
-          'Clears old partition tables and stale ZFS metadata on ${disk.name} (${disk.model}, S/N ${disk.serial}) so it can be cleanly added to a new pool.',
       summaryMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanWipeSummary,
         {'p0': disk.name},
       ),
       steps: [
         ExecutionStep(
-          plainTitle: 'Quick-wipe drive ${disk.name} (QUICK mode)',
           plainTitleMessage: LocalizedMessage(
             UseCasePlanL10nKey.ucPlanWipeStep,
             {'p0': disk.name},
@@ -191,9 +187,6 @@ class PoolWizardUseCase {
           rpcParamsPreview: [disk.name, 'QUICK', true],
           isDestructive: true,
         ),
-      ],
-      warnings: [
-        'ALL residual partitions and data on ${disk.name} (${disk.model}) will be permanently destroyed!',
       ],
       warningMessages: [
         LocalizedMessage(
@@ -320,13 +313,6 @@ class PoolWizardUseCase {
       profile: profile,
     );
 
-    final warnings = <String>[
-      'All existing data on ${diskNames.join(', ')} will be permanently erased.',
-      if (estimate.hasMixedSizes && profile != PoolRedundancyProfile.stripe)
-        'Mixed drive sizes detected: ZFS aligns each drive to the smallest drive size in the group.',
-      if (profile.isDangerous)
-        'WARNING: Zero-redundancy STRIPE has NO drive failure protection. Losing any single drive loses the entire pool!',
-    ];
     final warningMessages = <LocalizedMessage>[
       const LocalizedMessage(UseCasePlanL10nKey.ucPlanCreatePoolWarnErase),
       if (estimate.hasMixedSizes && profile != PoolRedundancyProfile.stripe)
@@ -343,13 +329,10 @@ class PoolWizardUseCase {
 
     final trimmedPool = poolName.trim();
     return ExecutionPlan(
-      title: 'Create Storage Pool "$trimmedPool"',
       titleMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanCreatePoolTitle,
         {'p0': trimmedPool},
       ),
-      summary:
-          'Format ${selectedDisks.length} drive(s) as ${profile.rpcVdevType} and bring ZFS pool "$trimmedPool" online.',
       summaryMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanCreatePoolSummary,
         {
@@ -360,8 +343,6 @@ class PoolWizardUseCase {
       ),
       steps: [
         ExecutionStep(
-          plainTitle:
-              'Create ${profile.rpcVdevType} storage pool "$trimmedPool" on ${diskNames.join(', ')}',
           plainTitleMessage: LocalizedMessage(
             UseCasePlanL10nKey.ucPlanCreatePoolStep,
             {
@@ -388,7 +369,6 @@ class PoolWizardUseCase {
           isDestructive: true,
         ),
       ],
-      warnings: warnings,
       warningMessages: warningMessages,
     );
   }

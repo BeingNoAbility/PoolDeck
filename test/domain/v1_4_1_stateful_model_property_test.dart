@@ -2,8 +2,10 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
+import 'package:pooldeck/data/models/virtualization_dtos.dart';
 import 'package:pooldeck/data/models/system_ops_dtos.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
+import 'package:pooldeck/data/repositories/storage_and_spaces_repository.dart';
 import 'package:pooldeck/data/repositories/sharing_and_pool_repository.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
 import 'package:pooldeck/data/repositories/virtualization_repository.dart';
@@ -33,12 +35,12 @@ void main() {
 
       final rpc = TrueNasRpcClient();
       addTearDown(rpc.dispose);
-      final nasRepo = NasRepository(
+      final nasRepo = SessionRepository(
         rpcClient: rpc,
         vaultService: InMemorySecureVaultService(),
         endpointResolver: EndpointResolver(),
       );
-      final opsRepo = SystemOpsRepository(rpcClient: rpc, nasRepository: nasRepo);
+      final opsRepo = SystemOpsRepository(rpcClient: rpc, sessionRepository: nasRepo);
       await nasRepo.connect(
         profile: NasServerProfile(
           id: 'mbt-ds',
@@ -58,27 +60,29 @@ void main() {
       final trace = <String>[];
       var seq = 1;
 
+      final storageRepo = StorageAndSpacesRepository(sessionRepository: nasRepo);
       for (var step = 0; step < 70; step++) {
         final op = rng.nextInt(5);
         if (op == 0 || modelDatasets.isEmpty) {
           final id = 'tank/mbt_${seq++}';
           final comment = '[PoolDeck] Run $step';
           trace.add('step=$step createDataset($id)');
-          await nasRepo.adapter!.createDataset(
-            fullName: id,
-            comments: comment,
-          );
+          await rpc.call('pool.dataset.create', [
+            {'name': id, 'share_type': 'SMB', 'comments': comment},
+          ]);
           modelDatasets[id] = comment;
         } else if (op == 1) {
           final target =
               modelDatasets.keys.elementAt(rng.nextInt(modelDatasets.length));
           final newComment = '[PoolDeck] Edited $step';
           trace.add('step=$step updateDataset($target)');
-          await opsRepo.executeUpdateDataset(
-            DatasetUpdateSpec(
-              datasetId: target,
-              compression: rng.nextBool() ? 'LZ4' : 'ZSTD',
-              comments: newComment,
+          await opsRepo.runOperation(
+            opsRepo.updateDatasetOp(
+              spec: DatasetUpdateSpec(
+                datasetId: target,
+                compression: rng.nextBool() ? 'LZ4' : 'ZSTD',
+                comments: newComment,
+              ),
             ),
           );
           modelDatasets[target] = newComment;
@@ -88,7 +92,7 @@ void main() {
           final snapName = 'mbt-snap-$step';
           final snapId = '$target@$snapName';
           trace.add('step=$step createSnapshot($snapId)');
-          await nasRepo.adapter!.createManualSnapshot(
+          await storageRepo.timeMachine.createManualSnapshot(
             dataset: target,
             name: snapName,
           );
@@ -97,7 +101,7 @@ void main() {
           final snapId =
               modelSnapshots.elementAt(rng.nextInt(modelSnapshots.length));
           trace.add('step=$step deleteSnapshot($snapId)');
-          await nasRepo.adapter!.deleteSnapshot(snapId);
+          await storageRepo.timeMachine.deleteSnapshot(snapId);
           modelSnapshots.remove(snapId);
         } else if (op == 4 && modelDatasets.length > 1) {
           final target =
@@ -105,13 +109,16 @@ void main() {
           // Remove tracked child snapshots first in reference model
           modelSnapshots.removeWhere((s) => s.startsWith('$target@'));
           trace.add('step=$step deleteDataset($target)');
-          await nasRepo.adapter!.deleteDataset(target, recursive: true);
+          await rpc.call('pool.dataset.delete', [
+            target,
+            {'recursive': true, 'force': false},
+          ]);
           modelDatasets.remove(target);
         }
 
         // Invariant check every 10 steps and at the end
         if (step % 10 == 9 || step == 69) {
-          final liveDatasets = await nasRepo.adapter!.fetchDatasets();
+          final liveDatasets = await storageRepo.fetchDatasets();
           final liveDsMap = {for (final d in liveDatasets) d.id: d};
           for (final entry in modelDatasets.entries) {
             expect(
@@ -127,7 +134,7 @@ void main() {
             );
           }
           final liveSnaps =
-              (await nasRepo.adapter!.fetchSnapshots()).map((s) => s.id).toSet();
+              (await storageRepo.timeMachine.fetchSnapshots()).map((s) => s.id).toSet();
           for (final snap in modelSnapshots) {
             expect(
               liveSnaps.contains(snap),
@@ -153,13 +160,13 @@ void main() {
 
       final rpc = TrueNasRpcClient();
       addTearDown(rpc.dispose);
-      final nasRepo = NasRepository(
+      final nasRepo = SessionRepository(
         rpcClient: rpc,
         vaultService: InMemorySecureVaultService(),
         endpointResolver: EndpointResolver(),
       );
       final sharingRepo =
-          SharingAndPoolRepository(rpcClient: rpc, nasRepository: nasRepo);
+          SharingAndPoolRepository(rpcClient: rpc, sessionRepository: nasRepo);
       await nasRepo.connect(
         profile: NasServerProfile(
           id: 'mbt-sharing',
@@ -174,13 +181,13 @@ void main() {
       addTearDown(nasRepo.disconnect);
 
       final modelWebShares = <String>{
-        for (final w in await sharingRepo.fetchWebShares()) w.name,
+        for (final w in await sharingRepo.webShareAndS3.fetchWebShares()) w.name,
       };
       final modelBuckets = <String>{
-        for (final b in await sharingRepo.fetchS3Buckets()) b.name,
+        for (final b in await sharingRepo.webShareAndS3.fetchS3Buckets()) b.name,
       };
       final modelKeys = <String>{
-        for (final k in await sharingRepo.fetchS3AccessKeys()) k.name,
+        for (final k in await sharingRepo.webShareAndS3.fetchS3AccessKeys()) k.name,
       };
       var seq = 1;
 
@@ -189,95 +196,111 @@ void main() {
         switch (op) {
           case 0:
             final name = 'ws-mbt-${seq++}';
-            await sharingRepo.executeSaveWebShare(
-              payload: {
-                'name': name,
-                'path': '/mnt/tank/$name',
-                'enabled': rng.nextBool(),
-                'is_home_base': false,
-              },
+            await sharingRepo.runOperation(
+              sharingRepo.webShareAndS3.saveWebShareOp(
+                payload: {
+                  'name': name,
+                  'path': '/mnt/tank/$name',
+                  'enabled': rng.nextBool(),
+                  'is_home_base': false,
+                },
+              ),
             );
             modelWebShares.add(name);
           case 1:
-            final list = await sharingRepo.fetchWebShares();
+            final list = await sharingRepo.webShareAndS3.fetchWebShares();
             final removable =
                 list.where((w) => w.name.startsWith('ws-mbt-')).toList();
             if (removable.isNotEmpty) {
               final target = removable[rng.nextInt(removable.length)];
-              await sharingRepo.executeDeleteWebShare(target.id);
+              await sharingRepo.runOperation(
+                sharingRepo.webShareAndS3.deleteWebShareOp(share: target),
+              );
               modelWebShares.remove(target.name);
             }
           case 2:
             final bName = 'mbt-bucket-${seq++}';
-            await sharingRepo.executeSaveS3Bucket(
-              payload: {
-                'name': bName,
-                'layout': 'BUCKET',
-                'owner': 'truenas_admin',
-                'enabled': true,
-              },
+            await sharingRepo.runOperation(
+              sharingRepo.webShareAndS3.saveS3BucketOp(
+                payload: {
+                  'name': bName,
+                  'layout': 'BUCKET',
+                  'owner': 'truenas_admin',
+                  'enabled': true,
+                },
+              ),
             );
             modelBuckets.add(bName);
           case 3:
-            final buckets = await sharingRepo.fetchS3Buckets();
+            final buckets = await sharingRepo.webShareAndS3.fetchS3Buckets();
             final editable =
                 buckets.where((b) => b.name.startsWith('mbt-bucket-')).toList();
             if (editable.isNotEmpty) {
               final target = editable[rng.nextInt(editable.length)];
               // Intentionally pass immutable dataset/layout to prove repository
               // strips them cleanly on every randomized edit!
-              await sharingRepo.executeSaveS3Bucket(
-                existingId: target.id,
-                payload: {
-                  'name': target.name,
-                  'dataset': target.dataset,
-                  'layout': target.layout,
-                  'owner': 'truenas_admin',
-                  'enabled': !target.enabled,
-                },
+              await sharingRepo.runOperation(
+                sharingRepo.webShareAndS3.saveS3BucketOp(
+                  existingId: target.id,
+                  payload: {
+                    'name': target.name,
+                    'dataset': target.dataset,
+                    'layout': target.layout,
+                    'owner': 'truenas_admin',
+                    'enabled': !target.enabled,
+                  },
+                ),
               );
             }
           case 4:
-            final buckets = await sharingRepo.fetchS3Buckets();
+            final buckets = await sharingRepo.webShareAndS3.fetchS3Buckets();
             final removable =
                 buckets.where((b) => b.name.startsWith('mbt-bucket-')).toList();
             if (removable.isNotEmpty) {
               final target = removable[rng.nextInt(removable.length)];
-              await sharingRepo.executeDeleteS3Bucket(target.id);
+              await sharingRepo.runOperation(
+                sharingRepo.webShareAndS3.deleteS3BucketOp(bucket: target),
+              );
               modelBuckets.remove(target.name);
             }
           case 5:
             final kName = 'MBT-Key-${seq++}';
-            final created = await sharingRepo.executeCreateS3AccessKey({
-              'name': kName,
-              'username': 'truenas_admin',
-              'enabled': true,
-              'manage_buckets': rng.nextBool(),
-            });
+            final created = await sharingRepo.runOperation(
+              sharingRepo.webShareAndS3.createS3AccessKeyOp(
+                payload: {
+                  'name': kName,
+                  'username': 'truenas_admin',
+                  'enabled': true,
+                  'manage_buckets': rng.nextBool(),
+                },
+              ),
+            );
             expect(created.secret, isNotEmpty);
             modelKeys.add(kName);
           case 6:
-            final keys = await sharingRepo.fetchS3AccessKeys();
+            final keys = await sharingRepo.webShareAndS3.fetchS3AccessKeys();
             final removable =
                 keys.where((k) => k.name.startsWith('MBT-Key-')).toList();
             if (removable.isNotEmpty) {
               final target = removable[rng.nextInt(removable.length)];
-              await sharingRepo.executeDeleteS3AccessKey(target.id);
+              await sharingRepo.runOperation(
+                sharingRepo.webShareAndS3.deleteS3AccessKeyOp(accessKey: target),
+              );
               modelKeys.remove(target.name);
             }
         }
       }
 
       expect(
-        (await sharingRepo.fetchWebShares()).map((e) => e.name).toSet(),
+        (await sharingRepo.webShareAndS3.fetchWebShares()).map((e) => e.name).toSet(),
         modelWebShares,
       );
       expect(
-        (await sharingRepo.fetchS3Buckets()).map((e) => e.name).toSet(),
+        (await sharingRepo.webShareAndS3.fetchS3Buckets()).map((e) => e.name).toSet(),
         modelBuckets,
       );
       expect(
-        (await sharingRepo.fetchS3AccessKeys()).map((e) => e.name).toSet(),
+        (await sharingRepo.webShareAndS3.fetchS3AccessKeys()).map((e) => e.name).toSet(),
         modelKeys,
       );
       expect(
@@ -295,13 +318,13 @@ void main() {
 
       final rpc = TrueNasRpcClient();
       addTearDown(rpc.dispose);
-      final nasRepo = NasRepository(
+      final nasRepo = SessionRepository(
         rpcClient: rpc,
         vaultService: InMemorySecureVaultService(),
         endpointResolver: EndpointResolver(),
       );
       final virtRepo =
-          VirtualizationRepository(rpcClient: rpc, nasRepository: nasRepo);
+          VirtualizationRepository(rpcClient: rpc, sessionRepository: nasRepo);
       await nasRepo.connect(
         profile: NasServerProfile(
           id: 'mbt-virt',
@@ -326,33 +349,42 @@ void main() {
         final ids = modelLxcRunning.keys.toList();
         if (ids.isEmpty) break;
         final id = ids[rng.nextInt(ids.length)];
+        final cStub = LxcContainerDto(id: id, uuid: 'ct-$id', name: 'ct-$id');
         final op = rng.nextInt(4);
         switch (op) {
           case 0:
-            await virtRepo.startContainer(id);
+            await virtRepo.runOperation(virtRepo.startContainerOp(container: cStub));
             modelLxcRunning[id] = true;
           case 1:
-            await virtRepo.stopContainer(
-              containerId: id,
-              force: rng.nextBool(),
+            await virtRepo.runOperation(
+              virtRepo.stopContainerOp(
+                container: cStub,
+                force: rng.nextBool(),
+              ),
             );
             modelLxcRunning[id] = false;
           case 2:
             final mem = 512 + rng.nextInt(4) * 512;
-            await virtRepo.updateContainer(
-              containerId: id,
-              payload: {
-                'memory': mem,
-                'autostart': rng.nextBool(),
-                'shutdown_timeout': 60 + rng.nextInt(60),
-              },
+            await virtRepo.runOperation(
+              virtRepo.updateContainerOp(
+                container: cStub,
+                payload: {
+                  'memory': mem,
+                  'autostart': rng.nextBool(),
+                  'shutdown_timeout': 60 + rng.nextInt(60),
+                },
+              ),
             );
             modelLxcMem[id] = mem;
           case 3:
-            await virtRepo.updateLxcConfig({
-              'preferred_pool': 'tank',
-              'bridge': 'br0',
-            });
+            await virtRepo.runOperation(
+              virtRepo.updateLxcConfigOp(
+                payload: {
+                  'preferred_pool': 'tank',
+                  'bridge': 'br0',
+                },
+              ),
+            );
         }
       }
 
@@ -380,7 +412,7 @@ void main() {
       final rpc = TrueNasRpcClient();
       addTearDown(rpc.dispose);
       final vault = InMemorySecureVaultService();
-      final nasRepo = NasRepository(
+      final nasRepo = SessionRepository(
         rpcClient: rpc,
         vaultService: vault,
         endpointResolver: EndpointResolver(),
@@ -420,7 +452,7 @@ void main() {
         expect(nasRepo.isReadOnlySession, wantReadOnly);
 
         // Verify a read RPC works cleanly in every state
-        final pools = await nasRepo.adapter!.fetchPools();
+        final pools = await StorageAndSpacesRepository(sessionRepository: nasRepo).fetchPools();
         expect(pools, isNotEmpty);
 
         // When on 27.0 in read-only mode, verify unlock restores full write mode

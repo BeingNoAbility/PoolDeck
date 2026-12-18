@@ -3,8 +3,7 @@ import 'package:pooldeck/l10n/generated/app_localizations_zh.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
-import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
@@ -14,21 +13,25 @@ import 'package:pooldeck/domain/use_cases/curated_apps_use_case.dart';
 import 'package:pooldeck/domain/use_cases/pool_wizard_use_case.dart';
 import 'package:pooldeck/domain/use_cases/share_space_use_case.dart';
 
+import '../../fakes/strict_demo_server.dart';
+import '../../fakes/test_repository_bundle.dart';
+
 /// Executable cross-module domain invariants (Root Cause #4 immunity).
 void main() {
   group('Invariant 1: Non-truenas_admin API Key Auth (audit_ro fallback)', () {
     test('authenticateWithApiKey succeeds with null username AND falls back when stale default username is passed', () async {
-      final demo = EmbeddedDemoTrueNasServer(
+      final demo = createStrictDemoServer(
+        versionString: 'TrueNAS-25.10.7',
         validUsername: 'audit_ro',
         validApiKeys: const {'4-audit-ro-readonly-key'},
         simulateReadOnlyUser: true,
-      );
+      ).server;
       await demo.start();
       addTearDown(demo.stop);
 
       final rpc = TrueNasRpcClient();
       final vault = InMemorySecureVaultService();
-      final repo = NasRepository(
+      final repo = SessionRepository(
         rpcClient: rpc,
         vaultService: vault,
         endpointResolver: EndpointResolver(),
@@ -69,17 +72,18 @@ void main() {
 
   group('Invariant 2: App-Space Storage Access Contract (Syncthing UID 568)', () {
     test('Deploying Syncthing grants UID/GID 568 NFSv4 ACE while keeping managed space editable', () async {
-      final demo = EmbeddedDemoTrueNasServer();
+      final demo = createStrictDemoServer(versionString: 'TrueNAS-25.10.7').server;
       await demo.start();
       addTearDown(demo.stop);
 
       final rpc = TrueNasRpcClient();
       final vault = InMemorySecureVaultService();
-      final repo = NasRepository(
+      final bundle = TestRepositoryBundle(
         rpcClient: rpc,
         vaultService: vault,
         endpointResolver: EndpointResolver(),
       );
+      final repo = bundle.session;
       addTearDown(() async {
         await repo.disconnect();
         await rpc.dispose();
@@ -122,7 +126,7 @@ void main() {
       );
 
       // Execute deploy with service UID contract
-      final progressEvents = await repo
+      final progressEvents = await bundle.apps
           .deployCustomComposeApp(
             appName: built.sanitizedAppName,
             composeYaml: built.composeYaml,
@@ -134,7 +138,7 @@ void main() {
       expect(progressEvents.last.isSuccess, isTrue);
 
       // Verify UID 568 & GID 568 were appended and managed guardrail stays editable
-      final snap = await repo.fetchDashboardSnapshot();
+      final snap = await bundle.snapshot.fetchDashboardSnapshot();
       final photos = snap.datasets.firstWhere((d) => d.dataset.id == 'tank/photos');
       expect(photos.guardrail.status, GuardrailStatus.managed);
       expect(
@@ -167,17 +171,18 @@ void main() {
 
   group('Invariant 3: Destructive Delete Ordering with Child Snapshots & Tasks', () {
     test('deleteManagedSpace cleanly removes snapshot tasks, SMB share, and dataset with child snapshots', () async {
-      final demo = EmbeddedDemoTrueNasServer();
+      final demo = createStrictDemoServer(versionString: 'TrueNAS-25.10.7').server;
       await demo.start();
       addTearDown(demo.stop);
 
       final rpc = TrueNasRpcClient();
       final vault = InMemorySecureVaultService();
-      final repo = NasRepository(
+      final bundle = TestRepositoryBundle(
         rpcClient: rpc,
         vaultService: vault,
         endpointResolver: EndpointResolver(),
       );
+      final repo = bundle.session;
       addTearDown(() async {
         await repo.disconnect();
         await rpc.dispose();
@@ -195,7 +200,7 @@ void main() {
       );
 
       // Create a managed space with daily snapshots enabled + take a manual snapshot
-      await repo
+      await bundle.storage
           .createSharedSpace(
             const ShareSpaceRequest(
               poolName: 'tank',
@@ -206,12 +211,12 @@ void main() {
             ),
           )
           .drain<void>();
-      await repo.createManualSnapshot(
+      await bundle.storage.timeMachine.createManualSnapshot(
         dataset: 'tank/tempsnapspace',
         name: 'manual-before-delete',
       );
 
-      final snapBefore = await repo.fetchDashboardSnapshot();
+      final snapBefore = await bundle.snapshot.fetchDashboardSnapshot();
       final target = snapBefore.datasets
           .firstWhere((d) => d.dataset.id == 'tank/tempsnapspace');
       expect(
@@ -220,9 +225,9 @@ void main() {
       );
 
       // Must succeed cleanly with zero orphaned datasets or dangling tasks!
-      await repo.deleteManagedSpace(target);
+      await bundle.storage.deleteManagedSpace(target);
 
-      final snapAfter = await repo.fetchDashboardSnapshot();
+      final snapAfter = await bundle.snapshot.fetchDashboardSnapshot();
       expect(
         snapAfter.datasets.any((d) => d.dataset.id == 'tank/tempsnapspace'),
         isFalse,

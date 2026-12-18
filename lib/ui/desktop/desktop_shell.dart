@@ -7,7 +7,7 @@ import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/navigation/pooldeck_nav_registry.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/command_palette_dialog.dart';
-import 'package:pooldeck/ui/core/widgets/config_vault_page.dart';
+import 'package:pooldeck/ui/config_vault/config_vault_page.dart';
 import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
 import 'package:pooldeck/ui/core/widgets/global_activity_center_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/global_jobs_and_alerts_sheets.dart';
@@ -15,7 +15,7 @@ import 'package:pooldeck/ui/core/widgets/global_shell_banners.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_toolbar_icon_button.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
-import 'package:pooldeck/ui/core/widgets/server_switcher_menu.dart';
+import 'package:pooldeck/ui/connection/server_switcher_menu.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
 import 'package:pooldeck/ui/ops/recommended_care_pack_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -63,7 +63,6 @@ class _DesktopShellState extends State<DesktopShell> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final conn = context.watch<ConnectionViewModel>();
     final dashLoading = context.select<DashboardViewModel, bool>(
       (vm) => vm.isLoading,
@@ -81,16 +80,15 @@ class _DesktopShellState extends State<DesktopShell> {
     final dashVmCount = context.select<DashboardViewModel, int>(
       (vm) => vm.snapshot?.vms.length ?? 0,
     );
-    final lxcCount =
-        Provider.of<VirtualizationViewModel?>(context)?.lxcContainers.length ??
-            0;
+    final lxcCount = context.select<VirtualizationViewModel?, int>(
+      (v) => v?.lxcContainers.length ?? 0,
+    );
     final showVirtualizationNav = isPro ||
         (dashVmCount + lxcCount) > 0 ||
         widget.navigationShell.currentIndex == 6;
 
     final navItems = PoolDeckNavRegistry.buildDesktopNavItems(
       l10n: l10n,
-      isZh: isZh,
       showVirtualizationNav: showVirtualizationNav,
     );
 
@@ -112,12 +110,8 @@ class _DesktopShellState extends State<DesktopShell> {
     );
     final searchShortcut = PoolDeckNavRegistry.shortcutHint('K');
 
-    final sidebarSurface = theme.brightness == Brightness.dark
-        ? const Color(0xFF111A2C)
-        : const Color(0xFFFAFCFF);
-    final topbarSurface = theme.brightness == Brightness.dark
-        ? const Color(0xFF101829)
-        : const Color(0xFFFFFFFF);
+    final sidebarSurface = colors.sidebarSurface;
+    final topbarSurface = theme.colorScheme.surface;
 
     return CallbackShortcuts(
       bindings: bindings,
@@ -126,610 +120,32 @@ class _DesktopShellState extends State<DesktopShell> {
         child: Scaffold(
           body: Row(
             children: [
-              // Collapsible Soft Left Sidebar
-              AnimatedContainer(
-                key: const Key('desktop_sidebar'),
-                duration: disableAnimations
-                    ? Duration.zero
-                    : const Duration(milliseconds: 200),
-                curve: Curves.easeOutCubic,
-                width: isCollapsed ? 76 : 204,
-                decoration: BoxDecoration(
-                  color: sidebarSurface,
-                  border: Border(
-                    right: BorderSide(color: colors.cardBorder),
-                  ),
-                ),
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: LayoutBuilder(
-                    builder: (context, sidebarConstraints) {
-                      final compactView = sidebarConstraints.maxWidth < 188;
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // Brand + Collapse Toggle Header
-                          Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              compactView ? 12 : 18,
-                              18,
-                              compactView ? 12 : 12,
-                              12,
-                            ),
-                            child: compactView
-                                ? Column(
-                                    children: [
-                                      _BrandLogoMark(colors: colors, size: 36),
-                                      const SizedBox(height: 10),
-                                      Tooltip(
-                                        message: l10n.sidebarExpandTooltip,
-                                        child: IconButton(
-                                          key: const Key(
-                                            'desktop_sidebar_toggle_btn',
-                                          ),
-                                          onPressed: () =>
-                                              _toggleSidebar(prefs, true),
-                                          icon: const Icon(
-                                            Icons
-                                                .keyboard_double_arrow_right_rounded,
-                                            size: 20,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  )
-                                : Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          _BrandLogoMark(
-                                            colors: colors,
-                                            size: 28,
-                                          ),
-                                          const SizedBox(width: 8),
-                                          Expanded(
-                                            child: Text(
-                                              l10n.appTitle,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: theme.textTheme.titleMedium
-                                                  ?.copyWith(
-                                                fontSize: 17,
-                                                fontWeight: FontWeight.w800,
-                                                letterSpacing: -0.3,
-                                              ),
-                                            ),
-                                          ),
-                                          Tooltip(
-                                            message:
-                                                l10n.sidebarCollapseTooltip,
-                                            child: IconButton(
-                                              key: const Key(
-                                                'desktop_sidebar_toggle_btn',
-                                              ),
-                                              visualDensity:
-                                                  VisualDensity.compact,
-                                              padding: EdgeInsets.zero,
-                                              constraints: const BoxConstraints(
-                                                minWidth: 28,
-                                                minHeight: 28,
-                                              ),
-                                              onPressed: () =>
-                                                  _toggleSidebar(prefs, false),
-                                              icon: const Icon(
-                                                Icons
-                                                    .keyboard_double_arrow_left_rounded,
-                                                size: 18,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      const SizedBox(height: 14),
-                                      InkWell(
-                                        key: const Key(
-                                          'desktop_server_switcher_btn',
-                                        ),
-                                        borderRadius: BorderRadius.circular(14),
-                                        onTap: () =>
-                                            ServerSwitcherSheet.show(context),
-                                        child: Container(
-                                          width: double.infinity,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 10,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: colors.baySurface,
-                                            borderRadius:
-                                                BorderRadius.circular(12),
-                                            border: Border.all(
-                                              color: colors.cardBorder,
-                                            ),
-                                          ),
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Row(
-                                                children: [
-                                                  Expanded(
-                                                    child: Text(
-                                                      conn.activeProfile?.name ??
-                                                          'TrueNAS',
-                                                      maxLines: 2,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: theme
-                                                          .textTheme.labelMedium
-                                                          ?.copyWith(
-                                                        fontSize: 13,
-                                                        fontWeight:
-                                                            FontWeight.w700,
-                                                        height: 1.25,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 4),
-                                                  Icon(
-                                                    Icons
-                                                        .unfold_more_rounded,
-                                                    size: 16,
-                                                    color: theme.colorScheme
-                                                        .onSurfaceVariant,
-                                                  ),
-                                                ],
-                                              ),
-                                              const SizedBox(height: 6),
-                                              if (conn.activeEndpoint != null)
-                                                ConnectionBadgePill(
-                                                  endpointType:
-                                                      conn.activeEndpoint!.type,
-                                                  compact: true,
-                                                ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                          ),
-                          if (compactView && conn.activeEndpoint != null) ...[
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: Center(
-                                child: Tooltip(
-                                  message: conn.activeProfile?.name ?? 'TrueNAS',
-                                  child: Container(
-                                    width: 40,
-                                    height: 30,
-                                    decoration: BoxDecoration(
-                                      color: colors.baySurface,
-                                      borderRadius: BorderRadius.circular(10),
-                                      border: Border.all(
-                                        color: colors.cardBorder,
-                                      ),
-                                    ),
-                                    child: Icon(
-                                      switch (conn.activeEndpoint!.type) {
-                                        ActiveEndpointType.lan =>
-                                          Icons.wifi_rounded,
-                                        ActiveEndpointType.remote =>
-                                          Icons.vpn_lock_rounded,
-                                        ActiveEndpointType.demo =>
-                                          Icons.science_rounded,
-                                      },
-                                      size: 16,
-                                      color: switch (conn.activeEndpoint!.type) {
-                                        ActiveEndpointType.lan =>
-                                          colors.healthy,
-                                        ActiveEndpointType.remote =>
-                                          theme.colorScheme.primary,
-                                        ActiveEndpointType.demo =>
-                                          colors.sandbox,
-                                      },
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                          const Divider(height: 1),
-                          Expanded(
-                            child: ListView.builder(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 12,
-                              ),
-                                itemCount: navItems.length,
-                                itemBuilder: (context, index) {
-                                final item = navItems[index];
-                                final branchIndex = item.branchIndex;
-                                final icon = item.icon;
-                                final label = item.label;
-                                final itemKey = item.key;
-                                final selected =
-                                    widget.navigationShell.currentIndex ==
-                                        branchIndex;
-                                final activeBg =
-                                    theme.brightness == Brightness.dark
-                                        ? const Color(0xFF16324F)
-                                        : const Color(0xFFE0F2FE);
-                                final fgColor = selected
-                                    ? theme.colorScheme.primary
-                                    : theme.colorScheme.onSurfaceVariant;
-
-                                if (compactView) {
-                                  return Padding(
-                                    padding: const EdgeInsets.only(bottom: 6),
-                                    child: Tooltip(
-                                      message: label,
-                                      child: Semantics(
-                                        button: true,
-                                        selected: selected,
-                                        label: label,
-                                        child: Material(
-                                          color: selected
-                                              ? activeBg
-                                              : Colors.transparent,
-                                          borderRadius:
-                                              BorderRadius.circular(10),
-                                          child: InkWell(
-                                            key: itemKey,
-                                            borderRadius:
-                                                BorderRadius.circular(10),
-                                            onTap: () =>
-                                                _selectBranch(branchIndex),
-                                            child: SizedBox(
-                                              height: 42,
-                                              child: Center(
-                                                child: Icon(
-                                                  icon,
-                                                  size: 20,
-                                                  color: fgColor,
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                }
-
-                                return Padding(
-                                  padding: const EdgeInsets.only(bottom: 4),
-                                  child: Semantics(
-                                    button: true,
-                                    selected: selected,
-                                    label: label,
-                                    child: Material(
-                                      color: selected
-                                          ? activeBg
-                                          : Colors.transparent,
-                                      borderRadius: BorderRadius.circular(10),
-                                      child: InkWell(
-                                        key: itemKey,
-                                        borderRadius: BorderRadius.circular(10),
-                                        onTap: () => _selectBranch(branchIndex),
-                                        child: Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 12,
-                                            vertical: 9.5,
-                                          ),
-                                          child: Row(
-                                            children: [
-                                              Icon(
-                                                icon,
-                                                size: 19,
-                                                color: fgColor,
-                                              ),
-                                              const SizedBox(width: 11),
-                                              Expanded(
-                                                child: Text(
-                                                  label,
-                                                  maxLines: 1,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: theme
-                                                      .textTheme.bodyMedium
-                                                      ?.copyWith(
-                                                    color: selected
-                                                        ? theme
-                                                            .colorScheme.primary
-                                                        : theme.colorScheme
-                                                            .onSurface,
-                                                    fontWeight: selected
-                                                        ? FontWeight.w700
-                                                        : FontWeight.w500,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                          const Divider(height: 1),
-                          Padding(
-                            padding: EdgeInsets.all(compactView ? 10 : 12),
-                            child: compactView
-                                ? Column(
-                                    children: [
-                                      Tooltip(
-                                        message: isPro
-                                            ? (AppLocalizations.of(context).deskProModeClickForSimple)
-                                            : (AppLocalizations.of(context).deskSimpleModeClickForPro),
-                                        child: IconButton(
-                                          key: const Key(
-                                            'desktop_compact_workspace_mode_btn',
-                                          ),
-                                          onPressed: () => prefs.setWorkspaceMode(
-                                            isPro
-                                                ? WorkspaceMode.simple
-                                                : WorkspaceMode.pro,
-                                          ),
-                                          icon: Icon(
-                                            isPro
-                                                ? Icons.tune_rounded
-                                                : Icons.auto_awesome_outlined,
-                                            color: isPro
-                                                ? theme.colorScheme.primary
-                                                : theme.colorScheme
-                                                    .onSurfaceVariant,
-                                          ),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Tooltip(
-                                        message: l10n.dashboardDisconnect,
-                                        child: IconButton(
-                                          key: const Key(
-                                            'desktop_disconnect_compact_btn',
-                                          ),
-                                          onPressed: () => runDisconnectFlow(
-                                            context,
-                                            conn,
-                                            context.read<DashboardViewModel>(),
-                                          ),
-                                          icon: const Icon(
-                                            Icons.logout_rounded,
-                                            size: 20,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  )
-                                : Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      const WorkspaceModeSwitcher(
-                                        compact: true,
-                                      ),
-                                      const SizedBox(height: 8),
-                                        SizedBox(
-                                          width: double.infinity,
-                                          height: 36,
-                                          child: OutlinedButton.icon(
-                                            key: const Key(
-                                              'desktop_disconnect_btn',
-                                            ),
-                                            style: OutlinedButton.styleFrom(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                horizontal: 12,
-                                              ),
-                                              tapTargetSize:
-                                                  MaterialTapTargetSize
-                                                      .shrinkWrap,
-                                            ),
-                                            onPressed: () => runDisconnectFlow(
-                                              context,
-                                              conn,
-                                              context
-                                                  .read<DashboardViewModel>(),
-                                            ),
-                                            icon: const Icon(
-                                              Icons.logout_rounded,
-                                              size: 16,
-                                            ),
-                                            label: Text(
-                                              AppLocalizations.of(context).uiDisconnect,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style:
-                                                  const TextStyle(fontSize: 13),
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                ),
+              _buildDesktopSidebar(
+                context,
+                l10n: l10n,
+                conn: conn,
+                prefs: prefs,
+                isPro: isPro,
+                theme: theme,
+                colors: colors,
+                disableAnimations: disableAnimations,
+                isCollapsed: isCollapsed,
+                navItems: navItems,
+                sidebarSurface: sidebarSurface,
               ),
-
-              // Main Workspace Area
               Expanded(
                 child: Column(
                   children: [
-                    Container(
-                      height: 56,
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
-                      decoration: BoxDecoration(
-                        color: topbarSurface,
-                        border: Border(
-                          bottom: BorderSide(color: colors.cardBorder),
-                        ),
-                      ),
-                      child: LayoutBuilder(
-                        builder: (context, barConstraints) {
-                          // Prevent right-hand action buttons from crushing the
-                          // page title on 1024–1280px desktop viewports (especially
-                          // with longer English labels).
-                          final compactActions = barConstraints.maxWidth < 1120;
-                          final veryCompact = barConstraints.maxWidth < 880;
-                          return Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  currentTitle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleLarge?.copyWith(
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: -0.2,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              if (veryCompact)
-                                PoolDeckToolbarIconButton(
-                                  key: const Key('desktop_command_palette_btn'),
-                                  icon: Icons.search_rounded,
-                                  tooltip: AppLocalizations.of(context).deskSearch((searchShortcut).toString()),
-                                  onPressed: _openCommandPalette,
-                                )
-                              else
-                                SizedBox(
-                                  height: 34,
-                                  child: OutlinedButton.icon(
-                                    key: const Key('desktop_command_palette_btn'),
-                                    style: OutlinedButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                      ),
-                                      tapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap,
-                                      side: BorderSide(
-                                        color: colors.cardBorder,
-                                      ),
-                                    ),
-                                    onPressed: _openCommandPalette,
-                                    icon: const Icon(
-                                      Icons.search_rounded,
-                                      size: 15,
-                                    ),
-                                    label: Text(
-                                      AppLocalizations.of(context).deskSearch((searchShortcut).toString()),
-                                      style: const TextStyle(fontSize: 12),
-                                    ),
-                                  ),
-                                ),
-                              const SizedBox(width: 8),
-                              const GlobalJobsAndAlertsActions(),
-                              const SizedBox(width: 8),
-                              ReadOnlyModePill(subtleWhenAdmin: !isPro),
-                              const SizedBox(width: 8),
-                              if (!isPro || compactActions)
-                                Tooltip(
-                                  message: l10n.dashboardOpenNativeUi,
-                                  child: SizedBox(
-                                    height: 34,
-                                    child: OutlinedButton(
-                                      style: OutlinedButton.styleFrom(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                        ),
-                                        minimumSize: const Size(34, 34),
-                                        tapTargetSize:
-                                            MaterialTapTargetSize.shrinkWrap,
-                                        side: BorderSide(
-                                          color: colors.cardBorder,
-                                        ),
-                                        foregroundColor: theme
-                                            .colorScheme.onSurfaceVariant,
-                                      ),
-                                      onPressed: () => context
-                                          .read<DashboardViewModel>()
-                                          .openNativeWebUi(),
-                                      child: const Icon(
-                                        Icons.open_in_new_rounded,
-                                        size: 16,
-                                      ),
-                                    ),
-                                  ),
-                                )
-                              else
-                                SizedBox(
-                                  height: 34,
-                                  child: OutlinedButton.icon(
-                                    style: OutlinedButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                      ),
-                                      tapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap,
-                                      side: BorderSide(
-                                        color: colors.cardBorder,
-                                      ),
-                                      foregroundColor:
-                                          theme.colorScheme.onSurfaceVariant,
-                                    ),
-                                    onPressed: () => context
-                                        .read<DashboardViewModel>()
-                                        .openNativeWebUi(),
-                                    icon: const Icon(
-                                      Icons.open_in_new_rounded,
-                                      size: 15,
-                                    ),
-                                    label: Text(
-                                      AppLocalizations.of(context).deskWebui,
-                                      style: const TextStyle(fontSize: 12),
-                                    ),
-                                  ),
-                                ),
-                              const SizedBox(width: 8),
-                              Tooltip(
-                                message: l10n.dashboardRefresh,
-                                child: SizedBox(
-                                  height: 34,
-                                  child: OutlinedButton(
-                                    key: const Key('desktop_refresh_btn'),
-                                    style: OutlinedButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                      ),
-                                      minimumSize: const Size(34, 34),
-                                      tapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap,
-                                      side: BorderSide(
-                                        color: colors.cardBorder,
-                                      ),
-                                    ),
-                                    onPressed: dashLoading
-                                        ? null
-                                        : _triggerContextAwareRefresh,
-                                    child: dashLoading
-                                        ? const SizedBox(
-                                            width: 14,
-                                            height: 14,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                            ),
-                                          )
-                                        : const Icon(
-                                            Icons.refresh_rounded,
-                                            size: 17,
-                                          ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
+                    _buildDesktopTopbar(
+                      context,
+                      l10n: l10n,
+                      isPro: isPro,
+                      dashLoading: dashLoading,
+                      theme: theme,
+                      colors: colors,
+                      topbarSurface: topbarSurface,
+                      currentTitle: currentTitle,
+                      searchShortcut: searchShortcut,
                     ),
                     const GlobalShellBanners(),
                     Expanded(child: widget.navigationShell),
@@ -738,6 +154,539 @@ class _DesktopShellState extends State<DesktopShell> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDesktopSidebar(
+    BuildContext context, {
+    required AppLocalizations l10n,
+    required ConnectionViewModel conn,
+    required AppPreferencesViewModel prefs,
+    required bool isPro,
+    required ThemeData theme,
+    required PoolDeckSemanticColors colors,
+    required bool disableAnimations,
+    required bool isCollapsed,
+    required List<PoolDeckNavItem> navItems,
+    required Color sidebarSurface,
+  }) =>
+      AnimatedContainer(
+        key: const Key('desktop_sidebar'),
+        duration:
+            disableAnimations ? Duration.zero : const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        width: isCollapsed ? 76 : 204,
+        decoration: BoxDecoration(
+          color: sidebarSurface,
+          border: Border(right: BorderSide(color: colors.cardBorder)),
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: LayoutBuilder(
+            builder: (context, sidebarConstraints) {
+              final compactView = sidebarConstraints.maxWidth < 188;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildSidebarHeader(
+                    context,
+                    l10n: l10n,
+                    conn: conn,
+                    prefs: prefs,
+                    theme: theme,
+                    colors: colors,
+                    compactView: compactView,
+                  ),
+                  if (compactView && conn.activeEndpoint != null)
+                    _buildCompactEndpointIndicator(conn, theme, colors),
+                  const Divider(height: 1),
+                  Expanded(
+                    child: ListView.builder(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 12,
+                      ),
+                      itemCount: navItems.length,
+                      itemBuilder: (context, index) => _buildSidebarNavItem(
+                        item: navItems[index],
+                        compactView: compactView,
+                        theme: theme,
+                        colors: colors,
+                      ),
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  _buildSidebarFooter(
+                    context,
+                    l10n: l10n,
+                    conn: conn,
+                    prefs: prefs,
+                    isPro: isPro,
+                    theme: theme,
+                    compactView: compactView,
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      );
+
+  Widget _buildSidebarHeader(
+    BuildContext context, {
+    required AppLocalizations l10n,
+    required ConnectionViewModel conn,
+    required AppPreferencesViewModel prefs,
+    required ThemeData theme,
+    required PoolDeckSemanticColors colors,
+    required bool compactView,
+  }) =>
+      Padding(
+        padding: EdgeInsets.fromLTRB(compactView ? 12 : 18, 18, 12, 12),
+        child: compactView
+            ? Column(
+                children: [
+                  _BrandLogoMark(colors: colors, size: 36),
+                  const SizedBox(height: 10),
+                  IconButton(
+                    key: const Key('desktop_sidebar_toggle_btn'),
+                    tooltip: l10n.sidebarExpandTooltip,
+                    onPressed: () => _toggleSidebar(prefs, true),
+                    icon: const Icon(
+                      Icons.keyboard_double_arrow_right_rounded,
+                      size: 20,
+                    ),
+                  ),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      _BrandLogoMark(colors: colors, size: 28),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          l10n.appTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        key: const Key('desktop_sidebar_toggle_btn'),
+                        tooltip: l10n.sidebarCollapseTooltip,
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 28,
+                          minHeight: 28,
+                        ),
+                        onPressed: () => _toggleSidebar(prefs, false),
+                        icon: const Icon(
+                          Icons.keyboard_double_arrow_left_rounded,
+                          size: 18,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  InkWell(
+                    key: const Key('desktop_server_switcher_btn'),
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => ServerSwitcherSheet.show(context),
+                    child: Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.baySurface,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: colors.cardBorder),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  conn.activeProfile?.name ?? 'TrueNAS',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1.25,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(
+                                Icons.unfold_more_rounded,
+                                size: 16,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          if (conn.activeEndpoint != null)
+                            ConnectionBadgePill(
+                              endpointType: conn.activeEndpoint!.type,
+                              compact: true,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+      );
+
+  Widget _buildCompactEndpointIndicator(
+    ConnectionViewModel conn,
+    ThemeData theme,
+    PoolDeckSemanticColors colors,
+  ) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Center(
+          child: Tooltip(
+            message: conn.activeProfile?.name ?? 'TrueNAS',
+            child: Container(
+              width: 40,
+              height: 30,
+              decoration: BoxDecoration(
+                color: colors.baySurface,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: colors.cardBorder),
+              ),
+              child: Icon(
+                switch (conn.activeEndpoint!.type) {
+                  ActiveEndpointType.lan => Icons.wifi_rounded,
+                  ActiveEndpointType.remote => Icons.vpn_lock_rounded,
+                  ActiveEndpointType.demo => Icons.science_rounded,
+                },
+                size: 16,
+                color: switch (conn.activeEndpoint!.type) {
+                  ActiveEndpointType.lan => colors.healthy,
+                  ActiveEndpointType.remote => theme.colorScheme.primary,
+                  ActiveEndpointType.demo => colors.sandbox,
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+
+  Widget _buildSidebarNavItem({
+    required PoolDeckNavItem item,
+    required bool compactView,
+    required ThemeData theme,
+    required PoolDeckSemanticColors colors,
+  }) {
+    final selected = widget.navigationShell.currentIndex == item.branchIndex;
+    final activeBg = colors.sidebarSelectedBg;
+    final fgColor = selected
+        ? theme.colorScheme.primary
+        : theme.colorScheme.onSurfaceVariant;
+
+    if (compactView) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Tooltip(
+          message: item.label,
+          child: Semantics(
+            button: true,
+            selected: selected,
+            label: item.label,
+            child: Material(
+              color: selected ? activeBg : Colors.transparent,
+              borderRadius: BorderRadius.circular(10),
+              child: InkWell(
+                key: item.key,
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => _selectBranch(item.branchIndex),
+                child: SizedBox(
+                  height: 42,
+                  child: Center(
+                    child: Icon(item.icon, size: 20, color: fgColor),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: item.label,
+        child: Material(
+          color: selected ? activeBg : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          child: InkWell(
+            key: item.key,
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => _selectBranch(item.branchIndex),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9.5),
+              child: Row(
+                children: [
+                  Icon(item.icon, size: 19, color: fgColor),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Text(
+                      item.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: selected
+                            ? theme.colorScheme.primary
+                            : theme.colorScheme.onSurface,
+                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSidebarFooter(
+    BuildContext context, {
+    required AppLocalizations l10n,
+    required ConnectionViewModel conn,
+    required AppPreferencesViewModel prefs,
+    required bool isPro,
+    required ThemeData theme,
+    required bool compactView,
+  }) =>
+      Padding(
+        padding: EdgeInsets.all(compactView ? 10 : 12),
+        child: compactView
+            ? Column(
+                children: [
+                  IconButton(
+                    key: const Key('desktop_compact_workspace_mode_btn'),
+                    tooltip: isPro
+                        ? (AppLocalizations.of(context).deskProModeClickForSimple)
+                        : (AppLocalizations.of(context).deskSimpleModeClickForPro),
+                    onPressed: () => prefs.setWorkspaceMode(
+                      isPro ? WorkspaceMode.simple : WorkspaceMode.pro,
+                    ),
+                    icon: Icon(
+                      isPro ? Icons.tune_rounded : Icons.auto_awesome_outlined,
+                      color: isPro
+                          ? theme.colorScheme.primary
+                          : theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  IconButton(
+                    key: const Key('desktop_disconnect_compact_btn'),
+                    tooltip: l10n.dashboardDisconnect,
+                    onPressed: () => runDisconnectFlow(
+                      context,
+                      conn,
+                      context.read<DashboardViewModel>(),
+                    ),
+                    icon: const Icon(Icons.logout_rounded, size: 20),
+                  ),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const WorkspaceModeSwitcher(compact: true),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 36,
+                    child: OutlinedButton.icon(
+                      key: const Key('desktop_disconnect_btn'),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () => runDisconnectFlow(
+                        context,
+                        conn,
+                        context.read<DashboardViewModel>(),
+                      ),
+                      icon: const Icon(Icons.logout_rounded, size: 16),
+                      label: Text(
+                        AppLocalizations.of(context).uiDisconnect,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+      );
+
+  Widget _buildDesktopTopbar(
+    BuildContext context, {
+    required AppLocalizations l10n,
+    required bool isPro,
+    required bool dashLoading,
+    required ThemeData theme,
+    required PoolDeckSemanticColors colors,
+    required Color topbarSurface,
+    required String currentTitle,
+    required String searchShortcut,
+  }) =>
+      Container(
+        height: 56,
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        decoration: BoxDecoration(
+          color: topbarSurface,
+          border: Border(bottom: BorderSide(color: colors.cardBorder)),
+        ),
+        child: LayoutBuilder(
+          builder: (context, barConstraints) {
+            final compactActions = barConstraints.maxWidth < 1120;
+            final veryCompact = barConstraints.maxWidth < 880;
+            return Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    currentTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                if (veryCompact)
+                  PoolDeckToolbarIconButton(
+                    key: const Key('desktop_command_palette_btn'),
+                    icon: Icons.search_rounded,
+                    tooltip: AppLocalizations.of(context)
+                        .deskSearch((searchShortcut).toString()),
+                    onPressed: _openCommandPalette,
+                  )
+                else
+                  SizedBox(
+                    height: 34,
+                    child: OutlinedButton.icon(
+                      key: const Key('desktop_command_palette_btn'),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        side: BorderSide(color: colors.cardBorder),
+                      ),
+                      onPressed: _openCommandPalette,
+                      icon: const Icon(Icons.search_rounded, size: 15),
+                      label: Text(
+                        AppLocalizations.of(context)
+                            .deskSearch((searchShortcut).toString()),
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ),
+                const SizedBox(width: 8),
+                const GlobalJobsAndAlertsActions(),
+                const SizedBox(width: 8),
+                ReadOnlyModePill(subtleWhenAdmin: !isPro),
+                const SizedBox(width: 8),
+                _buildWebUiButton(
+                  context,
+                  l10n: l10n,
+                  theme: theme,
+                  colors: colors,
+                  iconOnly: !isPro || compactActions,
+                ),
+                const SizedBox(width: 8),
+                Tooltip(
+                  message: l10n.dashboardRefresh,
+                  child: SizedBox(
+                    height: 34,
+                    child: OutlinedButton(
+                      key: const Key('desktop_refresh_btn'),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        minimumSize: const Size(34, 34),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        side: BorderSide(color: colors.cardBorder),
+                      ),
+                      onPressed:
+                          dashLoading ? null : _triggerContextAwareRefresh,
+                      child: dashLoading
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.refresh_rounded, size: 17),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+
+  Widget _buildWebUiButton(
+    BuildContext context, {
+    required AppLocalizations l10n,
+    required ThemeData theme,
+    required PoolDeckSemanticColors colors,
+    required bool iconOnly,
+  }) {
+    final style = OutlinedButton.styleFrom(
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      minimumSize: iconOnly ? const Size(34, 34) : null,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      side: BorderSide(color: colors.cardBorder),
+      foregroundColor: theme.colorScheme.onSurfaceVariant,
+    );
+    if (iconOnly) {
+      return Tooltip(
+        message: l10n.dashboardOpenNativeUi,
+        child: SizedBox(
+          height: 34,
+          child: OutlinedButton(
+            style: style,
+            onPressed: () =>
+                context.read<DashboardViewModel>().openNativeWebUi(),
+            child: const Icon(Icons.open_in_new_rounded, size: 16),
+          ),
+        ),
+      );
+    }
+    return SizedBox(
+      height: 34,
+      child: OutlinedButton.icon(
+        style: style,
+        onPressed: () => context.read<DashboardViewModel>().openNativeWebUi(),
+        icon: const Icon(Icons.open_in_new_rounded, size: 15),
+        label: Text(
+          AppLocalizations.of(context).deskWebui,
+          style: const TextStyle(fontSize: 12),
         ),
       ),
     );

@@ -220,7 +220,6 @@ class ShareSpaceUseCase {
     final dacl = aclCompiler.compileNfs4Dacl(req.accessByUid);
     final steps = <ExecutionStep>[
       ExecutionStep(
-        plainTitle: 'Create protected ZFS dataset "${req.fullDatasetName}"',
         plainTitleMessage: LocalizedMessage(
           UseCasePlanL10nKey.ucPlanCreateSpaceStepDataset,
           {'p0': req.fullDatasetName},
@@ -237,7 +236,6 @@ class ShareSpaceUseCase {
         ],
       ),
       ExecutionStep(
-        plainTitle: 'Apply Family Permission Matrix (NFSv4 ACL)',
         plainTitleMessage: const LocalizedMessage(
           UseCasePlanL10nKey.ucPlanCreateSpaceStepAcl,
         ),
@@ -251,7 +249,6 @@ class ShareSpaceUseCase {
         ],
       ),
       ExecutionStep(
-        plainTitle: 'Publish SMB network folder "${req.spaceName.trim()}"',
         plainTitleMessage: LocalizedMessage(
           UseCasePlanL10nKey.ucPlanCreateSpaceStepSmb,
           {'p0': req.spaceName.trim()},
@@ -268,7 +265,6 @@ class ShareSpaceUseCase {
         ],
       ),
       const ExecutionStep(
-        plainTitle: 'Ensure Windows/Mac file sharing service (SMB) is running',
         plainTitleMessage: LocalizedMessage(
           UseCasePlanL10nKey.ucPlanCreateSpaceStepSmbSvc,
         ),
@@ -285,8 +281,6 @@ class ShareSpaceUseCase {
     if (req.enableDailySnapshots) {
       steps.add(
         ExecutionStep(
-          plainTitle:
-              'Enable daily Time-Machine snapshots (keep ${req.snapshotRetentionDays} days)',
           plainTitleMessage: LocalizedMessage(
             UseCasePlanL10nKey.ucPlanCreateSpaceStepSnaps,
             {'p0': '${req.snapshotRetentionDays}'},
@@ -306,13 +300,10 @@ class ShareSpaceUseCase {
     }
 
     return ExecutionPlan(
-      title: 'Create Shared Space "${req.spaceName.trim()}"',
       titleMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanCreateSpaceTitle,
         {'p0': req.spaceName.trim()},
       ),
-      summary:
-          'Creates dataset, sets family permissions, enables SMB sharing${req.enableDailySnapshots ? ', and turns on daily snapshots' : ''} in one guided step.',
       summaryMessage: LocalizedMessage(
         req.enableDailySnapshots
             ? UseCasePlanL10nKey.ucPlanCreateSpaceSummarySnaps
@@ -354,14 +345,10 @@ class ShareSpaceUseCase {
     }
     final targetName = space.smbShare?.name ?? space.dataset.name;
     return ExecutionPlan(
-      title: 'Update Permissions for "$targetName"',
       titleMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanUpdatePermTitle,
         {'p0': targetName},
       ),
-      summary: diffLines.isEmpty
-          ? 'Updates family member Read/Write/Hidden access recursively using TrueNAS native NFSv4 ACLs (preserving existing system/app ACLs).'
-          : 'Recursive NFSv4 ACL update (${diffLines.join(', ')}). Existing non-family system/app ACL entries are preserved.',
       summaryMessage: diffLines.isEmpty
           ? const LocalizedMessage(UseCasePlanL10nKey.ucPlanUpdatePermSummary)
           : LocalizedMessage(
@@ -370,8 +357,6 @@ class ShareSpaceUseCase {
             ),
       steps: [
         ExecutionStep(
-          plainTitle:
-              'Apply updated Family Permission Matrix recursively to ${space.dataset.mountpoint}',
           plainTitleMessage: LocalizedMessage(
             UseCasePlanL10nKey.ucPlanUpdatePermStep,
             {'p0': space.dataset.mountpoint},
@@ -404,20 +389,16 @@ class ShareSpaceUseCase {
 
   ExecutionPlan buildUpdateFamilyPasswordPlan(NasUserDto user) {
     return ExecutionPlan(
-      title: 'Reset Password for "${user.username}"',
       titleMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanResetPwdTitle,
         {'p0': user.username},
       ),
-      summary:
-          'Updates the SMB & local password for family member "${user.fullName}" (${user.username}).',
       summaryMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanResetPwdSummary,
         {'p0': user.username},
       ),
       steps: [
         ExecutionStep(
-          plainTitle: 'Update password for user "${user.username}"',
           plainTitleMessage: LocalizedMessage(
             UseCasePlanL10nKey.ucPlanResetPwdStep,
             {'p0': user.username},
@@ -435,20 +416,16 @@ class ShareSpaceUseCase {
 
   ExecutionPlan buildDeleteFamilyMemberPlan(NasUserDto user) {
     return ExecutionPlan(
-      title: 'Delete Family Member "${user.username}"',
       titleMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanDeleteMemberTitle,
         {'p0': user.username},
       ),
-      summary:
-          'Permanently deletes local SMB account "${user.fullName}" (${user.username}) from TrueNAS. Existing files created by this user remain in Shared Spaces.',
       summaryMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanDeleteMemberSummary,
         {'p0': user.username},
       ),
       steps: [
         ExecutionStep(
-          plainTitle: 'Delete TrueNAS user "${user.username}" (UID ${user.uid})',
           plainTitleMessage: LocalizedMessage(
             UseCasePlanL10nKey.ucPlanDeleteMemberStep,
             {'p0': user.username, 'p1': '${user.uid}'},
@@ -461,9 +438,6 @@ class ShareSpaceUseCase {
           isDestructive: true,
         ),
       ],
-      warnings: const [
-        'This account will immediately lose access to all SMB shares.',
-      ],
       warningMessages: const [
         LocalizedMessage(UseCasePlanL10nKey.ucPlanDeleteMemberWarn),
       ],
@@ -473,20 +447,16 @@ class ShareSpaceUseCase {
   ExecutionPlan buildDeleteManagedSpacePlan(DatasetSpaceSummary space) {
     final label = space.smbShare?.name ?? space.dataset.name;
     return ExecutionPlan(
-      title: 'Delete Shared Space "$label"',
       titleMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanDeleteSpaceTitle,
         {'p0': label},
       ),
-      summary:
-          'Removes associated snapshot schedules and SMB share(s), then permanently destroys ZFS dataset "${space.dataset.id}" and its child snapshots.',
       summaryMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanDeleteSpaceSummary,
         {'p0': space.dataset.id},
       ),
       steps: [
         ExecutionStep(
-          plainTitle: 'Remove automatic snapshot task for "${space.dataset.id}"',
           plainTitleMessage: LocalizedMessage(
             UseCasePlanL10nKey.ucPlanDeleteSpaceStepSnap,
             {'p0': space.dataset.id},
@@ -497,7 +467,6 @@ class ShareSpaceUseCase {
         ),
         for (final share in space.smbShares)
           ExecutionStep(
-            plainTitle: 'Remove SMB share "${share.name}"',
             plainTitleMessage: LocalizedMessage(
               UseCasePlanL10nKey.ucPlanDeleteSpaceStepSmb,
               {'p0': share.name},
@@ -507,8 +476,6 @@ class ShareSpaceUseCase {
             isDestructive: true,
           ),
         ExecutionStep(
-          plainTitle:
-              'Permanently delete ZFS dataset "${space.dataset.id}" (including child snapshots)',
           plainTitleMessage: LocalizedMessage(
             UseCasePlanL10nKey.ucPlanDeleteSpaceStepDs,
             {'p0': space.dataset.id},
@@ -520,9 +487,6 @@ class ShareSpaceUseCase {
           ],
           isDestructive: true,
         ),
-      ],
-      warnings: [
-        'ALL files and Time-Machine snapshots inside "${space.dataset.id}" will be permanently erased and cannot be undone!',
       ],
       warningMessages: [
         LocalizedMessage(
@@ -538,7 +502,6 @@ class ShareSpaceUseCase {
     required String shareName,
     required NasServerProfile profile,
     String? suggestedUsername,
-    required bool isChinese,
   }) {
     final lanHost = profile.lanHost;
     final remoteHost =

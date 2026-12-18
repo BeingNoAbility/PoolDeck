@@ -206,7 +206,7 @@ class LxcContainerDeviceDto {
   final String dtype; // FILESYSTEM, GPU, NIC, USB
   final Map<String, dynamic> attributes;
 
-  String summaryLabel({required bool isZh}) {
+  String summaryLabel() {
     return switch (dtype) {
       'FILESYSTEM' =>
         '${attributes['source'] ?? ''} → ${attributes['target'] ?? ''}',
@@ -324,10 +324,15 @@ class LxcGlobalConfigDto {
   final String v6Network;
 
   factory LxcGlobalConfigDto.fromJson(Map<String, dynamic> json) {
+    String? nonEmptyOrNull(Object? raw) {
+      final s = raw?.toString().trim();
+      return (s == null || s.isEmpty) ? null : s;
+    }
+
     return LxcGlobalConfigDto(
       id: (json['id'] as num?)?.toInt() ?? 1,
-      preferredPool: json['preferred_pool']?.toString(),
-      bridge: json['bridge']?.toString(),
+      preferredPool: nonEmptyOrNull(json['preferred_pool']),
+      bridge: nonEmptyOrNull(json['bridge']),
       v4Network: json['v4_network']?.toString() ?? '',
       v6Network: json['v6_network']?.toString() ?? '',
     );

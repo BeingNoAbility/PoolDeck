@@ -43,6 +43,11 @@ class DiskThermalThresholds {
     gaugeMaxC: 90.0,
   );
 
+  static final RegExp _enterpriseSsdModelRe = RegExp(
+    r'\b(mz[a-z0-9]{4,}|pm\d{3,4}[a-z]?|sm\d{3,4}[a-z]?|kcm\d|kpm\d|kcd\d|hfs\d|s[34]\d{3}|d3-s\d{4}|7[345]\d0\s*(pro|max))\b',
+    caseSensitive: false,
+  );
+
   static DiskThermalThresholds resolve({
     String? deviceName,
     DiskDto? disk,
@@ -63,7 +68,10 @@ class DiskThermalThresholds {
 
     final isSsd = type == 'SSD' ||
         (disk?.rotationRate != null && disk!.rotationRate == 0) ||
-        model.contains('ssd');
+        model.contains('ssd') ||
+        model.contains('solid state') ||
+        model.contains('flash') ||
+        _enterpriseSsdModelRe.hasMatch(model);
     if (isSsd) return sataSsd;
 
     return hdd;
@@ -284,21 +292,37 @@ class DiskNativeHealthEvaluator {
     );
   }
 
+  static final RegExp _citedSerialRegex = RegExp(
+    r'\bserial(?:\s+(?:number|no\.?))?\s*[:=#]?\s*([A-Za-z0-9._-]{6,})',
+    caseSensitive: false,
+  );
+
   /// Correlates active (non-dismissed) TrueNAS alerts targeting [deviceName]
-  /// or [serial] without false substring matches (e.g. `sda` vs `sdaa`).
+  /// or [serial] without false substring matches (e.g. `sda` vs `sdaa`),
+  /// supporting partition suffixes (`/dev/sda2`, `/dev/nvme0n1p1`, `nvme0c0n1p1`)
+  /// and suppressing Linux drive-letter drift when an alert explicitly cites a
+  /// different disk serial number.
   List<AlertDto> correlateAlertsForDrive({
     required String deviceName,
     String serial = '',
     required List<AlertDto> activeAlerts,
   }) {
-    final cleanDev = deviceName.trim();
+    final cleanDev = deviceName.trim().replaceFirst(RegExp(r'^/dev/'), '');
     final cleanSerial = serial.trim();
-    final devPattern = cleanDev.isNotEmpty
-        ? RegExp(
-            '(^|[^a-zA-Z0-9_])${RegExp.escape(cleanDev)}([^a-zA-Z0-9_]|\$)',
-            caseSensitive: false,
-          )
-        : null;
+    final RegExp? devPattern;
+    if (cleanDev.isEmpty) {
+      devPattern = null;
+    } else if (cleanDev.toLowerCase().startsWith('nvme')) {
+      devPattern = RegExp(
+        '(^|[^a-zA-Z0-9_])${RegExp.escape(cleanDev)}(?:p[0-9]+)?([^a-zA-Z0-9_]|\$)',
+        caseSensitive: false,
+      );
+    } else {
+      devPattern = RegExp(
+        '(^|[^a-zA-Z0-9_])${RegExp.escape(cleanDev)}(?:[0-9]+)?([^a-zA-Z0-9_]|\$)',
+        caseSensitive: false,
+      );
+    }
     final serialPattern = cleanSerial.length >= 6
         ? RegExp(
             '(^|[^a-zA-Z0-9_])${RegExp.escape(cleanSerial)}([^a-zA-Z0-9_]|\$)',
@@ -310,11 +334,28 @@ class DiskNativeHealthEvaluator {
     for (final alert in activeAlerts) {
       if (alert.dismissed) continue;
       final hay = '${alert.formatted} ${alert.klass}';
-      final matchesDev = devPattern?.hasMatch(hay) ?? false;
       final matchesSerial = serialPattern?.hasMatch(hay) ?? false;
-      if (matchesDev || matchesSerial) {
+      if (matchesSerial) {
         out.add(alert);
+        continue;
       }
+      final matchesDev = devPattern?.hasMatch(hay) ?? false;
+      if (!matchesDev) continue;
+
+      // Drive-letter drift protection: if the alert explicitly names a
+      // different drive serial number than this disk's serial, do NOT blame
+      // the replacement disk now occupying the old `/dev/sdX` letter.
+      if (cleanSerial.length >= 6) {
+        final citedSerials = _citedSerialRegex
+            .allMatches(hay)
+            .map((m) => m.group(1)!.trim().toUpperCase())
+            .toList(growable: false);
+        if (citedSerials.isNotEmpty &&
+            !citedSerials.contains(cleanSerial.toUpperCase())) {
+          continue;
+        }
+      }
+      out.add(alert);
     }
     return out;
   }

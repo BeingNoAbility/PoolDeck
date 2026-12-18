@@ -54,12 +54,14 @@ class ReplacementDiskOption {
     required this.disk,
     required this.isEligible,
     this.ineligibleReason,
+    this.requiredMinBytes,
     this.extraUnusedBytes = 0,
   });
 
   final DiskDto disk;
   final bool isEligible;
   final String? ineligibleReason;
+  final int? requiredMinBytes;
   final int extraUnusedBytes;
 }
 
@@ -146,6 +148,7 @@ class DiskReplacementUseCase {
         return ReplacementDiskOption(
           disk: disk,
           isEligible: false,
+          requiredMinBytes: target.requiredMinBytes,
           ineligibleReason:
               'Too small (${_fmtBytes(disk.sizeBytes)} < required ${_fmtBytes(target.requiredMinBytes)})',
         );
@@ -173,21 +176,16 @@ class DiskReplacementUseCase {
 
   ExecutionPlan buildOfflineDiskPlan(FaultyDiskCandidate target) {
     return ExecutionPlan(
-      title: 'Safely Offline Faulty Drive (${target.displayDeviceName})',
       titleMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanOfflineDriveTitle,
         {'p0': target.displayDeviceName},
       ),
-      summary:
-          'Detaches the failing drive from pool "${target.poolName}" cleanly before you physically pull it out of the chassis.',
       summaryMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanOfflineDriveSummary,
         {'p0': target.displayDeviceName},
       ),
       steps: [
         ExecutionStep(
-          plainTitle:
-              'Take drive ${target.displayDeviceName} (S/N …${target.serialLast6}) offline',
           plainTitleMessage: LocalizedMessage(
             UseCasePlanL10nKey.ucPlanOfflineDriveStep,
             {'p0': target.displayDeviceName, 'p1': target.poolName},
@@ -200,9 +198,13 @@ class DiskReplacementUseCase {
           isDestructive: false,
         ),
       ],
-      warnings: [
-        'Double-check the physical barcode sticker ends with "${target.serialLast6}" before unplugging any drive.',
-        'While offline, pool "${target.poolName}" runs with reduced fault tolerance until rebuilt.',
+      warningMessages: [
+        LocalizedMessage.literal(
+          'Double-check the physical barcode sticker ends with "${target.serialLast6}" before unplugging any drive.',
+        ),
+        LocalizedMessage.literal(
+          'While offline, pool "${target.poolName}" runs with reduced fault tolerance until rebuilt.',
+        ),
       ],
     );
   }
@@ -226,8 +228,6 @@ class DiskReplacementUseCase {
     }
 
     return ExecutionPlan(
-      title:
-          'Replace ${target.displayDeviceName} → ${replacementDisk.name} (${target.poolName})',
       titleMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanReplaceDriveTitle,
         {
@@ -236,16 +236,12 @@ class DiskReplacementUseCase {
           'p2': target.poolName,
         },
       ),
-      summary:
-          'Formats the spare drive and starts ZFS data rebuild (resilver) to restore full redundancy on "${target.poolName}".',
       summaryMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanReplaceDriveSummary,
         {'p0': replacementDisk.name},
       ),
       steps: [
         ExecutionStep(
-          plainTitle:
-              'Replace faulty member (${target.member.status}) with ${replacementDisk.name} and start rebuild',
           plainTitleMessage: LocalizedMessage(
             UseCasePlanL10nKey.ucPlanReplaceDriveStep,
             {'p0': target.displayDeviceName, 'p1': replacementDisk.name},
@@ -262,7 +258,6 @@ class DiskReplacementUseCase {
           isDestructive: true,
         ),
       ],
-      warnings: warnings,
       warningMessages: [
         LocalizedMessage(
           UseCasePlanL10nKey.ucPlanReplaceDriveWarn,

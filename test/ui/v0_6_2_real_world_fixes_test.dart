@@ -3,11 +3,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:pooldeck/data/adapters/server_capabilities.dart';
-import 'package:pooldeck/data/adapters/truenas_adapter_v25.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
@@ -17,7 +15,6 @@ import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/domain/use_cases/config_audit_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/desktop/desktop_secondary_pages.dart';
 import 'package:pooldeck/ui/mobile/mobile_onboarding_page.dart';
 import 'package:pooldeck/ui/mobile/mobile_secondary_pages.dart';
@@ -25,6 +22,8 @@ import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
+
+import '../fakes/test_repository_bundle.dart';
 
 class _LoopbackHttpOverrides extends HttpOverrides {}
 
@@ -80,7 +79,7 @@ void main() {
         await server.start();
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final repo = NasRepository(
+        final repo = SessionRepository(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
@@ -190,11 +189,12 @@ void main() {
         await server.start();
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final repo = NasRepository(
+        final bundle = TestRepositoryBundle(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
         );
+        final repo = bundle.session;
         addTearDown(() async {
           await repo.disconnect();
           await rpc.dispose();
@@ -212,7 +212,7 @@ void main() {
           ),
           apiKey: '1-demo-pooldeck-key',
         );
-        final snap = await repo.fetchDashboardSnapshot();
+        final snap = await bundle.snapshot.fetchDashboardSnapshot();
         final audit = const ConfigAuditUseCase().captureSnapshot(snap);
         expect(audit.snapshotTaskSummaries.length, snap.snapshotTasks.length);
         expect(audit.serviceSummaries, isNotEmpty);
@@ -232,7 +232,17 @@ void main() {
             final msg = jsonDecode(raw as String) as Map<String, dynamic>;
             final id = msg['id'];
             final method = msg['method'] as String?;
-            if (method == 'disk.query') {
+            if (method == 'auth.login_with_api_key') {
+              ws.add(jsonEncode({'jsonrpc': '2.0', 'id': id, 'result': true}));
+            } else if (method == 'auth.me') {
+              ws.add(jsonEncode({
+                'jsonrpc': '2.0',
+                'id': id,
+                'result': {'pw_name': 'truenas_admin', 'privilege': {'roles': ['FULL_ADMIN']}},
+              }));
+            } else if (method == 'system.version') {
+              ws.add(jsonEncode({'jsonrpc': '2.0', 'id': id, 'result': 'TrueNAS-25.10.7'}));
+            } else if (method == 'disk.query') {
               ws.add(jsonEncode({
                 'jsonrpc': '2.0',
                 'id': id,
@@ -275,20 +285,26 @@ void main() {
         });
 
         final rpc = TrueNasRpcClient();
-        addTearDown(rpc.dispose);
-        await rpc.connect(
-          Uri(
-            scheme: 'ws',
-            host: '127.0.0.1',
-            port: server.port,
-            path: '/api/current',
-          ),
-        );
-        final adapter = TrueNasAdapterV25(
+        final bundle = TestRepositoryBundle(
           rpcClient: rpc,
-          version: TrueNasVersion.minimumSupported,
+          vaultService: InMemorySecureVaultService(),
         );
-        final disks = await adapter.fetchDisks();
+        addTearDown(() async {
+          await bundle.session.disconnect();
+          await rpc.dispose();
+        });
+        await bundle.session.connect(
+          profile: NasServerProfile(
+            id: 'temp-filter-test',
+            name: 'Temp Filter',
+            lanHost: '127.0.0.1',
+            lanPort: server.port,
+            useTls: false,
+            isDemo: true,
+          ),
+          apiKey: '1-test-key',
+        );
+        final disks = await bundle.storage.fetchDisks();
         final sda = disks.firstWhere((d) => d.name == 'sda');
         final sdb = disks.firstWhere((d) => d.name == 'sdb');
         expect(sda.temperatureCelsius, 38);
@@ -318,14 +334,14 @@ void main() {
             lastConnectedAt: DateTime.now(),
           ),
         );
-        final repo = NasRepository(
+        final repo = SessionRepository(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
         );
         final prefsVm = AppPreferencesViewModel(vaultService: vault);
         prefsVm.setAutoReconnectLastServer(true);
-        final dashVm = DashboardViewModel(repository: repo);
+        final dashVm = DashboardViewModel(sessionRepository: repo);
         final connVm = ConnectionViewModel(
           repository: repo,
           vaultService: vault,
@@ -407,13 +423,13 @@ void main() {
         });
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final repo = NasRepository(
+        final repo = SessionRepository(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
         );
         final prefsVm = AppPreferencesViewModel(vaultService: vault);
-        final dashVm = DashboardViewModel(repository: repo);
+        final dashVm = DashboardViewModel(sessionRepository: repo);
         addTearDown(() async {
           await tester.runAsync(() async {
             await repo.disconnect();
@@ -534,25 +550,9 @@ void main() {
       },
     );
 
-    testWidgets(
-      'OpsProtectionSummaryStrip names error VM and routes natively inside PoolDeck',
-      (tester) async {
-        tester.view.physicalSize = const Size(1280, 800);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(tester.view.resetPhysicalSize);
-        addTearDown(tester.view.resetDevicePixelRatio);
-
-        final vault = InMemorySecureVaultService();
-        final rpc = TrueNasRpcClient();
-        final repo = NasRepository(
-          rpcClient: rpc,
-          vaultService: vault,
-          endpointResolver: EndpointResolver(),
-        );
-        final prefsVm = AppPreferencesViewModel(vaultService: vault);
-        final dashVm = DashboardViewModel(repository: repo);
-        addTearDown(rpc.dispose);
-
+    test(
+      'ConfigAuditUseCase surfaces error VM DevBox and routes natively to /apps?tab=vms',
+      () {
         final snap = DashboardSnapshot(
           serverProfile: const NasServerProfile(
             id: 'vm-ui-test',
@@ -604,29 +604,12 @@ void main() {
           fetchedAt: DateTime.now(),
         );
 
-        final navigated = <String>[];
-        await tester.pumpWidget(
-          wrapApp(
-            dashboardVm: dashVm,
-            prefsVm: prefsVm,
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: OpsProtectionSummaryStrip(
-                snapshot: snap,
-                onNavigate: navigated.add,
-              ),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        expect(find.text('虚拟机状态异常：DevBox'), findsOneWidget);
-
-        await tester.tap(find.byKey(const Key('ops_vm_error_chip')));
-        await tester.pumpAndSettle();
-
-        expect(navigated, contains('/virtualization'));
-        expect(tester.takeException(), isNull);
+        const auditUc = ConfigAuditUseCase();
+        final auditSnap = auditUc.captureSnapshot(snap);
+        final items = auditUc.evaluateBaselineChecklist(auditSnap);
+        final vmCheck = items.firstWhere((c) => c.targetKey == 'baseline:vm_health');
+        expect(vmCheck.details, contains('DevBox'));
+        expect(vmCheck.recommendedRoute, '/apps?tab=vms');
       },
     );
   });

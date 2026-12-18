@@ -1,7 +1,7 @@
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:math';
 
-import 'package:flutter/services.dart';
 import 'package:pooldeck/data/models/endpoint_address.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
@@ -78,19 +78,26 @@ class CuratedAppsUseCase {
   }
 
   /// Loads `assets/templates/core_scenarios.json` into memory once at runtime.
+  ///
+  /// Accepts an injected [loadAsset] callback from the Flutter presentation
+  /// layer so `lib/domain/` remains 100% pure Dart (AG-02).
   static Future<void> ensureExternalScenariosLoaded({
-    AssetBundle? bundle,
+    Future<String> Function(String key)? loadAsset,
   }) async {
-    if (_assetLoadedScenarios != null) return;
+    if (_assetLoadedScenarios != null || loadAsset == null) return;
     try {
-      final raw = await (bundle ?? rootBundle)
-          .loadString('assets/templates/core_scenarios.json');
+      final raw = await loadAsset('assets/templates/core_scenarios.json');
       final parsed = parseCoreScenariosJson(raw);
       if (parsed.isNotEmpty) {
         _assetLoadedScenarios = parsed;
       }
-    } catch (_) {
-      // Keep built-in synchronous fallback table intact for headless unit tests.
+    } catch (e, st) {
+      developer.log(
+        'Using built-in curated scenarios fallback',
+        name: 'CuratedAppsUseCase',
+        error: e,
+        stackTrace: st,
+      );
     }
   }
 
@@ -299,19 +306,15 @@ class CuratedAppsUseCase {
 
   ExecutionPlan buildConfigureAppsPoolPlan(String poolName) {
     return ExecutionPlan(
-      title: 'Initialize Docker Apps Engine on "$poolName"',
       titleMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanInitDockerTitle,
         {'p0': poolName},
       ),
-      summary:
-          'Configures TrueNAS official Docker Apps storage on pool "$poolName" (creating hidden system dataset "$poolName/ix-apps").',
       summaryMessage: const LocalizedMessage(
         UseCasePlanL10nKey.ucPlanInitDockerSummary,
       ),
       steps: [
         ExecutionStep(
-          plainTitle: 'Enable TrueNAS Docker Apps engine on pool "$poolName"',
           plainTitleMessage: LocalizedMessage(
             UseCasePlanL10nKey.ucPlanInitDockerStep,
             {'p0': poolName},
@@ -361,13 +364,10 @@ class CuratedAppsUseCase {
     }
 
     return ExecutionPlan(
-      title: 'Install ${template.displayName} ("${built.sanitizedAppName}")',
       titleMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanInstallCuratedTitle,
         {'p0': template.displayName, 'p1': built.sanitizedAppName},
       ),
-      summary:
-          'Deploys PoolDeck\'s audited, version-pinned Custom Docker Compose stack directly through TrueNAS middleware without third-party app catalogs.',
       summaryMessage: const LocalizedMessage(
         UseCasePlanL10nKey.ucPlanInstallCuratedSummary,
       ),
@@ -376,8 +376,6 @@ class CuratedAppsUseCase {
             dataMountPath != null &&
             dataMountPath.startsWith('/mnt/'))
           ExecutionStep(
-            plainTitle:
-                'Grant app service account (UID ${template.serviceRunAsUid}) access to $dataMountPath',
             plainTitleMessage: LocalizedMessage(
               UseCasePlanL10nKey.ucPlanGrantAppAclStep,
               {'p0': dataMountPath},
@@ -396,8 +394,6 @@ class CuratedAppsUseCase {
             isDestructive: false,
           ),
         ExecutionStep(
-          plainTitle:
-              'Create Custom Compose app "${built.sanitizedAppName}" (${template.pinnedImage})',
           plainTitleMessage: LocalizedMessage(
             UseCasePlanL10nKey.ucPlanInstallCuratedStep,
             {'p0': built.sanitizedAppName},
@@ -413,7 +409,6 @@ class CuratedAppsUseCase {
           isDestructive: false,
         ),
       ],
-      warnings: notes,
       warningMessages: noteMessages,
     );
   }
@@ -423,16 +418,12 @@ class CuratedAppsUseCase {
     required bool start,
   }) {
     return ExecutionPlan(
-      title: '${start ? 'Start' : 'Stop'} App "${app.name}"',
       titleMessage: LocalizedMessage(
         start
             ? UseCasePlanL10nKey.ucPlanStartAppTitle
             : UseCasePlanL10nKey.ucPlanStopAppTitle,
         {'p0': app.name},
       ),
-      summary: start
-          ? 'Starts the Docker containers for "${app.name}".'
-          : 'Gracefully stops "${app.name}". All files and settings are preserved.',
       summaryMessage: LocalizedMessage(
         start
             ? UseCasePlanL10nKey.ucPlanStartAppSummary
@@ -441,7 +432,6 @@ class CuratedAppsUseCase {
       ),
       steps: [
         ExecutionStep(
-          plainTitle: '${start ? 'Start' : 'Stop'} TrueNAS app "${app.name}"',
           plainTitleMessage: LocalizedMessage(
             start
                 ? UseCasePlanL10nKey.ucPlanStartAppStep
@@ -458,20 +448,16 @@ class CuratedAppsUseCase {
 
   ExecutionPlan buildRedeployAppPlan(InstalledAppDto app) {
     return ExecutionPlan(
-      title: 'Restart / Redeploy App "${app.name}"',
       titleMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanRestartAppTitle,
         {'p0': app.name},
       ),
-      summary:
-          'Gracefully restarts the Docker containers for "${app.name}" without deleting any stored data or configuration.',
       summaryMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanRestartAppSummary,
         {'p0': app.name},
       ),
       steps: [
         ExecutionStep(
-          plainTitle: 'Restart TrueNAS app "${app.name}"',
           plainTitleMessage: LocalizedMessage(
             UseCasePlanL10nKey.ucPlanRestartAppStep,
             {'p0': app.name},
@@ -486,20 +472,16 @@ class CuratedAppsUseCase {
 
   ExecutionPlan buildUpgradeAppPlan(InstalledAppDto app) {
     return ExecutionPlan(
-      title: 'Upgrade App "${app.name}"',
       titleMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanUpgradeAppTitle,
         {'p0': app.name},
       ),
-      summary:
-          'Pulls the latest official app image update for "${app.name}" and recreates its containers while keeping all data volumes intact.',
       summaryMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanUpgradeAppSummary,
         {'p0': app.name},
       ),
       steps: [
         ExecutionStep(
-          plainTitle: 'Upgrade TrueNAS app "${app.name}"',
           plainTitleMessage: LocalizedMessage(
             UseCasePlanL10nKey.ucPlanUpgradeAppStep,
             {'p0': app.name},
@@ -517,20 +499,16 @@ class CuratedAppsUseCase {
     bool removeImages = false,
   }) {
     return ExecutionPlan(
-      title: 'Remove App "${app.name}"',
       titleMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanRemoveAppTitle,
         {'p0': app.name},
       ),
-      summary:
-          'Deletes the Docker app container stack "${app.name}" from TrueNAS.',
       summaryMessage: LocalizedMessage(
         UseCasePlanL10nKey.ucPlanRemoveAppSummary,
         {'p0': app.name},
       ),
       steps: [
         ExecutionStep(
-          plainTitle: 'Delete TrueNAS app "${app.name}"',
           plainTitleMessage: LocalizedMessage(
             UseCasePlanL10nKey.ucPlanRemoveAppStep,
             {'p0': app.name},
@@ -541,15 +519,19 @@ class CuratedAppsUseCase {
             {
               'remove_images': removeImages,
               'remove_ix_volumes': false,
-              'force_remove_custom_app': true,
+              if (app.customApp) 'force_remove_custom_app': true,
             },
           ],
           isDestructive: true,
         ),
       ],
-      warnings: const [
-        'The app containers and internal Docker state will be removed.',
-        'Your family photos and files stored in Shared Spaces (/mnt/...) will NOT be deleted.',
+      warningMessages: const [
+        LocalizedMessage.literal(
+          'The app containers and internal Docker state will be removed.',
+        ),
+        LocalizedMessage.literal(
+          'Your family photos and files stored in Shared Spaces (/mnt/...) will NOT be deleted.',
+        ),
       ],
     );
   }

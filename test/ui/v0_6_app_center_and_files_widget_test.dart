@@ -5,7 +5,7 @@ import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/services/apps/external_app_store_service.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
@@ -13,7 +13,7 @@ import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/core/widgets/space_file_browser_sheet.dart';
+import 'package:pooldeck/ui/storage/space_file_browser_sheet.dart';
 import 'package:pooldeck/ui/desktop/desktop_secondary_pages.dart';
 import 'package:pooldeck/ui/mobile/mobile_secondary_pages.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -77,7 +77,7 @@ void main() {
         final server = EmbeddedDemoTrueNasServer(appsPoolConfigured: true);
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final repo = NasRepository(
+        final repo = SessionRepository(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
@@ -85,7 +85,7 @@ void main() {
         final prefsVm = AppPreferencesViewModel(vaultService: vault);
         final extStore = ExternalAppStoreService(inMemoryOnly: true);
         final dashVm = DashboardViewModel(
-          repository: repo,
+          sessionRepository: repo,
           externalStoreService: extStore,
         );
 
@@ -398,14 +398,14 @@ x-casaos:
         final server = EmbeddedDemoTrueNasServer(appsPoolConfigured: true);
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final repo = NasRepository(
+        final repo = SessionRepository(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
         );
         final prefsVm = AppPreferencesViewModel(vaultService: vault);
         final dashVm = DashboardViewModel(
-          repository: repo,
+          sessionRepository: repo,
           externalStoreService: ExternalAppStoreService(inMemoryOnly: true),
         );
 

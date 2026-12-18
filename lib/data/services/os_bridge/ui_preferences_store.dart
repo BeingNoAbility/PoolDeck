@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
@@ -68,10 +69,18 @@ class LocalFileUiPreferencesStore implements UiPreferencesStore {
           }
         }
       }
-    } on FormatException {
-      // Corrupt local UI prefs reset cleanly to defaults without touching secrets.
-    } on FileSystemException {
-      // Unreadable directory falls back to in-memory cache for this session.
+    } on FormatException catch (e) {
+      developer.log(
+        'Resetting corrupt local UI preferences file',
+        name: 'UiPreferencesStore',
+        error: e,
+      );
+    } on FileSystemException catch (e) {
+      developer.log(
+        'Falling back to in-memory UI preferences for this session',
+        name: 'UiPreferencesStore',
+        error: e,
+      );
     }
     _cache = loaded;
     return loaded;
@@ -147,8 +156,12 @@ class LocalFileUiPreferencesStore implements UiPreferencesStore {
       final encoded = jsonEncode(snapshot);
       await tmp.writeAsString(encoded, flush: true);
       await tmp.rename(file.path);
-    } on FileSystemException {
-      // Non-fatal: keep in-memory preferences active for the session.
+    } on FileSystemException catch (e) {
+      developer.log(
+        'Non-fatal UI preferences write failure',
+        name: 'UiPreferencesStore',
+        error: e,
+      );
     }
   }
 

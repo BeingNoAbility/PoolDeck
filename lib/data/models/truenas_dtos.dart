@@ -1,12 +1,12 @@
 /// Strongly-typed DTOs mapping TrueNAS 25.10+ / 27.0+ JSON-RPC 2.0 payloads.
 library;
 
-import 'package:pooldeck/data/adapters/truenas_api_dialect.dart';
 
-part 'truenas_dtos_storage.dart';
-part 'truenas_dtos_workloads.dart';
-part 'truenas_dtos_audit_metrics.dart';
-part 'truenas_dtos_catalog_files.dart';
+export 'truenas_dtos_storage.dart';
+export 'truenas_dtos_workloads.dart';
+export 'truenas_dtos_audit_metrics.dart';
+export 'truenas_dtos_catalog_files.dart';
+
 
 class AuthUserDto {
   const AuthUserDto({
@@ -23,10 +23,19 @@ class AuthUserDto {
   bool get isFullAdmin =>
       roles.contains('FULL_ADMIN') || roles.isEmpty && username == 'root';
 
+  bool get _hasWriteOrDelegatedAdminRole => roles.any(
+        (r) =>
+            r.endsWith('_WRITE') ||
+            r == 'SHARING_ADMIN' ||
+            r == 'LOCAL_ADMINISTRATOR' ||
+            r == 'FILESYSTEM_FULL_CONTROL',
+      );
+
   /// True when TrueNAS RBAC explicitly restricts this user to read-only access
-  /// (e.g. `READONLY_ADMIN` without `FULL_ADMIN`).
+  /// (e.g. `READONLY_ADMIN` without `FULL_ADMIN` or any write/delegated admin role).
   bool get isServerReadOnly =>
       !isFullAdmin &&
+      !_hasWriteOrDelegatedAdminRole &&
       (roles.contains('READONLY_ADMIN') ||
           roles.any((r) => r.endsWith('_READ')));
 
@@ -292,6 +301,80 @@ class DiskThermalStatsDto {
   final List<String> alertMessages;
 
   bool get hasRange => minC != null || avgC != null || maxC != null;
+
+  factory DiskThermalStatsDto.fromRawResponses({
+    required String diskName,
+    dynamic rawAgg,
+    dynamic rawAlerts,
+  }) {
+    double? parseValidTemp(dynamic raw) {
+      if (raw is! num) return null;
+      final v = raw.toDouble();
+      return (v > 0 && v < 120) ? v : null;
+    }
+
+    double? minC;
+    double? avgC;
+    double? maxC;
+    if (rawAgg is Map) {
+      dynamic entry = rawAgg[diskName];
+      if (entry == null && rawAgg['temperatures'] is Map) {
+        entry = (rawAgg['temperatures'] as Map)[diskName];
+      }
+      if (entry is Map) {
+        minC = parseValidTemp(entry['min']);
+        avgC = parseValidTemp(entry['avg']);
+        maxC = parseValidTemp(entry['max']);
+      }
+    }
+
+    final alertMessages = <String>[];
+    void extractAlertEntry(dynamic item) {
+      if (item == null) return;
+      if (item is String) {
+        final trimmed = item.trim();
+        if (trimmed.isNotEmpty) alertMessages.add(trimmed);
+      } else if (item is Map) {
+        final targetDisk = item['disk']?.toString() ?? item['name']?.toString();
+        if (targetDisk != null &&
+            targetDisk.isNotEmpty &&
+            targetDisk != diskName) {
+          return;
+        }
+        final text = (item['message'] ??
+                item['formatted'] ??
+                item['text'] ??
+                item['alert'] ??
+                '')
+            .toString()
+            .trim();
+        if (text.isNotEmpty) alertMessages.add(text);
+      }
+    }
+
+    if (rawAlerts is List) {
+      for (final item in rawAlerts) {
+        extractAlertEntry(item);
+      }
+    } else if (rawAlerts is Map) {
+      final forDisk = rawAlerts[diskName];
+      if (forDisk is List) {
+        for (final item in forDisk) {
+          extractAlertEntry(item);
+        }
+      } else if (forDisk != null) {
+        extractAlertEntry(forDisk);
+      }
+    }
+
+    return DiskThermalStatsDto(
+      diskName: diskName,
+      minC: minC,
+      avgC: avgC,
+      maxC: maxC,
+      alertMessages: alertMessages,
+    );
+  }
 }
 
 /// Individual member disk inside a ZFS Vdev (retains `guid` & `unavail_disk`
@@ -373,25 +456,32 @@ class VdevTopologyDto {
   final List<VdevDiskMemberDto> members;
 
   factory VdevTopologyDto.fromJson(Map<String, dynamic> json) {
-    final children = json['children'];
     final disks = <String>[];
     final members = <VdevDiskMemberDto>[];
-    if (children is List && children.isNotEmpty) {
-      for (final child in children.whereType<Map<String, dynamic>>()) {
-        final member = VdevDiskMemberDto.fromJson(child);
+
+    void collectLeafDisks(Map<String, dynamic> node, {required bool isRoot}) {
+      final nodeChildren = node['children'];
+      if (nodeChildren is List && nodeChildren.isNotEmpty) {
+        for (final child in nodeChildren.whereType<Map>()) {
+          collectLeafDisks(Map<String, dynamic>.from(child), isRoot: false);
+        }
+        return;
+      }
+      // Leaf disk node (or single-disk stripe root with `disk`/`unavail_disk`).
+      if (!isRoot || node['disk'] != null || node['unavail_disk'] != null) {
+        final member = VdevDiskMemberDto.fromJson(node);
         members.add(member);
-        final disk = child['disk']?.toString() ??
+        final disk = node['disk']?.toString() ??
             member.unavailDisk?.name ??
-            child['name']?.toString();
+            node['name']?.toString();
         if (disk != null && disk.isNotEmpty) {
           disks.add(disk);
         }
       }
-    } else if (json['disk'] != null || json['unavail_disk'] != null) {
-      final member = VdevDiskMemberDto.fromJson(json);
-      members.add(member);
-      disks.add(member.displayDiskName);
     }
+
+    collectLeafDisks(json, isRoot: true);
+
     return VdevTopologyDto(
       type: (json['type']?.toString() ?? 'UNKNOWN').toUpperCase(),
       status: (json['status']?.toString() ?? 'ONLINE').toUpperCase(),

@@ -1,13 +1,15 @@
-import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/core/widgets/connection_form_sheet.dart';
+import 'package:pooldeck/ui/connection/connection_form_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_dialog_primitives.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
@@ -22,23 +24,13 @@ Future<void> runPoolScrubFlow(
   bool showTech,
 ) async {
   final plan = vm.buildPoolScrubPlan(pool);
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (_) => DryRunPreviewDialog(
-      plan: plan,
-      initiallyExpanded: showTech,
-    ),
+  final ok = await PoolDeckActionRunner.of(context).runJob(
+    context,
+    plan: plan,
+    initiallyExpanded: showTech,
+    startJob: () => vm.startPoolScrub(pool.id),
   );
-  if (confirmed != true || !context.mounted) return;
-  final ok = await showDialog<bool>(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) => JobProgressDialog(
-      title: AppLocalizations.of(context).resolvePlan(plan).title,
-      progressStream: vm.startPoolScrub(pool.id),
-    ),
-  );
-  if (ok == true && context.mounted) {
+  if (ok && context.mounted) {
     await vm.refresh(forceRefresh: true);
   }
 }
@@ -52,24 +44,14 @@ Future<void> runWipeUnusedDiskFlow(
   bool showTech,
 ) async {
   final plan = vm.poolWizard.buildWipeDiskPlan(disk);
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (_) => DryRunPreviewDialog(
-      plan: plan,
-      initiallyExpanded: showTech,
-      confirmationTextTarget: disk.name,
-    ),
+  final ok = await PoolDeckActionRunner.of(context).runJob(
+    context,
+    plan: plan,
+    initiallyExpanded: showTech,
+    confirmationTextTarget: disk.name,
+    startJob: () => vm.wipeDisk(disk.name),
   );
-  if (confirmed != true || !context.mounted) return;
-  final ok = await showDialog<bool>(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) => JobProgressDialog(
-      title: AppLocalizations.of(context).resolvePlan(plan).title,
-      progressStream: vm.wipeDisk(disk.name),
-    ),
-  );
-  if (ok == true && context.mounted) {
+  if (ok && context.mounted) {
     await vm.refresh(forceRefresh: true);
   }
 }
@@ -127,36 +109,39 @@ class _DisconnectConfirmDialogState extends State<_DisconnectConfirmDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.semanticColors;
     return AlertDialog(
       title: Text(AppLocalizations.of(context).devOpsDisconnectFromNas),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            AppLocalizations.of(context).devOpsDisconnectFrom((widget.serverName).toString()),
-          ),
-          if (widget.canRevokeKey) ...[
-            const SizedBox(height: 12),
-            CheckboxListTile(
-              key: const Key('disconnect_revoke_api_key_checkbox'),
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              value: _revokeKey,
-              onChanged: (v) => setState(() => _revokeKey = v ?? false),
-              title: Text(
-                AppLocalizations.of(context).devOpsAlsoRevokeThisDeviceApi,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-              ),
-              subtitle: Text(
-                AppLocalizations.of(context).devOpsYouWillNeedToRe,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              AppLocalizations.of(context).devOpsDisconnectFrom((widget.serverName).toString()),
             ),
+            if (widget.canRevokeKey) ...[
+              const SizedBox(height: 12),
+              CheckboxListTile(
+                key: const Key('disconnect_revoke_api_key_checkbox'),
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: _revokeKey,
+                onChanged: (v) => setState(() => _revokeKey = v ?? false),
+                title: Text(
+                  AppLocalizations.of(context).devOpsAlsoRevokeThisDeviceApi,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+                subtitle: Text(
+                  AppLocalizations.of(context).devOpsYouWillNeedToRe,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
       actions: [
         TextButton(
@@ -165,6 +150,12 @@ class _DisconnectConfirmDialogState extends State<_DisconnectConfirmDialog> {
         ),
         FilledButton(
           key: const Key('disconnect_confirm_btn'),
+          style: _revokeKey
+              ? FilledButton.styleFrom(
+                  backgroundColor: colors.criticalFill,
+                  foregroundColor: colors.onCriticalFill,
+                )
+              : null,
           onPressed: () => Navigator.of(context).pop(
             _DisconnectDecision(revokeApiKey: _revokeKey),
           ),
@@ -197,7 +188,7 @@ Future<void> runSystemPowerFlow(
   );
   if (confirmed != true || !context.mounted) return;
   final l10n = AppLocalizations.of(context);
-  final vault = vm.repository.vaultService;
+  final vault = vm.sessionRepository.vaultService;
   if (await vault.isBiometricLockEnabled()) {
     final authed = await vault.authenticateBiometric(
       isShutdown
@@ -226,7 +217,10 @@ Future<void> runSystemPowerFlow(
   } catch (e) {
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(e.toString())),
+      SnackBar(
+        content: Text(AppLocalizations.of(context).formatUserError(e)),
+        behavior: SnackBarBehavior.floating,
+      ),
     );
   }
 }
@@ -266,6 +260,7 @@ class SavedServersAndTofuSheet extends StatefulWidget {
 class _SavedServersAndTofuSheetState extends State<SavedServersAndTofuSheet> {
   Map<String, String> _pins = const {};
   bool _loadingPins = true;
+  bool _busy = false;
 
   @override
   void initState() {
@@ -329,60 +324,7 @@ class _SavedServersAndTofuSheetState extends State<SavedServersAndTofuSheet> {
             )
           else
             for (final p in profiles)
-              Card(
-                margin: const EdgeInsets.only(bottom: 8),
-                child: ListTile(
-                  leading: Icon(
-                    Icons.dns_rounded,
-                    color: conn.activeProfile?.id == p.id
-                        ? colors.healthy
-                        : theme.colorScheme.primary,
-                  ),
-                  title: Text(
-                    p.name,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: Text(
-                    [
-                      p.lanDisplayAddress,
-                      if (p.remoteDisplayAddress != null)
-                        '${AppLocalizations.of(context).devOpsRemote}: ${p.remoteDisplayAddress}',
-                      if (p.apiKeyId != null) 'API Key #${p.apiKeyId}',
-                    ].join(' • '),
-                  ),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        key: Key('manage_edit_profile_${p.id}'),
-                        tooltip: AppLocalizations.of(context).devOpsEditServerProfile,
-                        icon: const Icon(Icons.edit_outlined, size: 19),
-                        onPressed: () async {
-                          final updated = await EditServerProfileSheet.show(
-                            context,
-                            profile: p,
-                          );
-                          if (updated != null) {
-                            await _reload();
-                          }
-                        },
-                      ),
-                      IconButton(
-                        key: Key('manage_delete_profile_${p.id}'),
-                        tooltip: AppLocalizations.of(context).devOpsDeleteProfileKeys,
-                        icon: Icon(
-                          Icons.delete_outline_rounded,
-                          color: colors.critical,
-                        ),
-                        onPressed: () async {
-                          await conn.deleteSavedProfile(p.id);
-                          await _reload();
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+              _buildProfileCard(context, conn, p, theme, colors),
           const SizedBox(height: 16),
           Text(
             showTech
@@ -404,57 +346,185 @@ class _SavedServersAndTofuSheetState extends State<SavedServersAndTofuSheet> {
             )
           else
             for (final entry in _pins.entries)
-              Card(
-                margin: const EdgeInsets.only(bottom: 8),
-                child: ListTile(
-                  leading: Icon(
-                    Icons.fingerprint_rounded,
-                    color: colors.guardrail,
-                  ),
-                  title: Text(
-                    entry.key,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: Text(
-                    entry.value,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontFamilyFallback: kPoolDeckMonoFontFallback,
-                      fontSize: 11,
-                    ),
-                  ),
-                  trailing: Wrap(
-                    spacing: 2,
-                    children: [
-                      IconButton(
-                        tooltip: AppLocalizations.of(context).devOpsCopyFingerprint,
-                        icon: const Icon(Icons.copy_rounded, size: 18),
-                        onPressed: () {
-                          Clipboard.setData(ClipboardData(text: entry.value));
-                        },
-                      ),
-                      IconButton(
-                        key: Key('tofu_forget_pin_${entry.key}'),
-                        tooltip: AppLocalizations.of(context).devOpsForgetCertificatePin,
-                        icon: Icon(
-                          Icons.link_off_rounded,
-                          size: 18,
-                          color: colors.critical,
-                        ),
-                        onPressed: () async {
-                          await conn.vaultService
-                              .removePinnedFingerprint(entry.key);
-                          await _reload();
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+              _buildPinCard(context, conn, entry, colors),
         ],
       ),
     );
+  }
+
+  Widget _buildProfileCard(
+    BuildContext context,
+    ConnectionViewModel conn,
+    NasServerProfile p,
+    ThemeData theme,
+    PoolDeckSemanticColors colors,
+  ) =>
+      Card(
+        margin: const EdgeInsets.only(bottom: 8),
+        child: ListTile(
+          leading: Icon(
+            Icons.dns_rounded,
+            color: conn.activeProfile?.id == p.id
+                ? colors.healthy
+                : theme.colorScheme.primary,
+          ),
+          title: Text(
+            p.name,
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          subtitle: Text(
+            [
+              p.lanDisplayAddress,
+              if (p.remoteDisplayAddress != null)
+                '${AppLocalizations.of(context).devOpsRemote}: ${p.remoteDisplayAddress}',
+              if (p.apiKeyId != null) 'API Key #${p.apiKeyId}',
+            ].join(' • '),
+          ),
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                key: Key('manage_edit_profile_${p.id}'),
+                tooltip: AppLocalizations.of(context).devOpsEditServerProfile,
+                icon: const Icon(Icons.edit_outlined, size: 19),
+                onPressed: () async {
+                  final updated = await EditServerProfileSheet.show(
+                    context,
+                    profile: p,
+                  );
+                  if (updated != null) await _reload();
+                },
+              ),
+              IconButton(
+                key: Key('manage_delete_profile_${p.id}'),
+                tooltip: AppLocalizations.of(context).devOpsDeleteProfileKeys,
+                icon: Icon(Icons.delete_outline_rounded, color: colors.critical),
+                onPressed: _busy ? null : () => _deleteProfile(context, conn, p),
+              ),
+            ],
+          ),
+        ),
+      );
+
+  Future<void> _deleteProfile(
+    BuildContext context,
+    ConnectionViewModel conn,
+    NasServerProfile p,
+  ) async {
+    final l10n = AppLocalizations.of(context);
+    final ok = await showPoolDeckConfirmDialog(
+      context: context,
+      title: l10n.manageDeleteProfileConfirmTitle,
+      message: l10n.manageDeleteProfileConfirmBody(p.name),
+      confirmLabel: l10n.vaultDelete,
+      isDestructive: true,
+      confirmButtonKey: Key('confirm_manage_delete_profile_${p.id}'),
+    );
+    if (!ok || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await conn.deleteSavedProfile(p.id);
+      await _reload();
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              AppLocalizations.of(context).localizeConnectionError(
+                AppLocalizations.of(context).formatUserError(e),
+              ),
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _buildPinCard(
+    BuildContext context,
+    ConnectionViewModel conn,
+    MapEntry<String, String> entry,
+    PoolDeckSemanticColors colors,
+  ) =>
+      Card(
+        margin: const EdgeInsets.only(bottom: 8),
+        child: ListTile(
+          leading: Icon(Icons.fingerprint_rounded, color: colors.guardrail),
+          title: Text(
+            entry.key,
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          subtitle: Text(
+            entry.value,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontFamily: 'monospace',
+              fontFamilyFallback: kPoolDeckMonoFontFallback,
+              fontSize: 11,
+            ),
+          ),
+          trailing: Wrap(
+            spacing: 2,
+            children: [
+              IconButton(
+                tooltip: AppLocalizations.of(context).devOpsCopyFingerprint,
+                icon: const Icon(Icons.copy_rounded, size: 18),
+                onPressed: () =>
+                    copyToClipboardWithFeedback(context, entry.value),
+              ),
+              IconButton(
+                key: Key('tofu_forget_pin_${entry.key}'),
+                tooltip: AppLocalizations.of(context).devOpsForgetCertificatePin,
+                icon: Icon(
+                  Icons.link_off_rounded,
+                  size: 18,
+                  color: colors.critical,
+                ),
+                onPressed: _busy ? null : () => _forgetPin(context, conn, entry.key),
+              ),
+            ],
+          ),
+        ),
+      );
+
+  Future<void> _forgetPin(
+    BuildContext context,
+    ConnectionViewModel conn,
+    String hostKey,
+  ) async {
+    final l10n = AppLocalizations.of(context);
+    final ok = await showPoolDeckConfirmDialog(
+      context: context,
+      title: l10n.tofuForgetPinConfirmTitle,
+      message: l10n.tofuForgetPinConfirmBody(hostKey),
+      confirmLabel: l10n.devOpsForgetCertificatePin,
+      isDestructive: true,
+      confirmButtonKey: Key('confirm_tofu_forget_pin_$hostKey'),
+    );
+    if (!ok || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await conn.vaultService.removePinnedFingerprint(hostKey);
+      await _reload();
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              AppLocalizations.of(context).localizeConnectionError(
+                AppLocalizations.of(context).formatUserError(e),
+              ),
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 }

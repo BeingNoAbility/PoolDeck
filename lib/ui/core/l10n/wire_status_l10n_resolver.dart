@@ -1,4 +1,5 @@
 import 'package:pooldeck/domain/models/domain_messages.dart';
+import 'package:pooldeck/domain/models/transport_models.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 
@@ -76,41 +77,22 @@ extension PoolDeckWireStatusL10n on AppLocalizations {
     return raw;
   }
 
+  /// Resolves a [TrueNasJobProgress] status line, preferring its typed
+  /// [TrueNasJobProgress.descriptionMessage] (for PoolDeck-authored workflow
+  /// steps) and falling back to [localizeJobDescription] for raw TrueNAS
+  /// middleware wire strings.
+  String resolveJobProgressDescription(TrueNasJobProgress job) {
+    final msg = job.descriptionMessage;
+    if (msg != null) return resolveMessage(msg);
+    return localizeJobDescription(job.description ?? '');
+  }
+
+  /// Localizes raw TrueNAS middleware wire job status strings.
   String localizeJobDescription(String raw) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return raw;
-    final readySpace =
-        RegExp(r'^Shared space "(.+)" is ready to use!$').firstMatch(trimmed);
-    if (readySpace != null) {
-      return wireJobDescSpaceReady(readySpace[1]!);
-    }
-    final granting = RegExp(
-      r'^Granting app service account \(UID (\d+)\) access to (.+)\.\.\.$',
-    ).firstMatch(trimmed);
-    if (granting != null) {
-      return wireJobDescGrantingAcl(granting[1]!, granting[2]!);
-    }
-    if (trimmed.startsWith('Creating dataset ')) {
-      return wireJobDescCreatingDataset(
-        trimmed.substring('Creating dataset '.length),
-      );
-    }
-    if (trimmed.startsWith('Applying family permissions')) {
-      return wireJobDescApplyingPerms;
-    }
-    if (trimmed.startsWith('Publishing SMB share ')) {
-      return wireJobDescPublishingSmb(
-        trimmed.substring('Publishing SMB share '.length),
-      );
-    }
-    if (trimmed.startsWith('Enabling SMB file sharing service')) {
-      return wireJobDescEnablingSmb;
-    }
     if (trimmed == 'Requested configuration applied') {
       return wireJobDescConfigApplied;
-    }
-    if (trimmed.startsWith('Configuring daily Time-Machine snapshots')) {
-      return wireJobDescConfiguringSnaps;
     }
     return raw;
   }
@@ -125,26 +107,19 @@ extension PoolDeckWireStatusL10n on AppLocalizations {
 
   String localizeValidationError(String raw) {
     final lower = raw.toLowerCase();
-    if (lower.contains('pool name cannot be empty')) {
+    final mappedCode = _matchValidationFailureCode(raw, lower);
+    if (mappedCode != null) {
       return resolveMessage(
         DomainMessageLocalizer.validationFailureMessage(
-          ValidationFailureCode.poolNameEmpty,
-        ),
-      );
-    }
-    if (lower.contains('pool name must start with a letter')) {
-      return resolveMessage(
-        DomainMessageLocalizer.validationFailureMessage(
-          ValidationFailureCode.poolNameInvalid,
+          mappedCode.code,
+          detail: mappedCode.detail,
         ),
       );
     }
     final poolExistsMatch =
         RegExp(r'^A storage pool named "(.+)" already exists\.$')
             .firstMatch(raw);
-    if (poolExistsMatch != null) {
-      return wireValPoolExists(poolExistsMatch[1]!);
-    }
+    if (poolExistsMatch != null) return wireValPoolExists(poolExistsMatch[1]!);
     final minDriveMatch =
         RegExp(r'^([A-Z0-9]+) requires at least (\d+) drive').firstMatch(raw);
     if (minDriveMatch != null) {
@@ -153,88 +128,7 @@ extension PoolDeckWireStatusL10n on AppLocalizations {
         minDriveMatch[2]!,
       );
     }
-    if (lower.contains('select at least')) {
-      return wireValSelectAtLeast;
-    }
-    if (lower.contains('space name cannot be empty')) {
-      return resolveMessage(
-        DomainMessageLocalizer.validationFailureMessage(
-          ValidationFailureCode.spaceNameEmpty,
-        ),
-      );
-    }
-    if (lower.contains('use letters, numbers, spaces') ||
-        lower.contains('space name must contain at least one letter')) {
-      return resolveMessage(
-        DomainMessageLocalizer.validationFailureMessage(
-          ValidationFailureCode.spaceNameInvalid,
-        ),
-      );
-    }
-    final dupSpace =
-        RegExp(r'^A shared space named "(.+)" already exists\.$')
-            .firstMatch(raw);
-    if (dupSpace != null) {
-      return resolveMessage(
-        DomainMessageLocalizer.validationFailureMessage(
-          ValidationFailureCode.spaceNameDuplicate,
-          detail: dupSpace[1],
-        ),
-      );
-    }
-    if (raw.contains('Host port must be between')) {
-      return resolveMessage(
-        DomainMessageLocalizer.validationFailureMessage(
-          ValidationFailureCode.hostPortInvalid,
-        ),
-      );
-    }
-    final portMatch =
-        RegExp(r'^Port (\d+) is already used by another TrueNAS app\.$')
-            .firstMatch(raw);
-    if (portMatch != null) {
-      return resolveMessage(
-        DomainMessageLocalizer.validationFailureMessage(
-          ValidationFailureCode.hostPortInUse,
-          detail: portMatch[1],
-        ),
-      );
-    }
-    if (raw.contains('valid Tailscale Auth Key')) {
-      return resolveMessage(
-        DomainMessageLocalizer.validationFailureMessage(
-          ValidationFailureCode.tailscaleKeyInvalid,
-        ),
-      );
-    }
-    if (raw.contains('16-character ZeroTier Network ID')) {
-      return resolveMessage(
-        DomainMessageLocalizer.validationFailureMessage(
-          ValidationFailureCode.zerotierIdInvalid,
-        ),
-      );
-    }
-    if (lower.contains('app name cannot be empty')) {
-      return resolveMessage(
-        DomainMessageLocalizer.validationFailureMessage(
-          ValidationFailureCode.appNameEmpty,
-        ),
-      );
-    }
-    if (lower.contains('lowercase letters') && lower.contains('hyphens')) {
-      return resolveMessage(
-        DomainMessageLocalizer.validationFailureMessage(
-          ValidationFailureCode.appNameInvalid,
-        ),
-      );
-    }
-    if (raw.contains('must start with /mnt/')) {
-      return resolveMessage(
-        DomainMessageLocalizer.validationFailureMessage(
-          ValidationFailureCode.mountPathInvalid,
-        ),
-      );
-    }
+    if (lower.contains('select at least')) return wireValSelectAtLeast;
     if (raw.contains(
       'Blocked automatic ACL mutation on Read-Only Protected dataset',
     )) {
@@ -245,10 +139,58 @@ extension PoolDeckWireStatusL10n on AppLocalizations {
     }
     final dupMount =
         RegExp(r'^Duplicate container mount path "(.+)"\.$').firstMatch(raw);
-    if (dupMount != null) {
-      return wireValDuplicateContainerMount(dupMount[1]!);
-    }
+    if (dupMount != null) return wireValDuplicateContainerMount(dupMount[1]!);
     return raw;
+  }
+
+  ({ValidationFailureCode code, String? detail})? _matchValidationFailureCode(
+    String raw,
+    String lower,
+  ) {
+    if (lower.contains('pool name cannot be empty')) {
+      return (code: ValidationFailureCode.poolNameEmpty, detail: null);
+    }
+    if (lower.contains('pool name must start with a letter')) {
+      return (code: ValidationFailureCode.poolNameInvalid, detail: null);
+    }
+    if (lower.contains('space name cannot be empty')) {
+      return (code: ValidationFailureCode.spaceNameEmpty, detail: null);
+    }
+    if (lower.contains('use letters, numbers, spaces') ||
+        lower.contains('space name must contain at least one letter')) {
+      return (code: ValidationFailureCode.spaceNameInvalid, detail: null);
+    }
+    final dupSpace =
+        RegExp(r'^A shared space named "(.+)" already exists\.$')
+            .firstMatch(raw);
+    if (dupSpace != null) {
+      return (code: ValidationFailureCode.spaceNameDuplicate, detail: dupSpace[1]);
+    }
+    if (raw.contains('Host port must be between')) {
+      return (code: ValidationFailureCode.hostPortInvalid, detail: null);
+    }
+    final portMatch =
+        RegExp(r'^Port (\d+) is already used by another TrueNAS app\.$')
+            .firstMatch(raw);
+    if (portMatch != null) {
+      return (code: ValidationFailureCode.hostPortInUse, detail: portMatch[1]);
+    }
+    if (raw.contains('valid Tailscale Auth Key')) {
+      return (code: ValidationFailureCode.tailscaleKeyInvalid, detail: null);
+    }
+    if (raw.contains('16-character ZeroTier Network ID')) {
+      return (code: ValidationFailureCode.zerotierIdInvalid, detail: null);
+    }
+    if (lower.contains('app name cannot be empty')) {
+      return (code: ValidationFailureCode.appNameEmpty, detail: null);
+    }
+    if (lower.contains('lowercase letters') && lower.contains('hyphens')) {
+      return (code: ValidationFailureCode.appNameInvalid, detail: null);
+    }
+    if (raw.contains('must start with /mnt/')) {
+      return (code: ValidationFailureCode.mountPathInvalid, detail: null);
+    }
+    return null;
   }
 
   /// Formats TrueNAS scrub schedules (`Day 15 at 02:00`, `Weekday 7 at 00:00`,

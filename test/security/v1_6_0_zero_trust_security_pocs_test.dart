@@ -6,12 +6,9 @@ import 'package:local_auth/local_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pooldeck/app.dart';
-import 'package:pooldeck/data/adapters/server_capabilities.dart';
-import 'package:pooldeck/data/adapters/truenas_adapter_v25.dart';
 import 'package:pooldeck/data/models/endpoint_address.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/services/apps/external_app_store_service.dart';
-import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/data/services/demo/in_memory_demo_rpc_transport.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
@@ -26,6 +23,9 @@ import 'package:pooldeck/domain/use_cases/smart_test_schedule_use_case.dart';
 import 'package:pooldeck/ui/mobile/mobile_onboarding_page.dart';
 import 'package:pooldeck/ui/router/app_router.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
+
+import '../fakes/strict_demo_server.dart';
+import '../fakes/test_repository_bundle.dart';
 
 class _IdleDiscovery implements LanDiscoveryService {
   @override
@@ -435,32 +435,34 @@ services:
     );
 
     test(
-      'PoC-6: TrueNasAdapterV25.fetchDisks Fails-Closed (isUnused=false) when disk.details fails even if disk.pool is null',
+      'PoC-6: StorageAndSpacesRepository.fetchDisks Fails-Closed (isUnused=false) when disk.details fails even if disk.pool is null',
       () async {
-        final demo = EmbeddedDemoTrueNasServer();
+        final demo = createStrictDemoServer(versionString: 'TrueNAS-25.10.7').server;
         final rpc = TrueNasRpcClient();
-        await rpc.connectWithTransport(
-          InMemoryDemoRpcTransport(demo),
-          displayUri: Uri.parse('wss://demo.local/api/current'),
+        final bundle = TestRepositoryBundle(
+          rpcClient: rpc,
+          vaultService: InMemorySecureVaultService(),
         );
         addTearDown(() async {
-          await rpc.disconnect();
+          await bundle.session.disconnect();
           await demo.stop();
         });
-        await rpc.call('auth.login_ex', [
-          {
-            'mechanism': 'PASSWORD_PLAIN',
-            'username': 'truenas_admin',
-            'password': 'demo-password',
-          }
-        ]);
+        await bundle.session.connect(
+          profile: const NasServerProfile(
+            id: 'poc6-demo',
+            name: 'Demo',
+            lanHost: 'demo.local',
+            lanPort: 443,
+            useTls: false,
+            isDemo: true,
+          ),
+          username: 'truenas_admin',
+          password: 'demo-password',
+          customTransport: InMemoryDemoRpcTransport(demo),
+        );
         // Force `disk.details` to fail via incompatible lock simulation
         rpc.setIncompatibleLocks({'disk.details': const ['Simulated failure']});
-        final adapter = TrueNasAdapterV25(
-          rpcClient: rpc,
-          version: TrueNasVersion.minimumSupported,
-        );
-        final disks = await adapter.fetchDisks();
+        final disks = await bundle.storage.fetchDisks();
         expect(disks, isNotEmpty);
         expect(
           disks.every((d) => d.isUnused == false),

@@ -1,8 +1,21 @@
-part of 'dashboard_view_model.dart';
+import 'dart:async';
+import 'dart:io';
 
-mixin _DashboardViewModelActions on _DashboardViewModelBase {
+import 'package:pooldeck/data/models/endpoint_address.dart';
+import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/data/services/apps/external_app_store_service.dart';
+import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
+import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
+import 'package:pooldeck/domain/models/execution_plan.dart';
+import 'package:pooldeck/domain/use_cases/catalog_schema_extractor.dart';
+import 'package:pooldeck/domain/use_cases/pool_wizard_use_case.dart';
+import 'package:pooldeck/domain/use_cases/share_space_use_case.dart';
+import 'package:pooldeck/domain/use_cases/snapshot_time_machine_use_case.dart';
+import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+
+extension DashboardViewModelActions on DashboardViewModel {
   Future<bool> openNativeWebUi([Uri? overrideUri]) {
-    final target = overrideUri ?? _snapshot?.endpoint.nativeWebUiUri;
+    final target = overrideUri ?? snapshot?.endpoint.nativeWebUiUri;
     if (target == null) return Future.value(false);
     return osBridge.openNativeWebUi(target);
   }
@@ -13,10 +26,10 @@ mixin _DashboardViewModelActions on _DashboardViewModelBase {
     String shareName, {
     DatasetSpaceSummary? space,
   }) {
-    final host = _snapshot?.endpoint.displayHost;
+    final host = snapshot?.endpoint.displayHost;
     if (host == null) return Future.value(false);
     String? smbUsername;
-    final members = _snapshot?.familyMembers ?? const <NasUserDto>[];
+    final members = snapshot?.familyMembers ?? const <NasUserDto>[];
     if (space != null) {
       for (final m in members) {
         final level = space.familyAccess[m.uid];
@@ -41,7 +54,7 @@ mixin _DashboardViewModelActions on _DashboardViewModelBase {
     required PoolRedundancyProfile profile,
     required List<DiskDto> selectedDisks,
   }) {
-    return repository.createPool(
+    return storageRepository.createPool(
       name: name,
       profile: profile,
       selectedDisks: selectedDisks,
@@ -49,7 +62,7 @@ mixin _DashboardViewModelActions on _DashboardViewModelBase {
   }
 
   Stream<TrueNasJobProgress> wipeDisk(String diskName) {
-    return repository.wipeDisk(diskName);
+    return storageRepository.wipeDisk(diskName);
   }
 
   Future<NasUserDto> createFamilyMember({
@@ -57,7 +70,7 @@ mixin _DashboardViewModelActions on _DashboardViewModelBase {
     required String fullName,
     required String password,
   }) async {
-    final user = await repository.createFamilyMember(
+    final user = await storageRepository.createFamilyMember(
       username: username,
       fullName: fullName,
       password: password,
@@ -70,31 +83,31 @@ mixin _DashboardViewModelActions on _DashboardViewModelBase {
     required int userId,
     required String newPassword,
   }) async {
-    await repository.updateFamilyUserPassword(
+    await storageRepository.updateFamilyUserPassword(
       userId: userId,
       newPassword: newPassword,
     );
   }
 
   Future<void> deleteFamilyMember(int userId) async {
-    await repository.deleteFamilyUser(userId);
+    await storageRepository.deleteFamilyUser(userId);
     await refresh(forceRefresh: true);
   }
 
   Future<void> deleteManagedSpace(DatasetSpaceSummary space) async {
-    await repository.deleteManagedSpace(space);
+    await storageRepository.deleteManagedSpace(space);
     await refresh(forceRefresh: true);
   }
 
   Stream<TrueNasJobProgress> createSharedSpace(ShareSpaceRequest request) {
-    return repository.createSharedSpace(request);
+    return storageRepository.createSharedSpace(request);
   }
 
   Stream<TrueNasJobProgress> updateSpacePermissions({
     required DatasetSpaceSummary space,
     required Map<int, FamilyAccessLevel> accessByUid,
   }) {
-    return repository.updateSpacePermissions(
+    return storageRepository.updateSpacePermissions(
       space: space,
       accessByUid: accessByUid,
     );
@@ -103,29 +116,27 @@ mixin _DashboardViewModelActions on _DashboardViewModelBase {
   FamilyConnectionCard? buildFamilyConnectionCard({
     required String shareName,
     String? suggestedUsername,
-    required bool isChinese,
   }) {
-    final profile = _snapshot?.serverProfile;
+    final profile = snapshot?.serverProfile;
     if (profile == null) return null;
     return shareSpaceUseCase.buildFamilyConnectionCard(
       shareName: shareName,
       profile: profile,
       suggestedUsername: suggestedUsername,
-      isChinese: isChinese,
     );
   }
 
   // --- M3 Time Machine & Disk Replacement Commands ---
 
   Future<SnapshotTimeMachineState> fetchDatasetTimeMachine(String dataset) {
-    return repository.fetchDatasetTimeMachine(dataset);
+    return storageRepository.timeMachine.fetchDatasetTimeMachine(dataset);
   }
 
   Future<SnapshotDto> createManualSnapshot({
     required String dataset,
     required String name,
   }) {
-    return repository.createManualSnapshot(dataset: dataset, name: name);
+    return storageRepository.timeMachine.createManualSnapshot(dataset: dataset, name: name);
   }
 
   Future<void> applyTimeMachinePreset({
@@ -133,7 +144,7 @@ mixin _DashboardViewModelActions on _DashboardViewModelBase {
     required TimeMachinePreset preset,
     required List<SnapshotTaskDto> existingTasks,
   }) {
-    return repository.applyTimeMachinePreset(
+    return storageRepository.timeMachine.applyTimeMachinePreset(
       dataset: dataset,
       preset: preset,
       existingTasks: existingTasks,
@@ -145,7 +156,7 @@ mixin _DashboardViewModelActions on _DashboardViewModelBase {
     required String targetDataset,
     String? recoveryShareName,
   }) async {
-    final dst = await repository.cloneSnapshotToRecoverySpace(
+    final dst = await storageRepository.timeMachine.cloneSnapshotToRecoverySpace(
       snapshot: snapshot,
       targetDataset: targetDataset,
       recoveryShareName: recoveryShareName,
@@ -158,12 +169,12 @@ mixin _DashboardViewModelActions on _DashboardViewModelBase {
     required String snapshotId,
     bool force = true,
   }) async {
-    await repository.rollbackSnapshot(snapshotId: snapshotId, force: force);
+    await storageRepository.timeMachine.rollbackSnapshot(snapshotId: snapshotId, force: force);
     await refresh();
   }
 
   Future<void> deleteSnapshot(String snapshotId) async {
-    await repository.deleteSnapshot(snapshotId);
+    await storageRepository.timeMachine.deleteSnapshot(snapshotId);
     await refresh();
   }
 
@@ -171,7 +182,7 @@ mixin _DashboardViewModelActions on _DashboardViewModelBase {
     required int poolId,
     required String label,
   }) async {
-    await repository.offlinePoolDisk(poolId: poolId, label: label);
+    await storageRepository.offlinePoolDisk(poolId: poolId, label: label);
     await refresh();
   }
 
@@ -181,7 +192,7 @@ mixin _DashboardViewModelActions on _DashboardViewModelBase {
     required String newDiskIdentifier,
     bool force = false,
   }) {
-    return repository.replacePoolDisk(
+    return storageRepository.replacePoolDisk(
       poolId: poolId,
       label: label,
       newDiskIdentifier: newDiskIdentifier,
@@ -192,7 +203,7 @@ mixin _DashboardViewModelActions on _DashboardViewModelBase {
   // --- M4 Curated Apps & Tailscale Remote Commands ---
 
   Stream<TrueNasJobProgress> configureAppsPool(String poolName) {
-    return repository.configureAppsPool(poolName);
+    return appsRepository.configureAppsPool(poolName);
   }
 
   Stream<TrueNasJobProgress> deployCustomComposeApp({
@@ -201,45 +212,56 @@ mixin _DashboardViewModelActions on _DashboardViewModelBase {
     String? grantServiceUidMountPath,
     int? serviceRunAsUid,
     int? serviceRunAsGid,
-  }) {
-    return repository.deployCustomComposeApp(
+    String? persistSyncthingApiKeyOnSuccess,
+  }) async* {
+    var persistedKey = false;
+    await for (final progress in appsRepository.deployCustomComposeApp(
       appName: appName,
       composeYaml: composeYaml,
       grantServiceUidMountPath: grantServiceUidMountPath,
       serviceRunAsUid: serviceRunAsUid,
       serviceRunAsGid: serviceRunAsGid,
-    );
+    )) {
+      if (!persistedKey &&
+          progress.isSuccess &&
+          persistSyncthingApiKeyOnSuccess != null &&
+          persistSyncthingApiKeyOnSuccess.isNotEmpty) {
+        persistedKey = true;
+        await saveSyncthingApiKey(persistSyncthingApiKeyOnSuccess);
+      }
+      yield progress;
+    }
   }
 
   Stream<TrueNasJobProgress> startApp(String appName) {
-    return repository.startApp(appName);
+    return appsRepository.startApp(appName);
   }
 
   Stream<TrueNasJobProgress> stopApp(String appName) {
-    return repository.stopApp(appName);
+    return appsRepository.stopApp(appName);
   }
 
   Stream<TrueNasJobProgress> redeployApp(String appName) {
-    return repository.redeployApp(appName);
+    return appsRepository.redeployApp(appName);
   }
 
   bool get supportsBulkAppUpgrade =>
-      repository.capabilities.supportsBulkAppUpgrade;
+      sessionRepository.capabilities.supportsBulkAppUpgrade;
 
   Stream<TrueNasJobProgress> upgradeApp(String appName) {
-    return repository.upgradeApp(appName);
+    return appsRepository.upgradeApp(appName);
   }
 
   ExecutionPlan planUpgradeAppsBulk(List<String> appNames) {
-    return repository.planUpgradeAppsBulk(appNames);
+    return appsRepository.planUpgradeAppsBulk(appNames);
   }
 
   Stream<TrueNasJobProgress> upgradeAppsBulk(List<String> appNames) {
-    return repository.upgradeAppsBulk(appNames);
+    return appsRepository.upgradeAppsBulk(appNames);
   }
 
   Future<List<String>> fetchAppContainerIds(String appName) {
-    return repository.fetchAppContainerIds(appName);
+    return appsRepository.fetchAppContainerIds(appName);
   }
 
   /// Lightweight TCP reachability check for validating a saved Tailscale /
@@ -268,7 +290,7 @@ mixin _DashboardViewModelActions on _DashboardViewModelBase {
       return (
         reachable: false,
         latencyMs: null,
-        message: e.toString(),
+        message: unwrapPoolDeckErrorMessage(e),
       );
     }
   }
@@ -276,15 +298,20 @@ mixin _DashboardViewModelActions on _DashboardViewModelBase {
   Stream<TrueNasJobProgress> deleteApp(
     String appName, {
     bool removeImages = false,
+    bool forceRemoveCustomApp = false,
   }) {
-    return repository.deleteApp(appName, removeImages: removeImages);
+    return appsRepository.deleteApp(
+      appName,
+      removeImages: removeImages,
+      forceRemoveCustomApp: forceRemoveCustomApp,
+    );
   }
 
   Future<void> saveRemoteEndpoint({
     required String remoteHost,
     int remotePort = 443,
   }) async {
-    await repository.updateActiveRemoteEndpoint(
+    await sessionRepository.updateActiveRemoteEndpoint(
       remoteHost: remoteHost,
       remotePort: remotePort,
     );
@@ -300,7 +327,7 @@ mixin _DashboardViewModelActions on _DashboardViewModelBase {
     // jellyfin/immich/qbittorrent, `stable` for syncthing) so train promotions
     // upstream in TrueNAS never break direct installs.
     String resolvedTrain = train?.trim() ?? '';
-    for (final item in _catalogApps) {
+    for (final item in auxState.catalogApps) {
       if (item.name == appName) {
         resolvedTrain = item.train;
         break;
@@ -310,13 +337,13 @@ mixin _DashboardViewModelActions on _DashboardViewModelBase {
 
     Future<CatalogAppDetailsDto> fetchDetails() async {
       try {
-        return await repository.fetchCatalogAppDetails(
+        return await appsRepository.fetchCatalogAppDetails(
           appName: appName,
           train: resolvedTrain,
         );
       } catch (_) {
         final altTrain = resolvedTrain == 'community' ? 'stable' : 'community';
-        return repository.fetchCatalogAppDetails(
+        return appsRepository.fetchCatalogAppDetails(
           appName: appName,
           train: altTrain,
         );
@@ -325,20 +352,20 @@ mixin _DashboardViewModelActions on _DashboardViewModelBase {
 
     final results = await Future.wait<dynamic>([
       fetchDetails(),
-      repository.fetchAppGpuChoices(),
+      appsRepository.fetchAppGpuChoices(),
     ]);
     final details = results[0] as CatalogAppDetailsDto;
     final gpus = results[1] as Map<String, dynamic>;
     return catalogSchemaExtractor.extract(
       details,
-      nativeWebUiUri: _snapshot?.endpoint.nativeWebUiUri,
-      usedPorts: _snapshot?.usedAppPorts ?? const {},
+      nativeWebUiUri: snapshot?.endpoint.nativeWebUiUri,
+      usedPorts: snapshot?.usedAppPorts ?? const {},
       gpuChoices: gpus,
     );
   }
 
   Stream<TrueNasJobProgress> syncOfficialCatalog() async* {
-    await for (final p in repository.syncOfficialCatalog()) {
+    await for (final p in appsRepository.syncOfficialCatalog()) {
       yield p;
       if (p.isSuccess) {
         unawaited(loadOfficialCatalog(forceRefresh: true));
@@ -354,7 +381,7 @@ mixin _DashboardViewModelActions on _DashboardViewModelBase {
     required Map<String, dynamic> values,
     List<String> grantAclMountPaths = const [],
   }) {
-    return repository.installCatalogApp(
+    return appsRepository.installCatalogApp(
       appName: appName,
       catalogApp: catalogApp,
       train: train,
@@ -368,45 +395,45 @@ mixin _DashboardViewModelActions on _DashboardViewModelBase {
     String appName, {
     String appVersion = 'latest',
   }) =>
-      repository.fetchAppUpgradeSummary(appName, appVersion: appVersion);
+      appsRepository.fetchAppUpgradeSummary(appName, appVersion: appVersion);
 
   Future<List<String>> fetchAppRollbackVersions(String appName) =>
-      repository.fetchAppRollbackVersions(appName);
+      appsRepository.fetchAppRollbackVersions(appName);
 
   Stream<TrueNasJobProgress> rollbackApp({
     required String appName,
     required String appVersion,
     bool rollbackSnapshot = true,
   }) =>
-      repository.rollbackApp(
+      appsRepository.rollbackApp(
         appName: appName,
         appVersion: appVersion,
         rollbackSnapshot: rollbackSnapshot,
       );
 
   Stream<TrueNasJobProgress> convertAppToCustom(String appName) =>
-      repository.convertAppToCustom(appName);
+      appsRepository.convertAppToCustom(appName);
 
   Future<Map<String, dynamic>> fetchAppConfig(String appName) =>
-      repository.fetchAppConfig(appName);
+      appsRepository.fetchAppConfig(appName);
 
   Future<DiskThermalStatsDto?> fetchDiskThermalStats(String diskName) =>
-      repository.fetchDiskThermalStats(diskName);
+      storageRepository.fetchDiskThermalStats(diskName);
 
   Stream<TrueNasJobProgress> updateAppConfig({
     required String appName,
     required Map<String, dynamic> payload,
   }) =>
-      repository.updateAppConfig(appName: appName, payload: payload);
+      appsRepository.updateAppConfig(appName: appName, payload: payload);
 
   Future<List<OutdatedAppImageDto>> checkOutdatedAppImages(
     String appName,
   ) async {
-    final gen = _sessionGeneration;
-    final outdated = await repository.fetchOutdatedAppImages(appName);
-    if (gen != _sessionGeneration || _disposed) return outdated;
-    _outdatedImagesByApp[appName] = outdated;
-    notifyListeners();
+    final gen = sessionGeneration;
+    final outdated = await appsRepository.fetchOutdatedAppImages(appName);
+    if (!isCurrentGeneration(gen)) return outdated;
+    auxState.outdatedImagesByApp[appName] = outdated;
+    safeNotifyListeners();
     return outdated;
   }
 
@@ -414,27 +441,27 @@ mixin _DashboardViewModelActions on _DashboardViewModelBase {
     String appName, {
     bool redeploy = true,
   }) async* {
-    await for (final p in repository.pullAppImagesAndRedeploy(
+    await for (final p in appsRepository.pullAppImagesAndRedeploy(
       appName,
       redeploy: redeploy,
     )) {
       yield p;
       if (p.isSuccess) {
-        _outdatedImagesByApp.remove(appName);
-        notifyListeners();
+        auxState.outdatedImagesByApp.remove(appName);
+        notifyStateChanged();
       }
     }
   }
 
   Future<List<ContainerInfoDto>> fetchAppContainers(String appName) =>
-      repository.fetchAppContainers(appName);
+      appsRepository.fetchAppContainers(appName);
 
   Stream<ContainerLogLineDto> subscribeContainerLogs({
     required String appName,
     required String containerId,
     int tailLines = 200,
   }) =>
-      repository.subscribeContainerLogs(
+      appsRepository.subscribeContainerLogs(
         appName: appName,
         containerId: containerId,
         tailLines: tailLines,
@@ -450,7 +477,7 @@ mixin _DashboardViewModelActions on _DashboardViewModelBase {
 
   Future<void> loadExternalStoresCache() async {
     await externalStoreService.loadLocalCache();
-    notifyListeners();
+    notifyStateChanged();
   }
 
   Future<ExternalAppStoreSource> addOrSyncExternalStore({
@@ -467,13 +494,13 @@ mixin _DashboardViewModelActions on _DashboardViewModelBase {
       mirrorPrefix: mirrorPrefix,
       overrideZipBytes: overrideZipBytes,
     );
-    notifyListeners();
+    notifyStateChanged();
     return synced;
   }
 
   Future<void> removeExternalStore(String sourceId) async {
     await externalStoreService.removeSource(sourceId);
-    notifyListeners();
+    notifyStateChanged();
   }
 
   Stream<TrueNasJobProgress> deployAdaptedComposeApp({
@@ -481,7 +508,7 @@ mixin _DashboardViewModelActions on _DashboardViewModelBase {
     required String composeYaml,
     List<String> grantAclMountPaths = const [],
   }) {
-    return repository.deployCustomComposeApp(
+    return appsRepository.deployCustomComposeApp(
       appName: appName,
       composeYaml: composeYaml,
       grantAclMountPaths: grantAclMountPaths,
@@ -489,19 +516,19 @@ mixin _DashboardViewModelActions on _DashboardViewModelBase {
   }
 
   ExecutionPlan buildPoolScrubPlan(PoolDto pool) =>
-      repository.buildPoolScrubPlan(pool);
+      storageRepository.buildPoolScrubPlan(pool);
 
   Stream<TrueNasJobProgress> startPoolScrub(int poolId) =>
-      repository.startPoolScrub(poolId);
+      storageRepository.startPoolScrub(poolId);
 
   ExecutionPlan buildRebootSystemPlan(String hostname) =>
-      repository.buildRebootSystemPlan(hostname);
+      snapshotRepository.buildRebootSystemPlan(hostname);
 
-  Future<void> rebootSystem() => repository.rebootSystem();
+  Future<void> rebootSystem() => snapshotRepository.rebootSystem();
 
   ExecutionPlan buildShutdownSystemPlan(String hostname) =>
-      repository.buildShutdownSystemPlan(hostname);
+      snapshotRepository.buildShutdownSystemPlan(hostname);
 
-  Future<void> shutdownSystem() => repository.shutdownSystem();
+  Future<void> shutdownSystem() => snapshotRepository.shutdownSystem();
 
 }

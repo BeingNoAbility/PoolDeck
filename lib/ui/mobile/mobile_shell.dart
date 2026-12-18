@@ -3,11 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/core/widgets/config_vault_page.dart';
+import 'package:pooldeck/ui/config_vault/config_vault_page.dart';
 import 'package:pooldeck/ui/core/widgets/global_jobs_and_alerts_sheets.dart';
 import 'package:pooldeck/ui/core/widgets/global_shell_banners.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
-import 'package:pooldeck/ui/core/widgets/server_switcher_menu.dart';
+import 'package:pooldeck/ui/connection/server_switcher_menu.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:provider/provider.dart';
@@ -78,154 +78,25 @@ class MobileShell extends StatelessWidget {
           preferredSize: const Size.fromHeight(1),
           child: Container(height: 1, color: colors.cardBorder),
         ),
-        title: Semantics(
-          button: true,
-          label: conn.activeProfile?.name ?? l10n.appTitle,
-          child: InkWell(
-            key: const Key('mobile_server_switcher_btn'),
-            borderRadius: BorderRadius.circular(10),
-            onTap: () => ServerSwitcherSheet.show(context),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
-              child: Row(
-                children: [
-                  const PoolDeckLogo(size: 26),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                conn.activeProfile?.name ?? l10n.appTitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: -0.2,
-                                  height: 1.15,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 2),
-                            Icon(
-                              Icons.keyboard_arrow_down_rounded,
-                              size: 16,
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              channelIcon,
-                              size: endpointType == ActiveEndpointType.lan
-                                  ? 7
-                                  : 11,
-                              color: channelColor,
-                            ),
-                            const SizedBox(width: 4),
-                            Flexible(
-                              child: Text(
-                                channelLabel,
-                                key: const Key('mobile_channel_status_label'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: channelColor,
-                                  height: 1.1,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+        title: _buildServerSwitcherTitle(
+          context,
+          l10n: l10n,
+          conn: conn,
+          theme: theme,
+          endpointType: endpointType,
+          channelLabel: channelLabel,
+          channelColor: channelColor,
+          channelIcon: channelIcon,
         ),
         actions: [
           const GlobalJobsAndAlertsActions(compact: true),
           const ReadOnlyModePill(compact: true),
-          Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: Tooltip(
-              message: isPro
-                  ? (AppLocalizations.of(context).mobProModeTapForSimple)
-                  : (AppLocalizations.of(context).mobSimpleModeTapForPro),
-              child: Semantics(
-                button: true,
-                label: isPro
-                    ? (AppLocalizations.of(context).mobProMode)
-                    : (AppLocalizations.of(context).mobSimpleMode),
-                child: InkWell(
-                  key: const Key('mobile_workspace_mode_toggle'),
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: prefs.toggleWorkspaceMode,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minWidth: 44,
-                      minHeight: 44,
-                    ),
-                    child: Center(
-                      child: Container(
-                        height: 32,
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        decoration: BoxDecoration(
-                          color: isPro
-                              ? colors.proBadgeContainer
-                              : colors.neutralBadgeContainer,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: isPro
-                                ? colors.proBadge.withValues(alpha: 0.45)
-                                : colors.cardBorder,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              isPro
-                                  ? Icons.tune_rounded
-                                  : Icons.view_cozy_outlined,
-                              size: 14,
-                              color: isPro
-                                  ? colors.proBadge
-                                  : theme.colorScheme.onSurfaceVariant,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              isPro
-                                  ? (AppLocalizations.of(context).mobPro)
-                                  : (AppLocalizations.of(context).mobSimple),
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: isPro
-                                    ? colors.proBadge
-                                    : theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+          _buildWorkspaceModeToggle(
+            l10n: l10n,
+            prefs: prefs,
+            theme: theme,
+            colors: colors,
+            isPro: isPro,
           ),
         ],
       ),
@@ -235,41 +106,203 @@ class MobileShell extends StatelessWidget {
           Expanded(child: navigationShell),
         ],
       ),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          border: Border(top: BorderSide(color: colors.cardBorder)),
+      bottomNavigationBar: _buildBottomNavBar(l10n, colors),
+    );
+  }
+
+  Widget _buildServerSwitcherTitle(
+    BuildContext context, {
+    required AppLocalizations l10n,
+    required ConnectionViewModel conn,
+    required ThemeData theme,
+    required ActiveEndpointType? endpointType,
+    required String channelLabel,
+    required Color channelColor,
+    required IconData channelIcon,
+  }) {
+    return Semantics(
+      button: true,
+      label: conn.activeProfile?.name ?? l10n.appTitle,
+      child: InkWell(
+        key: const Key('mobile_server_switcher_btn'),
+        borderRadius: BorderRadius.circular(10),
+        onTap: () => ServerSwitcherSheet.show(context),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+          child: Row(
+            children: [
+              const PoolDeckLogo(size: 26),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            conn.activeProfile?.name ?? l10n.appTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.2,
+                              height: 1.15,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 16,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          channelIcon,
+                          size: endpointType == ActiveEndpointType.lan ? 7 : 11,
+                          color: channelColor,
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            channelLabel,
+                            key: const Key('mobile_channel_status_label'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: channelColor,
+                              height: 1.1,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
-        child: NavigationBar(
-          selectedIndex: navigationShell.currentIndex,
-          onDestinationSelected: _onSelect,
-          destinations: [
-            NavigationDestination(
-              icon: const Icon(Icons.dashboard_outlined),
-              selectedIcon: const Icon(Icons.dashboard_rounded),
-              label: AppLocalizations.of(context).mobHome,
+      ),
+    );
+  }
+
+  Widget _buildWorkspaceModeToggle({
+    required AppLocalizations l10n,
+    required AppPreferencesViewModel prefs,
+    required ThemeData theme,
+    required PoolDeckSemanticColors colors,
+    required bool isPro,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: Tooltip(
+        message:
+            isPro ? l10n.mobProModeTapForSimple : l10n.mobSimpleModeTapForPro,
+        child: Semantics(
+          button: true,
+          label: isPro ? l10n.mobProMode : l10n.mobSimpleMode,
+          child: InkWell(
+            key: const Key('mobile_workspace_mode_toggle'),
+            borderRadius: BorderRadius.circular(10),
+            onTap: prefs.toggleWorkspaceMode,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              child: Center(
+                child: Container(
+                  height: 32,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  decoration: BoxDecoration(
+                    color: isPro
+                        ? colors.proBadgeContainer
+                        : colors.neutralBadgeContainer,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: isPro
+                          ? colors.proBadge.withValues(alpha: 0.45)
+                          : colors.cardBorder,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        isPro ? Icons.tune_rounded : Icons.view_cozy_outlined,
+                        size: 14,
+                        color: isPro
+                            ? colors.proBadge
+                            : theme.colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        isPro ? l10n.mobPro : l10n.mobSimple,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: isPro
+                              ? colors.proBadge
+                              : theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
-            NavigationDestination(
-              icon: const Icon(Icons.storage_outlined),
-              selectedIcon: const Icon(Icons.storage_rounded),
-              label: AppLocalizations.of(context).uiStorage,
-            ),
-            NavigationDestination(
-              icon: const Icon(Icons.folder_shared_outlined),
-              selectedIcon: const Icon(Icons.folder_shared_rounded),
-              label: AppLocalizations.of(context).uiShares,
-            ),
-            NavigationDestination(
-              icon: const Icon(Icons.apps_outlined),
-              selectedIcon: const Icon(Icons.apps_rounded),
-              label: AppLocalizations.of(context).uiApps,
-            ),
-            NavigationDestination(
-              icon: const Icon(Icons.tune_outlined),
-              selectedIcon: const Icon(Icons.tune_rounded),
-              label: AppLocalizations.of(context).uiSystem,
-            ),
-          ],
+          ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildBottomNavBar(
+    AppLocalizations l10n,
+    PoolDeckSemanticColors colors,
+  ) {
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: colors.cardBorder)),
+      ),
+      child: NavigationBar(
+        selectedIndex: navigationShell.currentIndex,
+        onDestinationSelected: _onSelect,
+        destinations: [
+          NavigationDestination(
+            icon: const Icon(Icons.dashboard_outlined),
+            selectedIcon: const Icon(Icons.dashboard_rounded),
+            label: l10n.mobHome,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.storage_outlined),
+            selectedIcon: const Icon(Icons.storage_rounded),
+            label: l10n.uiStorage,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.folder_shared_outlined),
+            selectedIcon: const Icon(Icons.folder_shared_rounded),
+            label: l10n.uiShares,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.apps_outlined),
+            selectedIcon: const Icon(Icons.apps_rounded),
+            label: l10n.uiApps,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.tune_outlined),
+            selectedIcon: const Icon(Icons.tune_rounded),
+            label: l10n.uiSystem,
+          ),
+        ],
       ),
     );
   }

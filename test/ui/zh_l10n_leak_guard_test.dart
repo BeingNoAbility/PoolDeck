@@ -5,6 +5,8 @@ import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/guardrails/guardrail_evaluator.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/domain/models/domain_messages.dart';
+import 'package:pooldeck/domain/models/localized_message.dart';
+import 'package:pooldeck/domain/models/transport_models.dart';
 import 'package:pooldeck/domain/use_cases/catalog_schema_extractor.dart';
 import 'package:pooldeck/domain/use_cases/compose_adapter_and_linter.dart';
 import 'package:pooldeck/domain/use_cases/curated_apps_use_case.dart';
@@ -379,11 +381,41 @@ void main() {
     });
 
     test('All v0.6.1 job descriptions, update warnings & curated warnings localize to ZH', () {
-      final jobZh = l10nZh.localizeJobDescription(
-        'Shared space "FamilyPhotos" is ready to use!',
+      final jobZh = l10nZh.resolveJobProgressDescription(
+        const TrueNasJobProgress(
+          jobId: 1,
+          method: 'share_space.create',
+          state: 'SUCCESS',
+          percent: 100,
+          descriptionMessage: LocalizedMessage(
+            DomainModelL10nKey.jobDescSpaceReady,
+            {'p0': 'FamilyPhotos'},
+          ),
+        ),
       );
       assertNoZhLeak(jobZh, context: 'job.readySpace');
       expect(jobZh, contains('FamilyPhotos'));
+      for (final msg in const [
+        LocalizedMessage(DomainModelL10nKey.jobDescCreatingDataset, {'p0': 'tank/photos'}),
+        LocalizedMessage(DomainModelL10nKey.jobDescApplyingPerms),
+        LocalizedMessage(DomainModelL10nKey.jobDescPublishingSmb, {'p0': 'Photos'}),
+        LocalizedMessage(DomainModelL10nKey.jobDescEnablingSmb),
+        LocalizedMessage(DomainModelL10nKey.jobDescConfiguringSnaps),
+        LocalizedMessage(DomainModelL10nKey.jobDescGrantingAcl, {'p0': '568', 'p1': '/mnt/tank/photos'}),
+      ]) {
+        assertNoZhLeak(
+          l10nZh.resolveJobProgressDescription(
+            TrueNasJobProgress(
+              jobId: 1,
+              method: 'test',
+              state: 'RUNNING',
+              percent: 50,
+              descriptionMessage: msg,
+            ),
+          ),
+          context: 'job.${msg.key}',
+        );
+      }
 
       final fbHint = l10nZh.localizeCuratedClientHint(
         'filebrowser',

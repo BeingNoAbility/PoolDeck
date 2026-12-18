@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/app.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import '../fakes/test_repository_bundle.dart';
 import 'package:pooldeck/data/repositories/network_and_automation_repository.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
@@ -75,14 +75,15 @@ void main() {
       final server = EmbeddedDemoTrueNasServer();
       await server.start();
       final rpc = TrueNasRpcClient();
-      final nasRepo = NasRepository(
+      final bundle = TestRepositoryBundle(
         rpcClient: rpc,
         vaultService: InMemorySecureVaultService(),
         endpointResolver: EndpointResolver(),
       );
-      final opsRepo = SystemOpsRepository(rpcClient: rpc, nasRepository: nasRepo);
+      final nasRepo = bundle.session;
+      final opsRepo = SystemOpsRepository(rpcClient: rpc, sessionRepository: nasRepo);
       final netAutoRepo =
-          NetworkAndAutomationRepository(rpcClient: rpc, nasRepository: nasRepo);
+          NetworkAndAutomationRepository(rpcClient: rpc, sessionRepository: nasRepo);
 
       try {
         await nasRepo.connect(
@@ -98,9 +99,9 @@ void main() {
           readOnlyMode: false,
         );
 
-        final snap = await nasRepo.fetchDashboardSnapshot();
-        final general = await opsRepo.fetchSystemGeneralConfig();
-        final ntps = await opsRepo.fetchNtpServers();
+        final snap = await bundle.snapshot.fetchDashboardSnapshot();
+        final general = await opsRepo.security.fetchSystemGeneralConfig();
+        final ntps = await opsRepo.security.fetchNtpServers();
         final crons = await netAutoRepo.fetchCronJobs();
 
         const uc = RecommendedCarePackUseCase();
@@ -109,7 +110,7 @@ void main() {
           generalConfig: general,
           ntpServers: ntps,
           cronJobs: crons,
-          isZh: true,
+          preferChinaRegion: true,
         );
         expect(before.isFullyCovered, isFalse);
         expect(before.needsSmartSchedules, isTrue);
@@ -117,61 +118,71 @@ void main() {
         final plan = uc.buildExecutionPlan(
           assessment: before,
           selectedIds: CarePackItemId.values.toSet(),
-          isZh: true,
         );
         expect(plan.hasDestructiveSteps, isFalse);
         expect(plan.steps.isNotEmpty, isTrue);
 
         // Execute recommended steps over real loopback JSON-RPC
         if (before.needsTimezoneUpdate || before.needsHttpsRedirect) {
-          await opsRepo.executeUpdateSystemGeneral({
-            if (before.needsTimezoneUpdate) 'timezone': before.recommendedTimezone,
-            if (before.needsHttpsRedirect) 'ui_httpsredirect': true,
-          });
+          await opsRepo.runOperation(
+            opsRepo.security.updateSystemGeneralOp(
+              payload: {
+                if (before.needsTimezoneUpdate)
+                  'timezone': before.recommendedTimezone,
+                if (before.needsHttpsRedirect) 'ui_httpsredirect': true,
+              },
+            ),
+          );
         }
         if (before.needsNtpServer) {
-          await opsRepo.executeSaveNtpServer(
-            payload: {
-              'address': before.recommendedNtpAddress,
-              'iburst': true,
-              'prefer': true,
-              'force': false,
-            },
+          await opsRepo.runOperation(
+            opsRepo.security.saveNtpServerOp(
+              payload: {
+                'address': before.recommendedNtpAddress,
+                'iburst': true,
+                'prefer': true,
+                'force': false,
+              },
+            ),
           );
         }
         for (final p in before.poolsNeedingScrub) {
-          await opsRepo.executeSaveScrubTask(
-            spec: uc.buildRecommendedScrubSpec(p),
+          await opsRepo.runOperation(
+            opsRepo.saveScrubTaskOp(spec: uc.buildRecommendedScrubSpec(p)),
           );
         }
         for (final p in before.poolsNeedingAutoTrim) {
-          await opsRepo.executeUpdatePoolAutoTrim(poolId: p.id, enable: true);
+          await opsRepo.runOperation(
+            opsRepo.updatePoolAutoTrimOp(pool: p, enable: true),
+          );
         }
         if (before.needsSmartSchedules) {
-          await netAutoRepo.saveCronJob(
-            payload: uc.buildRecommendedSmartPayload(
-              mode: SmartTestMode.short,
-              isZh: true,
+          await netAutoRepo.runOperation(
+            netAutoRepo.saveCronJobOp(
+              payload: uc.buildRecommendedSmartPayload(
+                mode: SmartTestMode.short,
+              ),
             ),
           );
-          await netAutoRepo.saveCronJob(
-            payload: uc.buildRecommendedSmartPayload(
-              mode: SmartTestMode.long,
-              isZh: true,
+          await netAutoRepo.runOperation(
+            netAutoRepo.saveCronJobOp(
+              payload: uc.buildRecommendedSmartPayload(
+                mode: SmartTestMode.long,
+              ),
             ),
           );
         }
 
-        final snapAfter = await nasRepo.fetchDashboardSnapshot();
-        final generalAfter = await opsRepo.fetchSystemGeneralConfig();
-        final ntpsAfter = await opsRepo.fetchNtpServers();
+        final snapAfter = await bundle.snapshot.fetchDashboardSnapshot();
+        final generalAfter = await opsRepo.security.fetchSystemGeneralConfig();
+        final ntpsAfter = await opsRepo.security.fetchNtpServers();
         final cronsAfter = await netAutoRepo.fetchCronJobs();
         final after = uc.assess(
           snapshot: snapAfter,
           generalConfig: generalAfter,
           ntpServers: ntpsAfter,
           cronJobs: cronsAfter,
-          isZh: true,
+          preferChinaRegion: true,
         );
         expect(after.isFullyCovered, isTrue);
         expect(after.pendingCount, 0);

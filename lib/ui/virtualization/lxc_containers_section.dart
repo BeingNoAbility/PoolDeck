@@ -3,7 +3,7 @@ import 'package:pooldeck/data/models/virtualization_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
-import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/virtualization_view_model.dart';
 import 'package:provider/provider.dart';
@@ -21,140 +21,112 @@ class LxcContainersSection extends StatelessWidget {
     BuildContext context,
     VirtualizationViewModel vm,
     LxcContainerDto c,
-  ) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final plan = vm.planStartContainer(container: c, isZh: isZh);
-    await confirmAndRunOpsAction(
-      context,
-      plan: plan,
-      action: () async {
-        final ok = await vm.startContainer(c.id);
-        if (!ok) {
-          throw Exception(vm.lastActionError ?? 'Start container failed');
-        }
-      },
-      successMessage: AppLocalizations.of(context).virtStartedLxcContainer((c.name).toString()),
-    );
-  }
+  ) =>
+      PoolDeckActionRunner.of(context).runOperationAction(
+        context,
+        operation: vm.repository.startContainerOp(container: c),
+        execute: vm.executeOperation,
+        successMessage: AppLocalizations.of(context).virtStartedLxcContainer((c.name).toString()),
+      );
 
   Future<void> _stopContainer(
     BuildContext context,
     VirtualizationViewModel vm,
     LxcContainerDto c, {
     bool force = false,
-  }) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final plan = vm.planStopContainer(container: c, force: force, isZh: isZh);
-    await confirmAndRunOpsAction(
-      context,
-      plan: plan,
-      action: () async {
-        final ok = await vm.stopContainer(containerId: c.id, force: force);
-        if (!ok) {
-          throw Exception(vm.lastActionError ?? 'Stop container failed');
-        }
-      },
-      successMessage: AppLocalizations.of(context).virtStoppedLxcContainer((c.name).toString()),
-    );
-  }
+  }) =>
+      PoolDeckActionRunner.of(context).runOperationAction(
+        context,
+        operation: vm.repository.stopContainerOp(container: c, force: force),
+        execute: vm.executeOperation,
+        successMessage: AppLocalizations.of(context).virtStoppedLxcContainer((c.name).toString()),
+      );
 
   Future<void> _deleteContainer(
     BuildContext context,
     VirtualizationViewModel vm,
     LxcContainerDto c,
   ) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     var force = c.isRunning;
     var recursive = false;
 
     final proceed = await showDialog<bool>(
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          key: const Key('lxc_delete_options_dialog'),
-          title: Text(
-            AppLocalizations.of(context).virtDeleteLxcContainer((c.name).toString()),
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                AppLocalizations.of(context).virtSafeDefaultKeepsRecursiveFalse,
-              ),
-              const SizedBox(height: 10),
-              Material(
-                type: MaterialType.transparency,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CheckboxListTile(
-                      key: const Key('lxc_delete_force_checkbox'),
-                      contentPadding: EdgeInsets.zero,
-                      value: force,
-                      onChanged: (v) =>
-                          setDialogState(() => force = v ?? false),
-                      title: Text(
-                        AppLocalizations.of(context).virtForceStopIfStillRunning,
-                      ),
-                    ),
-                    CheckboxListTile(
-                      key: const Key('lxc_delete_recursive_checkbox'),
-                      contentPadding: EdgeInsets.zero,
-                      value: recursive,
-                      onChanged: (v) =>
-                          setDialogState(() => recursive = v ?? false),
-                      title: Text(
-                        AppLocalizations.of(context).virtAlsoPermanentlyDestroyChildDatasets,
-                        style: TextStyle(
-                          color: Theme.of(ctx).colorScheme.error,
-                          fontWeight: FontWeight.w600,
+        builder: (ctx, setDialogState) {
+          final l10n = AppLocalizations.of(ctx);
+          return AlertDialog(
+            key: const Key('lxc_delete_options_dialog'),
+            title: Text(l10n.vmPlanDeleteLxcContainer((c.name).toString())),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(l10n.virtSafeDefaultKeepsRecursiveFalse),
+                  const SizedBox(height: 10),
+                  Material(
+                    type: MaterialType.transparency,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CheckboxListTile(
+                          key: const Key('lxc_delete_force_checkbox'),
+                          contentPadding: EdgeInsets.zero,
+                          value: force,
+                          onChanged: (v) =>
+                              setDialogState(() => force = v ?? false),
+                          title: Text(l10n.virtForceStopIfStillRunning),
                         ),
-                      ),
+                        CheckboxListTile(
+                          key: const Key('lxc_delete_recursive_checkbox'),
+                          contentPadding: EdgeInsets.zero,
+                          value: recursive,
+                          onChanged: (v) =>
+                              setDialogState(() => recursive = v ?? false),
+                          title: Text(
+                            l10n.virtAlsoPermanentlyDestroyChildDatasets,
+                            style: TextStyle(
+                              color: Theme.of(ctx).colorScheme.error,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialogCtx).pop(false),
+                child: Text(l10n.tofuCancel),
+              ),
+              FilledButton(
+                key: const Key('lxc_delete_next_btn'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: Theme.of(ctx).colorScheme.error,
+                  foregroundColor: Theme.of(ctx).colorScheme.onError,
                 ),
+                onPressed: () => Navigator.of(dialogCtx).pop(true),
+                child: Text(l10n.virtContinue),
               ),
             ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(false),
-              child: Text(AppLocalizations.of(context).tofuCancel),
-            ),
-            FilledButton(
-              key: const Key('lxc_delete_next_btn'),
-              style: FilledButton.styleFrom(
-                backgroundColor: Theme.of(ctx).colorScheme.error,
-              ),
-              onPressed: () => Navigator.of(dialogCtx).pop(true),
-              child: Text(AppLocalizations.of(context).virtContinue),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
     if (proceed != true || !context.mounted) return;
 
-    final plan = vm.planDeleteContainer(
-      container: c,
-      force: force,
-      recursive: recursive,
-      isZh: isZh,
-    );
-    await confirmAndRunOpsAction(
+    await PoolDeckActionRunner.of(context).runOperationAction(
       context,
-      plan: plan,
-      action: () async {
-        final ok = await vm.deleteContainer(
-          containerId: c.id,
-          force: force,
-          recursive: recursive,
-        );
-        if (!ok) {
-          throw Exception(vm.lastActionError ?? 'Delete container failed');
-        }
-      },
+      operation: vm.repository.deleteContainerOp(
+        container: c,
+        force: force,
+        recursive: recursive,
+      ),
+      execute: vm.executeOperation,
       successMessage: AppLocalizations.of(context).virtDeletedLxcContainer((c.name).toString()),
     );
   }
@@ -164,7 +136,6 @@ class LxcContainersSection extends StatelessWidget {
     final vm = context.watch<VirtualizationViewModel>();
     if (!vm.supportsLxcContainers) return const SizedBox.shrink();
 
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final ro = vm.isReadOnlySession;
@@ -240,7 +211,7 @@ class LxcContainersSection extends StatelessWidget {
               )
             else
               for (final c in containers)
-                _buildContainerTile(context, vm, c, isZh, ro),
+                _buildContainerTile(context, vm, c, ro),
           ],
         ),
       ),
@@ -251,7 +222,6 @@ class LxcContainersSection extends StatelessWidget {
     BuildContext context,
     VirtualizationViewModel vm,
     LxcContainerDto c,
-    bool isZh,
     bool ro,
   ) {
     final theme = Theme.of(context);
@@ -320,7 +290,7 @@ class LxcContainersSection extends StatelessWidget {
           if (c.dataset.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text(
-              'Dataset: ${c.dataset}',
+              AppLocalizations.of(context).lxcDatasetLabel(c.dataset),
               style: theme.textTheme.labelSmall?.copyWith(
                 fontFamily: 'monospace',
                 color: theme.colorScheme.onSurfaceVariant,
@@ -345,7 +315,7 @@ class LxcContainersSection extends StatelessWidget {
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
-                      dev.summaryLabel(isZh: isZh),
+                      dev.summaryLabel(),
                       style: theme.textTheme.labelSmall?.copyWith(
                         fontSize: 11,
                         fontFamily: 'monospace',
@@ -356,68 +326,70 @@ class LxcContainersSection extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              if (!c.isRunning)
-                FilledButton.tonalIcon(
-                  key: Key('lxc_start_btn_${c.id}'),
-                  onPressed: (ro || vm.isBusy)
-                      ? null
-                      : () => _startContainer(context, vm, c),
-                  icon: const Icon(Icons.play_arrow_rounded, size: 17),
-                  label: Text(AppLocalizations.of(context).appsStartAction),
-                )
-              else ...[
-                OutlinedButton.icon(
-                  key: Key('lxc_stop_btn_${c.id}'),
-                  onPressed: (ro || vm.isBusy)
-                      ? null
-                      : () => _stopContainer(context, vm, c, force: false),
-                  icon: const Icon(Icons.stop_rounded, size: 17),
-                  label: Text(AppLocalizations.of(context).appsStopAction),
-                ),
-                OutlinedButton.icon(
-                  key: Key('lxc_kill_btn_${c.id}'),
-                  onPressed: (ro || vm.isBusy)
-                      ? null
-                      : () => _stopContainer(context, vm, c, force: true),
-                  icon: Icon(
-                    Icons.power_off_rounded,
-                    size: 16,
-                    color: colors.critical,
-                  ),
-                  label: Text(AppLocalizations.of(context).virtForceKill),
-                ),
-              ],
-              OutlinedButton.icon(
-                key: Key('lxc_edit_btn_${c.id}'),
-                onPressed: (ro || vm.isBusy)
-                    ? null
-                    : () => LxcContainerEditorSheet.show(
-                          context,
-                          container: c,
-                        ),
-                icon: const Icon(Icons.edit_outlined, size: 16),
-                label: Text(AppLocalizations.of(context).virtEdit),
-              ),
-              OutlinedButton.icon(
-                key: Key('lxc_delete_btn_${c.id}'),
-                onPressed: (ro || vm.isBusy)
-                    ? null
-                    : () => _deleteContainer(context, vm, c),
-                icon: Icon(
-                  Icons.delete_outline_rounded,
-                  size: 16,
-                  color: colors.critical,
-                ),
-                label: Text(AppLocalizations.of(context).acctDeletef6fd),
-              ),
-            ],
-          ),
+          _buildContainerActions(context, vm, c, ro, colors),
         ],
       ),
+    );
+  }
+
+  Widget _buildContainerActions(
+    BuildContext context,
+    VirtualizationViewModel vm,
+    LxcContainerDto c,
+    bool ro,
+    PoolDeckSemanticColors colors,
+  ) {
+    final l10n = AppLocalizations.of(context);
+    return Wrap(
+      spacing: 8,
+      runSpacing: 6,
+      children: [
+        if (!c.isRunning)
+          FilledButton.tonalIcon(
+            key: Key('lxc_start_btn_${c.id}'),
+            onPressed:
+                (ro || vm.isBusy) ? null : () => _startContainer(context, vm, c),
+            icon: const Icon(Icons.play_arrow_rounded, size: 17),
+            label: Text(l10n.appsStartAction),
+          )
+        else ...[
+          OutlinedButton.icon(
+            key: Key('lxc_stop_btn_${c.id}'),
+            onPressed: (ro || vm.isBusy)
+                ? null
+                : () => _stopContainer(context, vm, c, force: false),
+            icon: const Icon(Icons.stop_rounded, size: 17),
+            label: Text(l10n.appsStopAction),
+          ),
+          OutlinedButton.icon(
+            key: Key('lxc_kill_btn_${c.id}'),
+            onPressed: (ro || vm.isBusy)
+                ? null
+                : () => _stopContainer(context, vm, c, force: true),
+            icon: Icon(Icons.power_off_rounded, size: 16, color: colors.critical),
+            label: Text(l10n.virtForceKill),
+          ),
+        ],
+        OutlinedButton.icon(
+          key: Key('lxc_edit_btn_${c.id}'),
+          onPressed: (ro || vm.isBusy)
+              ? null
+              : () => LxcContainerEditorSheet.show(context, container: c),
+          icon: const Icon(Icons.edit_outlined, size: 16),
+          label: Text(l10n.virtEdit),
+        ),
+        OutlinedButton.icon(
+          key: Key('lxc_delete_btn_${c.id}'),
+          onPressed:
+              (ro || vm.isBusy) ? null : () => _deleteContainer(context, vm, c),
+          icon: Icon(
+            Icons.delete_outline_rounded,
+            size: 16,
+            color: colors.critical,
+          ),
+          label: Text(l10n.acctDeleteAction),
+        ),
+      ],
     );
   }
 }
@@ -449,6 +421,7 @@ class _LxcContainerEditorSheetState extends State<LxcContainerEditorSheet> {
   late final TextEditingController _cpuCtrl;
   late final TextEditingController _timeoutCtrl;
   late bool _autostart;
+  bool _submitting = false;
   String? _error;
 
   @override
@@ -475,7 +448,7 @@ class _LxcContainerEditorSheetState extends State<LxcContainerEditorSheet> {
   }
 
   Future<void> _save() async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    if (_submitting) return;
     final memText = _memCtrl.text.trim();
     int? memVal;
     if (memText.isNotEmpty) {
@@ -503,42 +476,42 @@ class _LxcContainerEditorSheetState extends State<LxcContainerEditorSheet> {
       'shutdown_timeout': timeoutVal,
     };
     final vm = context.read<VirtualizationViewModel>();
-    final plan = vm.planUpdateContainer(
+    if (vm.isReadOnlySession) return;
+    final op = vm.repository.updateContainerOp(
       container: widget.container,
       payload: payload,
-      isZh: isZh,
     );
-    final ok = await confirmAndRunOpsAction(
-      context,
-      plan: plan,
-      action: () async {
-        final saved = await vm.updateContainer(
-          containerId: widget.container.id,
-          payload: payload,
-        );
-        if (!saved) {
-          throw Exception(vm.lastActionError ?? 'Update container failed');
-        }
-      },
-      successMessage: AppLocalizations.of(context).virtUpdatedContainer((widget.container.name).toString()),
-    );
-    if (ok && mounted) Navigator.of(context).pop();
+    setState(() => _submitting = true);
+    try {
+      final ok = await PoolDeckActionRunner.of(context).runOperationAction(
+        context,
+        operation: op,
+        execute: vm.executeOperation,
+        successMessage: AppLocalizations.of(context).virtUpdatedContainer((widget.container.name).toString()),
+      );
+      if (ok && mounted) Navigator.of(context).pop();
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final readOnly = isPoolDeckReadOnly(context);
     return PoolDeckSheetScaffold(
       key: const Key('lxc_editor_sheet'),
       title: AppLocalizations.of(context).virtEditLxcContainer((widget.container.name).toString()),
       icon: Icons.widgets_rounded,
+      requiresWriteAccess: true,
+      isBusy: _submitting,
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
           child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('lxc_editor_save_btn'),
-          onPressed: _save,
+          onPressed: (_submitting || readOnly) ? null : _save,
           child: Text(AppLocalizations.of(context).bayPreviewSave),
         ),
       ],
@@ -626,14 +599,20 @@ class LxcGlobalConfigSheet extends StatefulWidget {
 class _LxcGlobalConfigSheetState extends State<LxcGlobalConfigSheet> {
   String? _pool;
   String? _bridge;
+  bool _submitting = false;
   late final TextEditingController _v4Ctrl;
   late final TextEditingController _v6Ctrl;
+
+  static String? _normalizeOptional(String? raw) {
+    final trimmed = raw?.trim();
+    return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+  }
 
   @override
   void initState() {
     super.initState();
-    _pool = widget.initial.preferredPool;
-    _bridge = widget.initial.bridge;
+    _pool = _normalizeOptional(widget.initial.preferredPool);
+    _bridge = _normalizeOptional(widget.initial.bridge);
     _v4Ctrl = TextEditingController(text: widget.initial.v4Network);
     _v6Ctrl = TextEditingController(text: widget.initial.v6Network);
   }
@@ -646,32 +625,35 @@ class _LxcGlobalConfigSheetState extends State<LxcGlobalConfigSheet> {
   }
 
   Future<void> _save() async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    if (_submitting) return;
     final vm = context.read<VirtualizationViewModel>();
+    if (vm.isReadOnlySession) return;
     final payload = <String, dynamic>{
-      'preferred_pool': (_pool != null && _pool!.isNotEmpty) ? _pool : null,
-      'bridge': (_bridge != null && _bridge!.isNotEmpty) ? _bridge : null,
+      'preferred_pool': _normalizeOptional(_pool),
+      'bridge': _normalizeOptional(_bridge),
       if (_v4Ctrl.text.trim().isNotEmpty) 'v4_network': _v4Ctrl.text.trim(),
       if (_v6Ctrl.text.trim().isNotEmpty) 'v6_network': _v6Ctrl.text.trim(),
     };
-    final plan = vm.planUpdateLxcConfig(payload: payload, isZh: isZh);
-    final ok = await confirmAndRunOpsAction(
-      context,
-      plan: plan,
-      action: () async {
-        final saved = await vm.updateLxcConfig(payload);
-        if (!saved) {
-          throw Exception(vm.lastActionError ?? 'Update LXC config failed');
-        }
-      },
-      successMessage: AppLocalizations.of(context).virtUpdatedGlobalLxcSettings,
-    );
-    if (ok && mounted) Navigator.of(context).pop();
+    final op = vm.repository.updateLxcConfigOp(payload: payload);
+    setState(() => _submitting = true);
+    try {
+      final ok = await PoolDeckActionRunner.of(context).runOperationAction(
+        context,
+        operation: op,
+        execute: vm.executeOperation,
+        successMessage:
+            AppLocalizations.of(context).virtUpdatedGlobalLxcSettings,
+      );
+      if (ok && mounted) Navigator.of(context).pop();
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<VirtualizationViewModel>();
+    final readOnly = vm.isReadOnlySession || isPoolDeckReadOnly(context);
     final pools = {
       if (_pool != null && _pool!.isNotEmpty) _pool!,
       ...vm.lxcPoolChoices,
@@ -680,19 +662,25 @@ class _LxcGlobalConfigSheetState extends State<LxcGlobalConfigSheet> {
       if (_bridge != null && _bridge!.isNotEmpty) _bridge!,
       ...vm.lxcBridgeChoices.keys,
     }.toList(growable: false);
+    final selectedPool =
+        (_pool != null && pools.contains(_pool)) ? _pool : null;
+    final selectedBridge =
+        (_bridge != null && bridges.contains(_bridge)) ? _bridge : null;
 
     return PoolDeckSheetScaffold(
       key: const Key('lxc_global_config_sheet'),
-      title: AppLocalizations.of(context).virtGlobalLxcSettings5f3a,
+      title: AppLocalizations.of(context).virtGlobalLxcSettingsTitle,
       icon: Icons.tune_rounded,
+      requiresWriteAccess: true,
+      isBusy: _submitting,
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
           child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('lxc_global_config_save_btn'),
-          onPressed: _save,
+          onPressed: (_submitting || readOnly) ? null : _save,
           child: Text(AppLocalizations.of(context).bayPreviewSave),
         ),
       ],
@@ -703,7 +691,7 @@ class _LxcGlobalConfigSheetState extends State<LxcGlobalConfigSheet> {
           DropdownButtonFormField<String?>(
             isExpanded: true,
             key: const Key('lxc_pool_dropdown'),
-            initialValue: _pool,
+            initialValue: selectedPool,
             decoration: InputDecoration(
               labelText: AppLocalizations.of(context).virtPreferredPool,
             ),
@@ -715,13 +703,13 @@ class _LxcGlobalConfigSheetState extends State<LxcGlobalConfigSheet> {
               for (final p in pools)
                 DropdownMenuItem<String?>(value: p, child: Text(p)),
             ],
-            onChanged: (v) => setState(() => _pool = v),
+            onChanged: (v) => setState(() => _pool = _normalizeOptional(v)),
           ),
           const SizedBox(height: 10),
           DropdownButtonFormField<String?>(
             isExpanded: true,
             key: const Key('lxc_bridge_dropdown'),
-            initialValue: _bridge,
+            initialValue: selectedBridge,
             decoration: InputDecoration(
               labelText: AppLocalizations.of(context).virtDefaultBridge,
             ),
@@ -733,7 +721,7 @@ class _LxcGlobalConfigSheetState extends State<LxcGlobalConfigSheet> {
               for (final b in bridges)
                 DropdownMenuItem<String?>(value: b, child: Text(b)),
             ],
-            onChanged: (v) => setState(() => _bridge = v),
+            onChanged: (v) => setState(() => _bridge = _normalizeOptional(v)),
           ),
           const SizedBox(height: 10),
           TextField(

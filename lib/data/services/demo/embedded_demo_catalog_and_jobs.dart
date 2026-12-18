@@ -1,7 +1,10 @@
-part of 'embedded_demo_truenas_server.dart';
+import 'dart:async';
 
-extension _EmbeddedDemoCatalogAndJobs on EmbeddedDemoTrueNasServer {
-  void _emitSimulatedContainerLogs(_DemoPeerChannel socket, String eventName) {
+import 'package:pooldeck/data/adapters/truenas_api_dialect.dart';
+import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
+
+extension DemoCatalogAndJobsExtension on EmbeddedDemoTrueNasServer {
+  void emitSimulatedContainerLogs(DemoPeerChannel socket, String eventName) {
     final samples = [
       '[INFO] Container runtime started (TrueNAS official app stream)',
       '[INFO] Listening on configured HTTP port — healthcheck OK',
@@ -9,8 +12,8 @@ extension _EmbeddedDemoCatalogAndJobs on EmbeddedDemoTrueNasServer {
     ];
     for (var i = 0; i < samples.length; i++) {
       Timer(Duration(milliseconds: 25 + i * 35), () {
-        if (!(_subscriptions[socket]?.contains(eventName) ?? false)) return;
-        _send(socket, {
+        if (!(state.subscriptions[socket]?.contains(eventName) ?? false)) return;
+        sendFrame(socket, {
           'jsonrpc': '2.0',
           'method': 'collection_update',
           'params': {
@@ -26,7 +29,7 @@ extension _EmbeddedDemoCatalogAndJobs on EmbeddedDemoTrueNasServer {
     }
   }
 
-  List<Map<String, dynamic>> _buildDemoCatalogApps(Set<String> installedNames) {
+  List<Map<String, dynamic>> buildDemoCatalogApps(Set<String> installedNames) {
     return [
       {
         'name': 'immich',
@@ -139,11 +142,11 @@ extension _EmbeddedDemoCatalogAndJobs on EmbeddedDemoTrueNasServer {
     ];
   }
 
-  Map<String, dynamic> _buildDemoCatalogDetails(
+  Map<String, dynamic> buildDemoCatalogDetails(
     String appName, {
     String train = 'stable',
   }) {
-    final catalog = _buildDemoCatalogApps(const {});
+    final catalog = buildDemoCatalogApps(const {});
     final base = catalog.firstWhere(
       (a) => a['name'] == appName,
       orElse: () => {
@@ -209,196 +212,24 @@ extension _EmbeddedDemoCatalogAndJobs on EmbeddedDemoTrueNasServer {
       'qbittorrent' => 'downloads',
       _ => 'config',
     };
-    final storageAttrs = <Map<String, dynamic>>[
-      {
-        'variable': storageKey,
-        'label': switch (appName) {
-          'immich' => 'Data Storage (Upload Location)',
-          'qbittorrent' => 'Downloads Storage',
-          _ => 'App Config Storage',
-        },
-        'schema': {
-          'type': 'dict',
-          'attrs': [
-            {
-              'variable': 'type',
-              'label': 'Type',
-              'schema': {
-                'type': 'string',
-                'required': true,
-                'default': 'ix_volume',
-                'enum': [
-                  {'value': 'ix_volume', 'description': 'ixVolume'},
-                  {'value': 'host_path', 'description': 'Host Path'},
-                ],
-              },
-            },
-            {
-              'variable': 'host_path_config',
-              'label': 'Host Path Configuration',
-              'schema': {
-                'type': 'dict',
-                'show_if': [
-                  ['type', '=', 'host_path'],
-                ],
-                'attrs': [
-                  {
-                    'variable': 'path',
-                    'label': 'Host Path',
-                    'schema': {'type': 'hostpath', 'required': true},
-                  },
-                ],
-              },
-            },
-          ],
-        },
-      },
-      {
-        'variable': 'additional_storage',
-        'label': 'Additional Storage',
-        'schema': {'type': 'list', 'default': const <dynamic>[]},
-      },
-    ];
+    final questions = _buildDemoCatalogQuestions(
+      appName: appName,
+      title: base['title']?.toString() ?? appName,
+      webPort: webPort,
+      storageKey: storageKey,
+      appAttrs: appAttrs,
+    );
+    final values = _buildDemoCatalogDefaultValues(
+      appName: appName,
+      webPort: webPort,
+      storageKey: storageKey,
+      appDefaultValues: appDefaultValues,
+    );
 
-    final questions = <Map<String, dynamic>>[
-      {
-        'variable': 'TZ',
-        'label': 'Timezone',
-        'description': 'Timezone for the container',
-        'schema': {'type': 'string', 'required': true, 'default': 'Etc/UTC'},
-      },
-      {
-        'variable': appName,
-        'label': '${base['title']} Configuration',
-        'schema': {'type': 'dict', 'attrs': appAttrs},
-      },
-      {
-        'variable': 'run_as',
-        'label': 'Run As Context',
-        'schema': {
-          'type': 'dict',
-          'attrs': [
-            {
-              'variable': 'user',
-              'label': 'User ID',
-              'schema': {'type': 'int', 'default': 568},
-            },
-            {
-              'variable': 'group',
-              'label': 'Group ID',
-              'schema': {'type': 'int', 'default': 568},
-            },
-          ],
-        },
-      },
-      {
-        'variable': 'network',
-        'label': 'Network Configuration',
-        'schema': {
-          'type': 'dict',
-          'attrs': [
-            {
-              'variable': 'web_port',
-              'label': 'WebUI Port',
-              'schema': {
-                'type': 'dict',
-                'attrs': [
-                  {
-                    'variable': 'bind_mode',
-                    'label': 'Port Bind Mode',
-                    'schema': {'type': 'string', 'default': 'published'},
-                  },
-                  {
-                    'variable': 'port_number',
-                    'label': 'Port Number',
-                    'schema': {'type': 'int', 'default': webPort, 'required': true},
-                  },
-                ],
-              },
-            },
-          ],
-        },
-      },
-      {
-        'variable': 'storage',
-        'label': 'Storage Configuration',
-        'schema': {'type': 'dict', 'attrs': storageAttrs},
-      },
-      {
-        'variable': 'resources',
-        'label': 'Resources Configuration',
-        'schema': {
-          'type': 'dict',
-          'attrs': [
-            {
-              'variable': 'limits',
-              'label': 'Limits',
-              'schema': {
-                'type': 'dict',
-                'attrs': [
-                  {
-                    'variable': 'cpus',
-                    'label': 'CPUs',
-                    'schema': {'type': 'int', 'default': 2, 'required': true},
-                  },
-                  {
-                    'variable': 'memory',
-                    'label': 'Memory (MB)',
-                    'schema': {'type': 'int', 'default': 4096, 'required': true},
-                  },
-                ],
-              },
-            },
-            if (appName == 'jellyfin' || appName == 'immich')
-              {
-                'variable': 'gpus',
-                'label': 'GPU Configuration',
-                'schema': {
-                  'type': 'dict',
-                  'attrs': [
-                    {
-                      'variable': 'use_all_gpus',
-                      'label': 'Passthrough non-NVIDIA GPUs',
-                      'schema': {'type': 'boolean', 'default': false},
-                    },
-                  ],
-                },
-              },
-          ],
-        },
-      },
-    ];
-
-    final values = <String, dynamic>{
-      'TZ': 'Etc/UTC',
-      appName: appDefaultValues,
-      'run_as': {'user': 568, 'group': 568},
-      'network': {
-        'web_port': {
-          'bind_mode': 'published',
-          'port_number': webPort,
-          'host_ips': const <String>[],
-        },
-      },
-      'storage': {
-        storageKey: {
-          'type': 'ix_volume',
-          'ix_volume_config': {
-            'acl_enable': false,
-            'dataset_name': storageKey,
-          },
-        },
-        'additional_storage': const <dynamic>[],
-      },
-      'resources': {
-        'limits': {'cpus': 2, 'memory': 4096},
-        if (appName == 'jellyfin' || appName == 'immich')
-          'gpus': {'use_all_gpus': false},
-      },
-    };
-
+    // Match real TrueNAS `catalog.get_app_details`: response payload omits `train`.
+    final detailBase = Map<String, dynamic>.from(base)..remove('train');
     return {
-      ...base,
+      ...detailBase,
       'versions': {
         vk: {
           'schema': {'questions': questions},
@@ -408,7 +239,219 @@ extension _EmbeddedDemoCatalogAndJobs on EmbeddedDemoTrueNasServer {
     };
   }
 
-  void _simulateJobLifecycle(
+  List<Map<String, dynamic>> _buildDemoCatalogStorageAttrs(
+    String appName,
+    String storageKey,
+  ) =>
+      [
+        {
+          'variable': storageKey,
+          'label': switch (appName) {
+            'immich' => 'Data Storage (Upload Location)',
+            'qbittorrent' => 'Downloads Storage',
+            _ => 'App Config Storage',
+          },
+          'schema': {
+            'type': 'dict',
+            'attrs': [
+              {
+                'variable': 'type',
+                'label': 'Type',
+                'schema': {
+                  'type': 'string',
+                  'required': true,
+                  'default': 'ix_volume',
+                  'enum': [
+                    {'value': 'ix_volume', 'description': 'ixVolume'},
+                    {'value': 'host_path', 'description': 'Host Path'},
+                  ],
+                },
+              },
+              {
+                'variable': 'host_path_config',
+                'label': 'Host Path Configuration',
+                'schema': {
+                  'type': 'dict',
+                  'show_if': [
+                    ['type', '=', 'host_path'],
+                  ],
+                  'attrs': [
+                    {
+                      'variable': 'path',
+                      'label': 'Host Path',
+                      'schema': {'type': 'hostpath', 'required': true},
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+        {
+          'variable': 'additional_storage',
+          'label': 'Additional Storage',
+          'schema': {'type': 'list', 'default': const <dynamic>[]},
+        },
+      ];
+
+  List<Map<String, dynamic>> _buildDemoCatalogQuestions({
+    required String appName,
+    required String title,
+    required int webPort,
+    required String storageKey,
+    required List<Map<String, dynamic>> appAttrs,
+  }) =>
+      [
+        {
+          'variable': 'TZ',
+          'label': 'Timezone',
+          'description': 'Timezone for the container',
+          'schema': {'type': 'string', 'required': true, 'default': 'Etc/UTC'},
+        },
+        {
+          'variable': appName,
+          'label': '$title Configuration',
+          'schema': {'type': 'dict', 'attrs': appAttrs},
+        },
+        {
+          'variable': 'run_as',
+          'label': 'Run As Context',
+          'schema': {
+            'type': 'dict',
+            'attrs': [
+              {
+                'variable': 'user',
+                'label': 'User ID',
+                'schema': {'type': 'int', 'default': 568},
+              },
+              {
+                'variable': 'group',
+                'label': 'Group ID',
+                'schema': {'type': 'int', 'default': 568},
+              },
+            ],
+          },
+        },
+        {
+          'variable': 'network',
+          'label': 'Network Configuration',
+          'schema': {
+            'type': 'dict',
+            'attrs': [
+              {
+                'variable': 'web_port',
+                'label': 'WebUI Port',
+                'schema': {
+                  'type': 'dict',
+                  'attrs': [
+                    {
+                      'variable': 'bind_mode',
+                      'label': 'Port Bind Mode',
+                      'schema': {'type': 'string', 'default': 'published'},
+                    },
+                    {
+                      'variable': 'port_number',
+                      'label': 'Port Number',
+                      'schema': {
+                        'type': 'int',
+                        'default': webPort,
+                        'required': true,
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+        {
+          'variable': 'storage',
+          'label': 'Storage Configuration',
+          'schema': {
+            'type': 'dict',
+            'attrs': _buildDemoCatalogStorageAttrs(appName, storageKey),
+          },
+        },
+        {
+          'variable': 'resources',
+          'label': 'Resources Configuration',
+          'schema': {
+            'type': 'dict',
+            'attrs': [
+              {
+                'variable': 'limits',
+                'label': 'Limits',
+                'schema': {
+                  'type': 'dict',
+                  'attrs': [
+                    {
+                      'variable': 'cpus',
+                      'label': 'CPUs',
+                      'schema': {'type': 'int', 'default': 2, 'required': true},
+                    },
+                    {
+                      'variable': 'memory',
+                      'label': 'Memory (MB)',
+                      'schema': {'type': 'int', 'default': 4096, 'required': true},
+                    },
+                  ],
+                },
+              },
+              if (appName == 'jellyfin' || appName == 'immich')
+                {
+                  'variable': 'gpus',
+                  'label': 'GPU Configuration',
+                  'schema': {
+                    'type': 'dict',
+                    'attrs': [
+                      {
+                        'variable': 'use_all_gpus',
+                        'label': 'Passthrough non-NVIDIA GPUs',
+                        'schema': {'type': 'boolean', 'default': false},
+                      },
+                    ],
+                  },
+                },
+            ],
+          },
+        },
+      ];
+
+  Map<String, dynamic> _buildDemoCatalogDefaultValues({
+    required String appName,
+    required int webPort,
+    required String storageKey,
+    required Map<String, dynamic> appDefaultValues,
+  }) =>
+      {
+        'TZ': 'Etc/UTC',
+        appName: appDefaultValues,
+        'run_as': {'user': 568, 'group': 568},
+        'network': {
+          'web_port': {
+            'bind_mode': 'published',
+            'port_number': webPort,
+            'host_ips': const <String>[],
+          },
+        },
+        'storage': {
+          storageKey: {
+            'type': 'ix_volume',
+            'ix_volume_config': {
+              'acl_enable': false,
+              'dataset_name': storageKey,
+            },
+          },
+          'additional_storage': const <dynamic>[],
+        },
+        'resources': {
+          'limits': {'cpus': 2, 'memory': 4096},
+          if (appName == 'jellyfin' || appName == 'immich')
+            'gpus': {'use_all_gpus': false},
+        },
+      };
+
+  void simulateJobLifecycle(
     int jobId, {
     required String method,
     required String midDesc,
@@ -416,8 +459,8 @@ extension _EmbeddedDemoCatalogAndJobs on EmbeddedDemoTrueNasServer {
     dynamic result = true,
   }) {
     Timer(const Duration(milliseconds: 200), () {
-      if (!_jobs.containsKey(jobId)) return;
-      _jobs[jobId] = {
+      if (!state.jobs.containsKey(jobId)) return;
+      state.jobs[jobId] = {
         'id': jobId,
         'method': method,
         'state': 'RUNNING',
@@ -428,11 +471,11 @@ extension _EmbeddedDemoCatalogAndJobs on EmbeddedDemoTrueNasServer {
         'result': null,
         'error': null,
       };
-      _broadcastCollectionUpdate('core.get_jobs', _jobs[jobId]!);
+      broadcastCollectionUpdate('core.get_jobs', state.jobs[jobId]!);
     });
     Timer(const Duration(milliseconds: 450), () {
-      if (!_jobs.containsKey(jobId)) return;
-      _jobs[jobId] = {
+      if (!state.jobs.containsKey(jobId)) return;
+      state.jobs[jobId] = {
         'id': jobId,
         'method': method,
         'state': 'SUCCESS',
@@ -443,12 +486,12 @@ extension _EmbeddedDemoCatalogAndJobs on EmbeddedDemoTrueNasServer {
         'result': result,
         'error': null,
       };
-      _broadcastCollectionUpdate('core.get_jobs', _jobs[jobId]!);
+      broadcastCollectionUpdate('core.get_jobs', state.jobs[jobId]!);
     });
   }
 
 
-  Map<String, dynamic> _formatDatasetForVersion(Map<String, dynamic> ds) {
+  Map<String, dynamic> formatDatasetForVersion(Map<String, dynamic> ds) {
     final copy = Map<String, dynamic>.from(ds);
     if (isV27OrNewer) {
       final rawComments = copy.remove('comments');
@@ -467,15 +510,11 @@ extension _EmbeddedDemoCatalogAndJobs on EmbeddedDemoTrueNasServer {
   /// every PoolDeck-tracked RPC contract matching [versionString], with
   /// optional test overrides ([simulatedRemovedMethods] and
   /// [simulatedMethodSchemaOverrides]).
-  Map<String, dynamic> _buildSimulatedMethodsSchema({
+  Map<String, dynamic> buildSimulatedMethodsSchema({
     bool socketReadOnly = false,
   }) {
-    if (strictSchemaValidator != null) {
-      return strictSchemaValidator!.buildCoreGetMethodsResponse(
-        isReadOnlySession: socketReadOnly,
-        removedMethods: simulatedRemovedMethods,
-        schemaOverrides: simulatedMethodSchemaOverrides,
-      );
+    if (methodsSchemaBuilder != null) {
+      return methodsSchemaBuilder!(isReadOnlySession: socketReadOnly);
     }
     final dialect = TrueNasApiDialectFactory.forVersionString(versionString);
     final result = <String, dynamic>{};

@@ -166,4 +166,11 @@ enum DomainModelL10nKey implements L10nKey {
   carePackSmartTitle,
   carePackSmartDone,
   carePackSmartPending,
+  jobDescSpaceReady,
+  jobDescGrantingAcl,
+  jobDescCreatingDataset,
+  jobDescApplyingPerms,
+  jobDescPublishingSmb,
+  jobDescEnablingSmb,
+  jobDescConfiguringSnaps,
 }

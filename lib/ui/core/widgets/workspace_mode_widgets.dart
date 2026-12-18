@@ -131,7 +131,7 @@ class ProModeSignpostBanner extends StatelessWidget {
             tooltip: AppLocalizations.of(context).modeDismissTip,
             visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
             onPressed: () => prefs.dismissSignpost(signpostId),
             icon: Icon(
               Icons.close_rounded,
@@ -179,7 +179,7 @@ class ProRouteAutoRevealBanner extends StatelessWidget {
           Expanded(
             child: Text(
               AppLocalizations.of(context)
-                  .modeViewingProSectionViaDirect(featureTitle, featureTitle),
+                  .modeViewingProSectionViaDirect(featureTitle),
               style: theme.textTheme.bodySmall?.copyWith(
                 fontWeight: FontWeight.w600,
               ),

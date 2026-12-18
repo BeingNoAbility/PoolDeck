@@ -46,7 +46,6 @@ class PoolDeckNavRegistry {
   /// whenever Pro Mode or existing VMs/LXCs are present.
   static List<PoolDeckNavItem> buildDesktopNavItems({
     required AppLocalizations l10n,
-    required bool isZh,
     required bool showVirtualizationNav,
   }) {
     return <PoolDeckNavItem>[

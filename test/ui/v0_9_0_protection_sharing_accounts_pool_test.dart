@@ -4,16 +4,18 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/app.dart';
+import 'package:pooldeck/data/models/data_protection_dtos.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
+import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/data/models/sharing_and_accounts_dtos.dart';
 import 'package:pooldeck/data/repositories/data_protection_repository.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
 import 'package:pooldeck/data/repositories/sharing_and_pool_repository.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
-import 'package:pooldeck/data/services/demo/truenas_schema_validator.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 
 import '../fakes/strict_demo_server.dart';
+import '../fakes/truenas_schema_validator.dart';
+import '../fakes/test_repository_bundle.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
@@ -46,6 +48,7 @@ Future<void> _pumpUntil(
       () => Future<void>.delayed(const Duration(milliseconds: 25)),
     );
   }
+  expect(finder, findsAtLeastNWidgets(1));
 }
 
 Future<void> _cleanupApp(WidgetTester tester) async {
@@ -102,6 +105,7 @@ Future<void> _confirmDryRun(
     }
   }
   await tester.pump(const Duration(milliseconds: 200));
+  expect(find.byType(DryRunPreviewDialog), findsNothing);
 }
 
 void main() {
@@ -134,18 +138,19 @@ void main() {
       () async {
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final nasRepo = NasRepository(
+        final bundle = TestRepositoryBundle(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
         );
+        final nasRepo = bundle.session;
         final protRepo = DataProtectionRepository(
           rpcClient: rpc,
-          nasRepository: nasRepo,
+          sessionRepository: nasRepo,
         );
         final sharePoolRepo = SharingAndPoolRepository(
           rpcClient: rpc,
-          nasRepository: nasRepo,
+          sessionRepository: nasRepo,
         );
         addTearDown(() async {
           await nasRepo.disconnect();
@@ -167,24 +172,28 @@ void main() {
         // 1. Periodic Snapshot Tasks update + run + delete
         final initSnaps = await protRepo.fetchSnapshotTasks();
         expect(initSnaps, isNotEmpty);
-        await protRepo.saveSnapshotTask(
-          payload: {
-            'dataset': 'tank/photos',
-            'recursive': true,
-            'lifetime_value': 30,
-            'lifetime_unit': 'DAY',
-            'schedule': {'minute': '00', 'hour': '02', 'dom': '*', 'month': '*', 'dow': '*'},
-            'enabled': true,
-          },
+        await protRepo.runOperation(
+          protRepo.saveSnapshotTaskOp(
+            payload: {
+              'dataset': 'tank/photos',
+              'recursive': true,
+              'lifetime_value': 30,
+              'lifetime_unit': 'DAY',
+              'schedule': {'minute': '00', 'hour': '02', 'dom': '*', 'month': '*', 'dow': '*'},
+              'enabled': true,
+            },
+          ),
         );
         final afterSnapCreate = await protRepo.fetchSnapshotTasks();
         final createdSnap = afterSnapCreate.last;
-        await protRepo.saveSnapshotTask(
-          taskId: createdSnap.id,
-          payload: {'lifetime_value': 45, 'enabled': false},
+        await protRepo.runOperation(
+          protRepo.saveSnapshotTaskOp(
+            taskId: createdSnap.id,
+            payload: {'lifetime_value': 45, 'enabled': false},
+          ),
         );
-        await protRepo.runSnapshotTask(createdSnap.id);
-        await protRepo.deleteSnapshotTask(createdSnap.id);
+        await protRepo.runOperation(protRepo.runSnapshotTaskOp(task: createdSnap));
+        await protRepo.runOperation(protRepo.deleteSnapshotTaskOp(task: createdSnap));
 
         // 2. Cloud Providers & Credentials CRUD + Verify + Secret Redaction
         final providers = await protRepo.fetchCloudProviders();
@@ -198,21 +207,24 @@ void main() {
             'endpoint': 'https://oss-cn-shanghai.aliyuncs.com',
           },
         };
-        final credPlan = protRepo.planSaveCloudCredential(
-          payload: credPayload,
-          isZh: true,
-        );
+        final credPlan = protRepo
+            .saveCloudCredentialOp(payload: credPayload)
+            .toExecutionPlan();
         expect(
           jsonEncode(credPlan.steps.first.rpcParamsPreview),
           isNot(contains('super-secret-oss-key-999')),
         );
         final verifyRes = await protRepo.verifyCloudCredential(credPayload);
         expect(verifyRes.valid, isTrue);
-        final newCredId = await protRepo.saveCloudCredential(payload: credPayload);
+        final newCredId = await protRepo.runOperation(
+          protRepo.saveCloudCredentialOp(payload: credPayload),
+        );
         expect(newCredId, isNotNull);
-        await protRepo.saveCloudCredential(
-          credentialId: newCredId,
-          payload: {'name': 'Aliyun OSS Vault v2'},
+        await protRepo.runOperation(
+          protRepo.saveCloudCredentialOp(
+            credentialId: newCredId,
+            payload: {'name': 'Aliyun OSS Vault v2'},
+          ),
         );
 
         // 3. Cloud Sync CRUD + Sync + Abort + Redaction
@@ -229,16 +241,18 @@ void main() {
           'schedule': {'minute': '00', 'hour': '03', 'dom': '*', 'month': '*', 'dow': '*'},
           'enabled': true,
         };
-        final csPlan = protRepo.planSaveCloudSyncTask(payload: csPayload, isZh: true);
+        final csPlan = protRepo
+            .saveCloudSyncTaskOp(payload: csPayload)
+            .toExecutionPlan();
         final csJson = jsonEncode(csPlan.steps.first.rpcParamsPreview);
         expect(csJson, isNot(contains('my-rclone-secret-pass')));
         expect(csJson, isNot(contains('my-rclone-salt')));
-        await protRepo.saveCloudSyncTask(payload: csPayload);
+        await protRepo.runOperation(protRepo.saveCloudSyncTaskOp(payload: csPayload));
         final csList = await protRepo.fetchCloudSyncTasks();
         expect(csList.length, 1);
-        await protRepo.runCloudSyncTask(csList.first.id);
-        await protRepo.abortCloudSyncTask(csList.first.id);
-        await protRepo.deleteCloudSyncTask(csList.first.id);
+        await protRepo.runOperation(protRepo.runCloudSyncTaskOp(task: csList.first));
+        await protRepo.runOperation(protRepo.abortCloudSyncTaskOp(task: csList.first));
+        await protRepo.runOperation(protRepo.deleteCloudSyncTaskOp(task: csList.first));
 
         // 4. Encrypted Cloud Backup (Restic) CRUD + Sync + Abort
         final cbPayload = {
@@ -251,20 +265,29 @@ void main() {
           'schedule': {'minute': '00', 'hour': '02', 'dom': '*', 'month': '*', 'dow': '*'},
           'enabled': true,
         };
-        final cbPlan = protRepo.planSaveCloudBackupTask(payload: cbPayload, isZh: false);
+        final cbPlan = protRepo
+            .saveCloudBackupTaskOp(payload: cbPayload)
+            .toExecutionPlan();
         expect(
           jsonEncode(cbPlan.steps.first.rpcParamsPreview),
           isNot(contains('restic-repo-secret-password')),
         );
-        await protRepo.saveCloudBackupTask(payload: cbPayload);
+        await protRepo.runOperation(protRepo.saveCloudBackupTaskOp(payload: cbPayload));
         final cbList = await protRepo.fetchCloudBackupTasks();
         expect(cbList.any((t) => t.description == 'Restic Docs Vault'), isTrue);
         final newCb = cbList.firstWhere((t) => t.description == 'Restic Docs Vault');
-        await protRepo.runCloudBackupTask(newCb.id);
-        await protRepo.abortCloudBackupTask(newCb.id);
-        await protRepo.deleteCloudBackupTask(newCb.id);
+        await protRepo.runOperation(protRepo.runCloudBackupTaskOp(task: newCb));
+        await protRepo.runOperation(protRepo.abortCloudBackupTaskOp(task: newCb));
+        await protRepo.runOperation(protRepo.deleteCloudBackupTaskOp(task: newCb));
 
-        await protRepo.deleteCloudCredential(newCredId!);
+        await protRepo.runOperation(
+          protRepo.deleteCloudCredentialOp(
+            credential: CloudSyncCredentialDto.fromJson({
+              'id': newCredId!,
+              'name': 'Aliyun OSS Vault v2',
+            }),
+          ),
+        );
 
         // 5. SSH Keychain (keygen + host key scan + create/delete) & Replication & Rsync
         final keyPair = await protRepo.generateSshKeyPair();
@@ -280,95 +303,120 @@ void main() {
             'public_key': keyPair.publicKey,
           },
         };
-        final kcPlan = protRepo.planSaveKeychainCredential(payload: kcPayload, isZh: true);
+        final kcPlan = protRepo
+            .saveKeychainCredentialOp(payload: kcPayload)
+            .toExecutionPlan();
         expect(
           jsonEncode(kcPlan.steps.first.rpcParamsPreview),
           isNot(contains('PRIVATE KEY')),
         );
-        await protRepo.saveKeychainCredential(payload: kcPayload);
+        await protRepo.runOperation(protRepo.saveKeychainCredentialOp(payload: kcPayload));
         final kcList = await protRepo.fetchKeychainCredentials();
         final createdKc = kcList.firstWhere((k) => k.name == 'Test Keypair');
-        await protRepo.deleteKeychainCredential(createdKc.id);
+        await protRepo.runOperation(protRepo.deleteKeychainCredentialOp(credential: createdKc));
 
-        await protRepo.saveReplicationTask(
-          payload: {
-            'name': 'Photos Local Replica',
-            'direction': 'PUSH',
-            'transport': 'LOCAL',
-            'source_datasets': ['tank/photos'],
-            'target_dataset': 'pro-vault/photos-backup',
-            'recursive': true,
-            'auto': true,
-            'enabled': true,
-          },
+        await protRepo.runOperation(
+          protRepo.saveReplicationTaskOp(
+            payload: {
+              'name': 'Photos Local Replica',
+              'direction': 'PUSH',
+              'transport': 'LOCAL',
+              'source_datasets': ['tank/photos'],
+              'target_dataset': 'pro-vault/photos-backup',
+              'recursive': true,
+              'auto': true,
+              'enabled': true,
+            },
+          ),
         );
         final replList = await protRepo.fetchReplicationTasks();
         final newRepl = replList.firstWhere((r) => r.name == 'Photos Local Replica');
-        await protRepo.runReplicationTask(newRepl.id);
-        await protRepo.deleteReplicationTask(newRepl.id);
+        await protRepo.runOperation(protRepo.runReplicationTaskOp(task: newRepl));
+        await protRepo.runOperation(protRepo.deleteReplicationTaskOp(task: newRepl));
 
-        await protRepo.saveRsyncTask(
-          payload: {
-            'desc': 'Offsite Rsync',
-            'path': '/mnt/tank/photos',
-            'user': 'root',
-            'mode': 'SSH',
-            'direction': 'PUSH',
-            'remotehost': '192.168.1.98',
-            'remotepath': '/bak',
-            'enabled': true,
-          },
+        await protRepo.runOperation(
+          protRepo.saveRsyncTaskOp(
+            payload: {
+              'desc': 'Offsite Rsync',
+              'path': '/mnt/tank/photos',
+              'user': 'root',
+              'mode': 'SSH',
+              'direction': 'PUSH',
+              'remotehost': '192.168.1.98',
+              'remotepath': '/bak',
+              'enabled': true,
+            },
+          ),
         );
         final rsyncList = await protRepo.fetchRsyncTasks();
         final newRsync = rsyncList.firstWhere((r) => r.desc == 'Offsite Rsync');
-        await protRepo.runRsyncTask(newRsync.id);
-        await protRepo.deleteRsyncTask(newRsync.id);
+        await protRepo.runOperation(protRepo.runRsyncTaskOp(task: newRsync));
+        await protRepo.runOperation(protRepo.deleteRsyncTaskOp(task: newRsync));
 
         // 6. SMB Presets, Update & Share ACL
         final presets = await sharePoolRepo.fetchSmbPresets();
         expect(presets.map((p) => p.key), contains('TIMEMACHINE_SHARE'));
-        await sharePoolRepo.updateSmbShare(
-          shareId: 1,
-          payload: {'purpose': 'TIMEMACHINE_SHARE', 'guestok': false, 'abe': true},
+        await sharePoolRepo.runOperation(
+          sharePoolRepo.updateSmbShareOp(
+            share: const SmbShareDto(
+              id: 1,
+              name: 'FamilyPhotos',
+              path: '/mnt/tank/photos',
+              comment: '',
+              enabled: true,
+              purpose: 'DEFAULT_SHARE',
+            ),
+            payload: {'purpose': 'TIMEMACHINE_SHARE', 'guestok': false, 'abe': true},
+          ),
         );
         final origAcl = await sharePoolRepo.fetchSmbShareAcl('FamilyPhotos');
         expect(origAcl, isNotEmpty);
-        await sharePoolRepo.setSmbShareAcl(
-          shareName: 'FamilyPhotos',
-          entries: const [
-            SmbShareAclEntryDto(
-              aeWhoSid: 'S-1-1-0',
-              aeWhoStr: 'Everyone',
-              aePerm: 'CHANGE',
-              aeType: 'ALLOWED',
-            ),
-          ],
+        await sharePoolRepo.runOperation(
+          sharePoolRepo.setSmbShareAclOp(
+            shareName: 'FamilyPhotos',
+            entries: const [
+              SmbShareAclEntryDto(
+                aeWhoSid: 'S-1-1-0',
+                aeWhoStr: 'Everyone',
+                aePerm: 'CHANGE',
+                aeType: 'ALLOWED',
+              ),
+            ],
+          ),
         );
         final updatedAcl = await sharePoolRepo.fetchSmbShareAcl('FamilyPhotos');
         expect(updatedAcl.first.aePerm, 'CHANGE');
 
         // 7. NFS CRUD + unsafe path guard + Block Storage RO monitor
         await expectLater(
-          () => sharePoolRepo.saveNfsShare(payload: {'path': '/etc/passwd'}),
+          () => sharePoolRepo.runOperation(
+            sharePoolRepo.saveNfsShareOp(payload: {'path': '/etc/passwd'}),
+          ),
           throwsArgumentError,
         );
-        await sharePoolRepo.saveNfsShare(
-          payload: {
-            'path': '/mnt/tank/photos',
-            'comment': 'PVE ISO Store',
-            'networks': ['192.168.1.0/24'],
-            'hosts': <String>[],
-            'ro': false,
-            'enabled': true,
-          },
+        await sharePoolRepo.runOperation(
+          sharePoolRepo.saveNfsShareOp(
+            payload: {
+              'path': '/mnt/tank/photos',
+              'comment': 'PVE ISO Store',
+              'networks': ['192.168.1.0/24'],
+              'hosts': <String>[],
+              'ro': false,
+              'enabled': true,
+            },
+          ),
         );
         final nfsShares = await sharePoolRepo.fetchNfsShares();
         final pveNfs = nfsShares.firstWhere((n) => n.comment == 'PVE ISO Store');
-        await sharePoolRepo.saveNfsShare(
-          shareId: pveNfs.id,
-          payload: {'ro': true},
+        await sharePoolRepo.runOperation(
+          sharePoolRepo.saveNfsShareOp(
+            shareId: pveNfs.id,
+            payload: {'ro': true},
+          ),
         );
-        await sharePoolRepo.deleteNfsShare(pveNfs.id);
+        await sharePoolRepo.runOperation(
+          sharePoolRepo.deleteNfsShareOp(share: pveNfs),
+        );
 
         final blockMon = await sharePoolRepo.fetchBlockStorageMonitor();
         expect(blockMon.iscsiTargetNames, isNotEmpty);
@@ -378,60 +426,86 @@ void main() {
         // 8. Full Users (shell + SSH pubkey) & Groups CRUD + built-in guard
         final shells = await sharePoolRepo.fetchShellChoices();
         expect(shells.keys, contains('/usr/bin/bash'));
-        final snapBeforeUser = await nasRepo.fetchDashboardSnapshot();
-        final targetUserId = snapBeforeUser.localUsers.first.id;
-        await sharePoolRepo.updateUserFull(
-          userId: targetUserId,
-          payload: {
-            'email': 'admin@example.com',
-            'sshpubkey': 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKey admin@host',
-            'shell': '/usr/bin/bash',
-          },
+        final snapBeforeUser = await bundle.snapshot.fetchDashboardSnapshot();
+        final targetUser = snapBeforeUser.localUsers.first;
+        final targetUserId = targetUser.id;
+        await sharePoolRepo.runOperation(
+          sharePoolRepo.updateUserFullOp(
+            user: targetUser,
+            payload: {
+              'email': 'admin@example.com',
+              'sshpubkey': 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKey admin@host',
+              'shell': '/usr/bin/bash',
+            },
+          ),
         );
-        final snapAfterUser = await nasRepo.fetchDashboardSnapshot();
+        final snapAfterUser = await bundle.snapshot.fetchDashboardSnapshot();
         final adminUser = snapAfterUser.localUsers.firstWhere((u) => u.id == targetUserId);
         expect(adminUser.hasSshPubKey, isTrue);
         expect(adminUser.shell, '/usr/bin/bash');
 
-        await sharePoolRepo.saveGroup(
-          payload: {'name': 'docker_apps', 'gid': 3500, 'smb': false, 'users': [1]},
+        await sharePoolRepo.runOperation(
+          sharePoolRepo.saveGroupOp(
+            payload: {'name': 'docker_apps', 'gid': 3500, 'smb': false, 'users': [1]},
+          ),
         );
         final groups = await sharePoolRepo.fetchGroups();
         final dockerGrp = groups.firstWhere((g) => g.name == 'docker_apps');
         expect(dockerGrp.gid, 3500);
-        await sharePoolRepo.saveGroup(
-          groupId: dockerGrp.id,
-          payload: {'smb': true},
+        await sharePoolRepo.runOperation(
+          sharePoolRepo.saveGroupOp(
+            groupId: dockerGrp.id,
+            payload: {'smb': true},
+          ),
         );
-        await sharePoolRepo.deleteGroup(dockerGrp);
+        await sharePoolRepo.runOperation(
+          sharePoolRepo.deleteGroupOp(group: dockerGrp),
+        );
         final builtinGrp = groups.firstWhere((g) => g.builtin);
         await expectLater(
-          () => sharePoolRepo.deleteGroup(builtinGrp),
+          () => sharePoolRepo.runOperation(
+            sharePoolRepo.deleteGroupOp(group: builtinGrp),
+          ),
           throwsStateError,
         );
 
         // 9. Pool Lifecycle: Import -> Expand -> Attach -> is_upgraded/Upgrade -> Safe Export
         final importable = await sharePoolRepo.fetchImportablePools();
         expect(importable.any((p) => p.name == 'legacy-archive'), isTrue);
-        await sharePoolRepo.importPool(importable.first.guid);
-        final snapImported = await nasRepo.fetchDashboardSnapshot();
+        await sharePoolRepo.runOperation(
+          sharePoolRepo.importPoolOp(pool: importable.first),
+        );
+        final snapImported = await bundle.snapshot.fetchDashboardSnapshot();
         final importedPool = snapImported.pools
             .firstWhere((p) => p.dto.name == 'legacy-archive')
             .dto;
         expect(await sharePoolRepo.checkPoolIsUpgraded(importedPool.id), isFalse);
-        await sharePoolRepo.upgradePool(importedPool.id);
-        expect(await sharePoolRepo.checkPoolIsUpgraded(importedPool.id), isTrue);
-        await sharePoolRepo.expandPool(importedPool.id);
-        await sharePoolRepo.attachDiskToVdev(
-          poolId: importedPool.id,
-          targetVdevGuid: importedPool.dataVdevs.first.guid,
-          newDiskName: 'sdf',
+        await sharePoolRepo.runOperation(
+          sharePoolRepo.upgradePoolOp(pool: importedPool),
         );
-        await sharePoolRepo.exportPool(
-          poolId: importedPool.id,
-          cascade: true,
-          restartServices: false,
-          destroy: false,
+        expect(await sharePoolRepo.checkPoolIsUpgraded(importedPool.id), isTrue);
+        await sharePoolRepo.runOperation(
+          sharePoolRepo.expandPoolOp(pool: importedPool),
+        );
+        await sharePoolRepo.runOperation(
+          sharePoolRepo.attachDiskToVdevOp(
+            pool: importedPool,
+            vdev: importedPool.dataVdevs.first,
+            newDisk: const DiskDto(
+              name: 'sdf',
+              model: 'WDC',
+              serial: 'SN-SDF',
+              sizeBytes: 4000000000000,
+            ),
+          ),
+        );
+        await sharePoolRepo.runOperation(
+          sharePoolRepo.exportPoolOp(
+            pool: importedPool,
+            cascade: true,
+            restartServices: false,
+            destroy: false,
+          ),
         );
         final reImportable = await sharePoolRepo.fetchImportablePools();
         expect(reImportable.any((p) => p.name == 'legacy-archive'), isTrue);
@@ -443,18 +517,19 @@ void main() {
       () async {
         final rpc = TrueNasRpcClient();
         final vault = InMemorySecureVaultService();
-        final nasRepo = NasRepository(
+        final bundle = TestRepositoryBundle(
           rpcClient: rpc,
           vaultService: vault,
           endpointResolver: EndpointResolver(),
         );
+        final nasRepo = bundle.session;
         final protRepo = DataProtectionRepository(
           rpcClient: rpc,
-          nasRepository: nasRepo,
+          sessionRepository: nasRepo,
         );
         final sharePoolRepo = SharingAndPoolRepository(
           rpcClient: rpc,
-          nasRepository: nasRepo,
+          sessionRepository: nasRepo,
         );
         addTearDown(() async {
           await nasRepo.disconnect();
@@ -488,28 +563,133 @@ void main() {
         expect(await sharePoolRepo.fetchImportablePools(), isNotEmpty);
         expect(await sharePoolRepo.checkPoolIsUpgraded(1), isFalse);
 
+        final dummySnap = SnapshotTaskDto.fromJson({'id': 1, 'dataset': 'tank/photos'});
+        final dummyCs = CloudSyncTaskDto.fromJson({'id': 1, 'description': 'x'});
+        final dummyRepl = ReplicationTaskDto.fromJson({'id': 1, 'name': 'x'});
+        final dummyRsync = RsyncTaskDto.fromJson({'id': 1, 'desc': 'x'});
         // Representative mutating / trigger RPCs MUST throw ReadOnlySessionException
         final blockedCalls = <Future<void> Function()>[
-          () => protRepo.runSnapshotTask(1),
-          () => protRepo.saveCloudCredential(payload: {'name': 'x', 'provider': {'type': 'S3'}}),
+          () => protRepo.runOperation(protRepo.runSnapshotTaskOp(task: dummySnap)),
+          () => protRepo.runOperation(
+                protRepo.saveCloudCredentialOp(
+                  payload: {'name': 'x', 'provider': {'type': 'S3'}},
+                ),
+              ),
           () => protRepo.verifyCloudCredential({'name': 'x'}),
-          () => protRepo.saveCloudSyncTask(payload: {'description': 'x'}),
-          () => protRepo.runCloudSyncTask(1),
-          () => protRepo.saveCloudBackupTask(payload: {'description': 'x'}),
+          () => protRepo.runOperation(
+                protRepo.saveCloudSyncTaskOp(payload: {'description': 'x'}),
+              ),
+          () => protRepo.runOperation(protRepo.runCloudSyncTaskOp(task: dummyCs)),
+          () => protRepo.runOperation(
+                protRepo.saveCloudBackupTaskOp(payload: {'description': 'x'}),
+              ),
           () => protRepo.generateSshKeyPair(),
           () => protRepo.scanRemoteSshHostKey(host: '127.0.0.1'),
-          () => protRepo.runReplicationTask(1),
-          () => protRepo.runRsyncTask(1),
-          () => sharePoolRepo.updateSmbShare(shareId: 1, payload: {'enabled': false}),
-          () => sharePoolRepo.setSmbShareAcl(shareName: 'FamilyPhotos', entries: const []),
-          () => sharePoolRepo.saveNfsShare(payload: {'path': '/mnt/tank/photos'}),
-          () => sharePoolRepo.updateUserFull(userId: 1, payload: {'email': 'a@b.com'}),
-          () => sharePoolRepo.saveGroup(payload: {'name': 'blocked'}),
-          () => sharePoolRepo.importPool('11442288990011223344'),
-          () => sharePoolRepo.expandPool(1),
-          () => sharePoolRepo.attachDiskToVdev(poolId: 1, targetVdevGuid: 'g', newDiskName: 'sdf'),
-          () => sharePoolRepo.upgradePool(1),
-          () => sharePoolRepo.exportPool(poolId: 1, cascade: true, restartServices: false, destroy: false),
+          () => protRepo.runOperation(protRepo.runReplicationTaskOp(task: dummyRepl)),
+          () => protRepo.runOperation(protRepo.runRsyncTaskOp(task: dummyRsync)),
+          () => sharePoolRepo.runOperation(
+                sharePoolRepo.updateSmbShareOp(
+                  share: const SmbShareDto(
+                    id: 1,
+                    name: 'FamilyPhotos',
+                    path: '/mnt/tank/photos',
+                    comment: '',
+                    enabled: true,
+                    purpose: 'DEFAULT_SHARE',
+                  ),
+                  payload: {'enabled': false},
+                ),
+              ),
+          () => sharePoolRepo.runOperation(
+                sharePoolRepo.setSmbShareAclOp(
+                  shareName: 'FamilyPhotos',
+                  entries: const [],
+                ),
+              ),
+          () => sharePoolRepo.runOperation(
+                sharePoolRepo.saveNfsShareOp(payload: {'path': '/mnt/tank/photos'}),
+              ),
+          () => sharePoolRepo.runOperation(
+                sharePoolRepo.updateUserFullOp(
+                  user: const NasUserDto(id: 1, uid: 1000, username: 'admin', fullName: 'Admin'),
+                  payload: {'email': 'a@b.com'},
+                ),
+              ),
+          () => sharePoolRepo.runOperation(
+                sharePoolRepo.saveGroupOp(payload: {'name': 'blocked'}),
+              ),
+          () => sharePoolRepo.runOperation(
+                sharePoolRepo.importPoolOp(
+                  pool: const ImportablePoolDto(name: 'legacy', guid: '11442288990011223344', status: 'ONLINE'),
+                ),
+              ),
+          () => sharePoolRepo.runOperation(
+                sharePoolRepo.expandPoolOp(
+                  pool: const PoolDto(
+                    id: 1,
+                    name: 'tank',
+                    status: 'ONLINE',
+                    healthy: true,
+                    sizeBytes: 1,
+                    allocatedBytes: 0,
+                    freeBytes: 1,
+                  ),
+                ),
+              ),
+          () => sharePoolRepo.runOperation(
+                sharePoolRepo.attachDiskToVdevOp(
+                  pool: const PoolDto(
+                    id: 1,
+                    name: 'tank',
+                    status: 'ONLINE',
+                    healthy: true,
+                    sizeBytes: 1,
+                    allocatedBytes: 0,
+                    freeBytes: 1,
+                  ),
+                  vdev: const VdevTopologyDto(
+                    guid: 'g',
+                    type: 'DISK',
+                    status: 'ONLINE',
+                    diskNames: ['sda'],
+                  ),
+                  newDisk: const DiskDto(
+                    name: 'sdf',
+                    model: 'WDC',
+                    serial: 'SN-SDF',
+                    sizeBytes: 1,
+                  ),
+                ),
+              ),
+          () => sharePoolRepo.runOperation(
+                sharePoolRepo.upgradePoolOp(
+                  pool: const PoolDto(
+                    id: 1,
+                    name: 'tank',
+                    status: 'ONLINE',
+                    healthy: true,
+                    sizeBytes: 1,
+                    allocatedBytes: 0,
+                    freeBytes: 1,
+                  ),
+                ),
+              ),
+          () => sharePoolRepo.runOperation(
+                sharePoolRepo.exportPoolOp(
+                  pool: const PoolDto(
+                    id: 1,
+                    name: 'tank',
+                    status: 'ONLINE',
+                    healthy: true,
+                    sizeBytes: 1,
+                    allocatedBytes: 0,
+                    freeBytes: 1,
+                  ),
+                  cascade: true,
+                  restartServices: false,
+                  destroy: false,
+                ),
+              ),
         ];
         for (final call in blockedCalls) {
           await expectLater(call, throwsA(isA<ReadOnlySessionException>()));
@@ -537,7 +717,7 @@ void main() {
         unrestrictedNfsShares: const ['/mnt/tank/exports'],
         nfsShareSummaries: const {'/mnt/tank/exports': 'enabled • hosts=ANY'},
       );
-      final checks = useCase.evaluateBaselineChecklist(snap, isChinese: true);
+      final checks = useCase.evaluateBaselineChecklist(snap);
       ConfigDiffItem findCheck(String k) =>
           checks.firstWhere((c) => c.targetKey == k);
 
@@ -559,7 +739,7 @@ void main() {
         serviceSummaries: const {},
         nfsShareSummaries: const {'/mnt/tank/exports': 'enabled • hosts=10.0.0.0/24'},
       );
-      final diffs = useCase.diffSnapshots(previous: prev, current: snap, isChinese: true);
+      final diffs = useCase.diffSnapshots(previous: prev, current: snap);
       final nfsDiff = diffs.firstWhere((d) => d.targetKey == 'nfs:/mnt/tank/exports');
       expect(nfsDiff.recommendedRoute, '/spaces?tab=nfs');
     });
@@ -572,6 +752,11 @@ void main() {
         tester.view.physicalSize = const Size(1440, 900);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(() => tester.view.resetPhysicalSize());
+        final prevHitTestFatal = WidgetController.hitTestWarningShouldBeFatal;
+        WidgetController.hitTestWarningShouldBeFatal = true;
+        addTearDown(
+          () => WidgetController.hitTestWarningShouldBeFatal = prevHitTestFatal,
+        );
 
         await tester.pumpWidget(
           PoolDeckApp(
@@ -616,10 +801,15 @@ void main() {
         // Open 3-2-1 Wizard -> continue to Snapshot Task Editor -> cancel cleanly
         await tester.tap(find.byKey(const Key('protection_321_wizard_btn')));
         await _pumpUntil(tester, find.byKey(const Key('wizard_321_continue_btn')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('wizard_321_continue_btn')), findsOneWidget);
         await tester.tap(find.byKey(const Key('wizard_321_continue_btn')));
         await _pumpUntil(tester, find.byKey(const Key('snap_task_save_btn')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('snap_task_save_btn')), findsOneWidget);
         await tester.tap(find.text('取消'));
-        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('snap_task_save_btn')), findsNothing);
 
         // 3. Shares -> SMB Share Edit Sheet (opened cleanly from More overflow menu)
         await tester.tap(find.byKey(const Key('desktop_nav_item_2')));
@@ -646,7 +836,7 @@ void main() {
         expect(find.byKey(const Key('block_storage_monitor_card')), findsOneWidget);
         await tester.tap(find.byKey(const Key('nfs_add_share_btn')));
         await _pumpUntil(tester, find.byKey(const Key('nfs_comment_field')));
-        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pumpAndSettle();
         await tester.enterText(find.byKey(const Key('nfs_comment_field')), 'Proxmox Backup');
         await tester.tap(find.byKey(const Key('nfs_save_btn')));
         await _confirmDryRun(tester);
@@ -659,7 +849,7 @@ void main() {
         expect(find.byKey(const Key('accounts_groups_card')), findsOneWidget);
         await tester.tap(find.byKey(const Key('group_add_btn')));
         await _pumpUntil(tester, find.byKey(const Key('group_name_field')));
-        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pumpAndSettle();
         await tester.enterText(find.byKey(const Key('group_name_field')), 'docker_io');
         await tester.enterText(find.byKey(const Key('group_gid_field')), '3600');
         await tester.tap(find.byKey(const Key('group_save_btn')));
@@ -676,6 +866,11 @@ void main() {
         tester.view.physicalSize = const Size(412, 915);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(() => tester.view.resetPhysicalSize());
+        final prevHitTestFatal = WidgetController.hitTestWarningShouldBeFatal;
+        WidgetController.hitTestWarningShouldBeFatal = true;
+        addTearDown(
+          () => WidgetController.hitTestWarningShouldBeFatal = prevHitTestFatal,
+        );
 
         await tester.pumpWidget(
           PoolDeckApp(

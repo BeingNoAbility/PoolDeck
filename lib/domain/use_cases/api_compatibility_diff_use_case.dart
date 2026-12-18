@@ -22,128 +22,15 @@ class ApiCompatibilityDiffUseCase {
     bool callerIsFullAdmin = true,
     DateTime? now,
   }) {
-    final reports = <ApiMethodCompatReport>[];
-
-    for (final contract in contracts) {
-      final rawMeta = liveMethods[contract.method];
-      if (rawMeta == null) {
-        if (contract.optional) {
-          reports.add(
-            ApiMethodCompatReport(
-              method: contract.method,
-              domain: contract.domain,
-              isWrite: contract.isWrite,
-              severity: ApiCompatSeverity.notice,
-              reasons: [
-                'Optional method "${contract.method}" is not exposed on $serverVersion (gracefully hidden).',
-              ],
-              nativeWebUiPath: contract.nativeWebUiPath,
-            ),
-          );
-          continue;
-        }
-        // TrueNAS filters `core.get_methods` by the authenticated account's
-        // RBAC roles: a READONLY_ADMIN or partial-role account does not receive
-        // unauthorized write methods. Classify those as `rbacRestricted` rather
-        // than falsely claiming a TrueNAS version incompatibility!
-        if (!callerIsFullAdmin && contract.isWrite) {
-          reports.add(
-            ApiMethodCompatReport(
-              method: contract.method,
-              domain: contract.domain,
-              isWrite: contract.isWrite,
-              severity: ApiCompatSeverity.rbacRestricted,
-              reasons: [
-                'Hidden from core.get_methods by current account RBAC permissions (not a $serverVersion API incompatibility).',
-              ],
-              nativeWebUiPath: contract.nativeWebUiPath,
-            ),
-          );
-          continue;
-        }
-        reports.add(
-          ApiMethodCompatReport(
-            method: contract.method,
-            domain: contract.domain,
-            isWrite: contract.isWrite,
-            severity: ApiCompatSeverity.incompatible,
-            reasons: [
-              'Method "${contract.method}" is unavailable on $serverVersion.',
-            ],
-            nativeWebUiPath: contract.nativeWebUiPath,
-          ),
-        );
-        continue;
-      }
-
-      final meta = rawMeta is Map
-          ? Map<String, dynamic>.from(rawMeta)
-          : const <String, dynamic>{};
-      final roles = _parseStringList(meta['roles']);
-      final breakingReasons = <String>[];
-
-      if (contract.payloadArgIndex != null &&
-          contract.sentPayloadKeys.isNotEmpty) {
-        final accepts = meta['accepts'];
-        if (accepts is List) {
-          final idx = contract.payloadArgIndex!;
-          if (idx >= accepts.length) {
-            breakingReasons.add(
-              'Expected payload argument at index $idx, but $serverVersion accepts only ${accepts.length} argument(s).',
-            );
-          } else {
-            final objectBranches = _extractObjectSchemaBranches(accepts[idx]);
-            if (objectBranches.length == 1) {
-              _diffPayloadObjectSchema(
-                contract: contract,
-                objectSchema: objectBranches.first,
-                serverVersion: serverVersion,
-                breakingReasons: breakingReasons,
-              );
-            } else if (objectBranches.length > 1) {
-              // Multi-branch discriminated union (e.g. pool.dataset.create
-              // FILESYSTEM | VOLUME): compatible if ANY branch accepts the
-              // contract without breaking errors.
-              List<String>? bestReasons;
-              for (final branch in objectBranches) {
-                final candidateReasons = <String>[];
-                _diffPayloadObjectSchema(
-                  contract: contract,
-                  objectSchema: branch,
-                  serverVersion: serverVersion,
-                  breakingReasons: candidateReasons,
-                );
-                if (candidateReasons.isEmpty) {
-                  bestReasons = const [];
-                  break;
-                }
-                if (bestReasons == null ||
-                    candidateReasons.length < bestReasons.length) {
-                  bestReasons = candidateReasons;
-                }
-              }
-              if (bestReasons != null) {
-                breakingReasons.addAll(bestReasons);
-              }
-            }
-          }
-        }
-      }
-
-      reports.add(
-        ApiMethodCompatReport(
-          method: contract.method,
-          domain: contract.domain,
-          isWrite: contract.isWrite,
-          severity: breakingReasons.isNotEmpty
-              ? ApiCompatSeverity.incompatible
-              : ApiCompatSeverity.compatible,
-          reasons: breakingReasons,
-          serverRoles: roles,
-          nativeWebUiPath: contract.nativeWebUiPath,
+    final reports = [
+      for (final contract in contracts)
+        _evaluateContract(
+          contract: contract,
+          rawMeta: liveMethods[contract.method],
+          serverVersion: serverVersion,
+          callerIsFullAdmin: callerIsFullAdmin,
         ),
-      );
-    }
+    ];
 
     return ApiCompatibilitySummary(
       serverVersion: serverVersion,
@@ -153,6 +40,125 @@ class ApiCompatibilityDiffUseCase {
       isInspected: true,
       isRbacFiltered: !callerIsFullAdmin,
     );
+  }
+
+  ApiMethodCompatReport _evaluateContract({
+    required ExpectedRpcContract contract,
+    required dynamic rawMeta,
+    required String serverVersion,
+    required bool callerIsFullAdmin,
+  }) {
+    if (rawMeta == null) {
+      if (contract.optional) {
+        return ApiMethodCompatReport(
+          method: contract.method,
+          domain: contract.domain,
+          isWrite: contract.isWrite,
+          severity: ApiCompatSeverity.notice,
+          reasons: [
+            'Optional method "${contract.method}" is not exposed on $serverVersion (gracefully hidden).',
+          ],
+          nativeWebUiPath: contract.nativeWebUiPath,
+        );
+      }
+      if (!callerIsFullAdmin && contract.isWrite) {
+        return ApiMethodCompatReport(
+          method: contract.method,
+          domain: contract.domain,
+          isWrite: contract.isWrite,
+          severity: ApiCompatSeverity.rbacRestricted,
+          reasons: [
+            'Hidden from core.get_methods by current account RBAC permissions (not a $serverVersion API incompatibility).',
+          ],
+          nativeWebUiPath: contract.nativeWebUiPath,
+        );
+      }
+      return ApiMethodCompatReport(
+        method: contract.method,
+        domain: contract.domain,
+        isWrite: contract.isWrite,
+        severity: ApiCompatSeverity.incompatible,
+        reasons: [
+          'Method "${contract.method}" is unavailable on $serverVersion.',
+        ],
+        nativeWebUiPath: contract.nativeWebUiPath,
+      );
+    }
+
+    final meta = rawMeta is Map
+        ? Map<String, dynamic>.from(rawMeta)
+        : const <String, dynamic>{};
+    final roles = _parseStringList(meta['roles']);
+    final breakingReasons = <String>[];
+
+    if (contract.payloadArgIndex != null &&
+        contract.sentPayloadKeys.isNotEmpty) {
+      final accepts = meta['accepts'];
+      if (accepts is List) {
+        final idx = contract.payloadArgIndex!;
+        if (idx >= accepts.length) {
+          breakingReasons.add(
+            'Expected payload argument at index $idx, but $serverVersion accepts only ${accepts.length} argument(s).',
+          );
+        } else {
+          _diffContractAcceptsArg(
+            contract: contract,
+            acceptArg: accepts[idx],
+            serverVersion: serverVersion,
+            breakingReasons: breakingReasons,
+          );
+        }
+      }
+    }
+
+    return ApiMethodCompatReport(
+      method: contract.method,
+      domain: contract.domain,
+      isWrite: contract.isWrite,
+      severity: breakingReasons.isNotEmpty
+          ? ApiCompatSeverity.incompatible
+          : ApiCompatSeverity.compatible,
+      reasons: breakingReasons,
+      serverRoles: roles,
+      nativeWebUiPath: contract.nativeWebUiPath,
+    );
+  }
+
+  void _diffContractAcceptsArg({
+    required ExpectedRpcContract contract,
+    required dynamic acceptArg,
+    required String serverVersion,
+    required List<String> breakingReasons,
+  }) {
+    final objectBranches = _extractObjectSchemaBranches(acceptArg);
+    if (objectBranches.length == 1) {
+      _diffPayloadObjectSchema(
+        contract: contract,
+        objectSchema: objectBranches.first,
+        serverVersion: serverVersion,
+        breakingReasons: breakingReasons,
+      );
+    } else if (objectBranches.length > 1) {
+      List<String>? bestReasons;
+      for (final branch in objectBranches) {
+        final candidateReasons = <String>[];
+        _diffPayloadObjectSchema(
+          contract: contract,
+          objectSchema: branch,
+          serverVersion: serverVersion,
+          breakingReasons: candidateReasons,
+        );
+        if (candidateReasons.isEmpty) {
+          bestReasons = const [];
+          break;
+        }
+        if (bestReasons == null ||
+            candidateReasons.length < bestReasons.length) {
+          bestReasons = candidateReasons;
+        }
+      }
+      if (bestReasons != null) breakingReasons.addAll(bestReasons);
+    }
   }
 
   void _diffPayloadObjectSchema({

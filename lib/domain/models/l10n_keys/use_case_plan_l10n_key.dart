@@ -107,6 +107,7 @@ enum UseCasePlanL10nKey implements L10nKey {
   ucPlanRollbackSnapSummary,
   ucPlanRollbackSnapStep,
   ucPlanRollbackSnapWarn,
+  ucPlanRollbackSnapNewerWarn,
   ucPlanSyncthingPairTitle,
   ucPlanSyncthingHostTitle,
   ucPlanSyncthingPairSummary,

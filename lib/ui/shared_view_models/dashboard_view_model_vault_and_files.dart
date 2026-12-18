@@ -1,86 +1,160 @@
-part of 'dashboard_view_model.dart';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
-mixin _DashboardViewModelVaultAndFiles on _DashboardViewModelBase {
+import 'package:pooldeck/data/models/endpoint_address.dart';
+import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/data/services/apps/syncthing_rest_client.dart';
+import 'package:pooldeck/data/services/os_bridge/android_saf_export_bridge.dart';
+import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
+import 'package:pooldeck/data/services/os_bridge/platform_file_picker_bridge.dart';
+import 'package:pooldeck/data/services/os_bridge/smb_mounter_service.dart';
+import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
+import 'package:pooldeck/data/services/transport/tofu_cert_verifier.dart';
+import 'package:pooldeck/domain/models/config_backup_models.dart';
+import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
+import 'package:pooldeck/domain/models/execution_plan.dart';
+import 'package:pooldeck/domain/use_cases/app_fingerprint_detector.dart';
+import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
+
+extension DashboardViewModelVaultAndFiles on DashboardViewModel {
   // --- Official Config Vault, Declarative Diff & Local Notes ---
 
-  @override
   Future<void> reloadConfigVault({
     String? serverIdOverride,
     bool notify = true,
   }) async {
+    final gen = sessionGeneration;
     final serverId = serverIdOverride ??
-        _snapshot?.serverProfile.id ??
-        repository.activeProfile?.id;
+        snapshot?.serverProfile.id ??
+        sessionRepository.activeProfile?.id;
     if (serverId == null) return;
+    List<OfficialConfigBackupRecord> loadedBackups = const [];
+    ConfigVaultErrorKind errorKind = ConfigVaultErrorKind.none;
+    String? errorDetail;
+    try {
+      loadedBackups = await sessionRepository.configVaultService.loadBackups(serverId);
+    } on ConfigVaultKeychainUnavailableException catch (e) {
+      errorKind = ConfigVaultErrorKind.keychainUnavailable;
+      errorDetail = e.message;
+    } on ConfigVaultIntegrityException catch (e) {
+      errorKind = ConfigVaultErrorKind.integrityMismatch;
+      errorDetail = e.message;
+    }
+
     final results = await Future.wait<dynamic>([
-      repository.configVaultService.loadBackups(serverId),
-      repository.configVaultService.loadAuditSnapshots(serverId),
-      repository.configVaultService.loadNotes(serverId),
-      repository.configVaultService.loadCustomAppUrls(serverId),
+      sessionRepository.configVaultService.loadAuditSnapshots(serverId),
+      sessionRepository.configVaultService.loadNotes(serverId),
+      sessionRepository.configVaultService.loadCustomAppUrls(serverId),
       prefsStore.getString('ignored_audit_$serverId'),
     ]);
-    _configBackups = results[0] as List<OfficialConfigBackupRecord>;
-    _auditSnapshots = results[1] as List<ConfigAuditSnapshot>;
-    _configNotes = results[2] as Map<String, ConfigNoteEntry>;
-    _customAppUrls = results[3] as Map<String, String>;
-    final rawIgnored = results[4] as String?;
+    if (!isCurrentGeneration(gen)) return;
+    auxState.configBackups = loadedBackups;
+    auxState.configVaultErrorKind = errorKind;
+    auxState.configVaultErrorDetail = errorDetail;
+    auxState.auditSnapshots = results[0] as List<ConfigAuditSnapshot>;
+    auxState.configNotes = results[1] as Map<String, ConfigNoteEntry>;
+    auxState.customAppUrls = results[2] as Map<String, String>;
+    final rawIgnored = results[3] as String?;
     if (rawIgnored != null && rawIgnored.isNotEmpty) {
       try {
         final decoded = jsonDecode(rawIgnored) as List<dynamic>;
-        _ignoredAuditKeys = decoded.map((e) => e.toString()).toSet();
+        auxState.ignoredAuditKeys = decoded.map((e) => e.toString()).toSet();
       } catch (_) {
-        _ignoredAuditKeys = const {};
+        auxState.ignoredAuditKeys = const {};
       }
     } else {
-      _ignoredAuditKeys = const {};
+      auxState.ignoredAuditKeys = const {};
     }
     if (notify) {
-      notifyListeners();
+      notifyStateChanged();
     }
   }
 
   /// Lazily loads extended read-only deep security & custom-config telemetry
   /// when opening Config Vault (cached per server until [forceRefresh]).
   Future<void> loadDeepAuditContext({bool forceRefresh = false}) async {
-    final serverId = _snapshot?.serverProfile.id ?? repository.activeProfile?.id;
-    if (serverId == null || !repository.isConnected) return;
+    final serverId = snapshot?.serverProfile.id ?? sessionRepository.activeProfile?.id;
+    if (serverId == null || !sessionRepository.isConnected) return;
     if (!forceRefresh &&
-        _deepAuditContext != null &&
-        _deepAuditServerId == serverId) {
+        auxState.deepAuditContext != null &&
+        auxState.deepAuditServerId == serverId) {
       return;
     }
-    if (_isLoadingDeepAudit) return;
-    final gen = _sessionGeneration;
-    _isLoadingDeepAudit = true;
-    notifyListeners();
+    if (auxState.isLoadingDeepAudit) return;
+    final gen = sessionGeneration;
+    auxState.isLoadingDeepAudit = true;
+    notifyStateChanged();
     try {
-      final ctx = await repository.fetchDeepAuditContext();
-      if (gen != _sessionGeneration || _disposed) return;
-      _deepAuditContext = ctx;
-      _deepAuditServerId = serverId;
+      final ctx = await snapshotRepository.fetchDeepAuditContext();
+      if (!isCurrentGeneration(gen)) return;
+      auxState.deepAuditContext = ctx;
+      auxState.deepAuditServerId = serverId;
     } catch (_) {
       // Keep graceful degradation if deep endpoints are restricted.
     } finally {
-      if (gen == _sessionGeneration && !_disposed) {
-        _isLoadingDeepAudit = false;
-        notifyListeners();
+      if (isCurrentGeneration(gen)) {
+        auxState.isLoadingDeepAudit = false;
+        notifyStateChanged();
       }
     }
   }
 
   Future<void> toggleIgnoreAuditKey(String targetKey) async {
-    final serverId = _snapshot?.serverProfile.id ?? repository.activeProfile?.id;
+    final gen = sessionGeneration;
+    final serverId = snapshot?.serverProfile.id ?? sessionRepository.activeProfile?.id;
     if (serverId == null) return;
-    final next = Set<String>.from(_ignoredAuditKeys);
+    final next = Set<String>.from(auxState.ignoredAuditKeys);
     if (!next.remove(targetKey)) {
       next.add(targetKey);
     }
-    _ignoredAuditKeys = next;
-    notifyListeners();
+    auxState.ignoredAuditKeys = next;
+    notifyStateChanged();
     await prefsStore.setString(
       'ignored_audit_$serverId',
       jsonEncode(next.toList()..sort()),
       immediate: true,
+    );
+    if (!isCurrentGeneration(gen)) return;
+  }
+
+  Future<({String filename, List<int> bytes})>
+      downloadRawOfficialConfigBackupBytes({
+    bool includeSecretSeed = true,
+    bool includePoolKeys = true,
+  }) {
+    final snap = snapshot;
+    if (snap == null) {
+      throw const TrueNasConnectionException('No live snapshot available.');
+    }
+    return filesRepository.downloadRawOfficialConfigBackupBytes(
+      currentSnapshot: snap,
+      includeSecretSeed: includeSecretSeed,
+      includePoolKeys: includePoolKeys,
+    );
+  }
+
+  Future<File> writeExportedBackupFile({
+    required String destinationPath,
+    required List<int> bytes,
+    required bool containsSecrets,
+  }) {
+    final serverId = snapshot?.serverProfile.id ??
+        sessionRepository.activeProfile?.id ??
+        'direct_export';
+    return sessionRepository.configVaultService.writeExportedBackupFile(
+      serverId: serverId,
+      destinationPath: destinationPath,
+      bytes: bytes,
+      containsSecrets: containsSecrets,
+    );
+  }
+
+  Future<String?> resolveConfigVaultDirectoryPath() {
+    final serverId = snapshot?.serverProfile.id ?? sessionRepository.activeProfile?.id;
+    if (serverId == null) return Future.value(null);
+    return sessionRepository.configVaultService.resolveServerVaultDirectoryPath(
+      serverId,
     );
   }
 
@@ -89,33 +163,42 @@ mixin _DashboardViewModelVaultAndFiles on _DashboardViewModelBase {
     bool includePoolKeys = true,
     String note = '',
   }) async {
-    final snap = _snapshot;
+    final gen = sessionGeneration;
+    final snap = snapshot;
     if (snap == null) {
       throw const TrueNasConnectionException('No live snapshot available.');
     }
-    final record = await repository.downloadOfficialConfigBackup(
+    final record = await filesRepository.downloadOfficialConfigBackup(
       currentSnapshot: snap,
       includeSecretSeed: includeSecretSeed,
       includePoolKeys: includePoolKeys,
       note: note,
     );
-    await reloadConfigVault();
+    if (isCurrentGeneration(gen)) {
+      await reloadConfigVault();
+    }
     return record;
   }
 
   Future<ConfigAuditSnapshot> captureAuditSnapshot() async {
-    final snap = _snapshot;
+    final gen = sessionGeneration;
+    final snap = snapshot;
     if (snap == null) {
       throw const TrueNasConnectionException('No live snapshot available.');
     }
-    if (_deepAuditContext == null) {
+    if (auxState.deepAuditContext == null) {
       await loadDeepAuditContext();
     }
-    final audit = await repository.captureAndSaveAuditSnapshot(
+    if (!isCurrentGeneration(gen)) {
+      throw const TrueNasConnectionException('Session changed during audit capture.');
+    }
+    final audit = await filesRepository.captureAndSaveAuditSnapshot(
       snap,
-      deepAudit: _deepAuditContext,
+      deepAudit: auxState.deepAuditContext,
     );
-    await reloadConfigVault();
+    if (isCurrentGeneration(gen)) {
+      await reloadConfigVault();
+    }
     return audit;
   }
 
@@ -124,15 +207,15 @@ mixin _DashboardViewModelVaultAndFiles on _DashboardViewModelBase {
     required String label,
     required String note,
   }) async {
-    final serverId = _snapshot?.serverProfile.id ?? repository.activeProfile?.id;
+    final serverId = snapshot?.serverProfile.id ?? sessionRepository.activeProfile?.id;
     if (serverId == null) return;
     if (note.trim().isEmpty) {
-      await repository.configVaultService.deleteNote(
+      await sessionRepository.configVaultService.deleteNote(
         serverId: serverId,
         targetKey: targetKey,
       );
     } else {
-      await repository.configVaultService.saveNote(
+      await sessionRepository.configVaultService.saveNote(
         serverId: serverId,
         entry: ConfigNoteEntry(
           targetKey: targetKey,
@@ -146,9 +229,9 @@ mixin _DashboardViewModelVaultAndFiles on _DashboardViewModelBase {
   }
 
   Future<void> updateBackupNote(String backupId, String note) async {
-    final serverId = _snapshot?.serverProfile.id ?? repository.activeProfile?.id;
+    final serverId = snapshot?.serverProfile.id ?? sessionRepository.activeProfile?.id;
     if (serverId == null) return;
-    await repository.configVaultService.updateBackupNote(
+    await sessionRepository.configVaultService.updateBackupNote(
       serverId: serverId,
       backupId: backupId,
       note: note.trim(),
@@ -157,11 +240,11 @@ mixin _DashboardViewModelVaultAndFiles on _DashboardViewModelBase {
   }
 
   Future<List<int>> readOfficialConfigBackupBytes(String backupId) async {
-    final serverId = _snapshot?.serverProfile.id ?? repository.activeProfile?.id;
+    final serverId = snapshot?.serverProfile.id ?? sessionRepository.activeProfile?.id;
     if (serverId == null) {
       throw const TrueNasConnectionException('No active server profile.');
     }
-    return repository.configVaultService.readOfficialBackupBytes(
+    return sessionRepository.configVaultService.readOfficialBackupBytes(
       serverId: serverId,
       backupId: backupId,
     );
@@ -171,11 +254,11 @@ mixin _DashboardViewModelVaultAndFiles on _DashboardViewModelBase {
     required String backupId,
     required String destinationPath,
   }) async {
-    final serverId = _snapshot?.serverProfile.id ?? repository.activeProfile?.id;
+    final serverId = snapshot?.serverProfile.id ?? sessionRepository.activeProfile?.id;
     if (serverId == null) {
       throw const TrueNasConnectionException('No active server profile.');
     }
-    return repository.configVaultService.exportOfficialBackup(
+    return sessionRepository.configVaultService.exportOfficialBackup(
       serverId: serverId,
       backupId: backupId,
       destinationPath: destinationPath,
@@ -183,9 +266,9 @@ mixin _DashboardViewModelVaultAndFiles on _DashboardViewModelBase {
   }
 
   Future<void> deleteOfficialConfigBackup(String backupId) async {
-    final serverId = _snapshot?.serverProfile.id ?? repository.activeProfile?.id;
+    final serverId = snapshot?.serverProfile.id ?? sessionRepository.activeProfile?.id;
     if (serverId == null) return;
-    await repository.configVaultService.deleteBackup(
+    await sessionRepository.configVaultService.deleteBackup(
       serverId: serverId,
       backupId: backupId,
     );
@@ -195,7 +278,7 @@ mixin _DashboardViewModelVaultAndFiles on _DashboardViewModelBase {
   // --- App Fingerprints & Syncthing Encrypted Friend Backup ---
 
   List<DetectedAppMatch> get detectedScenarioApps {
-    final apps = _snapshot?.installedApps ?? const <InstalledAppDto>[];
+    final apps = snapshot?.installedApps ?? const <InstalledAppDto>[];
     return appFingerprintDetector.detectAll(apps);
   }
 
@@ -206,12 +289,12 @@ mixin _DashboardViewModelVaultAndFiles on _DashboardViewModelBase {
   /// `portals` URL, and finally derives `http://<activeHost>:<preferredWebPort>`
   /// for Custom Compose apps (which return empty `portals: {}` on TrueNAS 25.10).
   String? effectivePortalUrlFor(InstalledAppDto app) {
-    final custom = _customAppUrls[app.name]?.trim();
-    if (custom != null && custom.isNotEmpty) return custom;
+    final custom = auxState.customAppUrls[app.name]?.trim();
+    if (OsBridgeService.isSafeHttpUrlString(custom)) return custom;
     final native = app.primaryPortalUrl;
-    if (native != null && native.isNotEmpty) return native;
+    if (OsBridgeService.isSafeHttpUrlString(native)) return native;
     final webPort = app.preferredWebPort;
-    final rawHost = _snapshot?.endpoint.displayHost;
+    final rawHost = snapshot?.endpoint.displayHost;
     if (webPort != null && rawHost != null && rawHost.isNotEmpty) {
       final parsed = EndpointAddress.tryParse(rawHost, defaultPort: webPort);
       if (parsed != null && parsed.host.isNotEmpty) {
@@ -227,11 +310,11 @@ mixin _DashboardViewModelVaultAndFiles on _DashboardViewModelBase {
     required String appName,
     required String url,
   }) async {
-    final serverId = _snapshot?.serverProfile.id ?? repository.activeProfile?.id;
+    final serverId = snapshot?.serverProfile.id ?? sessionRepository.activeProfile?.id;
     if (serverId == null) return;
     final trimmed = url.trim();
     if (trimmed.isEmpty) {
-      await repository.configVaultService.deleteCustomAppUrl(
+      await sessionRepository.configVaultService.deleteCustomAppUrl(
         serverId: serverId,
         appName: appName,
       );
@@ -240,7 +323,12 @@ mixin _DashboardViewModelVaultAndFiles on _DashboardViewModelBase {
           trimmed.startsWith('http://') || trimmed.startsWith('https://')
               ? trimmed
               : 'https://$trimmed';
-      await repository.configVaultService.saveCustomAppUrl(
+      if (!OsBridgeService.isSafeHttpUrlString(normalized)) {
+        throw ArgumentError(
+          'Invalid HTTP/HTTPS URL for app "$appName": "$trimmed"',
+        );
+      }
+      await sessionRepository.configVaultService.saveCustomAppUrl(
         serverId: serverId,
         appName: appName,
         url: normalized,
@@ -250,16 +338,16 @@ mixin _DashboardViewModelVaultAndFiles on _DashboardViewModelBase {
   }
 
   Future<void> saveSyncthingApiKey(String apiKey) async {
-    final serverId = _snapshot?.serverProfile.id ?? repository.activeProfile?.id;
+    final serverId = snapshot?.serverProfile.id ?? sessionRepository.activeProfile?.id;
     if (serverId == null || apiKey.trim().isEmpty) return;
-    await repository.vaultService
+    await sessionRepository.vaultService
         .saveApiKey('syncthing_$serverId', apiKey.trim());
   }
 
   Future<String?> loadSyncthingApiKey() async {
-    final serverId = _snapshot?.serverProfile.id ?? repository.activeProfile?.id;
+    final serverId = snapshot?.serverProfile.id ?? sessionRepository.activeProfile?.id;
     if (serverId == null) return null;
-    return repository.vaultService.getApiKey('syncthing_$serverId');
+    return sessionRepository.vaultService.getApiKey('syncthing_$serverId');
   }
 
   /// Creates a [SyncthingRestClient] targeting either the live NAS Syncthing
@@ -271,9 +359,9 @@ mixin _DashboardViewModelVaultAndFiles on _DashboardViewModelBase {
     bool useHttps = false,
     String? pinnedCertFingerprint,
   }) {
-    final snap = _snapshot;
+    final snap = snapshot;
     if (snap == null || snap.serverProfile.isDemo) {
-      return _demoSyncthingClient;
+      return auxState.demoSyncthingClient;
     }
     final host = EndpointAddress.extractHost(snap.endpoint.displayHost);
     return HttpSyncthingRestClient(
@@ -283,13 +371,13 @@ mixin _DashboardViewModelVaultAndFiles on _DashboardViewModelBase {
         port: port,
       ),
       apiKey: apiKey,
-      certVerifier: repository.rpcClient.certVerifier,
+      certVerifier: sessionRepository.rpcClient.certVerifier,
       pinnedCertFingerprint: pinnedCertFingerprint,
     );
   }
 
   Future<List<FileEntryDto>> listDirectory(String path) {
-    return repository.listDirectory(path);
+    return filesRepository.listDirectory(path);
   }
 
   /// Whether file uploads and directory creation are permitted inside [space].
@@ -303,7 +391,7 @@ mixin _DashboardViewModelVaultAndFiles on _DashboardViewModelBase {
     required String rootBoundary,
     int maxBytes = 50 * 1024 * 1024,
   }) =>
-      repository.downloadSpaceFileBytes(
+      filesRepository.downloadSpaceFileBytes(
         remotePath: remotePath,
         filename: filename,
         rootBoundary: rootBoundary,
@@ -315,7 +403,7 @@ mixin _DashboardViewModelVaultAndFiles on _DashboardViewModelBase {
     required String folderName,
     required String rootBoundary,
   }) =>
-      repository.mkdirInSpace(
+      filesRepository.mkdirInSpace(
         parentPath: parentPath,
         folderName: folderName,
         rootBoundary: rootBoundary,
@@ -328,7 +416,7 @@ mixin _DashboardViewModelVaultAndFiles on _DashboardViewModelBase {
     required String rootBoundary,
     int maxBytes = 50 * 1024 * 1024,
   }) =>
-      repository.uploadFileToSpace(
+      filesRepository.uploadFileToSpace(
         parentPath: parentPath,
         filename: filename,
         bytes: bytes,
@@ -343,7 +431,7 @@ mixin _DashboardViewModelVaultAndFiles on _DashboardViewModelBase {
     required String rootBoundary,
     int maxBytes = 50 * 1024 * 1024,
   }) =>
-      repository.uploadFileStreamToSpace(
+      filesRepository.uploadFileStreamToSpace(
         parentPath: parentPath,
         filename: filename,
         file: file,
@@ -351,22 +439,43 @@ mixin _DashboardViewModelVaultAndFiles on _DashboardViewModelBase {
         maxBytes: maxBytes,
       );
 
+  ExecutionPlan planUploadOfficialConfigBackup({
+    required String filename,
+    required int byteLength,
+    required String hostname,
+  }) =>
+      filesRepository.planUploadOfficialConfigBackup(
+        filename: filename,
+        byteLength: byteLength,
+        hostname: hostname,
+      );
+
+  Future<void> uploadOfficialConfigBackup({
+    required Uint8List bytes,
+    required String filename,
+    int maxBytes = 50 * 1024 * 1024,
+  }) =>
+      filesRepository.uploadOfficialConfigBackup(
+        bytes: bytes,
+        filename: filename,
+        maxBytes: maxBytes,
+      );
+
   // --- Official TrueNAS Catalog & Full App Lifecycle ---
 
-  @override
   Future<void> loadOfficialCatalog({bool forceRefresh = false}) async {
-    if (_isCatalogLoading) return;
-    if (_catalogLoaded && !forceRefresh) return;
-    final gen = _sessionGeneration;
-    _isCatalogLoading = true;
-    _catalogError = null;
-    notifyListeners();
+    if (auxState.isCatalogLoading) return;
+    if (auxState.catalogLoaded && !forceRefresh) return;
+    final gen = sessionGeneration;
+    auxState.isCatalogLoading = true;
+    auxState.catalogError = null;
+    notifyStateChanged();
     try {
       final results = await Future.wait<dynamic>([
-        repository.fetchCatalogApps(),
-        repository.fetchAppCategories().catchError((_) => const <String>[]),
+        appsRepository.fetchCatalogApps(),
+        appsRepository.fetchAppCategories().catchError((_) => const <String>[]),
       ]);
-      if (gen != _sessionGeneration || _disposed) return;
+      if (!isCurrentGeneration(gen)) return;
       final apps = results[0] as List<CatalogAppSummaryDto>;
       final rawCats = results[1] as List<String>;
       // Real TrueNAS 25.10 `app.categories` may return `[]` even when 570 apps
@@ -376,23 +485,45 @@ mixin _DashboardViewModelVaultAndFiles on _DashboardViewModelBase {
         catSet.addAll(a.categories);
       }
       final sortedCats = catSet.toList()..sort();
-      _catalogApps = apps;
-      _catalogCategories = sortedCats;
-      _catalogLoaded = true;
-      _catalogError = null;
+      auxState.catalogApps = apps;
+      auxState.catalogCategories = sortedCats;
+      auxState.catalogLoaded = true;
+      auxState.catalogError = null;
     } catch (e) {
-      if (gen != _sessionGeneration || _disposed) return;
-      _catalogError = e.toString();
+      if (!isCurrentGeneration(gen)) return;
+      auxState.catalogError = unwrapPoolDeckErrorMessage(e);
     } finally {
-      if (gen == _sessionGeneration && !_disposed) {
-        _isCatalogLoading = false;
-        notifyListeners();
+      if (isCurrentGeneration(gen)) {
+        auxState.isCatalogLoading = false;
+        notifyStateChanged();
       }
     }
   }
 
 
   /// Facade helpers isolating OS-bridge & transport services from UI widgets.
+  Future<({bool usedNative, String? path})> pickSaveFileLocation({
+    required String suggestedName,
+    String? initialDirectory,
+    String? confirmButtonText,
+  }) =>
+      filePickerBridge.pickSaveLocation(
+        suggestedName: suggestedName,
+        initialDirectory: initialDirectory,
+        confirmButtonText: confirmButtonText,
+      );
+
+  Future<({bool usedNative, PickedNativeFile? file})> pickOpenLocalFile({
+    String? typeGroupLabel,
+    List<String> allowedExtensions = const [],
+    String? confirmButtonText,
+  }) =>
+      filePickerBridge.pickOpenFile(
+        typeGroupLabel: typeGroupLabel,
+        allowedExtensions: allowedExtensions,
+        confirmButtonText: confirmButtonText,
+      );
+
   Future<String?> exportBytesWithAndroidSaf({
     required String filename,
     required String mimeType,
@@ -426,11 +557,11 @@ mixin _DashboardViewModelVaultAndFiles on _DashboardViewModelBase {
   Future<String> resolveDefaultBackupExportDirectory() =>
       LocalFileConfigVaultService.resolveDefaultExportDirectory();
 
-  Future<String?> getPinnedCertFingerprint(Uri uri) => repository.vaultService
+  Future<String?> getPinnedCertFingerprint(Uri uri) => sessionRepository.vaultService
       .getPinnedFingerprint(TofuCertVerifier.serverKeyFor(uri));
 
   Future<void> savePinnedCertFingerprint(Uri uri, String sha256Hex) =>
-      repository.vaultService.savePinnedFingerprint(
+      sessionRepository.vaultService.savePinnedFingerprint(
         TofuCertVerifier.serverKeyFor(uri),
         sha256Hex,
       );

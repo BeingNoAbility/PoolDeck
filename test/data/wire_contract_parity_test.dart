@@ -2,14 +2,19 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pooldeck/data/adapters/server_capabilities.dart';
-import 'package:pooldeck/data/adapters/truenas_adapter_v25.dart';
+import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/sharing_and_accounts_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/data/models/virtualization_dtos.dart';
+import 'package:pooldeck/data/repositories/apps_and_catalog_repository.dart';
+import 'package:pooldeck/data/repositories/dashboard_snapshot_repository.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
+import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
+
+import '../fakes/strict_demo_server.dart';
+import '../fakes/test_repository_bundle.dart';
 
 /// Bidirectional wire-contract parity gate (Root Cause #1 immunity).
 ///
@@ -36,7 +41,7 @@ void main() {
     test('app.container_ids parses real TrueNAS 25.10 JSON Map shape', () {
       final raw = responses['app.container_ids'];
       expect(raw, isA<Map>());
-      final ids = TrueNasAdapterV25.parseAppContainerIds(raw);
+      final ids = AppsAndCatalogRepository.parseAppContainerIds(raw);
       expect(
         ids,
         ['6662ddcc0000111122223333444455556662ddcc000011112222333344445555'],
@@ -44,7 +49,7 @@ void main() {
     });
 
     test('reporting.graphs + reporting.get_data scales Kilobits/s by 125x and picks active NIC', () {
-      final meta = TrueNasAdapterV25.parseReportingGraphsMetadata(
+      final meta = DashboardSnapshotRepository.parseReportingGraphsMetadata(
         responses['reporting.graphs'],
       );
       expect(meta.units['interface'], 'Kilobits/s');
@@ -95,7 +100,7 @@ void main() {
     });
 
     test('reporting.get_data handles cold-boot empty cpu/memory series gracefully', () {
-      final meta = TrueNasAdapterV25.parseReportingGraphsMetadata(
+      final meta = DashboardSnapshotRepository.parseReportingGraphsMetadata(
         responses['reporting.graphs'],
       );
       final rawCold = responses['reporting.get_data'] as List;
@@ -204,7 +209,7 @@ void main() {
     late TrueNasRpcClient rpc;
 
     setUp(() async {
-      demo = EmbeddedDemoTrueNasServer();
+      demo = createStrictDemoServer(versionString: 'TrueNAS-25.10.7').server;
       await demo.start();
       rpc = TrueNasRpcClient();
       await rpc.connect(demo.wsUri);
@@ -221,11 +226,11 @@ void main() {
       // 1. app.container_ids MUST be a Map (matching real TrueNAS 25.10.7)
       final rawContainers = await rpc.call('app.container_ids', ['jellyfin']);
       expect(rawContainers, isA<Map>());
-      expect(TrueNasAdapterV25.parseAppContainerIds(rawContainers), isNotEmpty);
+      expect(AppsAndCatalogRepository.parseAppContainerIds(rawContainers), isNotEmpty);
 
       // 2. reporting.graphs MUST include vertical_label & multi-NIC identifiers
       final rawGraphs = await rpc.call('reporting.graphs') as List;
-      final meta = TrueNasAdapterV25.parseReportingGraphsMetadata(rawGraphs);
+      final meta = DashboardSnapshotRepository.parseReportingGraphsMetadata(rawGraphs);
       expect(meta.units['interface'], 'Kilobits/s');
       expect(meta.units['memory'], 'Bytes');
       expect(meta.units['arcsize'], 'bytes');
@@ -250,13 +255,24 @@ void main() {
         );
       }
 
-      // 4. Adapter end-to-end picks active NIC (enp1s0, ~18.4 MB/s rx) over idle enp0s5
-      final adapter = TrueNasAdapterV25(
+      // 4. SnapshotRepository end-to-end picks active NIC (enp1s0, ~18.4 MB/s rx) over idle enp0s5
+      final bundle = TestRepositoryBundle(
         rpcClient: rpc,
-        version: TrueNasVersion.parse('TrueNAS-25.10.7'),
+        vaultService: InMemorySecureVaultService(),
       );
-      final sysInfo = await adapter.fetchSystemInfo();
-      final pulse = (await adapter.fetchSystemPulse())!.withSystemInfo(sysInfo);
+      await bundle.session.connect(
+        profile: NasServerProfile(
+          id: 'wire-parity-1',
+          name: 'Wire Parity',
+          lanHost: '127.0.0.1',
+          lanPort: demo.port,
+          useTls: false,
+          isDemo: true,
+        ),
+        apiKey: '1-demo-pooldeck-key',
+      );
+      final sysInfo = await bundle.snapshot.fetchSystemInfo();
+      final pulse = (await bundle.snapshot.fetchSystemPulse())!.withSystemInfo(sysInfo);
       expect(pulse.interfaceName, 'enp1s0');
       expect(pulse.netRxBytesPerSec, closeTo(18400000.0, 1000.0));
       expect(pulse.netTxBytesPerSec, closeTo(6100000.0, 1000.0));
@@ -293,25 +309,41 @@ void main() {
     });
 
     test('v0.6 Demo parity: Official Catalog, lifecycle, live container logs, and mkdir/upload/download round-trip', () async {
-      final adapter = TrueNasAdapterV25(
+      final bundle = TestRepositoryBundle(
         rpcClient: rpc,
-        version: TrueNasVersion.parse('TrueNAS-25.10.7'),
+        vaultService: InMemorySecureVaultService(),
+      );
+      await bundle.session.connect(
+        profile: NasServerProfile(
+          id: 'wire-parity-2',
+          name: 'Wire Parity 2',
+          lanHost: '127.0.0.1',
+          lanPort: demo.port,
+          useTls: false,
+          isDemo: true,
+        ),
+        apiKey: '1-demo-pooldeck-key',
       );
 
       // 1. Official Catalog browse & details
-      final cats = await adapter.fetchAppCategories();
+      final cats = await bundle.apps.fetchAppCategories();
       expect(cats, isNotEmpty);
-      final avail = await adapter.fetchCatalogApps();
+      final avail = await bundle.apps.fetchCatalogApps();
       expect(avail.map((a) => a.name), containsAll(['immich', 'jellyfin', 'qbittorrent']));
-      final details = await adapter.fetchCatalogAppDetails(appName: 'immich');
+      final details = await bundle.apps.fetchCatalogAppDetails(
+        appName: 'immich',
+        train: 'community',
+      );
+      expect(details.summary.train, equals('community'));
       expect(details.questions.map((q) => q.variable), contains('immich'));
       expect(details.defaultValues['network'], isA<Map>());
 
       // 2. Official catalog app create -> upgrade_summary -> rollback -> convert_to_custom
-      final createJobs = await adapter
-          .createCatalogApp(
+      final createJobs = await bundle.apps
+          .installCatalogApp(
             appName: 'qb-official',
             catalogApp: 'qbittorrent',
+            train: 'community',
             values: {
               'TZ': 'Asia/Shanghai',
               'network': {
@@ -322,20 +354,20 @@ void main() {
           .toList();
       expect(createJobs.last.isSuccess, isTrue);
 
-      final summary = await adapter.fetchAppUpgradeSummary('qb-official');
+      final summary = await bundle.apps.fetchAppUpgradeSummary('qb-official');
       expect(summary, isNotNull);
       expect(summary!.upgradeVersion, isNotEmpty);
 
-      final rollbacks = await adapter.fetchAppRollbackVersions('qb-official');
+      final rollbacks = await bundle.apps.fetchAppRollbackVersions('qb-official');
       expect(rollbacks, isNotEmpty);
-      final rbJobs = await adapter
+      final rbJobs = await bundle.apps
           .rollbackApp(appName: 'qb-official', appVersion: rollbacks.first)
           .toList();
       expect(rbJobs.last.isSuccess, isTrue);
 
-      final convJobs = await adapter.convertAppToCustom('qb-official').toList();
+      final convJobs = await bundle.apps.convertAppToCustom('qb-official').toList();
       expect(convJobs.last.isSuccess, isTrue);
-      final afterApps = await adapter.fetchInstalledApps();
+      final afterApps = await bundle.apps.fetchInstalledApps();
       final converted = afterApps.firstWhere((a) => a.name == 'qb-official');
       expect(converted.customApp, isTrue);
 
@@ -344,17 +376,17 @@ void main() {
         () => rpc.call('app.outdated_docker_images', const []),
         throwsA(isA<TrueNasRpcException>()),
       );
-      final outdatedBefore = await adapter.fetchOutdatedAppImages('jellyfin');
+      final outdatedBefore = await bundle.apps.fetchOutdatedAppImages('jellyfin');
       expect(outdatedBefore, isNotEmpty);
-      final pullJobs = await adapter.pullAppImages('jellyfin', redeploy: true).toList();
+      final pullJobs = await bundle.apps.pullAppImagesAndRedeploy('jellyfin', redeploy: true).toList();
       expect(pullJobs.last.isSuccess, isTrue);
-      final outdatedAfter = await adapter.fetchOutdatedAppImages('jellyfin');
+      final outdatedAfter = await bundle.apps.fetchOutdatedAppImages('jellyfin');
       expect(outdatedAfter, isEmpty);
 
       // 4. Container list + live log follow stream
-      final containers = await adapter.fetchAppContainers('jellyfin');
+      final containers = await bundle.apps.fetchAppContainers('jellyfin');
       expect(containers, isNotEmpty);
-      final logLines = await adapter
+      final logLines = await bundle.apps
           .subscribeContainerLogs(
             appName: 'jellyfin',
             containerId: containers.first.id,
@@ -370,7 +402,11 @@ void main() {
         () => rpc.call('filesystem.mkdir', ['/mnt/tank/photos/bad_string_arg']),
         throwsA(isA<TrueNasRpcException>()),
       );
-      await adapter.mkdirPath('/mnt/tank/photos/v06_parity_dir');
+      await bundle.files.mkdirInSpace(
+        parentPath: '/mnt/tank/photos',
+        folderName: 'v06_parity_dir',
+        rootBoundary: '/mnt/tank/photos',
+      );
 
       // 6. HTTP /_upload (filesystem.put) + filesystem.stat + core.download(filesystem.get)
       final httpClient = HttpClient();
@@ -403,40 +439,35 @@ void main() {
         final upBody = jsonDecode(await utf8.decoder.bind(upRes).join()) as Map;
         expect(upBody['job_id'], isA<int>());
 
-        final stat = await adapter.statPath('/mnt/tank/photos/v06_parity_dir/note.txt');
+        final stat = await bundle.files.statPath('/mnt/tank/photos/v06_parity_dir/note.txt');
         expect(stat.isFile, isTrue);
         expect(stat.sizeBytes, utf8.encode(sampleContent).length);
 
-        final dlTicket = await adapter.requestFileDownload(
-          path: '/mnt/tank/photos/v06_parity_dir/note.txt',
+        final downloadedBytes = await bundle.files.downloadSpaceFileBytes(
+          remotePath: '/mnt/tank/photos/v06_parity_dir/note.txt',
           filename: 'note.txt',
+          rootBoundary: '/mnt/tank/photos',
         );
-        final dlReq = await httpClient.getUrl(
-          Uri.parse('http://127.0.0.1:${demo.port}${dlTicket.downloadPath}'),
-        );
-        final dlRes = await dlReq.close();
-        expect(dlRes.statusCode, 200);
-        final downloaded = await utf8.decoder.bind(dlRes).join();
-        expect(downloaded, sampleContent);
+        expect(utf8.decode(downloadedBytes), sampleContent);
       } finally {
         httpClient.close(force: true);
       }
 
       // 7. v0.6.1 pool.snapshot.delete Demo parity (create -> delete -> absent + missing throws)
-      final createdSnap = await adapter.createManualSnapshot(
+      final createdSnap = await bundle.storage.timeMachine.createManualSnapshot(
         dataset: 'tank/photos',
         name: 'v061-delete-parity',
       );
       expect(createdSnap.id, 'tank/photos@v061-delete-parity');
-      final beforeDelete = await adapter.fetchSnapshots(dataset: 'tank/photos');
+      final beforeDelete = await bundle.storage.timeMachine.fetchSnapshots(dataset: 'tank/photos');
       expect(beforeDelete.map((s) => s.id), contains(createdSnap.id));
 
-      await adapter.deleteSnapshot(createdSnap.id);
-      final afterDelete = await adapter.fetchSnapshots(dataset: 'tank/photos');
+      await bundle.storage.timeMachine.deleteSnapshot(createdSnap.id);
+      final afterDelete = await bundle.storage.timeMachine.fetchSnapshots(dataset: 'tank/photos');
       expect(afterDelete.map((s) => s.id), isNot(contains(createdSnap.id)));
 
       await expectLater(
-        () => adapter.deleteSnapshot(createdSnap.id),
+        () => bundle.storage.timeMachine.deleteSnapshot(createdSnap.id),
         throwsA(isA<TrueNasRpcException>()),
       );
     });

@@ -1,4 +1,94 @@
-part of 'compose_adapter_and_linter.dart';
+import 'package:pooldeck/domain/models/localized_message.dart';
+import 'package:pooldeck/domain/use_cases/compose_adapter_and_linter.dart';
+
+class YamlBudgetExceededException implements Exception {
+  const YamlBudgetExceededException(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+class YamlBudget {
+  int _nodes = 0;
+
+  void consume(int depth) {
+    if (depth > ComposeAdapterAndLinter.maxYamlDepth) {
+      throw YamlBudgetExceededException(
+        'Compose YAML exceeded maximum safe nesting depth (${ComposeAdapterAndLinter.maxYamlDepth}).',
+      );
+    }
+    _nodes++;
+    if (_nodes > ComposeAdapterAndLinter.maxYamlNodes) {
+      throw YamlBudgetExceededException(
+        'Compose YAML exceeded maximum safe node expansion budget (${ComposeAdapterAndLinter.maxYamlNodes}); possible YAML alias bomb.',
+      );
+    }
+  }
+}
+
+List<String> splitComposeColonOutsideBraces(String input) {
+  final parts = <String>[];
+  final buf = StringBuffer();
+  var braceDepth = 0;
+  for (var i = 0; i < input.length; i++) {
+    final ch = input[i];
+    if (ch == r'$' && i + 1 < input.length && input[i + 1] == '{') {
+      braceDepth++;
+      buf.write(r'${');
+      i++;
+      continue;
+    }
+    if (ch == '}' && braceDepth > 0) {
+      braceDepth--;
+      buf.write(ch);
+      continue;
+    }
+    if (ch == ':' && braceDepth == 0) {
+      parts.add(buf.toString());
+      buf.clear();
+      continue;
+    }
+    buf.write(ch);
+  }
+  parts.add(buf.toString());
+  return parts;
+}
+
+String expandComposeVarDefaultsForAudit(String input, RegExp varRegex) {
+  var current = input;
+  for (var pass = 0; pass < 4 && current.contains(r'$'); pass++) {
+    final next = current.replaceAllMapped(varRegex, (m) {
+      final full = m.group(0)!;
+      if (full == r'$$') return r'$';
+      final op = m.group(2);
+      final fallback = m.group(3);
+      if ((op == ':-' || op == '-') && fallback != null) {
+        return fallback;
+      }
+      return full;
+    });
+    if (next == current) break;
+    current = next;
+  }
+  return current;
+}
+
+bool containsNonBuiltinComposeVarHelper(
+  String input,
+  RegExp varRegex,
+  Set<String> builtins,
+) {
+  if (!input.contains(r'$')) return false;
+  for (final m in varRegex.allMatches(input)) {
+    if (m.group(0) == r'$$') continue;
+    final name = m.group(1) ?? m.group(4);
+    if (name != null && !builtins.contains(name)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /// Severity tier for Docker Compose security inspection findings.
 enum ComposeRiskSeverity {
@@ -228,18 +318,21 @@ class CasaOsAppMetadata {
   final String portMap;
   final String mainService;
 
-  String displayTitle({required bool isZh, String fallback = ''}) {
-    if (isZh && titleZh.isNotEmpty) return titleZh;
+  String displayTitle({
+    required bool preferChineseMetadata,
+    String fallback = '',
+  }) {
+    if (preferChineseMetadata && titleZh.isNotEmpty) return titleZh;
     if (titleEn.isNotEmpty) return titleEn;
     if (titleZh.isNotEmpty) return titleZh;
     return fallback;
   }
 
-  String displayTagline({required bool isZh}) {
-    if (isZh && taglineZh.isNotEmpty) return taglineZh;
+  String displayTagline({required bool preferChineseMetadata}) {
+    if (preferChineseMetadata && taglineZh.isNotEmpty) return taglineZh;
     if (taglineEn.isNotEmpty) return taglineEn;
     if (taglineZh.isNotEmpty) return taglineZh;
-    if (isZh && descriptionZh.isNotEmpty) return descriptionZh;
+    if (preferChineseMetadata && descriptionZh.isNotEmpty) return descriptionZh;
     return descriptionEn;
   }
 }

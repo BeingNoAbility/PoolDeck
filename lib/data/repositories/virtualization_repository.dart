@@ -1,13 +1,13 @@
+import 'dart:developer' as developer;
 import 'dart:math';
-import 'package:pooldeck/domain/models/localized_message.dart';
 
 import 'package:pooldeck/data/models/virtualization_dtos.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
-import 'package:pooldeck/data/repositories/system_ops_repository.dart';
-import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
+import 'package:pooldeck/data/repositories/nas_operation.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/services/transport/truenas_job_runner.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
+import 'package:pooldeck/domain/models/localized_message.dart';
 
 /// Modular repository for the Virtualization Console:
 /// - KVM Virtual Machines & Devices (`vm.*`, `vm.device.*`)
@@ -15,24 +15,21 @@ import 'package:pooldeck/domain/models/execution_plan.dart';
 class VirtualizationRepository {
   VirtualizationRepository({
     required this.rpcClient,
-    required this.nasRepository,
+    required this.sessionRepository,
   });
 
   final TrueNasRpcClient rpcClient;
-  final NasRepository nasRepository;
+  final SessionRepository sessionRepository;
 
-  bool get isReadOnlySession => nasRepository.isReadOnlySession;
-  bool get isConnected => nasRepository.isConnected;
+  bool get isReadOnlySession => sessionRepository.isReadOnlySession;
+  bool get isConnected => sessionRepository.isConnected;
   bool get supportsLxcContainers =>
-      nasRepository.capabilities.supportsLxcContainers;
-
-  void _requireWritable(String action) {
-    if (isReadOnlySession) {
-      throw ReadOnlySessionException(action);
-    }
-  }
+      sessionRepository.capabilities.supportsLxcContainers;
 
   TrueNasJobRunner get _jobRunner => TrueNasJobRunner(rpcClient);
+
+  Future<T> runOperation<T>(NasOperation<T> operation) =>
+      operation.execute(rpcClient, _jobRunner);
 
   // ═══════════════════════════════════════════════════════════════════════════
   // 1. Queries & Capabilities (Read-Only)
@@ -115,21 +112,29 @@ class VirtualizationRepository {
           vmId,
           host.isNotEmpty
               ? host
-              : (nasRepository.activeEndpoint?.wsUri.host ?? '127.0.0.1'),
+              : (sessionRepository.activeEndpoint?.wsUri.host ?? '127.0.0.1'),
           const <String, dynamic>{},
         ],
       );
+      bool isSafeHttp(String? raw) {
+        if (raw == null || raw.trim().isEmpty) return false;
+        final u = Uri.tryParse(raw.trim());
+        return u != null &&
+            (u.scheme == 'http' || u.scheme == 'https') &&
+            u.host.trim().isNotEmpty;
+      }
+
       if (raw is Map) {
         // TrueNAS 25.10 flat response: {"error": null|"...", "uri": "http..."|null}
-        final directUri = raw['uri']?.toString();
-        if (directUri != null && directUri.startsWith('http')) {
+        final directUri = raw['uri']?.toString().trim();
+        if (isSafeHttp(directUri)) {
           return (uri: directUri, error: null);
         }
         String? serverErr = raw['error']?.toString().trim();
         for (final v in raw.values) {
           if (v is Map) {
-            final nestedUri = v['uri']?.toString();
-            if (nestedUri != null && nestedUri.startsWith('http')) {
+            final nestedUri = v['uri']?.toString().trim();
+            if (isSafeHttp(nestedUri)) {
               return (uri: nestedUri, error: null);
             }
             final nestedErr = v['error']?.toString().trim();
@@ -138,8 +143,8 @@ class VirtualizationRepository {
                 nestedErr.isNotEmpty) {
               serverErr = nestedErr;
             }
-          } else if (v is String && v.startsWith('http')) {
-            return (uri: v, error: null);
+          } else if (v is String && isSafeHttp(v)) {
+            return (uri: v.trim(), error: null);
           }
         }
         return (
@@ -147,8 +152,8 @@ class VirtualizationRepository {
           error: (serverErr != null && serverErr.isNotEmpty) ? serverErr : null,
         );
       }
-      if (raw is String && raw.startsWith('http')) {
-        return (uri: raw, error: null);
+      if (raw is String && isSafeHttp(raw)) {
+        return (uri: raw.trim(), error: null);
       }
     } catch (e) {
       return (uri: null, error: e.toString());
@@ -175,7 +180,6 @@ class VirtualizationRepository {
   }
 
   Future<String> generateRandomMac() async {
-    _requireWritable('vm.random_mac');
     final raw = await rpcClient.call('vm.random_mac');
     return raw?.toString() ?? '00:a0:98:11:22:33';
   }
@@ -184,11 +188,10 @@ class VirtualizationRepository {
   // 2. VM Power & Lifecycle (`vm.*`)
   // ═══════════════════════════════════════════════════════════════════════════
 
-  ExecutionPlan planPowerAction({
+  SingleRpcCommand<void> powerActionOp({
     required VirtualMachineDto vm,
     required String action, // start, stop, restart, poweroff
     bool force = false,
-    required bool isZh,
   }) {
     final isPowerOff = action == 'poweroff' || (action == 'stop' && force);
     final label = switch (action) {
@@ -227,56 +230,21 @@ class VirtualizationRepository {
           ]
         : <dynamic>[vm.id];
 
-    return ExecutionPlan(
-      title: '$label "${vm.name}"',
+    return SingleRpcCommand<void>(
       titleMessage: titleMsg,
-      summary: isPowerOff
-          ? 'Immediately cuts power to "${vm.name}" — unsaved guest data may be lost.'
-          : 'Sends $label command to "${vm.name}".',
       summaryMessage: summaryMsg,
-      warnings: [
-        if (isPowerOff)
-          'Warning: Prefer Graceful Shutdown (ACPI); use Force Power Off only when the guest is hung.',
-      ],
+      stepTitleMessage: stepMsg,
       warningMessages: [
         if (isPowerOff)
           const LocalizedMessage(StoragePlanL10nKey.vmPlanWarningPreferGracefulShutdownAcpi),
       ],
-      steps: [
-        ExecutionStep(
-          plainTitle: '$label #${vm.id}',
-          plainTitleMessage: stepMsg,
-          rpcMethod: 'vm.$action',
-          rpcParamsPreview: params,
-          isDestructive: isPowerOff,
-        ),
-      ],
+      rpcMethod: 'vm.$action',
+      rpcParams: params,
+      isDestructive: isPowerOff,
+      isJob: true,
+      jobTimeout: const Duration(seconds: 150),
+      parseResult: (_) {},
     );
-  }
-
-  Future<void> executePowerAction({
-    required int vmId,
-    required String action,
-    bool force = false,
-  }) async {
-    final method = 'vm.$action';
-    _requireWritable(method);
-    if (action == 'stop') {
-      await _jobRunner.awaitShortJob(
-        method,
-        [
-          vmId,
-          {'force': force, 'force_after_timeout': false},
-        ],
-        const Duration(seconds: 150),
-      );
-    } else {
-      await _jobRunner.awaitShortJob(
-        method,
-        [vmId],
-        const Duration(seconds: 150),
-      );
-    }
   }
 
   static String generateDisplayPassword([int length = 12]) {
@@ -323,207 +291,141 @@ class VirtualizationRepository {
     return out;
   }
 
-  ExecutionPlan planSaveVm({
+  OrchestratedOperation<int?> saveVmOp({
     int? vmId,
     required Map<String, dynamic> payload,
     List<Map<String, dynamic>> initialDevices = const [],
-    required bool isZh,
   }) {
     final isEdit = vmId != null;
     final name = payload['name']?.toString() ?? 'VM';
     final normalizedDevs = initialDevices.map(normalizeVmDevicePayload).toList();
-    return ExecutionPlan(
-      title: (isEdit ? 'Update VM "$name"' : 'Create VM "$name"'),
-          titleMessage: (isEdit ? LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateVm, {'p0': (name).toString()}) : LocalizedMessage(StoragePlanL10nKey.vmPlanCreateVm, {'p0': (name).toString()})),
-      summary: isEdit
-          ? 'Updates VM CPU, memory, bootloader, and autostart settings.'
-          : 'Creates KVM VM "$name" with ${normalizedDevs.length} initial device(s).',
-      summaryMessage: isEdit
-          ? const LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateSummary)
-          : (normalizedDevs.isNotEmpty
-              ? LocalizedMessage(StoragePlanL10nKey.vmPlanCreateSummaryWithDevs, {'p0': name, 'p1': normalizedDevs.length.toString()})
-              : LocalizedMessage(StoragePlanL10nKey.vmPlanCreateSummaryNoDevs, {'p0': name})),
-      steps: [
-        ExecutionStep(
-          plainTitle: (isEdit ? 'Update VM #$vmId' : 'Create VM "$name"'),
-          plainTitleMessage: (isEdit ? LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateVme11f, {'p0': (vmId).toString()}) : LocalizedMessage(StoragePlanL10nKey.vmPlanCreateVm, {'p0': (name).toString()})),
-          rpcMethod: isEdit ? 'vm.update' : 'vm.create',
-          rpcParamsPreview: isEdit ? [vmId, payload] : [payload],
-        ),
-        for (final dev in normalizedDevs)
-          ExecutionStep(
-            plainTitle: 'Attach virtual device (${(dev['attributes'] as Map?)?['dtype'] ?? 'DEVICE'})',
-          plainTitleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanAttachVirtualDevice, {'p0': ((dev['attributes'] as Map?)?['dtype'] ?? 'DEVICE').toString()}),
-            rpcMethod: 'vm.device.create',
-            rpcParamsPreview: [SystemOpsRepository.redactSensitivePreview(dev)],
-          ),
+    return OrchestratedOperation<int?>(
+      preFlightMethods: [
+        isEdit ? 'vm.update' : 'vm.create',
+        if (!isEdit && normalizedDevs.isNotEmpty) 'vm.device.create',
       ],
+      plan: ExecutionPlan(
+        titleMessage: isEdit
+            ? LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateVm, {'p0': name})
+            : LocalizedMessage(StoragePlanL10nKey.vmPlanCreateVm, {'p0': name}),
+        summaryMessage: isEdit
+            ? const LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateSummary)
+            : (normalizedDevs.isNotEmpty
+                ? LocalizedMessage(StoragePlanL10nKey.vmPlanCreateSummaryWithDevs, {'p0': name, 'p1': normalizedDevs.length.toString()})
+                : LocalizedMessage(StoragePlanL10nKey.vmPlanCreateSummaryNoDevs, {'p0': name})),
+        steps: [
+          ExecutionStep(
+            plainTitleMessage: isEdit
+                ? LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateVmStep, {'p0': '$vmId'})
+                : LocalizedMessage(StoragePlanL10nKey.vmPlanCreateVm, {'p0': name}),
+            rpcMethod: isEdit ? 'vm.update' : 'vm.create',
+            rpcParamsPreview: isEdit ? [vmId, payload] : [payload],
+          ),
+          for (final dev in normalizedDevs)
+            ExecutionStep(
+              plainTitleMessage: LocalizedMessage(
+                StoragePlanL10nKey.vmPlanAttachVirtualDevice,
+                {'p0': ((dev['attributes'] as Map?)?['dtype'] ?? 'DEVICE').toString()},
+              ),
+              rpcMethod: 'vm.device.create',
+              rpcParamsPreview: [redactSensitiveRpcPreview(dev)],
+            ),
+        ],
+      ),
+      run: (rpc, _) async {
+        if (vmId != null) {
+          await rpc.call('vm.update', [vmId, payload]);
+          return vmId;
+        }
+        final created = await rpc.call('vm.create', [payload]);
+        final newId = created is Map
+            ? (created['id'] is num ? (created['id'] as num).toInt() : null)
+            : (created is num ? created.toInt() : null);
+        if (newId != null) {
+          for (final dev in normalizedDevs) {
+            await rpc.call('vm.device.create', [
+              {...dev, 'vm': newId},
+            ]);
+          }
+        }
+        return newId;
+      },
     );
   }
 
-  Future<int?> saveVm({
-    int? vmId,
-    required Map<String, dynamic> payload,
-    List<Map<String, dynamic>> initialDevices = const [],
-  }) async {
-    if (vmId != null) {
-      _requireWritable('vm.update');
-      await rpcClient.call('vm.update', [vmId, payload]);
-      return vmId;
-    } else {
-      _requireWritable('vm.create');
-      final created = await rpcClient.call('vm.create', [payload]);
-      final newId = created is Map
-          ? (created['id'] is num ? (created['id'] as num).toInt() : null)
-          : (created is num ? created.toInt() : null);
-      if (newId != null) {
-        for (final dev in initialDevices) {
-          _requireWritable('vm.device.create');
-          final normalized = normalizeVmDevicePayload({...dev, 'vm': newId});
-          await rpcClient.call('vm.device.create', [normalized]);
-        }
-      }
-      return newId;
-    }
-  }
-
-  ExecutionPlan planCloneVm({
+  SingleRpcCommand<void> cloneVmOp({
     required VirtualMachineDto vm,
     required String newName,
-    required bool isZh,
-  }) {
-    return ExecutionPlan(
-      title: 'Clone VM "${vm.name}"',
-          titleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanCloneVm, {'p0': (vm.name).toString()}),
-      summary: 'Clones "${vm.name}" into new VM "$newName".',
-          summaryMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanClonesIntoNewVm, {'p0': (vm.name).toString(), 'p1': (newName).toString()}),
-      steps: [
-        ExecutionStep(
-          plainTitle: 'Clone VM #${vm.id} -> $newName',
-          plainTitleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanCloneVm61f8, {'p0': (vm.id).toString(), 'p1': (newName).toString()}),
-          rpcMethod: 'vm.clone',
-          rpcParamsPreview: [vm.id, newName],
-        ),
-      ],
-    );
-  }
+  }) =>
+      SingleRpcCommand<void>(
+        titleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanCloneVm, {'p0': vm.name}),
+        summaryMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanClonesIntoNewVm, {'p0': vm.name, 'p1': newName}),
+        stepTitleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanCloneVmStep, {'p0': '${vm.id}', 'p1': newName}),
+        rpcMethod: 'vm.clone',
+        rpcParams: [vm.id, newName],
+        parseResult: (_) {},
+      );
 
-  Future<void> cloneVm({required int vmId, required String newName}) async {
-    _requireWritable('vm.clone');
-    await rpcClient.call('vm.clone', [vmId, newName]);
-  }
-
-  ExecutionPlan planDeleteVm({
+  SingleRpcCommand<void> deleteVmOp({
     required VirtualMachineDto vm,
     bool deleteZvols = false,
-    required bool isZh,
-  }) {
-    final opts = {'zvols': deleteZvols, 'force': false};
-    return ExecutionPlan(
-      title: 'Delete VM "${vm.name}"',
-          titleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanDeleteVm, {'p0': (vm.name).toString()}),
-      summary: (deleteZvols ? 'DANGER: Deletes "${vm.name}" AND permanently destroys attached ZVOL disks!' : 'Deletes VM definition "${vm.name}" (safe default: attached ZVOL disks are kept).'),
-          summaryMessage: (deleteZvols ? LocalizedMessage(StoragePlanL10nKey.vmPlanDangerDeletesAndPermanentlyDestroys, {'p0': (vm.name).toString()}) : LocalizedMessage(StoragePlanL10nKey.vmPlanDeletesVmDefinitionSafeDefault, {'p0': (vm.name).toString()})),
-      warnings: [
-        if (deleteZvols)
-          'zvols=true is enabled: all data on attached ZVOL disks will be permanently erased!',
-      ],
-          warningMessages: [
-        if (deleteZvols)
-          const LocalizedMessage(StoragePlanL10nKey.vmPlanZvolsTrueIsEnabledAll),
-      ],
-      steps: [
-        ExecutionStep(
-          plainTitle: 'Delete VM #${vm.id}',
-          plainTitleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanDeleteVm76d7, {'p0': (vm.id).toString()}),
-          rpcMethod: 'vm.delete',
-          rpcParamsPreview: [vm.id, opts],
-          isDestructive: true,
-        ),
-      ],
-    );
-  }
-
-  Future<void> deleteVm({
-    required int vmId,
-    bool deleteZvols = false,
-  }) async {
-    _requireWritable('vm.delete');
-    await rpcClient.call('vm.delete', [
-      vmId,
-      {'zvols': deleteZvols, 'force': false},
-    ]);
-  }
+  }) =>
+      SingleRpcCommand<void>(
+        titleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanDeleteVm, {'p0': vm.name}),
+        summaryMessage: deleteZvols
+            ? LocalizedMessage(StoragePlanL10nKey.vmPlanDangerDeletesAndPermanentlyDestroys, {'p0': vm.name})
+            : LocalizedMessage(StoragePlanL10nKey.vmPlanDeletesVmDefinitionSafeDefault, {'p0': vm.name}),
+        warningMessages: [
+          if (deleteZvols)
+            const LocalizedMessage(StoragePlanL10nKey.vmPlanZvolsTrueIsEnabledAll),
+        ],
+        stepTitleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanDeleteVmStep, {'p0': '${vm.id}'}),
+        rpcMethod: 'vm.delete',
+        rpcParams: [
+          vm.id,
+          {'zvols': deleteZvols, 'force': false},
+        ],
+        isDestructive: true,
+        parseResult: (_) {},
+      );
 
   // ═══════════════════════════════════════════════════════════════════════════
   // 3. VM Devices (`vm.device.*`)
   // ═══════════════════════════════════════════════════════════════════════════
 
-  ExecutionPlan planSaveVmDevice({
+  SingleRpcCommand<void> saveVmDeviceOp({
     int? deviceId,
     required Map<String, dynamic> payload,
-    required bool isZh,
   }) {
     final normalized = normalizeVmDevicePayload(payload);
     final isEdit = deviceId != null;
     final dtype =
         (normalized['attributes'] as Map?)?['dtype']?.toString() ?? 'DEVICE';
-    final preview = SystemOpsRepository.redactSensitivePreview(normalized);
-    return ExecutionPlan(
-      title: (isEdit ? 'Update VM Device ($dtype)' : 'Add VM Device ($dtype)'),
-          titleMessage: (isEdit ? LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateVmDevice, {'p0': (dtype).toString()}) : LocalizedMessage(StoragePlanL10nKey.vmPlanAddVmDevice, {'p0': (dtype).toString()})),
-      summary: 'Configures VM virtual hardware (takes effect on next VM boot).',
-          summaryMessage: const LocalizedMessage(StoragePlanL10nKey.vmPlanConfiguresVmVirtualHardwareTakes),
-      steps: [
-        ExecutionStep(
-          plainTitle: (isEdit ? 'Update device #$deviceId' : 'Create $dtype device'),
-          plainTitleMessage: (isEdit ? LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateDevice, {'p0': (deviceId).toString()}) : LocalizedMessage(StoragePlanL10nKey.vmPlanCreateDevice, {'p0': (dtype).toString()})),
-          rpcMethod: isEdit ? 'vm.device.update' : 'vm.device.create',
-          rpcParamsPreview: isEdit ? [deviceId, preview] : [preview],
-        ),
-      ],
+    return SingleRpcCommand<void>(
+      titleMessage: isEdit
+          ? LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateVmDevice, {'p0': dtype})
+          : LocalizedMessage(StoragePlanL10nKey.vmPlanAddVmDevice, {'p0': dtype}),
+      summaryMessage: const LocalizedMessage(StoragePlanL10nKey.vmPlanConfiguresVmVirtualHardwareTakes),
+      stepTitleMessage: isEdit
+          ? LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateDevice, {'p0': '$deviceId'})
+          : LocalizedMessage(StoragePlanL10nKey.vmPlanCreateDevice, {'p0': dtype}),
+      rpcMethod: isEdit ? 'vm.device.update' : 'vm.device.create',
+      rpcParams: isEdit ? [deviceId, normalized] : [normalized],
+      redactPreview: true,
+      parseResult: (_) {},
     );
   }
 
-  Future<void> saveVmDevice({
-    int? deviceId,
-    required Map<String, dynamic> payload,
-  }) async {
-    final normalized = normalizeVmDevicePayload(payload);
-    if (deviceId != null) {
-      _requireWritable('vm.device.update');
-      await rpcClient.call('vm.device.update', [deviceId, normalized]);
-    } else {
-      _requireWritable('vm.device.create');
-      await rpcClient.call('vm.device.create', [normalized]);
-    }
-  }
-
-  ExecutionPlan planDeleteVmDevice({
-    required VmDeviceDto device,
-    required bool isZh,
-  }) {
-    return ExecutionPlan(
-      title: 'Remove VM Device (${device.dtype})',
-          titleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanRemoveVmDevice, {'p0': (device.dtype).toString()}),
-      summary: 'Detaches ${device.summaryLine()} from the VM (underlying ZVOL data stays intact).',
-          summaryMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanDetachesFromTheVmUnderlying, {'p0': (device.summaryLine()).toString()}),
-      steps: [
-        ExecutionStep(
-          plainTitle: 'Delete device #${device.id}',
-          plainTitleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanDeleteDevice, {'p0': (device.id).toString()}),
-          rpcMethod: 'vm.device.delete',
-          rpcParamsPreview: [device.id],
-          isDestructive: true,
-        ),
-      ],
-    );
-  }
-
-  Future<void> deleteVmDevice(int deviceId) async {
-    _requireWritable('vm.device.delete');
-    await rpcClient.call('vm.device.delete', [deviceId]);
-  }
+  SingleRpcCommand<void> deleteVmDeviceOp({required VmDeviceDto device}) =>
+      SingleRpcCommand<void>(
+        titleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanRemoveVmDevice, {'p0': device.dtype}),
+        summaryMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanDetachesFromTheVmUnderlying, {'p0': device.summaryLine()}),
+        stepTitleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanDeleteDevice, {'p0': '${device.id}'}),
+        rpcMethod: 'vm.device.delete',
+        rpcParams: [device.id],
+        isDestructive: true,
+        parseResult: (_) {},
+      );
 
   // ═══════════════════════════════════════════════════════════════════════════
   // 4. TrueNAS 27.0+ Production LXC Containers (`container.*` / `lxc.*`)
@@ -546,7 +448,13 @@ class VirtualizationRepository {
       if (raw is Map) {
         return LxcGlobalConfigDto.fromJson(Map<String, dynamic>.from(raw));
       }
-    } catch (_) {}
+    } catch (e) {
+      developer.log(
+        'Optional virtualization/LXC probe failed; returning fallback.',
+        name: 'pooldeck.virt_repo',
+        error: e,
+      );
+    }
     return null;
   }
 
@@ -560,7 +468,13 @@ class VirtualizationRepository {
       if (raw is Map) {
         return raw.keys.map((e) => e.toString()).toList(growable: false);
       }
-    } catch (_) {}
+    } catch (e) {
+      developer.log(
+        'Optional virtualization/LXC probe failed; returning fallback.',
+        name: 'pooldeck.virt_repo',
+        error: e,
+      );
+    }
     return const [];
   }
 
@@ -571,196 +485,109 @@ class VirtualizationRepository {
       if (raw is Map) {
         return raw.map((k, v) => MapEntry(k.toString(), v.toString()));
       }
-    } catch (_) {}
+    } catch (e) {
+      developer.log(
+        'Optional virtualization/LXC probe failed; returning fallback.',
+        name: 'pooldeck.virt_repo',
+        error: e,
+      );
+    }
     return const {};
   }
 
-  ExecutionPlan planStartContainer({
+  SingleRpcCommand<void> startContainerOp({
     required LxcContainerDto container,
-    required bool isZh,
-  }) {
-    return ExecutionPlan(
-      title: 'Start LXC Container "${container.name}"',
-          titleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanStartLxcContainer, {'p0': (container.name).toString()}),
-      summary: 'Starts LXC system container "${container.name}" (root dataset: ${container.dataset}).',
-          summaryMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanStartsLxcSystemContainerRoot, {'p0': (container.name).toString(), 'p1': (container.dataset).toString()}),
-      steps: [
-        ExecutionStep(
-          plainTitle: 'Start container #${container.id}',
-          plainTitleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanStartContainer, {'p0': (container.id).toString()}),
-          rpcMethod: 'container.start',
-          rpcParamsPreview: [container.id],
-        ),
-      ],
-    );
-  }
+  }) =>
+      SingleRpcCommand<void>(
+        titleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanStartLxcContainer, {'p0': container.name}),
+        summaryMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanStartsLxcSystemContainerRoot, {'p0': container.name, 'p1': container.dataset}),
+        stepTitleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanStartContainer, {'p0': '${container.id}'}),
+        rpcMethod: 'container.start',
+        rpcParams: [container.id],
+        parseResult: (_) {},
+      );
 
-  Future<void> startContainer(int containerId) async {
-    _requireWritable('container.start');
-    await rpcClient.call('container.start', [containerId]);
-  }
-
-  ExecutionPlan planStopContainer({
+  SingleRpcCommand<void> stopContainerOp({
     required LxcContainerDto container,
     bool force = false,
-    required bool isZh,
-  }) {
-    final opts = <String, dynamic>{
-      'force': force,
-      'force_after_timeout': !force,
-    };
-    return ExecutionPlan(
-      title: (force ? 'Force Kill Container "${container.name}"' : 'Gracefully Stop Container "${container.name}"'),
-          titleMessage: (force ? LocalizedMessage(StoragePlanL10nKey.vmPlanForceKillContainer, {'p0': (container.name).toString()}) : LocalizedMessage(StoragePlanL10nKey.vmPlanGracefullyStopContainer, {'p0': (container.name).toString()})),
-      summary: (force ? 'Immediately kills container processes; unsaved guest writes may be lost.' : 'Sends clean shutdown signal (falls back to force after ${container.shutdownTimeout}s).'),
-          summaryMessage: (force ? const LocalizedMessage(StoragePlanL10nKey.vmPlanImmediatelyKillsContainerProcessesUnsave) : LocalizedMessage(StoragePlanL10nKey.vmPlanSendsCleanShutdownSignalFalls, {'p0': (container.shutdownTimeout).toString()})),
-      warnings: [
-        if (force)
-          'Caution: Force kill terminates immediately; use only when unresponsive.',
-      ],
-          warningMessages: [
-        if (force)
-          const LocalizedMessage(StoragePlanL10nKey.vmPlanCautionForceKillTerminatesImmediately),
-      ],
-      steps: [
-        ExecutionStep(
-          plainTitle: (force ? 'Force kill container' : 'Gracefully stop container'),
-          plainTitleMessage: (force ? const LocalizedMessage(StoragePlanL10nKey.vmPlanForceKillContainerd6d7) : const LocalizedMessage(StoragePlanL10nKey.vmPlanGracefullyStopContainer2776)),
-          rpcMethod: 'container.stop',
-          rpcParamsPreview: [container.id, opts],
-          isDestructive: force,
-        ),
-      ],
-    );
-  }
+  }) =>
+      SingleRpcCommand<void>(
+        titleMessage: force
+            ? LocalizedMessage(StoragePlanL10nKey.vmPlanForceKillContainer, {'p0': container.name})
+            : LocalizedMessage(StoragePlanL10nKey.vmPlanGracefullyStopContainer, {'p0': container.name}),
+        summaryMessage: force
+            ? const LocalizedMessage(StoragePlanL10nKey.vmPlanImmediatelyKillsContainerProcessesUnsave)
+            : LocalizedMessage(StoragePlanL10nKey.vmPlanSendsCleanShutdownSignalFalls, {'p0': '${container.shutdownTimeout}'}),
+        warningMessages: [
+          if (force)
+            const LocalizedMessage(StoragePlanL10nKey.vmPlanCautionForceKillTerminatesImmediately),
+        ],
+        stepTitleMessage: force
+            ? const LocalizedMessage(StoragePlanL10nKey.vmPlanForceKillContainerStep)
+            : const LocalizedMessage(StoragePlanL10nKey.vmPlanGracefullyStopContainerStep),
+        rpcMethod: 'container.stop',
+        rpcParams: [
+          container.id,
+          {'force': force, 'force_after_timeout': !force},
+        ],
+        isDestructive: force,
+        isJob: true,
+        jobTimeout: const Duration(seconds: 120),
+        parseResult: (_) {},
+      );
 
-  Future<void> stopContainer({
-    required int containerId,
-    bool force = false,
-  }) async {
-    _requireWritable('container.stop');
-    await _jobRunner.awaitShortJob(
-      'container.stop',
-      [
-        containerId,
-        {'force': force, 'force_after_timeout': !force},
-      ],
-      const Duration(seconds: 120),
-    );
-  }
-
-  ExecutionPlan planUpdateContainer({
+  SingleRpcCommand<void> updateContainerOp({
     required LxcContainerDto container,
     required Map<String, dynamic> payload,
-    required bool isZh,
-  }) {
-    return ExecutionPlan(
-      title: 'Update LXC Container "${container.name}"',
-          titleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateLxcContainer, {'p0': (container.name).toString()}),
-      summary: 'Updates description, memory cap, CPU pinning, autostart, and shutdown timeout (resource caps apply on next start).',
-          summaryMessage: const LocalizedMessage(StoragePlanL10nKey.vmPlanUpdatesDescriptionMemoryCapCpu),
-      steps: [
-        ExecutionStep(
-          plainTitle: 'Update container parameters',
-          plainTitleMessage: const LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateContainerParameters),
-          rpcMethod: 'container.update',
-          rpcParamsPreview: [container.id, payload],
-        ),
-      ],
-    );
-  }
+  }) =>
+      SingleRpcCommand<void>(
+        titleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateLxcContainer, {'p0': container.name}),
+        summaryMessage: const LocalizedMessage(StoragePlanL10nKey.vmPlanUpdatesDescriptionMemoryCapCpu),
+        stepTitleMessage: const LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateContainerParameters),
+        rpcMethod: 'container.update',
+        rpcParams: [container.id, payload],
+        parseResult: (_) {},
+      );
 
-  Future<void> updateContainer({
-    required int containerId,
-    required Map<String, dynamic> payload,
-  }) async {
-    _requireWritable('container.update');
-    await rpcClient.call('container.update', [containerId, payload]);
-  }
-
-  ExecutionPlan planDeleteContainer({
+  SingleRpcCommand<void> deleteContainerOp({
     required LxcContainerDto container,
     required bool force,
     required bool recursive,
-    required bool isZh,
-  }) {
-    final opts = <String, dynamic>{
-      'force': force,
-      'recursive': recursive,
-    };
-    return ExecutionPlan(
-      title: 'Delete LXC Container "${container.name}"',
-          titleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanDeleteLxcContainer, {'p0': (container.name).toString()}),
-      summary: (recursive ? 'WARNING: Permanently destroys the container AND all child datasets, snapshots, and clones!' : 'Deletes container "${container.name}" (safe default recursive=false refuses deletion if child datasets or snapshots exist).'),
-          summaryMessage: (recursive ? const LocalizedMessage(StoragePlanL10nKey.vmPlanWarningPermanentlyDestroysTheContainer) : LocalizedMessage(StoragePlanL10nKey.vmPlanDeletesContainerSafeDefaultRecursive, {'p0': (container.name).toString()})),
-      warnings: [
-        if (recursive)
-          'CRITICAL: recursive=true permanently destroys child datasets, snapshots, and clones — cannot be recovered!',
-        if (force)
-          'force=true enabled: running container will be torn down first.',
-      ],
-          warningMessages: [
-        if (recursive)
-          const LocalizedMessage(StoragePlanL10nKey.vmPlanCriticalRecursiveTruePermanentlyDestroys),
-        if (force)
-          const LocalizedMessage(StoragePlanL10nKey.vmPlanForceTrueEnabledRunningContainer),
-      ],
-      steps: [
-        ExecutionStep(
-          plainTitle: 'Delete container #${container.id}',
-          plainTitleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanDeleteContainer, {'p0': (container.id).toString()}),
-          rpcMethod: 'container.delete',
-          rpcParamsPreview: [container.id, opts],
-          isDestructive: true,
-        ),
-      ],
-    );
-  }
+  }) =>
+      SingleRpcCommand<void>(
+        titleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanDeleteLxcContainer, {'p0': container.name}),
+        summaryMessage: recursive
+            ? const LocalizedMessage(StoragePlanL10nKey.vmPlanWarningPermanentlyDestroysTheContainer)
+            : LocalizedMessage(StoragePlanL10nKey.vmPlanDeletesContainerSafeDefaultRecursive, {'p0': container.name}),
+        warningMessages: [
+          if (recursive)
+            const LocalizedMessage(StoragePlanL10nKey.vmPlanCriticalRecursiveTruePermanentlyDestroys),
+          if (force)
+            const LocalizedMessage(StoragePlanL10nKey.vmPlanForceTrueEnabledRunningContainer),
+        ],
+        stepTitleMessage: LocalizedMessage(StoragePlanL10nKey.vmPlanDeleteContainer, {'p0': '${container.id}'}),
+        rpcMethod: 'container.delete',
+        rpcParams: [
+          container.id,
+          {'force': force, 'recursive': recursive},
+        ],
+        isDestructive: true,
+        isJob: true,
+        jobTimeout: const Duration(seconds: 120),
+        parseResult: (_) {},
+      );
 
-  Future<void> deleteContainer({
-    required int containerId,
-    required bool force,
-    required bool recursive,
-  }) async {
-    _requireWritable('container.delete');
-    await _jobRunner.awaitShortJob(
-      'container.delete',
-      [
-        containerId,
-        {'force': force, 'recursive': recursive},
-      ],
-      const Duration(seconds: 120),
-    );
-  }
-
-  ExecutionPlan planUpdateLxcConfig({
+  SingleRpcCommand<LxcGlobalConfigDto> updateLxcConfigOp({
     required Map<String, dynamic> payload,
-    required bool isZh,
-  }) {
-    return ExecutionPlan(
-      title: 'Update Global LXC Settings',
-          titleMessage: const LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateGlobalLxcSettings),
-      summary: 'Updates default LXC container pool, bridge interface, and IPv4/IPv6 bridge networks.',
-          summaryMessage: const LocalizedMessage(StoragePlanL10nKey.vmPlanUpdatesDefaultLxcContainerPool),
-      steps: [
-        ExecutionStep(
-          plainTitle: 'Update global LXC config',
-          plainTitleMessage: const LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateGlobalLxcConfig),
-          rpcMethod: 'lxc.update',
-          rpcParamsPreview: [payload],
-        ),
-      ],
-    );
-  }
-
-  Future<LxcGlobalConfigDto> updateLxcConfig(
-    Map<String, dynamic> payload,
-  ) async {
-    _requireWritable('lxc.update');
-    final raw = await rpcClient.call('lxc.update', [payload]);
-    if (raw is Map) {
-      return LxcGlobalConfigDto.fromJson(Map<String, dynamic>.from(raw));
-    }
-    return const LxcGlobalConfigDto();
-  }
+  }) =>
+      SingleRpcCommand<LxcGlobalConfigDto>(
+        titleMessage: const LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateGlobalLxcSettings),
+        summaryMessage: const LocalizedMessage(StoragePlanL10nKey.vmPlanUpdatesDefaultLxcContainerPool),
+        stepTitleMessage: const LocalizedMessage(StoragePlanL10nKey.vmPlanUpdateGlobalLxcConfig),
+        rpcMethod: 'lxc.update',
+        rpcParams: [payload],
+        parseResult: (raw) => raw is Map
+            ? LxcGlobalConfigDto.fromJson(Map<String, dynamic>.from(raw))
+            : const LxcGlobalConfigDto(),
+      );
 }

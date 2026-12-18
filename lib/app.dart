@@ -4,20 +4,26 @@ import 'dart:io';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
+import 'package:pooldeck/data/repositories/apps_and_catalog_repository.dart';
+import 'package:pooldeck/data/repositories/dashboard_snapshot_repository.dart';
 import 'package:pooldeck/data/repositories/data_protection_repository.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/files_and_backup_repository.dart';
 import 'package:pooldeck/data/repositories/network_and_automation_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/repositories/sharing_and_pool_repository.dart';
+import 'package:pooldeck/data/repositories/storage_and_spaces_repository.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
 import 'package:pooldeck/data/repositories/virtualization_repository.dart';
 import 'package:pooldeck/data/services/apps/scrutiny_rest_client.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
+import 'package:pooldeck/data/services/os_bridge/platform_file_picker_bridge.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/ui_preferences_store.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
 import 'package:pooldeck/ui/router/app_router.dart';
@@ -29,6 +35,7 @@ import 'package:pooldeck/ui/shared_view_models/data_protection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/pulse_metrics_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/scrutiny_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/session_scoped_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/virtualization_view_model.dart';
@@ -43,6 +50,7 @@ class PoolDeckApp extends StatefulWidget {
     this.configVaultServiceOverride,
     this.discoveryServiceOverride,
     this.scrutinyClientOverride,
+    this.filePickerBridgeOverride,
     this.initialLocale,
     this.initialThemeMode = ThemeMode.system,
     this.biometricGracePeriod = const Duration(seconds: 15),
@@ -54,6 +62,7 @@ class PoolDeckApp extends StatefulWidget {
   final ConfigVaultService? configVaultServiceOverride;
   final LanDiscoveryService? discoveryServiceOverride;
   final ScrutinyRestClient? scrutinyClientOverride;
+  final PlatformFilePickerBridge? filePickerBridgeOverride;
   final Locale? initialLocale;
   final ThemeMode initialThemeMode;
   final Duration biometricGracePeriod;
@@ -67,7 +76,11 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   late final TrueNasRpcClient _rpcClient;
   late final SecureVaultService _vaultService;
   late final UiPreferencesStore _prefsStore;
-  late final NasRepository _repository;
+  late final SessionRepository _sessionRepository;
+  late final StorageAndSpacesRepository _storageRepository;
+  late final AppsAndCatalogRepository _appsRepository;
+  late final DashboardSnapshotRepository _snapshotRepository;
+  late final FilesAndBackupRepository _filesRepository;
   late final SystemOpsRepository _opsRepository;
   late final DataProtectionRepository _protectionRepository;
   late final SharingAndPoolRepository _sharingAndPoolRepository;
@@ -84,6 +97,10 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   late final NetworkAndAutomationViewModel _networkAndAutomationVm;
   late final ApiCompatibilityViewModel _apiCompatVm;
   late final ScrutinyViewModel _scrutinyVm;
+  late final PoolDeckActionRunner _actionRunner;
+  late final List<SessionScopedViewModel> _sessionViewModels;
+  late final List<SessionScopedViewModel> _domainResetViewModels;
+  late final List<SessionScopedViewModel> _readOnlySensitiveViewModels;
   late UiFormFactor _activeFormFactor;
   late GoRouter _router;
 
@@ -160,7 +177,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   /// Security invariant: NEVER read OS Keystore credentials or reconnect while
   /// the biometric lock screen is active — wait until unlock succeeds.
   Future<void> _handleForegroundResume({required bool locked}) async {
-    if (!mounted || locked || _biometricLocked) return;
+    if (!mounted || !_prefsReady || locked || _biometricLocked) return;
     await _connectionVm.onAppResumed();
     if (!mounted || _biometricLocked) return;
     if (_connectionVm.isConnected) {
@@ -211,15 +228,15 @@ class _PoolDeckAppState extends State<PoolDeckApp>
 
   void _clearAllDomainViewModels() {
     _careHydrationTriggeredForSession = false;
-    _pulseVm.clear();
-    _dashboardVm.clear();
-    _opsVm.clear();
-    _protectionVm.clear();
-    _sharingAndPoolVm.clear();
-    _virtualizationVm.clear();
-    _networkAndAutomationVm.clear();
-    _apiCompatVm.clear();
-    _scrutinyVm.clear();
+    for (final vm in _sessionViewModels) {
+      vm.clear();
+    }
+  }
+
+  void _notifyReadOnlySensitiveViewModels() {
+    for (final vm in _readOnlySensitiveViewModels) {
+      vm.notifySessionChanged();
+    }
   }
 
   void _onDashboardUpdated() {
@@ -272,22 +289,15 @@ class _PoolDeckAppState extends State<PoolDeckApp>
       if (nowServerReadOnly != _wasServerReadOnly) {
         // True server-side privilege change: clear & re-inspect RBAC methods.
         _dashboardVm.notifySessionChanged();
-        _opsVm.clear();
-        _protectionVm.clear();
-        _sharingAndPoolVm.clear();
-        _virtualizationVm.clear();
-        _networkAndAutomationVm.clear();
+        for (final vm in _domainResetViewModels) {
+          vm.clear();
+        }
         _apiCompatVm.inspectConnectedServer(force: true);
       } else {
         // Local client-side Read-Only lock toggle on the SAME connected server:
         // preserve all 5 domain caches (zero flicker/reload) and only notify UI
         // widgets to lock/unlock write controls in place.
-        _dashboardVm.notifySessionChanged();
-        _opsVm.notifySessionChanged();
-        _protectionVm.notifySessionChanged();
-        _sharingAndPoolVm.notifySessionChanged();
-        _virtualizationVm.notifySessionChanged();
-        _networkAndAutomationVm.notifySessionChanged();
+        _notifyReadOnlySensitiveViewModels();
       }
     }
     _wasConnected = nowConnected;
@@ -303,6 +313,18 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _initRepositories();
+    _initViewModels();
+    _initBiometricGate();
+    _activeFormFactor =
+        widget.formFactorOverride ?? detectDefaultFormFactor();
+    _router = createPoolDeckRouter(
+      connectionViewModel: _connectionVm,
+      formFactor: _activeFormFactor,
+    );
+  }
+
+  void _initRepositories() {
     _rpcClient = TrueNasRpcClient();
     _vaultService =
         widget.vaultServiceOverride ?? KeychainSecureVaultService();
@@ -310,32 +332,52 @@ class _PoolDeckAppState extends State<PoolDeckApp>
         (_vaultService is InMemorySecureVaultService
             ? InMemoryUiPreferencesStore()
             : LocalFileUiPreferencesStore());
-    _repository = NasRepository(
+    _sessionRepository = SessionRepository(
       rpcClient: _rpcClient,
       vaultService: _vaultService,
       endpointResolver: EndpointResolver(),
       configVaultService: widget.configVaultServiceOverride,
     );
+    _storageRepository = StorageAndSpacesRepository(
+      sessionRepository: _sessionRepository,
+    );
+    _appsRepository = AppsAndCatalogRepository(
+      sessionRepository: _sessionRepository,
+      storageRepository: _storageRepository,
+    );
+    _snapshotRepository = DashboardSnapshotRepository(
+      sessionRepository: _sessionRepository,
+      storageRepository: _storageRepository,
+      appsRepository: _appsRepository,
+    );
+    _filesRepository = FilesAndBackupRepository(
+      sessionRepository: _sessionRepository,
+      storageRepository: _storageRepository,
+      snapshotRepository: _snapshotRepository,
+    );
     _opsRepository = SystemOpsRepository(
       rpcClient: _rpcClient,
-      nasRepository: _repository,
+      sessionRepository: _sessionRepository,
     );
     _protectionRepository = DataProtectionRepository(
       rpcClient: _rpcClient,
-      nasRepository: _repository,
+      sessionRepository: _sessionRepository,
     );
     _sharingAndPoolRepository = SharingAndPoolRepository(
       rpcClient: _rpcClient,
-      nasRepository: _repository,
+      sessionRepository: _sessionRepository,
     );
     _virtualizationRepository = VirtualizationRepository(
       rpcClient: _rpcClient,
-      nasRepository: _repository,
+      sessionRepository: _sessionRepository,
     );
     _networkAndAutomationRepository = NetworkAndAutomationRepository(
       rpcClient: _rpcClient,
-      nasRepository: _repository,
+      sessionRepository: _sessionRepository,
     );
+  }
+
+  void _initViewModels() {
     _prefsVm = AppPreferencesViewModel(
       vaultService: _vaultService,
       prefsStore: _prefsStore,
@@ -344,7 +386,13 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     )..addListener(_onPrefsChanged);
     _pulseVm = PulseMetricsViewModel();
     _dashboardVm = DashboardViewModel(
-      repository: _repository,
+      sessionRepository: _sessionRepository,
+      storageRepository: _storageRepository,
+      appsRepository: _appsRepository,
+      snapshotRepository: _snapshotRepository,
+      filesRepository: _filesRepository,
+      filePickerBridge: widget.filePickerBridgeOverride ??
+          const NativePlatformFilePickerBridge(),
       prefsStore: _prefsStore,
       pulseMetricsViewModel: _pulseVm,
       initialRefreshPreset: _prefsVm.refreshPreset,
@@ -371,41 +419,43 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     );
     _apiCompatVm = ApiCompatibilityViewModel(
       rpcClient: _rpcClient,
-      nasRepository: _repository,
-      onCapabilitiesRefined: () {
-        _dashboardVm.notifySessionChanged();
-        _opsVm.notifySessionChanged();
-        _protectionVm.notifySessionChanged();
-        _sharingAndPoolVm.notifySessionChanged();
-        _virtualizationVm.notifySessionChanged();
-        _networkAndAutomationVm.notifySessionChanged();
-      },
+      sessionRepository: _sessionRepository,
+      onCapabilitiesRefined: _notifyReadOnlySensitiveViewModels,
     );
     _scrutinyVm = ScrutinyViewModel(
-      nasRepository: _repository,
+      sessionRepository: _sessionRepository,
       clientOverride: widget.scrutinyClientOverride,
       onProfilePersisted: (updated) =>
           _connectionVm.syncPersistedProfileMeta(updated),
     );
-    _initBiometricGate();
+    _actionRunner = PoolDeckActionRunner();
+    _domainResetViewModels = [
+      _opsVm,
+      _protectionVm,
+      _sharingAndPoolVm,
+      _virtualizationVm,
+      _networkAndAutomationVm,
+    ];
+    _readOnlySensitiveViewModels = [_dashboardVm, ..._domainResetViewModels];
+    _sessionViewModels = [
+      _pulseVm,
+      _dashboardVm,
+      ..._domainResetViewModels,
+      _apiCompatVm,
+      _scrutinyVm,
+    ];
     _connectionVm = ConnectionViewModel(
-      repository: _repository,
+      repository: _sessionRepository,
       vaultService: _vaultService,
       discoveryService:
           widget.discoveryServiceOverride ?? MdnsDiscoveryService(),
       onProfileDeleted: (profileId) async {
         await _prefsVm.purgeServerPreferences(profileId);
-        await _repository.configVaultService.deleteServerData(profileId);
+        await _sessionRepository.configVaultService.deleteServerData(profileId);
       },
     )..addListener(_onConnectionChanged);
-    _repository.onProfileMetadataUpdated =
+    _sessionRepository.onProfileMetadataUpdated =
         _connectionVm.syncPersistedProfileMeta;
-    _activeFormFactor =
-        widget.formFactorOverride ?? detectDefaultFormFactor();
-    _router = createPoolDeckRouter(
-      connectionViewModel: _connectionVm,
-      formFactor: _activeFormFactor,
-    );
   }
 
   String _mapLocationAcrossFormFactors(String current, UiFormFactor target) {
@@ -466,25 +516,142 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     _dashboardVm.removeListener(_onDashboardUpdated);
     _connectionVm.removeListener(_onConnectionChanged);
     _router.dispose();
-    _protectionVm.dispose();
-    _sharingAndPoolVm.dispose();
-    _virtualizationVm.dispose();
-    _networkAndAutomationVm.dispose();
-    _apiCompatVm.dispose();
-    _scrutinyVm.dispose();
-    _opsVm.dispose();
-    _dashboardVm.dispose();
-    _pulseVm.dispose();
+    for (final vm in _sessionViewModels.reversed) {
+      vm.dispose();
+    }
     _connectionVm.dispose();
     _prefsVm.dispose();
     _rpcClient.dispose();
     super.dispose();
   }
 
+  Widget _buildLockSurface(BuildContext ctx) {
+    final theme = Theme.of(ctx);
+    final l10n = AppLocalizations.of(ctx);
+    final vaultUnavailable = _prefsVm.biometricLockUnavailable;
+    return FocusScope(
+      autofocus: true,
+      child: Material(
+        key: const Key('app_biometric_lock_overlay'),
+        color: theme.colorScheme.surface,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const PoolDeckLogo(size: 68, showShadow: true),
+                  const SizedBox(height: 16),
+                  Icon(
+                    vaultUnavailable
+                        ? Icons.key_off_rounded
+                        : Icons.fingerprint_rounded,
+                    size: 36,
+                    color: theme.colorScheme.primary,
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    l10n.appPooldeckIsLocked,
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    vaultUnavailable
+                        ? l10n.appOsKeychainIsUnavailablePooldeck
+                        : l10n.appBiometricLockIsEnabledAuthenticate,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  if (_biometricError != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      _biometricError!,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: theme.colorScheme.error,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  FilledButton.icon(
+                    key: const Key('app_biometric_unlock_btn'),
+                    onPressed: () => _unlockBiometricGate(ctx),
+                    icon: Icon(
+                      vaultUnavailable
+                          ? Icons.refresh_rounded
+                          : Icons.lock_open_rounded,
+                    ),
+                    label: Text(
+                      vaultUnavailable
+                          ? l10n.appRetryKeychain
+                          : l10n.appUnlockWithBiometrics,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSplashApp({
+    required ThemeData lightTheme,
+    required ThemeData darkTheme,
+    required ThemeMode themeMode,
+    required Locale? locale,
+  }) {
+    final isTestEnv = Platform.environment.containsKey('FLUTTER_TEST');
+    return MaterialApp(
+      title: 'PoolDeck',
+      debugShowCheckedModeBanner: false,
+      theme: lightTheme,
+      darkTheme: darkTheme,
+      themeMode: themeMode,
+      locale: locale,
+      localizationsDelegates: const [
+        AppLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
+      ],
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: Builder(
+        builder: (ctx) => Scaffold(
+          key: const Key('app_init_splash'),
+          backgroundColor: Theme.of(ctx).colorScheme.surface,
+          body: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const PoolDeckLogo(size: 64, showShadow: true),
+                if (!isTestEnv) ...[
+                  const SizedBox(height: 18),
+                  const SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(strokeWidth: 2.5),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
+        Provider<PoolDeckActionRunner>.value(value: _actionRunner),
         ChangeNotifierProvider.value(value: _prefsVm),
         ChangeNotifierProvider.value(value: _connectionVm),
         ChangeNotifierProvider.value(value: _pulseVm),
@@ -521,123 +688,12 @@ class _PoolDeckAppState extends State<PoolDeckApp>
           final lightTheme = PoolDeckTheme.light(compactPro: visual.isProMode);
           final darkTheme = PoolDeckTheme.dark(compactPro: visual.isProMode);
 
-          // Hard root security gate: NEVER construct or mount GoRouter while
-          // preferences are booting or during a locked cold start, so no
-          // screen's initState() can touch OS Keychain or auto-connect.
-          Widget buildLockSurface(BuildContext ctx) {
-            final theme = Theme.of(ctx);
-            final l10n = AppLocalizations.of(ctx);
-            final vaultUnavailable = _prefsVm.biometricLockUnavailable;
-            return FocusScope(
-              autofocus: true,
-              child: Material(
-                key: const Key('app_biometric_lock_overlay'),
-                color: theme.colorScheme.surface,
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 380),
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const PoolDeckLogo(size: 68, showShadow: true),
-                          const SizedBox(height: 16),
-                          Icon(
-                            vaultUnavailable
-                                ? Icons.key_off_rounded
-                                : Icons.fingerprint_rounded,
-                            size: 36,
-                            color: theme.colorScheme.primary,
-                          ),
-                          const SizedBox(height: 10),
-                          Text(
-                            l10n.appPooldeckIsLocked,
-                            style: theme.textTheme.headlineSmall?.copyWith(
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            vaultUnavailable
-                                ? l10n.appOsKeychainIsUnavailablePooldeck
-                                : l10n.appBiometricLockIsEnabledAuthenticate,
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                          if (_biometricError != null) ...[
-                            const SizedBox(height: 12),
-                            Text(
-                              _biometricError!,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: theme.colorScheme.error,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 20),
-                          FilledButton.icon(
-                            key: const Key('app_biometric_unlock_btn'),
-                            onPressed: () => _unlockBiometricGate(ctx),
-                            icon: Icon(
-                              vaultUnavailable
-                                  ? Icons.refresh_rounded
-                                  : Icons.lock_open_rounded,
-                            ),
-                            label: Text(
-                              vaultUnavailable
-                                  ? l10n.appRetryKeychain
-                                  : l10n.appUnlockWithBiometrics,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            );
-          }
-
           if (!_prefsReady) {
-            final isTestEnv = Platform.environment.containsKey('FLUTTER_TEST');
-            return MaterialApp(
-              title: 'PoolDeck',
-              debugShowCheckedModeBanner: false,
-              theme: lightTheme,
+            return _buildSplashApp(
+              lightTheme: lightTheme,
               darkTheme: darkTheme,
               themeMode: visual.themeMode,
               locale: visual.locale,
-              localizationsDelegates: const [
-                AppLocalizations.delegate,
-                ...GlobalMaterialLocalizations.delegates,
-              ],
-              supportedLocales: AppLocalizations.supportedLocales,
-              home: Builder(
-                builder: (ctx) => Scaffold(
-                  key: const Key('app_init_splash'),
-                  backgroundColor: Theme.of(ctx).colorScheme.surface,
-                  body: Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const PoolDeckLogo(size: 64, showShadow: true),
-                        if (!isTestEnv) ...[
-                          const SizedBox(height: 18),
-                          const SizedBox(
-                            width: 24,
-                            height: 24,
-                            child: CircularProgressIndicator(strokeWidth: 2.5),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ),
             );
           }
 
@@ -654,7 +710,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
                 ...GlobalMaterialLocalizations.delegates,
               ],
               supportedLocales: AppLocalizations.supportedLocales,
-              home: Builder(builder: buildLockSurface),
+              home: Builder(builder: _buildLockSurface),
             );
           }
 
@@ -691,7 +747,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
                         ),
                       ),
                     ),
-                  Positioned.fill(child: buildLockSurface(ctx)),
+                  Positioned.fill(child: _buildLockSurface(ctx)),
                 ],
               );
             },

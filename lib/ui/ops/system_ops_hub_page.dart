@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/core/widgets/config_vault_page.dart';
+import 'package:pooldeck/ui/config_vault/config_vault_page.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
 import 'package:pooldeck/ui/ops/automation_and_boot_view.dart';
 import 'package:pooldeck/ui/ops/network_ops_view.dart';
@@ -133,13 +133,12 @@ class _SystemOpsHubPageState extends State<SystemOpsHubPage> {
   (IconData, String) _navMeta(
     SystemOpsTab tab,
     AppLocalizations l10n,
-    bool isZh,
     bool isPro,
   ) {
     return switch (tab) {
       SystemOpsTab.notifications => (
           Icons.notifications_active_outlined,
-          AppLocalizations.of(context).mobAlertsUps4d9f,
+          AppLocalizations.of(context).mobAlertsUpsItem,
         ),
       SystemOpsTab.audit => (
           Icons.shield_outlined,
@@ -231,213 +230,42 @@ class _SystemOpsHubPageState extends State<SystemOpsHubPage> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final prefs = context.watch<AppPreferencesViewModel>();
+    final isPro = context.watch<AppPreferencesViewModel>().isProMode;
     final opsVm = Provider.of<SystemOpsViewModel?>(context);
     final netAutoVm = Provider.of<NetworkAndAutomationViewModel?>(context);
     final compatVm = Provider.of<ApiCompatibilityViewModel?>(context);
-    final isPro = prefs.isProMode;
-    final theme = Theme.of(context);
-    final colors = context.semanticColors;
 
     final visibleTabs = <SystemOpsTab>[
       for (final g in _groups)
         for (final t in g.tabs)
           if (isPro || !t.isProOnly || _activeTab == t) t,
     ];
-
     final showAutoReveal = !isPro && _activeTab.isProOnly;
     final proTitle = _proTitleFor(_activeTab, l10n);
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final useVerticalNav = constraints.maxWidth >= 720;
-
-        if (!useVerticalNav) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SingleChildScrollView(
-                key: const Key('system_ops_tab_selector'),
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-                child: Row(
-                  children: [
-                    for (final tab in visibleTabs) ...[
-                      Builder(
-                        builder: (ctx) {
-                          final (icon, label) = _navMeta(tab, l10n, isZh, isPro);
-                          final selected = _activeTab == tab;
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: ChoiceChip(
-                              key: Key('system_nav_${tab.name}'),
-                              selected: selected,
-                              avatar: Icon(icon, size: 16),
-                              label: Text(label),
-                              onSelected: (_) =>
-                                  setState(() => _activeTab = tab),
-                            ),
-                          );
-                        },
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              if (showAutoReveal)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
-                  child: ProRouteAutoRevealBanner(
-                    featureTitle: proTitle,
-                  ),
-                ),
-              Divider(height: 1, color: colors.cardBorder),
-              Expanded(child: _buildActiveBody()),
-            ],
+        if (constraints.maxWidth < 720) {
+          return _buildCompactHorizontalLayout(
+            context,
+            l10n: l10n,
+            isPro: isPro,
+            visibleTabs: visibleTabs,
+            showAutoReveal: showAutoReveal,
+            proTitle: proTitle,
           );
         }
-
-        final navSurface = theme.brightness == Brightness.dark
-            ? const Color(0xFF0E1627)
-            : const Color(0xFFF8FAFD);
-        final activeBg = theme.brightness == Brightness.dark
-            ? const Color(0xFF16324F)
-            : const Color(0xFFE0F2FE);
-
         return Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // 176px Linear/Vercel-style grouped vertical secondary sidebar
-            Container(
-              key: const Key('system_ops_tab_selector'),
-              width: 176,
-              decoration: BoxDecoration(
-                color: navSurface,
-                border: Border(right: BorderSide(color: colors.cardBorder)),
-              ),
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(10, 14, 10, 20),
-                children: [
-                  for (final group in _groups) ...[
-                    Builder(
-                      builder: (ctx) {
-                        final groupTabs = group.tabs
-                            .where((t) => visibleTabs.contains(t))
-                            .toList();
-                        if (groupTabs.isEmpty) return const SizedBox.shrink();
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(10, 10, 10, 5),
-                              child: Text(
-                                group.title(l10n),
-                                style: theme.textTheme.labelSmall?.copyWith(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 0.45,
-                                  color: theme.colorScheme.onSurfaceVariant
-                                      .withValues(alpha: 0.8),
-                                ),
-                              ),
-                            ),
-                            for (final tab in groupTabs) ...[
-                              Builder(
-                                builder: (ctx) {
-                                  final (icon, label) =
-                                      _navMeta(tab, l10n, isZh, isPro);
-                                  final selected = _activeTab == tab;
-                                  final dotColor = _statusDotColor(
-                                    ctx,
-                                    tab,
-                                    opsVm,
-                                    netAutoVm,
-                                    compatVm,
-                                  );
-                                  return Padding(
-                                    padding: const EdgeInsets.only(bottom: 2),
-                                    child: Semantics(
-                                      button: true,
-                                      selected: selected,
-                                      label: label,
-                                      child: Material(
-                                        color: selected
-                                            ? activeBg
-                                            : Colors.transparent,
-                                        borderRadius: BorderRadius.circular(9),
-                                        child: InkWell(
-                                          key: Key('system_nav_${tab.name}'),
-                                          borderRadius:
-                                              BorderRadius.circular(9),
-                                          onTap: () =>
-                                              setState(() => _activeTab = tab),
-                                          child: Padding(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 10,
-                                              vertical: 9,
-                                            ),
-                                            child: Row(
-                                              children: [
-                                                Icon(
-                                                  icon,
-                                                  size: 17,
-                                                  color: selected
-                                                      ? theme
-                                                          .colorScheme.primary
-                                                      : theme.colorScheme
-                                                          .onSurfaceVariant,
-                                                ),
-                                                const SizedBox(width: 9),
-                                                Expanded(
-                                                  child: Text(
-                                                    label,
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                    style: theme
-                                                        .textTheme.bodySmall
-                                                        ?.copyWith(
-                                                      fontSize: 12.5,
-                                                      fontWeight: selected
-                                                          ? FontWeight.w700
-                                                          : FontWeight.w500,
-                                                      color: selected
-                                                          ? theme.colorScheme
-                                                              .primary
-                                                          : theme.colorScheme
-                                                              .onSurface,
-                                                    ),
-                                                  ),
-                                                ),
-                                                if (dotColor != null) ...[
-                                                  const SizedBox(width: 6),
-                                                  Container(
-                                                    width: 7,
-                                                    height: 7,
-                                                    decoration: BoxDecoration(
-                                                      color: dotColor,
-                                                      shape: BoxShape.circle,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                            ],
-                          ],
-                        );
-                      },
-                    ),
-                  ],
-                ],
-              ),
+            _buildVerticalSidebar(
+              context,
+              l10n: l10n,
+              isPro: isPro,
+              visibleTabs: visibleTabs,
+              opsVm: opsVm,
+              netAutoVm: netAutoVm,
+              compatVm: compatVm,
             ),
             Expanded(
               child: Column(
@@ -446,9 +274,7 @@ class _SystemOpsHubPageState extends State<SystemOpsHubPage> {
                   if (showAutoReveal)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-                      child: ProRouteAutoRevealBanner(
-                        featureTitle: proTitle,
-                      ),
+                      child: ProRouteAutoRevealBanner(featureTitle: proTitle),
                     ),
                   Expanded(child: _buildActiveBody()),
                 ],
@@ -457,6 +283,178 @@ class _SystemOpsHubPageState extends State<SystemOpsHubPage> {
           ],
         );
       },
+    );
+  }
+
+  Widget _buildCompactHorizontalLayout(
+    BuildContext context, {
+    required AppLocalizations l10n,
+    required bool isPro,
+    required List<SystemOpsTab> visibleTabs,
+    required bool showAutoReveal,
+    required String proTitle,
+  }) {
+    final colors = context.semanticColors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SingleChildScrollView(
+          key: const Key('system_ops_tab_selector'),
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+          child: Row(
+            children: [
+              for (final tab in visibleTabs) ...[
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    key: Key('system_nav_${tab.name}'),
+                    selected: _activeTab == tab,
+                    avatar: Icon(_navMeta(tab, l10n, isPro).$1, size: 16),
+                    label: Text(_navMeta(tab, l10n, isPro).$2),
+                    onSelected: (_) => setState(() => _activeTab = tab),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (showAutoReveal)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+            child: ProRouteAutoRevealBanner(featureTitle: proTitle),
+          ),
+        Divider(height: 1, color: colors.cardBorder),
+        Expanded(child: _buildActiveBody()),
+      ],
+    );
+  }
+
+  Widget _buildVerticalSidebar(
+    BuildContext context, {
+    required AppLocalizations l10n,
+    required bool isPro,
+    required List<SystemOpsTab> visibleTabs,
+    required SystemOpsViewModel? opsVm,
+    required NetworkAndAutomationViewModel? netAutoVm,
+    required ApiCompatibilityViewModel? compatVm,
+  }) {
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    // 176px Linear/Vercel-style grouped vertical secondary sidebar
+    return Container(
+      key: const Key('system_ops_tab_selector'),
+      width: 176,
+      decoration: BoxDecoration(
+        color: colors.sidebarSurface,
+        border: Border(right: BorderSide(color: colors.cardBorder)),
+      ),
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(10, 14, 10, 20),
+        children: [
+          for (final group in _groups) ...[
+            if (group.tabs.any(visibleTabs.contains)) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 10, 10, 5),
+                child: Text(
+                  group.title(l10n),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.45,
+                    color: theme.colorScheme.onSurfaceVariant
+                        .withValues(alpha: 0.8),
+                  ),
+                ),
+              ),
+              for (final tab in group.tabs.where(visibleTabs.contains))
+                _buildSidebarTabTile(
+                  context,
+                  tab: tab,
+                  l10n: l10n,
+                  isPro: isPro,
+                  opsVm: opsVm,
+                  netAutoVm: netAutoVm,
+                  compatVm: compatVm,
+                ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSidebarTabTile(
+    BuildContext context, {
+    required SystemOpsTab tab,
+    required AppLocalizations l10n,
+    required bool isPro,
+    required SystemOpsViewModel? opsVm,
+    required NetworkAndAutomationViewModel? netAutoVm,
+    required ApiCompatibilityViewModel? compatVm,
+  }) {
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    final (icon, label) = _navMeta(tab, l10n, isPro);
+    final selected = _activeTab == tab;
+    final dotColor = _statusDotColor(context, tab, opsVm, netAutoVm, compatVm);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: label,
+        child: Material(
+          color: selected ? colors.sidebarSelectedBg : Colors.transparent,
+          borderRadius: BorderRadius.circular(9),
+          child: InkWell(
+            key: Key('system_nav_${tab.name}'),
+            borderRadius: BorderRadius.circular(9),
+            onTap: () => setState(() => _activeTab = tab),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+              child: Row(
+                children: [
+                  Icon(
+                    icon,
+                    size: 17,
+                    color: selected
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 12.5,
+                        fontWeight:
+                            selected ? FontWeight.w700 : FontWeight.w500,
+                        color: selected
+                            ? theme.colorScheme.primary
+                            : theme.colorScheme.onSurface,
+                      ),
+                    ),
+                  ),
+                  if (dotColor != null) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: dotColor,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

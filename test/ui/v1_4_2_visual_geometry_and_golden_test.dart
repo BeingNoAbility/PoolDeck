@@ -78,7 +78,7 @@ void _auditVisualGeometry(
   final viewportRect = Offset.zero & viewport;
 
   // 1. Collect visible actionable controls within the viewport
-  final controlElements = <({Element element, Rect rect, String label})>[];
+  final controlElements = <({Element element, Rect rect, Size size, String label})>[];
 
   bool isInteractiveWidget(Widget w) =>
       w is FilledButton ||
@@ -138,8 +138,9 @@ void _auditVisualGeometry(
           controlElements.add((
             element: el,
             rect: visibleRect,
+            size: ro.size,
             label:
-                '${w.runtimeType}@(${visibleRect.left.round()},${visibleRect.top.round()},${visibleRect.width.round()}x${visibleRect.height.round()})',
+                '${w.runtimeType}@(${visibleRect.left.round()},${visibleRect.top.round()},${ro.size.width.round()}x${ro.size.height.round()})',
           ));
         }
       }
@@ -191,11 +192,17 @@ void _auditVisualGeometry(
   expect(overlapViolations, isEmpty, reason: overlapViolations.join('\n'));
 
   // 2. Mobile touch-target ergonomics floor on visible interactive controls
+  //    (44dp minimum on unclipped RenderBox size so scrolled viewport edges don't
+  //    false-positive while genuine sub-44dp controls are caught).
   if (isMobile) {
     final tinyTargets = <String>[];
     for (final ctrl in controlElements) {
-      if (ctrl.rect.width < 24.0 || ctrl.rect.height < 24.0) {
-        tinyTargets.add('$contextLabel: tiny mobile touch target ${ctrl.label}');
+      final w = ctrl.element.widget;
+      final minFloor = (w is IconButton || w is Switch) ? 44.0 : 32.0;
+      if (ctrl.size.width < minFloor || ctrl.size.height < minFloor) {
+        tinyTargets.add(
+          '$contextLabel: sub-${minFloor.round()}dp mobile touch target ${ctrl.label}',
+        );
       }
     }
     expect(tinyTargets, isEmpty, reason: tinyTargets.join('\n'));

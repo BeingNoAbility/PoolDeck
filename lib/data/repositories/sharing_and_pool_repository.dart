@@ -1,40 +1,47 @@
+import 'dart:developer' as developer;
+
 import 'package:pooldeck/data/models/sharing_and_accounts_dtos.dart';
-import 'package:pooldeck/domain/models/localized_message.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
-import 'package:pooldeck/data/repositories/system_ops_repository.dart';
-import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
+import 'package:pooldeck/data/repositories/nas_operation.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
+import 'package:pooldeck/data/repositories/webshare_and_s3_repository.dart';
 import 'package:pooldeck/data/services/transport/truenas_job_runner.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
+import 'package:pooldeck/domain/models/localized_message.dart';
 
-part 'sharing_and_pool_repository_pools_and_v27.dart';
-
-/// Modular repository for sharing, accounts, and pool lifecycle:
-/// - SMB Share Lifecycle Edit, Presets & Share ACL (`sharing.smb.*`)
-/// - NFS Share Full CRUD (`sharing.nfs.*`)
-/// - iSCSI & NVMe-oF Read-Only Monitoring (`iscsi.*`, `nvmet.*`)
-/// - Full Local Users (`user.shell_choices`, `user.update`) & Groups (`group.*`)
-/// - Storage Pool Lifecycle (`pool.import_find/import_pool/expand/attach/export/is_upgraded/upgrade`)
-abstract class _SharingAndPoolRepositoryBase {
-  _SharingAndPoolRepositoryBase({
+/// Modular repository for sharing, accounts, pool lifecycle, and TrueNAS 27.0+
+/// TrueSearch / WebShare / Native S3 services.
+class SharingAndPoolRepository {
+  SharingAndPoolRepository({
     required this.rpcClient,
-    required this.nasRepository,
+    required this.sessionRepository,
   });
 
   final TrueNasRpcClient rpcClient;
-  final NasRepository nasRepository;
+  final SessionRepository sessionRepository;
+  late final WebShareAndS3Repository webShareAndS3 = WebShareAndS3Repository(
+    rpcClient: rpcClient,
+    sessionRepository: sessionRepository,
+  );
 
-  bool get isReadOnlySession => nasRepository.isReadOnlySession;
-  bool get isConnected => nasRepository.isConnected;
-  bool get supportsSmbStatus => nasRepository.capabilities.supportsSmbStatus;
-  bool get supportsTrueSearch => nasRepository.capabilities.supportsTrueSearch;
-  bool get supportsWebShare => nasRepository.capabilities.supportsWebShare;
-  bool get supportsNativeS3 => nasRepository.capabilities.supportsNativeS3;
+  bool get isReadOnlySession => sessionRepository.isReadOnlySession;
+  bool get isConnected => sessionRepository.isConnected;
+  bool get supportsSmbStatus => sessionRepository.capabilities.supportsSmbStatus;
+  bool get supportsTrueSearch => sessionRepository.capabilities.supportsTrueSearch;
+  bool get supportsWebShare => sessionRepository.capabilities.supportsWebShare;
+  bool get supportsNativeS3 => sessionRepository.capabilities.supportsNativeS3;
 
-  /// TrueNAS 27.0+: Fetches active SMB client sessions and open file locks via
-  /// read-only `smb.status`. Returns `null` cleanly on TrueNAS 25.x.
+  TrueNasJobRunner get _jobRunner => TrueNasJobRunner(rpcClient);
+
+  Future<T> runOperation<T>(NasOperation<T> operation) =>
+      operation.execute(rpcClient, _jobRunner);
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 1. SMB Live Status, Presets, Edit & Share ACL (`smb.status`, `sharing.smb.*`)
+  // ═══════════════════════════════════════════════════════════════════════════
+
   Future<SmbLiveStatusDto?> fetchSmbStatus() async {
     if (!supportsSmbStatus) return null;
     try {
@@ -42,22 +49,16 @@ abstract class _SharingAndPoolRepositoryBase {
         rpcClient.call('smb.status', const ['SESSIONS']).catchError((_) => null),
         rpcClient.call('smb.status', const ['LOCKS']).catchError((_) => null),
       ]);
-      final rawSessions = results[0];
-      final rawLocks = results[1];
-      final sessions = rawSessions is List
-          ? rawSessions
+      final sessions = results[0] is List
+          ? (results[0] as List)
               .whereType<Map>()
-              .map(
-                (m) => SmbLiveSessionDto.fromJson(Map<String, dynamic>.from(m)),
-              )
+              .map((m) => SmbLiveSessionDto.fromJson(Map<String, dynamic>.from(m)))
               .toList(growable: false)
           : const <SmbLiveSessionDto>[];
-      final locks = rawLocks is List
-          ? rawLocks
+      final locks = results[1] is List
+          ? (results[1] as List)
               .whereType<Map>()
-              .map(
-                (m) => SmbOpenFileLockDto.fromJson(Map<String, dynamic>.from(m)),
-              )
+              .map((m) => SmbOpenFileLockDto.fromJson(Map<String, dynamic>.from(m)))
               .toList(growable: false)
           : const <SmbOpenFileLockDto>[];
       return SmbLiveStatusDto(
@@ -70,34 +71,28 @@ abstract class _SharingAndPoolRepositoryBase {
     }
   }
 
-  void _requireWritable(String action) {
-    if (isReadOnlySession) {
-      throw ReadOnlySessionException(action);
-    }
-  }
-
-  TrueNasJobRunner get _jobRunner => TrueNasJobRunner(rpcClient);
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  // 1. SMB Edit, Presets & Share ACL (`sharing.smb.*`)
-  // ═══════════════════════════════════════════════════════════════════════════
-
   Future<List<SmbPresetDto>> fetchSmbPresets() async {
     try {
       final raw = await rpcClient.call('sharing.smb.presets');
       if (raw is Map) {
-        final out = <SmbPresetDto>[];
-        for (final entry in raw.entries) {
-          final key = entry.key.toString();
-          final val = entry.value;
-          final verbose = val is Map
-              ? (val['verbose_name']?.toString() ?? key)
-              : key;
-          out.add(SmbPresetDto(key: key, verboseName: verbose));
-        }
+        final out = [
+          for (final entry in raw.entries)
+            SmbPresetDto(
+              key: entry.key.toString(),
+              verboseName: entry.value is Map
+                  ? (entry.value['verbose_name']?.toString() ?? entry.key.toString())
+                  : entry.key.toString(),
+            ),
+        ];
         if (out.isNotEmpty) return out;
       }
-    } catch (_) {}
+    } catch (e) {
+      developer.log(
+        'Optional sharing/account choices probe failed; using defaults.',
+        name: 'pooldeck.sharing_repo',
+        error: e,
+      );
+    }
     return const [
       SmbPresetDto(key: 'DEFAULT_SHARE', verboseName: 'Default share parameters'),
       SmbPresetDto(key: 'LEGACY_SHARE', verboseName: 'Legacy share parameters (supports Guest OK)'),
@@ -106,7 +101,6 @@ abstract class _SharingAndPoolRepositoryBase {
       SmbPresetDto(key: 'PRIVATE_DATASETS_SHARE', verboseName: 'Private SMB Datasets and Shares'),
     ];
   }
-
 
   Future<List<SmbShareAclEntryDto>> fetchSmbShareAcl(String shareName) async {
     try {
@@ -119,7 +113,13 @@ abstract class _SharingAndPoolRepositoryBase {
             .map((e) => SmbShareAclEntryDto.fromJson(Map<String, dynamic>.from(e)))
             .toList(growable: false);
       }
-    } catch (_) {}
+    } catch (e) {
+      developer.log(
+        'Optional sharing/account choices probe failed; using defaults.',
+        name: 'pooldeck.sharing_repo',
+        error: e,
+      );
+    }
     return const [
       SmbShareAclEntryDto(
         aeWhoSid: 'S-1-1-0',
@@ -130,104 +130,64 @@ abstract class _SharingAndPoolRepositoryBase {
     ];
   }
 
-  ExecutionPlan planUpdateSmbShare({
+  SingleRpcCommand<void> updateSmbShareOp({
     required SmbShareDto share,
     required Map<String, dynamic> payload,
-    required bool isProtectedDataset,
-    required bool isZh,
+    bool isProtectedDataset = false,
   }) {
-    final normalized = SharingAndPoolRepository.normalizeSmbUpdatePayload(payload);
+    final normalized = normalizeSmbUpdatePayload(payload);
     final opts = normalized['options'];
     final guestEnabled = opts is Map && opts['guestok'] == true;
-    final warnings = <String>[
-      if (isProtectedDataset)
-        'Underlying dataset has complex ACL protection: only SMB share parameters are updated; filesystem ACLs stay untouched.',
-      if (guestEnabled)
-        'Warning: enabling guest access (guestok) allows unauthenticated LAN access.',
-    ];
-    final warningMessages = <LocalizedMessage>[
-      if (isProtectedDataset)
-        const LocalizedMessage(
-          StoragePlanL10nKey.sharePlanProtectedDatasetAclWarning,
-        ),
-      if (guestEnabled)
-        const LocalizedMessage(StoragePlanL10nKey.sharePlanGuestOkWarning),
-    ];
-    return ExecutionPlan(
-      title: 'Update SMB Share "${share.name}"',
+    return SingleRpcCommand<void>(
       titleMessage: LocalizedMessage(
         StoragePlanL10nKey.sharePlanUpdateSmbShare,
-        {'p0': (share.name).toString()},
+        {'p0': share.name},
       ),
-      summary:
-          'Updates SMB share status, purpose preset, guest access, and browsing options.',
       summaryMessage: const LocalizedMessage(
         StoragePlanL10nKey.sharePlanUpdatesSmbShareStatusPurpose,
       ),
-      warnings: warnings,
-      warningMessages: warningMessages,
-      steps: [
-        ExecutionStep(
-          plainTitle: 'Update SMB share #${share.id}',
-          plainTitleMessage: LocalizedMessage(StoragePlanL10nKey.sharePlanUpdateSmbShare1998, {'p0': (share.id).toString()}),
-          rpcMethod: 'sharing.smb.update',
-          rpcParamsPreview: [share.id, normalized],
-        ),
+      warningMessages: [
+        if (isProtectedDataset)
+          const LocalizedMessage(StoragePlanL10nKey.sharePlanProtectedDatasetAclWarning),
+        if (guestEnabled)
+          const LocalizedMessage(StoragePlanL10nKey.sharePlanGuestOkWarning),
       ],
+      stepTitleMessage: LocalizedMessage(
+        StoragePlanL10nKey.sharePlanUpdateSmbShareStep,
+        {'p0': '${share.id}'},
+      ),
+      rpcMethod: 'sharing.smb.update',
+      rpcParams: [share.id, normalized],
+      parseResult: (_) {},
     );
   }
 
-  Future<void> updateSmbShare({
-    required int shareId,
-    required Map<String, dynamic> payload,
-  }) async {
-    _requireWritable('sharing.smb.update');
-    await rpcClient.call(
-      'sharing.smb.update',
-      [shareId, SharingAndPoolRepository.normalizeSmbUpdatePayload(payload)],
-    );
-  }
-
-  ExecutionPlan planSetSmbShareAcl({
+  SingleRpcCommand<void> setSmbShareAclOp({
     required String shareName,
     required List<SmbShareAclEntryDto> entries,
-    required bool isZh,
   }) {
     final payload = {
       'share_name': shareName,
       'share_acl': entries.map((e) => e.toSetPayload()).toList(growable: false),
     };
-    return ExecutionPlan(
-      title: 'Update SMB Share ACL',
-          titleMessage: const LocalizedMessage(StoragePlanL10nKey.sharePlanUpdateSmbShareAcl),
-      summary: 'Updates Share-level SMB ACL for "$shareName" without altering underlying filesystem ACLs.',
-          summaryMessage: LocalizedMessage(StoragePlanL10nKey.sharePlanUpdatesShareLevelSmbAcl, {'p0': (shareName).toString()}),
-      steps: [
-        ExecutionStep(
-          plainTitle: 'Save "$shareName" Share ACL',
-          plainTitleMessage: LocalizedMessage(StoragePlanL10nKey.sharePlanSaveShareAcl, {'p0': (shareName).toString()}),
-          rpcMethod: 'sharing.smb.setacl',
-          rpcParamsPreview: [payload],
-        ),
-      ],
+    return SingleRpcCommand<void>(
+      titleMessage: const LocalizedMessage(StoragePlanL10nKey.sharePlanUpdateSmbShareAcl),
+      summaryMessage: LocalizedMessage(
+        StoragePlanL10nKey.sharePlanUpdatesShareLevelSmbAcl,
+        {'p0': shareName},
+      ),
+      stepTitleMessage: LocalizedMessage(
+        StoragePlanL10nKey.sharePlanSaveShareAcl,
+        {'p0': shareName},
+      ),
+      rpcMethod: 'sharing.smb.setacl',
+      rpcParams: [payload],
+      parseResult: (_) {},
     );
   }
 
-  Future<void> setSmbShareAcl({
-    required String shareName,
-    required List<SmbShareAclEntryDto> entries,
-  }) async {
-    _requireWritable('sharing.smb.setacl');
-    await rpcClient.call('sharing.smb.setacl', [
-      {
-        'share_name': shareName,
-        'share_acl': entries.map((e) => e.toSetPayload()).toList(growable: false),
-      },
-    ]);
-  }
-
   // ═══════════════════════════════════════════════════════════════════════════
-  // 2. NFS Share CRUD (`sharing.nfs.*`)
+  // 2. NFS Share CRUD (`sharing.nfs.*`) & Block Storage Monitor
   // ═══════════════════════════════════════════════════════════════════════════
 
   Future<List<NfsShareDto>> fetchNfsShares() async {
@@ -239,86 +199,66 @@ abstract class _SharingAndPoolRepositoryBase {
         .toList(growable: false);
   }
 
-  ExecutionPlan planSaveNfsShare({
+  OrchestratedOperation<void> saveNfsShareOp({
     int? shareId,
     required Map<String, dynamic> payload,
-    required bool isZh,
   }) {
     final isEdit = shareId != null;
     final path = payload['path']?.toString() ?? '';
     final nets = payload['networks'] is List ? (payload['networks'] as List) : const [];
     final hosts = payload['hosts'] is List ? (payload['hosts'] as List) : const [];
     final unrestricted = (payload['enabled'] as bool? ?? true) && nets.isEmpty && hosts.isEmpty;
-    return ExecutionPlan(
-      title: (isEdit ? 'Update NFS Share Export' : 'Create NFS Share Export'),
-          titleMessage: (isEdit ? const LocalizedMessage(StoragePlanL10nKey.sharePlanUpdateNfsShareExport) : const LocalizedMessage(StoragePlanL10nKey.sharePlanCreateNfsShareExport)),
-      summary: 'Configures NFS export and client allowlist for $path.',
-          summaryMessage: LocalizedMessage(StoragePlanL10nKey.sharePlanConfiguresNfsExportAndClient, {'p0': (path).toString()}),
-      warnings: [
-        if (unrestricted)
-          'No authorized networks or hosts configured — any host on the network can mount this NFS share! Restricting to a LAN CIDR is strongly recommended.',
-      ],
-          warningMessages: [
-        if (unrestricted)
-          const LocalizedMessage(StoragePlanL10nKey.sharePlanNoAuthorizedNetworksOrHosts),
-      ],
-      steps: [
-        ExecutionStep(
-          plainTitle: (isEdit ? 'Update NFS share #$shareId' : 'Create NFS share $path'),
-          plainTitleMessage: (isEdit ? LocalizedMessage(StoragePlanL10nKey.sharePlanUpdateNfsShare, {'p0': (shareId).toString()}) : LocalizedMessage(StoragePlanL10nKey.sharePlanCreateNfsShare, {'p0': (path).toString()})),
-          rpcMethod: isEdit ? 'sharing.nfs.update' : 'sharing.nfs.create',
-          rpcParamsPreview: isEdit ? [shareId, payload] : [payload],
+    final method = isEdit ? 'sharing.nfs.update' : 'sharing.nfs.create';
+    final params = isEdit ? [shareId, payload] : [payload];
+    return OrchestratedOperation<void>(
+      preFlightMethods: [method],
+      plan: ExecutionPlan(
+        titleMessage: isEdit
+            ? const LocalizedMessage(StoragePlanL10nKey.sharePlanUpdateNfsShareExport)
+            : const LocalizedMessage(StoragePlanL10nKey.sharePlanCreateNfsShareExport),
+        summaryMessage: LocalizedMessage(
+          StoragePlanL10nKey.sharePlanConfiguresNfsExportAndClient,
+          {'p0': path},
         ),
-      ],
+        warningMessages: [
+          if (unrestricted)
+            const LocalizedMessage(StoragePlanL10nKey.sharePlanNoAuthorizedNetworksOrHosts),
+        ],
+        steps: [
+          ExecutionStep(
+            plainTitleMessage: isEdit
+                ? LocalizedMessage(StoragePlanL10nKey.sharePlanUpdateNfsShare, {'p0': '$shareId'})
+                : LocalizedMessage(StoragePlanL10nKey.sharePlanCreateNfsShare, {'p0': path}),
+            rpcMethod: method,
+            rpcParamsPreview: params,
+          ),
+        ],
+      ),
+      run: (rpc, _) async {
+        if (path.isNotEmpty && !DatasetWritePolicy.isSafeMntPath(path)) {
+          throw ArgumentError('Unsafe NFS export path: $path');
+        }
+        await rpc.call(method, params);
+      },
     );
   }
 
-  Future<void> saveNfsShare({
-    int? shareId,
-    required Map<String, dynamic> payload,
-  }) async {
-    final path = payload['path']?.toString() ?? '';
-    if (path.isNotEmpty && !DatasetWritePolicy.isSafeMntPath(path)) {
-      throw ArgumentError('Unsafe NFS export path: $path');
-    }
-    if (shareId != null) {
-      _requireWritable('sharing.nfs.update');
-      await rpcClient.call('sharing.nfs.update', [shareId, payload]);
-    } else {
-      _requireWritable('sharing.nfs.create');
-      await rpcClient.call('sharing.nfs.create', [payload]);
-    }
-  }
-
-  ExecutionPlan planDeleteNfsShare({
-    required NfsShareDto share,
-    required bool isZh,
-  }) {
-    return ExecutionPlan(
-      title: 'Delete NFS Share',
-          titleMessage: const LocalizedMessage(StoragePlanL10nKey.sharePlanDeleteNfsShare),
-      summary: 'Stops exporting ${share.path} (underlying dataset and files remain intact).',
-          summaryMessage: LocalizedMessage(StoragePlanL10nKey.sharePlanStopsExportingUnderlyingDatasetAnd, {'p0': (share.path).toString()}),
-      steps: [
-        ExecutionStep(
-          plainTitle: 'Delete NFS export #${share.id}',
-          plainTitleMessage: LocalizedMessage(StoragePlanL10nKey.sharePlanDeleteNfsExport, {'p0': (share.id).toString()}),
-          rpcMethod: 'sharing.nfs.delete',
-          rpcParamsPreview: [share.id],
-          isDestructive: true,
+  SingleRpcCommand<void> deleteNfsShareOp({required NfsShareDto share}) =>
+      SingleRpcCommand<void>(
+        titleMessage: const LocalizedMessage(StoragePlanL10nKey.sharePlanDeleteNfsShare),
+        summaryMessage: LocalizedMessage(
+          StoragePlanL10nKey.sharePlanStopsExportingUnderlyingDatasetAnd,
+          {'p0': share.path},
         ),
-      ],
-    );
-  }
-
-  Future<void> deleteNfsShare(int shareId) async {
-    _requireWritable('sharing.nfs.delete');
-    await rpcClient.call('sharing.nfs.delete', [shareId]);
-  }
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  // 3. iSCSI & NVMe-oF Read-Only Monitor (`iscsi.*`, `nvmet.*`)
-  // ═══════════════════════════════════════════════════════════════════════════
+        stepTitleMessage: LocalizedMessage(
+          StoragePlanL10nKey.sharePlanDeleteNfsExport,
+          {'p0': '${share.id}'},
+        ),
+        rpcMethod: 'sharing.nfs.delete',
+        rpcParams: [share.id],
+        isDestructive: true,
+        parseResult: (_) {},
+      );
 
   Future<BlockStorageMonitorDto> fetchBlockStorageMonitor() async {
     Future<List<Map<String, dynamic>>> safeQuery(String method) async {
@@ -330,7 +270,13 @@ abstract class _SharingAndPoolRepositoryBase {
               .map((e) => Map<String, dynamic>.from(e))
               .toList(growable: false);
         }
-      } catch (_) {}
+      } catch (e) {
+        developer.log(
+          'Optional block storage probe failed; using defaults.',
+          name: 'pooldeck.sharing_repo',
+          error: e,
+        );
+      }
       return const [];
     }
 
@@ -343,48 +289,36 @@ abstract class _SharingAndPoolRepositoryBase {
       safeQuery('nvmet.global.sessions'),
     ]);
 
-    final iscsiTargets = results[0]
-        .map((e) => e['name']?.toString() ?? 'target-${e['id']}')
-        .toList(growable: false);
-    final iscsiExtents = results[1].length;
-    final iscsiSessions = results[2]
-        .map(
-          (e) => BlockStorageSessionDto(
-            protocol: 'iSCSI',
-            initiator: e['initiator']?.toString() ?? 'unknown-initiator',
-            target: e['target']?.toString() ?? '',
-            clientAddress: e['initiator_addr']?.toString() ?? '',
-          ),
-        )
-        .toList(growable: false);
-
-    final nvmetSubsys = results[3]
-        .map((e) => e['name']?.toString() ?? e['subnqn']?.toString() ?? 'subsys-${e['id']}')
-        .toList(growable: false);
-    final nvmetNamespaces = results[4].length;
-    final nvmetSessions = results[5]
-        .map(
-          (e) => BlockStorageSessionDto(
-            protocol: 'NVMe-oF',
-            initiator: e['hostnqn']?.toString() ?? e['host']?.toString() ?? 'host',
-            target: e['subnqn']?.toString() ?? e['subsys']?.toString() ?? '',
-            clientAddress: e['address']?.toString() ?? '',
-          ),
-        )
-        .toList(growable: false);
-
     return BlockStorageMonitorDto(
-      iscsiTargetNames: iscsiTargets,
-      iscsiExtentCount: iscsiExtents,
-      iscsiSessions: iscsiSessions,
-      nvmetSubsysNames: nvmetSubsys,
-      nvmetNamespaceCount: nvmetNamespaces,
-      nvmetSessions: nvmetSessions,
+      iscsiTargetNames: results[0]
+          .map((e) => e['name']?.toString() ?? 'target-${e['id']}')
+          .toList(growable: false),
+      iscsiExtentCount: results[1].length,
+      iscsiSessions: results[2]
+          .map((e) => BlockStorageSessionDto(
+                protocol: 'iSCSI',
+                initiator: e['initiator']?.toString() ?? 'unknown-initiator',
+                target: e['target']?.toString() ?? '',
+                clientAddress: e['initiator_addr']?.toString() ?? '',
+              ))
+          .toList(growable: false),
+      nvmetSubsysNames: results[3]
+          .map((e) => e['name']?.toString() ?? e['subnqn']?.toString() ?? 'subsys-${e['id']}')
+          .toList(growable: false),
+      nvmetNamespaceCount: results[4].length,
+      nvmetSessions: results[5]
+          .map((e) => BlockStorageSessionDto(
+                protocol: 'NVMe-oF',
+                initiator: e['hostnqn']?.toString() ?? e['host']?.toString() ?? 'host',
+                target: e['subnqn']?.toString() ?? e['subsys']?.toString() ?? '',
+                clientAddress: e['address']?.toString() ?? '',
+              ))
+          .toList(growable: false),
     );
   }
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // 4. Full Local Users (`user.shell_choices`, `user.update`) & Groups (`group.*`)
+  // 3. Local Users & Groups (`user.*`, `group.*`)
   // ═══════════════════════════════════════════════════════════════════════════
 
   Future<Map<String, String>> fetchShellChoices() async {
@@ -393,7 +327,13 @@ abstract class _SharingAndPoolRepositoryBase {
       if (raw is Map) {
         return raw.map((k, v) => MapEntry(k.toString(), v.toString()));
       }
-    } catch (_) {}
+    } catch (e) {
+      developer.log(
+        'Optional shell choices probe failed; using defaults.',
+        name: 'pooldeck.sharing_repo',
+        error: e,
+      );
+    }
     return const {
       '/usr/sbin/nologin': 'nologin',
       '/usr/bin/bash': 'bash',
@@ -411,122 +351,259 @@ abstract class _SharingAndPoolRepositoryBase {
         .toList(growable: false);
   }
 
-  ExecutionPlan planUpdateUserFull({
+  SingleRpcCommand<void> updateUserFullOp({
     required NasUserDto user,
     required Map<String, dynamic> payload,
-    required bool isZh,
   }) {
-    final redacted = SystemOpsRepository.redactSensitivePreview(payload);
-    final hasPubKey = (payload['sshpubkey']?.toString().trim().isNotEmpty ?? false);
-    return ExecutionPlan(
-      title: 'Update User "${user.username}"',
-          titleMessage: LocalizedMessage(StoragePlanL10nKey.sharePlanUpdateUser, {'p0': (user.username).toString()}),
-      summary: 'Updates profile, email, SSH public key, shell, SMB access, and group memberships.',
+    final hasPubKey = payload['sshpubkey']?.toString().trim().isNotEmpty ?? false;
+    return SingleRpcCommand<void>(
+      titleMessage: LocalizedMessage(
+        StoragePlanL10nKey.sharePlanUpdateUser,
+        {'p0': user.username},
+      ),
       summaryMessage: hasPubKey
           ? const LocalizedMessage(StoragePlanL10nKey.sharePlanUpdateUserSummaryWithSsh)
           : const LocalizedMessage(StoragePlanL10nKey.sharePlanUpdateUserSummaryBasic),
-      steps: [
-        ExecutionStep(
-          plainTitle: 'Update user "${user.username}"',
-          plainTitleMessage: LocalizedMessage(StoragePlanL10nKey.sharePlanUpdateUser5e8f, {'p0': (user.username).toString()}),
-          rpcMethod: 'user.update',
-          rpcParamsPreview: [user.id, redacted],
-        ),
-      ],
+      stepTitleMessage: LocalizedMessage(
+        StoragePlanL10nKey.sharePlanUpdateUserStep,
+        {'p0': user.username},
+      ),
+      rpcMethod: 'user.update',
+      rpcParams: [user.id, payload],
+      redactPreview: true,
+      parseResult: (_) {},
     );
   }
 
-  Future<void> updateUserFull({
-    required int userId,
-    required Map<String, dynamic> payload,
-  }) async {
-    _requireWritable('user.update');
-    await rpcClient.call('user.update', [userId, payload]);
-  }
-
-  ExecutionPlan planSaveGroup({
+  SingleRpcCommand<void> saveGroupOp({
     int? groupId,
     required Map<String, dynamic> payload,
-    required bool isZh,
   }) {
     final isEdit = groupId != null;
     final name = payload['name']?.toString() ?? 'group';
-    return ExecutionPlan(
-      title: (isEdit ? 'Update Group "$name"' : 'Create Group "$name"'),
-          titleMessage: (isEdit ? LocalizedMessage(StoragePlanL10nKey.sharePlanUpdateGroup, {'p0': (name).toString()}) : LocalizedMessage(StoragePlanL10nKey.sharePlanCreateGroup, {'p0': (name).toString()})),
-      summary: 'Configures group GID, SMB support, and member assignments.',
-          summaryMessage: const LocalizedMessage(StoragePlanL10nKey.sharePlanConfiguresGroupGidSmbSupport),
-      steps: [
-        ExecutionStep(
-          plainTitle: (isEdit ? 'Update group #$groupId' : 'Create group "$name"'),
-          plainTitleMessage: (isEdit ? LocalizedMessage(StoragePlanL10nKey.sharePlanUpdateGroup5d0c, {'p0': (groupId).toString()}) : LocalizedMessage(StoragePlanL10nKey.sharePlanCreateGroupc313, {'p0': (name).toString()})),
-          rpcMethod: isEdit ? 'group.update' : 'group.create',
-          rpcParamsPreview: isEdit ? [groupId, payload] : [payload],
-        ),
-      ],
+    return SingleRpcCommand<void>(
+      titleMessage: isEdit
+          ? LocalizedMessage(StoragePlanL10nKey.sharePlanUpdateGroup, {'p0': name})
+          : LocalizedMessage(StoragePlanL10nKey.sharePlanCreateGroup, {'p0': name}),
+      summaryMessage: const LocalizedMessage(
+        StoragePlanL10nKey.sharePlanConfiguresGroupGidSmbSupport,
+      ),
+      stepTitleMessage: isEdit
+          ? LocalizedMessage(StoragePlanL10nKey.sharePlanUpdateGroupStep, {'p0': '$groupId'})
+          : LocalizedMessage(StoragePlanL10nKey.sharePlanCreateGroupStep, {'p0': name}),
+      rpcMethod: isEdit ? 'group.update' : 'group.create',
+      rpcParams: isEdit ? [groupId, payload] : [payload],
+      parseResult: (_) {},
     );
   }
 
-  Future<void> saveGroup({
-    int? groupId,
-    required Map<String, dynamic> payload,
-  }) async {
-    if (groupId != null) {
-      _requireWritable('group.update');
-      await rpcClient.call('group.update', [groupId, payload]);
-    } else {
-      _requireWritable('group.create');
-      await rpcClient.call('group.create', [payload]);
-    }
-  }
-
-  ExecutionPlan planDeleteGroup({
-    required NasGroupDto group,
-    required bool isZh,
-  }) {
-    return ExecutionPlan(
-      title: 'Delete Group "${group.name}"',
-          titleMessage: LocalizedMessage(StoragePlanL10nKey.sharePlanDeleteGroup, {'p0': (group.name).toString()}),
-      summary: 'Deletes local group "${group.name}" (GID ${group.gid}); member user accounts remain.',
-          summaryMessage: LocalizedMessage(StoragePlanL10nKey.sharePlanDeletesLocalGroupGidMember, {'p0': (group.name).toString(), 'p1': (group.gid).toString()}),
-      steps: [
-        ExecutionStep(
-          plainTitle: 'Delete group #${group.id}',
-          plainTitleMessage: LocalizedMessage(StoragePlanL10nKey.sharePlanDeleteGroupa823, {'p0': (group.id).toString()}),
-          rpcMethod: 'group.delete',
-          rpcParamsPreview: [group.id],
-          isDestructive: true,
+  OrchestratedOperation<void> deleteGroupOp({required NasGroupDto group}) =>
+      OrchestratedOperation<void>(
+        preFlightMethods: const ['group.delete'],
+        plan: ExecutionPlan(
+          titleMessage: LocalizedMessage(
+            StoragePlanL10nKey.sharePlanDeleteGroup,
+            {'p0': group.name},
+          ),
+          summaryMessage: LocalizedMessage(
+            StoragePlanL10nKey.sharePlanDeletesLocalGroupGidMember,
+            {'p0': group.name, 'p1': '${group.gid}'},
+          ),
+          steps: [
+            ExecutionStep(
+              plainTitleMessage: LocalizedMessage(
+                StoragePlanL10nKey.sharePlanDeleteGroupStep,
+                {'p0': '${group.id}'},
+              ),
+              rpcMethod: 'group.delete',
+              rpcParamsPreview: [group.id],
+              isDestructive: true,
+            ),
+          ],
         ),
-      ],
+        run: (rpc, _) async {
+          if (group.builtin) {
+            throw StateError('Built-in system group "${group.name}" cannot be deleted.');
+          }
+          await rpc.call('group.delete', [group.id]);
+        },
+      );
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // 4. Storage Pool Lifecycle (`pool.*`)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  Future<List<ImportablePoolDto>> fetchImportablePools() async {
+    final raw = await _jobRunner.awaitShortJob(
+      'pool.import_find',
+      const [],
+      const Duration(seconds: 90),
     );
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((e) => ImportablePoolDto.fromJson(Map<String, dynamic>.from(e)))
+        .toList(growable: false);
   }
 
-  Future<void> deleteGroup(NasGroupDto group) async {
-    if (group.builtin) {
-      throw StateError('Built-in system group "${group.name}" cannot be deleted.');
+  Future<bool> checkPoolIsUpgraded(int poolId) async {
+    try {
+      final raw = await rpcClient.call('pool.is_upgraded', [poolId]);
+      if (raw is bool) return raw;
+    } catch (e) {
+      developer.log(
+        'Optional pool.is_upgraded probe failed; assuming upgraded.',
+        name: 'pooldeck.sharing_repo',
+        error: e,
+      );
     }
-    _requireWritable('group.delete');
-    await rpcClient.call('group.delete', [group.id]);
+    return true;
   }
 
+  SingleRpcCommand<void> importPoolOp({required ImportablePoolDto pool}) =>
+      SingleRpcCommand<void>(
+        titleMessage: LocalizedMessage(
+          StoragePlanL10nKey.sharePlanImportExistingPool,
+          {'p0': pool.name},
+        ),
+        summaryMessage: LocalizedMessage(
+          StoragePlanL10nKey.sharePlanImportsExistingZfsPoolGuid,
+          {'p0': pool.name, 'p1': pool.guid},
+        ),
+        stepTitleMessage: LocalizedMessage(
+          StoragePlanL10nKey.sharePlanImportPool,
+          {'p0': pool.name},
+        ),
+        rpcMethod: 'pool.import_pool',
+        rpcParams: [
+          {'guid': pool.guid},
+        ],
+        isJob: true,
+        jobTimeout: const Duration(seconds: 120),
+        parseResult: (_) {},
+      );
 
+  SingleRpcCommand<void> expandPoolOp({required PoolDto pool}) =>
+      SingleRpcCommand<void>(
+        titleMessage: LocalizedMessage(
+          StoragePlanL10nKey.sharePlanExpandPool,
+          {'p0': pool.name},
+        ),
+        summaryMessage: LocalizedMessage(
+          StoragePlanL10nKey.sharePlanExpandsZfsPoolOnlineTo,
+          {'p0': pool.name},
+        ),
+        stepTitleMessage: LocalizedMessage(
+          StoragePlanL10nKey.sharePlanExpandPoolStep,
+          {'p0': pool.name},
+        ),
+        rpcMethod: 'pool.expand',
+        rpcParams: [pool.id],
+        isJob: true,
+        jobTimeout: const Duration(seconds: 120),
+        parseResult: (_) {},
+      );
 
-}
+  SingleRpcCommand<void> attachDiskToVdevOp({
+    required PoolDto pool,
+    required VdevTopologyDto vdev,
+    required DiskDto newDisk,
+  }) =>
+      SingleRpcCommand<void>(
+        titleMessage: LocalizedMessage(
+          StoragePlanL10nKey.sharePlanAttachMirrorDiskTo,
+          {'p0': pool.name},
+        ),
+        summaryMessage: LocalizedMessage(
+          StoragePlanL10nKey.sharePlanAttachesUnusedDriveToVdev,
+          {
+            'p0': newDisk.name,
+            'p1': newDisk.model,
+            'p2': vdev.type,
+            'p3': vdev.diskNames.join(', '),
+          },
+        ),
+        warningMessages: [
+          LocalizedMessage(
+            StoragePlanL10nKey.sharePlanDestructiveWarningAllExistingData,
+            {'p0': newDisk.name},
+          ),
+        ],
+        stepTitleMessage: LocalizedMessage(
+          StoragePlanL10nKey.sharePlanAttachToVdev,
+          {'p0': newDisk.name, 'p1': vdev.guid},
+        ),
+        rpcMethod: 'pool.attach',
+        rpcParams: [
+          pool.id,
+          {'target_vdev': vdev.guid, 'new_disk': newDisk.name},
+        ],
+        isDestructive: true,
+        isBackgroundJob: true,
+        parseResult: (_) {},
+      );
 
-class SharingAndPoolRepository extends _SharingAndPoolRepositoryBase
-    with
-        _SharingAndPoolRepositoryPoolsAndV27 {
-  SharingAndPoolRepository({
-    required super.rpcClient,
-    required super.nasRepository,
-  });
+  SingleRpcCommand<void> upgradePoolOp({required PoolDto pool}) =>
+      SingleRpcCommand<void>(
+        titleMessage: LocalizedMessage(
+          StoragePlanL10nKey.sharePlanUpgradeZfsFeatureFlagsOn,
+          {'p0': pool.name},
+        ),
+        summaryMessage: const LocalizedMessage(
+          StoragePlanL10nKey.sharePlanEnablesTheLatestOpenzfsFeature,
+        ),
+        warningMessages: const [
+          LocalizedMessage(StoragePlanL10nKey.sharePlanIrreversibleOneWayOperationAfter),
+        ],
+        stepTitleMessage: LocalizedMessage(
+          StoragePlanL10nKey.sharePlanUpgradeZfsFlagsOn,
+          {'p0': pool.name},
+        ),
+        rpcMethod: 'pool.upgrade',
+        rpcParams: [pool.id],
+        isDestructive: true,
+        parseResult: (_) {},
+      );
 
-  /// Normalizes a `sharing.smb.update` payload to TrueNAS 25.10's strict
-  /// Pydantic schema (`access_based_share_enumeration`, no top-level `abe` or
-  /// `guestok`; `guestok` is nested under `options` only for `LEGACY_SHARE`).
-  static Map<String, dynamic> normalizeSmbUpdatePayload(
-    Map<String, dynamic> raw,
-  ) {
+  SingleRpcCommand<void> exportPoolOp({
+    required PoolDto pool,
+    required bool cascade,
+    required bool restartServices,
+    required bool destroy,
+  }) =>
+      SingleRpcCommand<void>(
+        titleMessage: destroy
+            ? LocalizedMessage(StoragePlanL10nKey.sharePlanDestroyExportPool, {'p0': pool.name})
+            : LocalizedMessage(StoragePlanL10nKey.sharePlanExportDisconnectPool, {'p0': pool.name}),
+        summaryMessage: destroy
+            ? LocalizedMessage(StoragePlanL10nKey.sharePlanWarningPermanentlyWipesAllData, {'p0': pool.name})
+            : LocalizedMessage(StoragePlanL10nKey.sharePlanSafelyUnmountsWhilePreservingOn, {'p0': pool.name}),
+        warningMessages: [
+          if (destroy)
+            const LocalizedMessage(StoragePlanL10nKey.sharePlanCriticalDestroyTrueIsChecked)
+          else
+            const LocalizedMessage(StoragePlanL10nKey.sharePlanOnDiskDataIsPreserved),
+        ],
+        stepTitleMessage: LocalizedMessage(
+          StoragePlanL10nKey.sharePlanExportPool,
+          {'p0': pool.name},
+        ),
+        rpcMethod: 'pool.export',
+        rpcParams: [
+          pool.id,
+          {'cascade': cascade, 'restart_services': restartServices, 'destroy': destroy},
+        ],
+        isDestructive: true,
+        isJob: true,
+        jobTimeout: const Duration(seconds: 120),
+        parseResult: (_) {},
+      );
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // Payload Normalizers (Shared by Dry-Run Preview & Execution)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  static Map<String, dynamic> normalizeSmbUpdatePayload(Map<String, dynamic> raw) {
     final out = Map<String, dynamic>.from(raw);
     if (out.containsKey('abe')) {
       final abeVal = out.remove('abe');
@@ -553,39 +630,13 @@ class SharingAndPoolRepository extends _SharingAndPoolRepositoryBase
     return out;
   }
 
-  /// Normalizes `webshare.update` payloads so TrueNAS 27.0 server invariants
-  /// hold identically in both Dry-Run preview and live execution:
-  /// - Enabling MCP requires at least one allowed group (`truenas_webshare` by
-  ///   default, which is built into TrueNAS 27.0+).
-  /// - Disabling MCP forces `mcp_allow_write` off.
   static Map<String, dynamic> normalizeWebShareConfigPayload(
     Map<String, dynamic> payload,
-  ) {
-    final normalized = Map<String, dynamic>.from(payload);
-    if (normalized['mcp_enabled'] == true) {
-      final groups = (normalized['mcp_allowed_groups'] as List?)
-              ?.map((e) => e.toString().trim())
-              .where((e) => e.isNotEmpty)
-              .toList() ??
-          <String>[];
-      if (groups.isEmpty) {
-        normalized['mcp_allowed_groups'] = const <String>['truenas_webshare'];
-      }
-    } else if (normalized['mcp_enabled'] == false) {
-      normalized['mcp_allow_write'] = false;
-    }
-    return normalized;
-  }
+  ) =>
+      WebShareAndS3Repository.normalizeWebShareConfigPayload(payload);
 
-  /// Normalizes a `sharing.s3.update` payload to match TrueNAS 27.0's strict
-  /// schema & `truenas/webui`'s `s3-bucket-form`: `dataset` and `layout` are
-  /// create-time immutable and must be stripped on update.
   static Map<String, dynamic> normalizeS3UpdatePayload(
     Map<String, dynamic> raw,
-  ) {
-    final out = Map<String, dynamic>.from(raw);
-    out.remove('dataset');
-    out.remove('layout');
-    return out;
-  }
+  ) =>
+      WebShareAndS3Repository.normalizeS3UpdatePayload(raw);
 }

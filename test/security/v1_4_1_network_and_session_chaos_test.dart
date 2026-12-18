@@ -4,7 +4,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
+import 'package:pooldeck/data/repositories/storage_and_spaces_repository.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
@@ -38,21 +39,37 @@ class _FaultInjectingTcpProxy {
     _listener = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     _listener!.listen((client) async {
       _activeSockets.add(client);
+      unawaited(client.done.catchError((Object _) {}));
       try {
         final upstream = await Socket.connect(
           InternetAddress.loopbackIPv4,
           targetPort,
         );
         _activeSockets.add(upstream);
+        unawaited(upstream.done.catchError((Object _) {}));
         client.listen(
-          upstream.add,
+          (data) {
+            try {
+              upstream.add(data);
+            } catch (_) {
+              upstream.destroy();
+            }
+          },
           onDone: () => upstream.destroy(),
           onError: (_) => upstream.destroy(),
+          cancelOnError: true,
         );
         upstream.listen(
-          client.add,
+          (data) {
+            try {
+              client.add(data);
+            } catch (_) {
+              client.destroy();
+            }
+          },
           onDone: () => client.destroy(),
           onError: (_) => client.destroy(),
+          cancelOnError: true,
         );
       } catch (_) {
         client.destroy();
@@ -109,7 +126,7 @@ void main() {
       final vault = InMemorySecureVaultService();
       final rpc = TrueNasRpcClient();
       addTearDown(rpc.dispose);
-      final repo = NasRepository(
+      final repo = SessionRepository(
         rpcClient: rpc,
         vaultService: vault,
         endpointResolver: EndpointResolver(),
@@ -205,7 +222,7 @@ void main() {
       final vault = InMemorySecureVaultService();
       final rpc = TrueNasRpcClient();
       addTearDown(rpc.dispose);
-      final repo = NasRepository(
+      final repo = SessionRepository(
         rpcClient: rpc,
         vaultService: vault,
         endpointResolver: EndpointResolver(),
@@ -264,7 +281,7 @@ void main() {
         reason: 'Expected TrueNAS 27.0 TOKEN_PLAIN fast-resume on reconnect',
       );
       // Verify live RPC works after recovery
-      expect(await repo.adapter!.fetchPools(), isNotEmpty);
+      expect(await StorageAndSpacesRepository(sessionRepository: repo).fetchPools(), isNotEmpty);
 
       // Now explicitly unlock Full Admin -> cleanly re-authenticates with full write rights
       final unlocked = await connVm.setClientReadOnly(false);
@@ -287,7 +304,7 @@ void main() {
       final vault = InMemorySecureVaultService();
       final rpc = TrueNasRpcClient();
       addTearDown(rpc.dispose);
-      final repo = NasRepository(
+      final repo = SessionRepository(
         rpcClient: rpc,
         vaultService: vault,
         endpointResolver: EndpointResolver(),
@@ -310,8 +327,97 @@ void main() {
       );
       expect(repo.isConnected, isTrue);
       expect(repo.activeEndpoint?.type, ActiveEndpointType.remote);
-      expect(await repo.adapter!.fetchPools(), isNotEmpty);
+      expect(await StorageAndSpacesRepository(sessionRepository: repo).fetchPools(), isNotEmpty);
       expect(strict.validator.violations, isEmpty);
     });
+
+    test(
+      'Chaos 5 (TOFU-02 real TLS handshake): Pinned TofuCertVerifier rejects a rogue CA certificate even when trusted in VM root-certs store',
+      () async {
+        final tmpDir = await Directory.systemTemp.createTemp('pooldeck_tofu02_');
+        addTearDown(() async {
+          if (await tmpDir.exists()) {
+            await tmpDir.delete(recursive: true);
+          }
+        });
+        final generated = await const X509SelfSignedGenerator().generate(
+          commonName: 'localhost',
+          sanList: const ['127.0.0.1', 'localhost'],
+          lifetimeDays: 30,
+        );
+        final caPemFile = File('${tmpDir.path}/rogue_ca.pem');
+        final keyPemFile = File('${tmpDir.path}/rogue_key.pem');
+        final probeFile = File('${tmpDir.path}/tofu_rogue_ca_probe.dart');
+        await caPemFile.writeAsString(generated.certificatePem, flush: true);
+        await keyPemFile.writeAsString(generated.privateKeyPem, flush: true);
+        await probeFile.writeAsString(r'''
+import 'dart:convert';
+import 'dart:io';
+import 'package:pooldeck/data/services/transport/tofu_cert_verifier.dart';
+
+Future<void> main(List<String> args) async {
+  final certPem = await File(args[0]).readAsString();
+  final keyPem = await File(args[1]).readAsString();
+  final serverCtx = SecurityContext()
+    ..useCertificateChainBytes(utf8.encode(certPem))
+    ..usePrivateKeyBytes(utf8.encode(keyPem));
+  final server = await HttpServer.bindSecure(
+    InternetAddress.loopbackIPv4,
+    0,
+    serverCtx,
+  );
+  server.listen((req) {
+    req.response.write('MITM_LEAK');
+    req.response.close();
+  });
+  const verifier = TofuCertVerifier();
+  TofuCertificateInfo? rejected;
+  final client = verifier.createHttpClient(
+    pinnedFingerprint:
+        'AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99',
+    connectionTimeout: const Duration(seconds: 5),
+    expectedHost: '127.0.0.1',
+    expectedPort: server.port,
+    onRejected: (info) => rejected = info,
+  );
+  var blocked = false;
+  try {
+    final req = await client.getUrl(Uri.parse('https://127.0.0.1:${server.port}/'));
+    final resp = await req.close();
+    await resp.drain<void>();
+  } on HandshakeException {
+    blocked = true;
+  } finally {
+    client.close(force: true);
+    await server.close(force: true);
+  }
+  if (!blocked || rejected == null) {
+    stderr.writeln('FAIL: rogue root-CA certificate bypassed TOFU pin!');
+    exit(1);
+  }
+  stdout.writeln('PASS: rogue root-CA rejected (${rejected!.sha256Fingerprint})');
+}
+''', flush: true);
+
+        final proc = await Process.run(
+          'dart',
+          [
+            '--packages=${Directory.current.path}/.dart_tool/package_config.json',
+            '--root-certs-file=${caPemFile.path}',
+            probeFile.path,
+            caPemFile.path,
+            keyPemFile.path,
+          ],
+        );
+        expect(
+          proc.exitCode,
+          0,
+          reason:
+              'TOFU-02 real TLS rogue-CA probe failed (exit=${proc.exitCode}):\n'
+              'stdout: ${proc.stdout}\nstderr: ${proc.stderr}',
+        );
+        expect(proc.stdout.toString(), contains('PASS: rogue root-CA rejected'));
+      },
+    );
   });
 }

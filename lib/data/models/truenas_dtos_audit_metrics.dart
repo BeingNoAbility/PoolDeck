@@ -1,4 +1,4 @@
-part of 'truenas_dtos.dart';
+import 'package:pooldeck/data/models/truenas_dtos.dart';
 
 /// Read-only security posture snapshot (`auth.twofactor.config` + `ssh.config`).
 class SecurityPostureDto {

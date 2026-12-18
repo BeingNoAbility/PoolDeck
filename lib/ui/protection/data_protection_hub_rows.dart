@@ -14,14 +14,48 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
     return l10n.protLifetimeKeep('$value', unitLabel);
   }
 
+  List<Widget> _buildProInlineControls({
+    required BuildContext context,
+    required bool isPro,
+    required bool ro,
+    required bool enabled,
+    required String toggleKey,
+    required String runKey,
+    required String runTooltip,
+    required ValueChanged<bool> onToggle,
+    required VoidCallback onRun,
+  }) {
+    if (!isPro) return const [];
+    final l10n = AppLocalizations.of(context);
+    return [
+      Tooltip(
+        message: enabled ? l10n.protPauseTask : l10n.protEnableTask,
+        child: Switch(
+          key: Key(toggleKey),
+          value: enabled,
+          onChanged: ro ? null : onToggle,
+        ),
+      ),
+      IconButton(
+        key: Key(runKey),
+        tooltip: runTooltip,
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+        visualDensity: VisualDensity.compact,
+        onPressed: ro ? null : onRun,
+        icon: const Icon(Icons.play_arrow_rounded, size: 17),
+      ),
+    ];
+  }
+
   Widget _buildSnapshotRow(
     BuildContext context,
     DataProtectionViewModel vm,
     SnapshotTaskDto task,
-    bool isZh,
     bool ro,
     bool isPro,
   ) {
+    final l10n = AppLocalizations.of(context);
     final colors = context.semanticColors;
     final sched = CronScheduleDto(
       minute: task.scheduleMinute,
@@ -30,35 +64,25 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
       month: task.scheduleMonth,
       dow: task.scheduleDow,
     );
-    Future<void> runNow() => confirmAndRunOpsAction(
+    Future<void> runNow() => PoolDeckActionRunner.of(context).runOperationAction(
           context,
-          plan: vm.planRunSnapshotTask(task: task, isZh: isZh),
+          operation: vm.repository.runSnapshotTaskOp(task: task),
+          execute: vm.executeOperation,
           riskTier: OperationRiskTier.low,
-          action: () async {
-            final ok = await vm.runSnapshotTask(task.id);
-            if (!ok) throw Exception(vm.lastActionError ?? 'Run failed');
-          },
-          successMessage: AppLocalizations.of(context).protSnapshotTriggered,
+          successMessage: l10n.protSnapshotTriggered,
         );
-
-    Future<void> toggleEnabled(bool nextEnabled) => confirmAndRunOpsAction(
+    Future<void> toggleEnabled(bool nextEnabled) =>
+        PoolDeckActionRunner.of(context).runOperationAction(
           context,
-          plan: vm.planSaveSnapshotTask(
+          operation: vm.repository.saveSnapshotTaskOp(
             taskId: task.id,
             payload: {'enabled': nextEnabled},
-            isZh: isZh,
           ),
+          execute: vm.executeOperation,
           riskTier: OperationRiskTier.low,
-          action: () async {
-            final ok = await vm.saveSnapshotTask(
-              taskId: task.id,
-              payload: {'enabled': nextEnabled},
-            );
-            if (!ok) throw Exception(vm.lastActionError ?? 'Update failed');
-          },
           successMessage: nextEnabled
-              ? AppLocalizations.of(context).protSnapTaskEnabled(task.dataset)
-              : AppLocalizations.of(context).protSnapTaskPaused(task.dataset),
+              ? l10n.protSnapTaskEnabled(task.dataset)
+              : l10n.protSnapTaskPaused(task.dataset),
         );
 
     return PoolDeckCollapsibleRow(
@@ -67,95 +91,82 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
       icon: Icons.camera_alt_outlined,
       accentColor: task.enabled ? colors.healthy : Theme.of(context).colorScheme.outline,
       statusLabel: isPro
-          ? (task.enabled ? null : (AppLocalizations.of(context).protPaused))
-          : (task.enabled
-              ? (AppLocalizations.of(context).opsEnabled2df)
-              : (AppLocalizations.of(context).protPaused)),
+          ? (task.enabled ? null : l10n.protPaused)
+          : (task.enabled ? l10n.opsEnabledStatus : l10n.protPaused),
       summaryHint:
-          '${AppLocalizations.of(context).resolveMessage(sched.summaryMessage)} • ${_localizedLifetime(task.lifetimeValue, task.lifetimeUnit, AppLocalizations.of(context))}',
-      inlineTrailingActions: isPro
-          ? [
-              Tooltip(
-                message: task.enabled
-                    ? (AppLocalizations.of(context).protPauseTask)
-                    : (AppLocalizations.of(context).protEnableTask),
-                child: Switch(
-                  key: Key('snap_inline_toggle_${task.id}'),
-                  value: task.enabled,
-                  onChanged: ro ? null : toggleEnabled,
-                ),
-              ),
-              IconButton(
-                key: Key('snap_inline_run_${task.id}'),
-                tooltip: AppLocalizations.of(context).protRunNow,
-                padding: EdgeInsets.zero,
-                constraints:
-                    const BoxConstraints.tightFor(width: 28, height: 28),
-                visualDensity: VisualDensity.compact,
-                onPressed: ro ? null : runNow,
-                icon: const Icon(Icons.play_arrow_rounded, size: 17),
-              ),
-            ]
-          : const [],
-      expandedBody: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            AppLocalizations.of(context).protSnapTaskMeta(
-              task.recursive
-                  ? AppLocalizations.of(context).opsOn
-                  : AppLocalizations.of(context).statusOff,
-              task.namingSchema.isEmpty
-                  ? AppLocalizations.of(context).statusDefault
-                  : task.namingSchema,
-            ),
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              FilledButton.tonalIcon(
-                key: Key('snap_task_run_btn_${task.id}'),
-                onPressed: ro ? null : runNow,
-                icon: const Icon(Icons.play_arrow_rounded, size: 16),
-                label: Text(AppLocalizations.of(context).protRunNow),
-              ),
-              OutlinedButton.icon(
-                key: Key('snap_task_edit_btn_${task.id}'),
-                onPressed: ro
-                    ? null
-                    : () => showPoolDeckActionSheet<bool>(
-                          context: context,
-                          desktopWidth: 520,
-                          builder: (_) => SnapshotTaskEditorSheet(existing: task),
-                        ),
-                icon: const Icon(Icons.edit_outlined, size: 16),
-                label: Text(AppLocalizations.of(context).acctEdit),
-              ),
-              TextButton.icon(
-                onPressed: ro
-                    ? null
-                    : () => confirmAndRunOpsAction(
-                          context,
-                          plan: vm.planDeleteSnapshotTask(task: task, isZh: isZh),
-                          action: () async {
-                            final ok = await vm.deleteSnapshotTask(task.id);
-                            if (!ok) throw Exception(vm.lastActionError ?? 'Delete failed');
-                          },
-                          successMessage: AppLocalizations.of(context).protSnapshotTaskDeleted,
-                        ),
-                icon: Icon(Icons.delete_outline_rounded, size: 16, color: colors.critical),
-                label: Text(
-                  AppLocalizations.of(context).acctDeletef6fd,
-                  style: TextStyle(color: colors.critical),
-                ),
-              ),
-            ],
-          ),
-        ],
+          '${l10n.resolveMessage(sched.summaryMessage)} • ${_localizedLifetime(task.lifetimeValue, task.lifetimeUnit, l10n)}',
+      inlineTrailingActions: _buildProInlineControls(
+        context: context,
+        isPro: isPro,
+        ro: ro,
+        enabled: task.enabled,
+        toggleKey: 'snap_inline_toggle_${task.id}',
+        runKey: 'snap_inline_run_${task.id}',
+        runTooltip: l10n.protRunNow,
+        onToggle: toggleEnabled,
+        onRun: runNow,
       ),
+      expandedBody: _buildSnapshotExpandedBody(context, vm, task, ro, runNow),
+    );
+  }
+
+  Widget _buildSnapshotExpandedBody(
+    BuildContext context,
+    DataProtectionViewModel vm,
+    SnapshotTaskDto task,
+    bool ro,
+    VoidCallback runNow,
+  ) {
+    final l10n = AppLocalizations.of(context);
+    final colors = context.semanticColors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          l10n.protSnapTaskMeta(
+            task.recursive ? l10n.opsOn : l10n.statusOff,
+            task.namingSchema.isEmpty ? l10n.statusDefault : task.namingSchema,
+          ),
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton.tonalIcon(
+              key: Key('snap_task_run_btn_${task.id}'),
+              onPressed: ro ? null : runNow,
+              icon: const Icon(Icons.play_arrow_rounded, size: 16),
+              label: Text(l10n.protRunNow),
+            ),
+            OutlinedButton.icon(
+              key: Key('snap_task_edit_btn_${task.id}'),
+              onPressed: ro
+                  ? null
+                  : () => showPoolDeckActionSheet<bool>(
+                        context: context,
+                        desktopWidth: 520,
+                        builder: (_) => SnapshotTaskEditorSheet(existing: task),
+                      ),
+              icon: const Icon(Icons.edit_outlined, size: 16),
+              label: Text(l10n.acctEdit),
+            ),
+            TextButton.icon(
+              onPressed: ro
+                  ? null
+                  : () => PoolDeckActionRunner.of(context).runOperationAction(
+                        context,
+                        operation: vm.repository.deleteSnapshotTaskOp(task: task),
+                        execute: vm.executeOperation,
+                        successMessage: l10n.protSnapshotTaskDeleted,
+                      ),
+              icon: Icon(Icons.delete_outline_rounded, size: 16, color: colors.critical),
+              label: Text(l10n.acctDeleteAction, style: TextStyle(color: colors.critical)),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -163,43 +174,30 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
     BuildContext context,
     DataProtectionViewModel vm,
     CloudSyncTaskDto task,
-    bool isZh,
     bool ro,
     bool isPro,
   ) {
-    final colors = context.semanticColors;
+    final l10n = AppLocalizations.of(context);
     final stColor = _stateColor(context, task.state, task.enabled);
-    Future<void> runNow() => confirmAndRunOpsAction(
+    Future<void> runNow() => PoolDeckActionRunner.of(context).runOperationAction(
           context,
-          plan: vm.planRunCloudSyncTask(task: task, isZh: isZh),
+          operation: vm.repository.runCloudSyncTaskOp(task: task),
+          execute: vm.executeOperation,
           riskTier: OperationRiskTier.low,
-          action: () async {
-            final ok = await vm.runCloudSyncTask(task.id);
-            if (!ok) throw Exception(vm.lastActionError ?? 'Sync failed');
-          },
-          successMessage: AppLocalizations.of(context).protCloudSyncCompleted,
+          successMessage: l10n.protCloudSyncCompleted,
         );
-
-    Future<void> toggleEnabled(bool nextEnabled) => confirmAndRunOpsAction(
+    Future<void> toggleEnabled(bool nextEnabled) =>
+        PoolDeckActionRunner.of(context).runOperationAction(
           context,
-          plan: vm.planSaveCloudSyncTask(
+          operation: vm.repository.saveCloudSyncTaskOp(
             taskId: task.id,
             payload: {'enabled': nextEnabled},
-            isZh: isZh,
           ),
+          execute: vm.executeOperation,
           riskTier: OperationRiskTier.low,
-          action: () async {
-            final ok = await vm.saveCloudSyncTask(
-              taskId: task.id,
-              payload: {'enabled': nextEnabled},
-            );
-            if (!ok) throw Exception(vm.lastActionError ?? 'Update failed');
-          },
           successMessage: nextEnabled
-              ? AppLocalizations.of(context)
-                  .protCloudSyncEnabled(task.description)
-              : AppLocalizations.of(context)
-                  .protCloudSyncPaused(task.description),
+              ? l10n.protCloudSyncEnabled(task.description)
+              : l10n.protCloudSyncPaused(task.description),
         );
 
     return PoolDeckCollapsibleRow(
@@ -207,101 +205,94 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
       title: task.description,
       icon: Icons.cloud_upload_outlined,
       accentColor: stColor,
-      statusLabel: task.enabled ? task.state : (AppLocalizations.of(context).protPausedcd5d),
+      statusLabel: task.enabled ? l10n.localizeJobState(task.state) : l10n.protPausedBadge,
       summaryHint:
-          '${task.direction}/${task.transferMode} • ${task.providerType} • ${AppLocalizations.of(context).resolveMessage(task.schedule.summaryMessage)}',
-      inlineTrailingActions: isPro
-          ? [
-              Tooltip(
-                message: task.enabled
-                    ? (AppLocalizations.of(context).protPauseTask)
-                    : (AppLocalizations.of(context).protEnableTask),
-                child: Switch(
-                  key: Key('cloudsync_inline_toggle_${task.id}'),
-                  value: task.enabled,
-                  onChanged: ro ? null : toggleEnabled,
-                ),
-              ),
-              IconButton(
-                key: Key('cloudsync_inline_run_${task.id}'),
-                tooltip: AppLocalizations.of(context).protSyncNow,
-                padding: EdgeInsets.zero,
-                constraints:
-                    const BoxConstraints.tightFor(width: 28, height: 28),
-                visualDensity: VisualDensity.compact,
-                onPressed: ro ? null : runNow,
-                icon: const Icon(Icons.play_arrow_rounded, size: 17),
-              ),
-            ]
-          : const [],
-      expandedBody: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '${task.path} → ${task.credentialsName} (${task.bucket.isNotEmpty ? "${task.bucket}/" : ""}${task.folder})${task.encryption ? " • 🔒 Encrypted" : ""}',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          if (task.lastError.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(task.lastError, style: TextStyle(color: colors.critical, fontSize: 12)),
-          ],
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              FilledButton.tonalIcon(
-                key: Key('cloudsync_run_btn_${task.id}'),
-                onPressed: ro ? null : runNow,
-                icon: const Icon(Icons.play_arrow_rounded, size: 16),
-                label: Text(AppLocalizations.of(context).protSyncNow),
-              ),
-              if (task.isRunning)
-                OutlinedButton.icon(
-                  onPressed: ro
-                      ? null
-                      : () => confirmAndRunOpsAction(
-                            context,
-                            plan: vm.planAbortCloudSyncTask(task: task, isZh: isZh),
-                            action: () async {
-                              final ok = await vm.abortCloudSyncTask(task.id);
-                              if (!ok) throw Exception(vm.lastActionError ?? 'Abort failed');
-                            },
-                            successMessage: AppLocalizations.of(context).protCloudSyncAborted,
-                          ),
-                  icon: const Icon(Icons.stop_rounded, size: 16),
-                  label: Text(AppLocalizations.of(context).actAbort),
-                ),
+          '${task.direction}/${task.transferMode} • ${task.providerType} • ${l10n.resolveMessage(task.schedule.summaryMessage)}',
+      inlineTrailingActions: _buildProInlineControls(
+        context: context,
+        isPro: isPro,
+        ro: ro,
+        enabled: task.enabled,
+        toggleKey: 'cloudsync_inline_toggle_${task.id}',
+        runKey: 'cloudsync_inline_run_${task.id}',
+        runTooltip: l10n.protSyncNow,
+        onToggle: toggleEnabled,
+        onRun: runNow,
+      ),
+      expandedBody: _buildCloudSyncExpandedBody(context, vm, task, ro, runNow),
+    );
+  }
+
+  Widget _buildCloudSyncExpandedBody(
+    BuildContext context,
+    DataProtectionViewModel vm,
+    CloudSyncTaskDto task,
+    bool ro,
+    VoidCallback runNow,
+  ) {
+    final l10n = AppLocalizations.of(context);
+    final colors = context.semanticColors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${task.path} → ${task.credentialsName} (${task.bucket.isNotEmpty ? "${task.bucket}/" : ""}${task.folder})${task.encryption ? " • 🔒 Encrypted" : ""}',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        if (task.lastError.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text(task.lastError, style: TextStyle(color: colors.critical, fontSize: 12)),
+        ],
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton.tonalIcon(
+              key: Key('cloudsync_run_btn_${task.id}'),
+              onPressed: ro ? null : runNow,
+              icon: const Icon(Icons.play_arrow_rounded, size: 16),
+              label: Text(l10n.protSyncNow),
+            ),
+            if (task.isRunning)
               OutlinedButton.icon(
                 onPressed: ro
                     ? null
-                    : () => showPoolDeckActionSheet<bool>(
-                          context: context,
-                          desktopWidth: 540,
-                          builder: (_) => CloudSyncTaskEditorSheet(existing: task),
-                        ),
-                icon: const Icon(Icons.edit_outlined, size: 16),
-                label: Text(AppLocalizations.of(context).acctEdit),
-              ),
-              TextButton.icon(
-                onPressed: ro
-                    ? null
-                    : () => confirmAndRunOpsAction(
+                    : () => PoolDeckActionRunner.of(context).runOperationAction(
                           context,
-                          plan: vm.planDeleteCloudSyncTask(task: task, isZh: isZh),
-                          action: () async {
-                            final ok = await vm.deleteCloudSyncTask(task.id);
-                            if (!ok) throw Exception(vm.lastActionError ?? 'Delete failed');
-                          },
-                          successMessage: AppLocalizations.of(context).protCloudSyncDeleted,
+                          operation: vm.repository.abortCloudSyncTaskOp(task: task),
+                          execute: vm.executeOperation,
+                          successMessage: l10n.protCloudSyncAborted,
                         ),
-                icon: Icon(Icons.delete_outline_rounded, size: 16, color: colors.critical),
-                label: Text(AppLocalizations.of(context).acctDeletef6fd, style: TextStyle(color: colors.critical)),
+                icon: const Icon(Icons.stop_rounded, size: 16),
+                label: Text(l10n.actAbort),
               ),
-            ],
-          ),
-        ],
-      ),
+            OutlinedButton.icon(
+              onPressed: ro
+                  ? null
+                  : () => showPoolDeckActionSheet<bool>(
+                        context: context,
+                        desktopWidth: 540,
+                        builder: (_) => CloudSyncTaskEditorSheet(existing: task),
+                      ),
+              icon: const Icon(Icons.edit_outlined, size: 16),
+              label: Text(l10n.acctEdit),
+            ),
+            TextButton.icon(
+              onPressed: ro
+                  ? null
+                  : () => PoolDeckActionRunner.of(context).runOperationAction(
+                        context,
+                        operation: vm.repository.deleteCloudSyncTaskOp(task: task),
+                        execute: vm.executeOperation,
+                        successMessage: l10n.protCloudSyncDeleted,
+                      ),
+              icon: Icon(Icons.delete_outline_rounded, size: 16, color: colors.critical),
+              label: Text(l10n.acctDeleteAction, style: TextStyle(color: colors.critical)),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -309,7 +300,6 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
     BuildContext context,
     DataProtectionViewModel vm,
     CloudBackupTaskDto task,
-    bool isZh,
     bool ro,
   ) {
     final colors = context.semanticColors;
@@ -319,7 +309,9 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
       title: task.description,
       icon: Icons.lock_clock_outlined,
       accentColor: stColor,
-      statusLabel: task.enabled ? task.state : (AppLocalizations.of(context).protPausedcd5d),
+      statusLabel: task.enabled
+          ? AppLocalizations.of(context).localizeJobState(task.state)
+          : AppLocalizations.of(context).protPausedBadge,
       summaryHint:
           'Restic • ${AppLocalizations.of(context).protKeep} ${task.keepLast} • ${AppLocalizations.of(context).resolveMessage(task.schedule.summaryMessage)}',
       expandedBody: Column(
@@ -338,13 +330,10 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
                 key: Key('cloudbackup_run_btn_${task.id}'),
                 onPressed: ro
                     ? null
-                    : () => confirmAndRunOpsAction(
+                    : () => PoolDeckActionRunner.of(context).runOperationAction(
                           context,
-                          plan: vm.planRunCloudBackupTask(task: task, isZh: isZh),
-                          action: () async {
-                            final ok = await vm.runCloudBackupTask(task.id);
-                            if (!ok) throw Exception(vm.lastActionError ?? 'Backup failed');
-                          },
+                          operation: vm.repository.runCloudBackupTaskOp(task: task),
+                          execute: vm.executeOperation,
                           successMessage: AppLocalizations.of(context).protEncryptedBackupCompleted,
                         ),
                 icon: const Icon(Icons.play_arrow_rounded, size: 16),
@@ -364,17 +353,14 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
               TextButton.icon(
                 onPressed: ro
                     ? null
-                    : () => confirmAndRunOpsAction(
+                    : () => PoolDeckActionRunner.of(context).runOperationAction(
                           context,
-                          plan: vm.planDeleteCloudBackupTask(task: task, isZh: isZh),
-                          action: () async {
-                            final ok = await vm.deleteCloudBackupTask(task.id);
-                            if (!ok) throw Exception(vm.lastActionError ?? 'Delete failed');
-                          },
+                          operation: vm.repository.deleteCloudBackupTaskOp(task: task),
+                          execute: vm.executeOperation,
                           successMessage: AppLocalizations.of(context).protCloudBackupDeleted,
                         ),
                 icon: Icon(Icons.delete_outline_rounded, size: 16, color: colors.critical),
-                label: Text(AppLocalizations.of(context).acctDeletef6fd, style: TextStyle(color: colors.critical)),
+                label: Text(AppLocalizations.of(context).acctDeleteAction, style: TextStyle(color: colors.critical)),
               ),
             ],
           ),
@@ -387,7 +373,6 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
     BuildContext context,
     DataProtectionViewModel vm,
     ReplicationTaskDto task,
-    bool isZh,
     bool ro,
   ) {
     final colors = context.semanticColors;
@@ -397,7 +382,9 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
       title: task.name,
       icon: Icons.compare_arrows_rounded,
       accentColor: stColor,
-      statusLabel: task.enabled ? task.state : (AppLocalizations.of(context).protPausedcd5d),
+      statusLabel: task.enabled
+          ? AppLocalizations.of(context).localizeJobState(task.state)
+          : AppLocalizations.of(context).protPausedBadge,
       summaryHint:
           '${task.transport} • ${task.direction} • ${AppLocalizations.of(context).resolveMessage(task.schedule.summaryMessage)}',
       expandedBody: Column(
@@ -416,17 +403,14 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
                 key: Key('repl_run_btn_${task.id}'),
                 onPressed: ro
                     ? null
-                    : () => confirmAndRunOpsAction(
+                    : () => PoolDeckActionRunner.of(context).runOperationAction(
                           context,
-                          plan: vm.planRunReplicationTask(task: task, isZh: isZh),
-                          action: () async {
-                            final ok = await vm.runReplicationTask(task.id);
-                            if (!ok) throw Exception(vm.lastActionError ?? 'Replication failed');
-                          },
+                          operation: vm.repository.runReplicationTaskOp(task: task),
+                          execute: vm.executeOperation,
                           successMessage: AppLocalizations.of(context).protReplicationCompleted,
                         ),
                 icon: const Icon(Icons.play_arrow_rounded, size: 16),
-                label: Text(AppLocalizations.of(context).protRunNow4ee8),
+                label: Text(AppLocalizations.of(context).protRunNowReplicate),
               ),
               OutlinedButton.icon(
                 onPressed: ro
@@ -442,17 +426,14 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
               TextButton.icon(
                 onPressed: ro
                     ? null
-                    : () => confirmAndRunOpsAction(
+                    : () => PoolDeckActionRunner.of(context).runOperationAction(
                           context,
-                          plan: vm.planDeleteReplicationTask(task: task, isZh: isZh),
-                          action: () async {
-                            final ok = await vm.deleteReplicationTask(task.id);
-                            if (!ok) throw Exception(vm.lastActionError ?? 'Delete failed');
-                          },
+                          operation: vm.repository.deleteReplicationTaskOp(task: task),
+                          execute: vm.executeOperation,
                           successMessage: AppLocalizations.of(context).protReplicationDeleted,
                         ),
                 icon: Icon(Icons.delete_outline_rounded, size: 16, color: colors.critical),
-                label: Text(AppLocalizations.of(context).acctDeletef6fd, style: TextStyle(color: colors.critical)),
+                label: Text(AppLocalizations.of(context).acctDeleteAction, style: TextStyle(color: colors.critical)),
               ),
             ],
           ),
@@ -465,7 +446,6 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
     BuildContext context,
     DataProtectionViewModel vm,
     RsyncTaskDto task,
-    bool isZh,
     bool ro,
   ) {
     final colors = context.semanticColors;
@@ -475,7 +455,9 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
       title: task.displayTitle,
       icon: Icons.sync_rounded,
       accentColor: stColor,
-      statusLabel: task.enabled ? task.state : (AppLocalizations.of(context).protPausedcd5d),
+      statusLabel: task.enabled
+          ? AppLocalizations.of(context).localizeJobState(task.state)
+          : AppLocalizations.of(context).protPausedBadge,
       summaryHint:
           '${task.mode}/${task.direction} • ${task.remoteHost} • ${AppLocalizations.of(context).resolveMessage(task.schedule.summaryMessage)}',
       expandedBody: Column(
@@ -494,17 +476,14 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
                 key: Key('rsync_run_btn_${task.id}'),
                 onPressed: ro
                     ? null
-                    : () => confirmAndRunOpsAction(
+                    : () => PoolDeckActionRunner.of(context).runOperationAction(
                           context,
-                          plan: vm.planRunRsyncTask(task: task, isZh: isZh),
-                          action: () async {
-                            final ok = await vm.runRsyncTask(task.id);
-                            if (!ok) throw Exception(vm.lastActionError ?? 'Rsync failed');
-                          },
+                          operation: vm.repository.runRsyncTaskOp(task: task),
+                          execute: (o) => vm.executeOperation(o, refreshDashboard: false),
                           successMessage: AppLocalizations.of(context).protRsyncCompleted,
                         ),
                 icon: const Icon(Icons.play_arrow_rounded, size: 16),
-                label: Text(AppLocalizations.of(context).protRunNow24e),
+                label: Text(AppLocalizations.of(context).protRunNowSync),
               ),
               OutlinedButton.icon(
                 onPressed: ro
@@ -520,17 +499,14 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
               TextButton.icon(
                 onPressed: ro
                     ? null
-                    : () => confirmAndRunOpsAction(
+                    : () => PoolDeckActionRunner.of(context).runOperationAction(
                           context,
-                          plan: vm.planDeleteRsyncTask(task: task, isZh: isZh),
-                          action: () async {
-                            final ok = await vm.deleteRsyncTask(task.id);
-                            if (!ok) throw Exception(vm.lastActionError ?? 'Delete failed');
-                          },
+                          operation: vm.repository.deleteRsyncTaskOp(task: task),
+                          execute: (o) => vm.executeOperation(o, refreshDashboard: false),
                           successMessage: AppLocalizations.of(context).protRsyncTaskDeleted,
                         ),
                 icon: Icon(Icons.delete_outline_rounded, size: 16, color: colors.critical),
-                label: Text(AppLocalizations.of(context).acctDeletef6fd, style: TextStyle(color: colors.critical)),
+                label: Text(AppLocalizations.of(context).acctDeleteAction, style: TextStyle(color: colors.critical)),
               ),
             ],
           ),

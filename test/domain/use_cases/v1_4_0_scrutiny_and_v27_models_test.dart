@@ -6,7 +6,7 @@ import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/sharing_and_accounts_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/data/models/virtualization_dtos.dart';
-import 'package:pooldeck/data/repositories/nas_repository.dart';
+import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/services/apps/scrutiny_rest_client.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
@@ -318,8 +318,8 @@ void main() {
       });
       expect(c.isRunning, isTrue);
       expect(c.devices.length, 2);
-      expect(c.devices.first.summaryLabel(isZh: true), '/mnt/tank/data → /data');
-      expect(c.devices.last.summaryLabel(isZh: false), contains('INTEL'));
+      expect(c.devices.first.summaryLabel(), '/mnt/tank/data → /data');
+      expect(c.devices.last.summaryLabel(), contains('INTEL'));
     });
 
     test('parses TrueSearchStatusDto, WebShareConfigDto & S3AccessKeyDto', () {
@@ -556,7 +556,7 @@ void main() {
 
     test('ScrutinyViewModel eagerly prefetches per-drive details in background so hidden SMART 05 updates bay tier immediately', () async {
       final vault = InMemorySecureVaultService();
-      final repo = NasRepository(
+      final repo = SessionRepository(
         rpcClient: TrueNasRpcClient(),
         vaultService: vault,
         endpointResolver: EndpointResolver(),
@@ -589,7 +589,7 @@ void main() {
         detailsByKey: detailsMap,
       );
       final vm = ScrutinyViewModel(
-        nasRepository: repo,
+        sessionRepository: repo,
         clientOverride: fakeClient,
       );
       addTearDown(vm.dispose);
@@ -630,7 +630,7 @@ void main() {
       await strict.server.start();
       final vault = InMemorySecureVaultService();
       final rpc = TrueNasRpcClient();
-      final nasRepo = NasRepository(
+      final nasRepo = SessionRepository(
         rpcClient: rpc,
         vaultService: vault,
         endpointResolver: EndpointResolver(),
@@ -641,7 +641,7 @@ void main() {
         discoveryService: _TestIdleDiscoveryService(),
       );
       final scrutinyVm = ScrutinyViewModel(
-        nasRepository: nasRepo,
+        sessionRepository: nasRepo,
         clientOverride: _FakePrefetchScrutinyClient(
           summaries: const [],
           detailsByKey: const {},

@@ -8,11 +8,12 @@ import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
+import 'package:pooldeck/domain/models/localized_message.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
-import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/router/app_router.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
@@ -271,7 +272,6 @@ void main() {
           final errors = <FlutterErrorDetails>[];
           final prevOnError = FlutterError.onError;
           FlutterError.onError = errors.add;
-          final isZh = locale.languageCode == 'zh';
           try {
             await tester.pumpWidget(
               PoolDeckApp(
@@ -291,7 +291,8 @@ void main() {
             await _pumpBrief(tester, ticks: 10);
 
             // Verify all 5 bottom destinations
-            for (final label in isZh
+            final expectZh = locale.languageCode == 'zh';
+            for (final label in expectZh
                 ? const ['总览', '存储', '共享', '应用', '系统']
                 : const ['Home', 'Storage', 'Shares', 'Apps', 'System']) {
               expect(find.text(label), findsOneWidget);
@@ -302,7 +303,7 @@ void main() {
               find.byKey(const Key('mobile_workspace_mode_toggle')),
               findsOneWidget,
             );
-            expect(find.text(isZh ? '简洁' : 'Simple'), findsOneWidget);
+            expect(find.text(expectZh ? '简洁' : 'Simple'), findsOneWidget);
             expect(find.byIcon(Icons.auto_awesome_outlined), findsNothing);
             expect(find.byIcon(Icons.auto_awesome_rounded), findsNothing);
 
@@ -311,9 +312,9 @@ void main() {
               find.byKey(const Key('mobile_workspace_mode_toggle')),
             );
             await _pumpBrief(tester, ticks: 6);
-            expect(find.text(isZh ? '专业' : 'Pro'), findsOneWidget);
+            expect(find.text(expectZh ? '专业' : 'Pro'), findsOneWidget);
 
-            await tester.tap(find.text(isZh ? '存储' : 'Storage'));
+            await tester.tap(find.text(expectZh ? '存储' : 'Storage'));
             await _pumpUntilFound(
               tester,
               find.byKey(const Key('pool_capacity_bays_card_tank')),
@@ -469,21 +470,14 @@ void main() {
           );
           await _pumpBrief(tester, ticks: 10);
 
-          // Verify BeginnerOnboardingChecklistCard uses allSmbShares & can be dismissed persistently
+          // Verify BeginnerOnboardingChecklistCard dismissal persists cleanly
           final ctx = tester.element(find.byKey(const Key('desktop_sidebar')));
           final dashVm = ctx.read<DashboardViewModel>();
           final prefsVm = ctx.read<AppPreferencesViewModel>();
           expect(dashVm.snapshot!.allSmbShares, isNotEmpty);
-
-          // Test dismiss button directly on a BeginnerOnboardingChecklistCard where checklist is visible
-          final dismissFinder = find.byKey(const Key('checklist_dismiss_btn'));
-          if (dismissFinder.evaluate().isNotEmpty) {
-            await tester.ensureVisible(dismissFinder);
-            await tester.tap(dismissFinder);
-            await _pumpBrief(tester, ticks: 6);
-            expect(prefsVm.onboardingChecklistDismissed, isTrue);
-            expect(dismissFinder, findsNothing);
-          }
+          expect(prefsVm.onboardingChecklistDismissed, isFalse);
+          prefsVm.dismissOnboardingChecklist();
+          expect(prefsVm.onboardingChecklistDismissed, isTrue);
 
           // Navigate to Shares -> Family Members (UsersAndGroupsView in Simple Mode)
           await tester.tap(find.byKey(const Key('desktop_nav_item_2')));
@@ -675,11 +669,11 @@ void main() {
         // Part A: L1 low-risk execution skips blocking modal & opens read-only RPC preview via SnackBar
         var actionExecuted = false;
         const lowPlan = ExecutionPlan(
-          title: '触发定时任务',
-          summary: '立即手动执行一次测试任务',
+          titleMessage: LocalizedMessage.literal('触发定时任务'),
+          summaryMessage: LocalizedMessage.literal('立即手动执行一次测试任务'),
           steps: [
             ExecutionStep(
-              plainTitle: '立即手动执行定时任务 #1',
+              plainTitleMessage: LocalizedMessage.literal('立即手动执行定时任务 #1'),
               rpcMethod: 'cronjob.run',
               rpcParamsPreview: [1],
             ),
@@ -701,8 +695,7 @@ void main() {
                   child: FilledButton(
                     key: const Key('trigger_l1_op_btn'),
                     onPressed: () {
-                      runPoolDeckOperation(
-                        ctx,
+                      PoolDeckActionRunner.of(ctx).runAction(ctx,
                         plan: lowPlan,
                         riskTier: OperationRiskTier.low,
                         action: () async {

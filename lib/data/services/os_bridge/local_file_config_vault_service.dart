@@ -1,4 +1,16 @@
-part of 'config_vault_service.dart';
+import 'dart:async';
+import 'dart:convert';
+import 'dart:developer' as developer;
+import 'dart:io';
+import 'dart:math';
+
+import 'package:crypto/crypto.dart';
+import 'package:cryptography/cryptography.dart' hide Hmac;
+import 'package:path_provider/path_provider.dart';
+import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
+import 'package:pooldeck/data/services/os_bridge/local_file_config_vault_metadata.dart';
+import 'package:pooldeck/data/services/os_bridge/vault_read_result.dart';
+import 'package:pooldeck/domain/models/config_backup_models.dart';
 
 /// File-backed Config Vault using pure `dart:io` + AES-256-GCM at-rest
 /// encryption for backups containing TrueNAS secrets (`secretseed`/`pool_keys`).
@@ -9,6 +21,13 @@ class LocalFileConfigVaultService implements ConfigVaultService {
     this.isVolatileKeyProvider,
   }) : _rootOverride = rootDirectory;
 
+  late final LocalConfigVaultMetadataStore _metadata =
+      LocalConfigVaultMetadataStore(
+    resolveServerDir: _serverDir,
+    withServerLock: _withServerLock,
+    writePrivateString: _writePrivateString,
+  );
+
   static const List<int> _encMagicV2 = [0x50, 0x44, 0x56, 0x32]; // 'PDV2' (AAD)
   static final AesGcm _aesGcm = AesGcm.with256bits();
 
@@ -16,22 +35,51 @@ class LocalFileConfigVaultService implements ConfigVaultService {
   final Future<List<int>> Function()? masterKeyProvider;
   final bool Function()? isVolatileKeyProvider;
   Directory? _cachedBaseDir;
+  final Map<String, Future<void>> _serverWriteLocks = {};
 
-  static Future<void> _chmodPosix(String path, String mode) async {
-    // Android internal app storage (/data/user/0/<pkg>/files) is already 0700
-    // UID/SELinux isolated by the kernel; avoid spawning chmod per write there.
-    if (Platform.isWindows || Platform.isAndroid) return;
-    try {
-      await Process.run('chmod', [mode, path]);
-    } on ProcessException {
-      // Ignore only if chmod binary is unavailable in a minimal container.
-    }
+  static final RegExp _safeArchiveFileNameRe = RegExp(r'^[a-zA-Z0-9._-]+$');
+  static final RegExp _sha256HexRe = RegExp(r'^[0-9a-fA-F]{64}$');
+
+  /// Deterministic lowercase collision-free directory name for [serverId].
+  ///
+  /// Lowercase ASCII + 128-bit SHA-256 hex suffix eliminates `.`/`:` collisions
+  /// AND macOS APFS / Windows NTFS case-folding collisions while remaining
+  /// immune to Windows reserved names (`CON`, `NUL`, `PRN`) and `..` traversal.
+  static String serverDirNameFor(String serverId) {
+    final slugRaw = serverId
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9_-]'), '_')
+        .replaceAll(RegExp(r'_+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+    final slug = slugRaw.isEmpty
+        ? 'srv'
+        : (slugRaw.length > 24 ? slugRaw.substring(0, 24) : slugRaw);
+    final digest =
+        sha256.convert(utf8.encode(serverId)).toString().substring(0, 32);
+    return '${slug}_$digest';
+  }
+
+  Future<T> _withServerLock<T>(
+    String serverId,
+    Future<T> Function() action,
+  ) {
+    final prev = _serverWriteLocks[serverId] ?? Future<void>.value();
+    final completer = Completer<void>();
+    final next = completer.future;
+    _serverWriteLocks[serverId] = next;
+    return prev.then((_) => action()).whenComplete(() {
+      if (!completer.isCompleted) completer.complete();
+      if (identical(_serverWriteLocks[serverId], next)) {
+        _serverWriteLocks.remove(serverId);
+      }
+    });
   }
 
   static Future<void> _ensurePrivateDir(Directory dir) async {
     if (!await dir.exists()) {
       await dir.create(recursive: true);
-      await _chmodPosix(dir.path, '0700');
+      await chmodPosixPath(dir.path, '0700');
+      await restrictWindowsAclPath(dir.path, isDirectory: true);
     }
   }
 
@@ -48,17 +96,23 @@ class LocalFileConfigVaultService implements ConfigVaultService {
     );
     try {
       await tmp.writeAsBytes(bytes, flush: true);
-      await _chmodPosix(tmp.path, '0600');
+      await chmodPosixPath(tmp.path, '0600');
+      await restrictWindowsAclPath(tmp.path);
       await tmp.rename(file.path);
     } catch (_) {
       try {
         if (await tmp.exists()) await tmp.delete();
-      } on FileSystemException {
-        // Best-effort temp cleanup.
+      } on FileSystemException catch (e) {
+        developer.log(
+          'Best-effort temp file cleanup failed for "${tmp.path}".',
+          name: 'pooldeck.config_vault',
+          error: e,
+        );
       }
       rethrow;
     }
-    await _chmodPosix(file.path, '0600');
+    await chmodPosixPath(file.path, '0600');
+    await restrictWindowsAclPath(file.path);
   }
 
   /// Resolves a writable default directory for user-initiated backup exports
@@ -122,29 +176,8 @@ class LocalFileConfigVaultService implements ConfigVaultService {
     return base;
   }
 
-  static Future<void> _restrictWindowsAcl(String path) async {
-    if (!Platform.isWindows) return;
-    final user = Platform.environment['USERNAME'];
-    if (user == null || user.trim().isEmpty) return;
-    try {
-      await Process.run('icacls', [
-        path,
-        '/inheritance:r',
-        '/grant:r',
-        '$user:(R,W)',
-      ]);
-    } on ProcessException {
-      // Best-effort NTFS ACL hardening if icacls is unavailable.
-    }
-  }
-
   Future<Directory> _serverDir(String serverId, {bool create = true}) async {
-    // Strip dots too so serverId can NEVER be '.' or '..' or traverse parents.
-    final cleaned =
-        serverId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_').trim();
-    final safeId = (cleaned.isEmpty || cleaned == '.' || cleaned == '..')
-        ? 'srv_${sha256.convert(utf8.encode(serverId)).toString().substring(0, 16)}'
-        : cleaned;
+    final safeId = serverDirNameFor(serverId);
     final base = await _baseDir(create: create);
     final baseAbs = base.absolute.path;
     final dir = Directory('$baseAbs${Platform.pathSeparator}$safeId');
@@ -156,6 +189,65 @@ class LocalFileConfigVaultService implements ConfigVaultService {
       await _ensurePrivateDir(dir);
     }
     return dir;
+  }
+
+  Future<File> _resolveContainedArchiveFile(
+    String serverId,
+    OfficialConfigBackupRecord record,
+  ) async {
+    final serverDir = await _serverDir(serverId, create: false);
+    final archivesDir =
+        Directory('${serverDir.path}${Platform.pathSeparator}archives');
+    final explicitName = record.archiveFileName.trim();
+    final String candidateName;
+    if (explicitName.isNotEmpty) {
+      candidateName = explicitName;
+    } else {
+      // Legacy index record without archiveFileName: enforce strict parent containment
+      // on `localPath` before extracting its basename so forged paths are rejected.
+      final rawLocal = record.localPath.trim();
+      if (rawLocal.isEmpty) {
+        throw const ConfigVaultIntegrityException(
+          'Backup record is missing a valid archive path.',
+        );
+      }
+      final sep = Platform.pathSeparator;
+      final expectedPrefix = '${archivesDir.absolute.path}$sep';
+      final rawAbs = File(rawLocal).absolute.path;
+      if (!rawAbs.startsWith(expectedPrefix)) {
+        throw const ConfigVaultIntegrityException(
+          'Backup archive path escapes Config Vault archives directory.',
+        );
+      }
+      candidateName = rawAbs.substring(expectedPrefix.length);
+    }
+
+    if (candidateName.isEmpty ||
+        candidateName == '.' ||
+        candidateName == '..' ||
+        candidateName.contains('/') ||
+        candidateName.contains(r'\') ||
+        !_safeArchiveFileNameRe.hasMatch(candidateName)) {
+      throw const ConfigVaultIntegrityException(
+        'Backup archive filename contains disallowed path characters.',
+      );
+    }
+
+    final file =
+        File('${archivesDir.absolute.path}${Platform.pathSeparator}$candidateName');
+    if (archivesDir.existsSync()) {
+      final canonicalArchives = archivesDir.resolveSymbolicLinksSync();
+      final sep = Platform.pathSeparator;
+      if (file.existsSync()) {
+        final canonicalTarget = file.resolveSymbolicLinksSync();
+        if (!canonicalTarget.startsWith('$canonicalArchives$sep')) {
+          throw const ConfigVaultIntegrityException(
+            'Backup archive resolved outside Config Vault archives directory.',
+          );
+        }
+      }
+    }
+    return file;
   }
 
   Future<Directory> _resolveDefaultBaseDir() async {
@@ -220,7 +312,7 @@ class LocalFileConfigVaultService implements ConfigVaultService {
     required String backupId,
   }) async {
     if (isVolatileKeyProvider?.call() == true) {
-      throw StateError(
+      throw ConfigVaultKeychainUnavailableException(
         'OS Keychain is unavailable (volatile memory session). Refusing to '
         'encrypt a secret backup with an ephemeral key that cannot be decrypted '
         'after restarting PoolDeck.',
@@ -228,7 +320,7 @@ class LocalFileConfigVaultService implements ConfigVaultService {
     }
     final keyBytes = await _resolveMasterKey();
     if (isVolatileKeyProvider?.call() == true) {
-      throw StateError(
+      throw ConfigVaultKeychainUnavailableException(
         'OS Keychain fell back to volatile memory while loading the vault '
         'master key. Refusing to write an unrecoverable encrypted archive.',
       );
@@ -283,28 +375,6 @@ class LocalFileConfigVaultService implements ConfigVaultService {
         '${(await _serverDir(serverId, create: create)).path}${Platform.pathSeparator}backups.json',
       );
 
-  Future<File> _snapshotsFile(String serverId, {bool create = true}) async =>
-      File(
-        '${(await _serverDir(serverId, create: create)).path}${Platform.pathSeparator}audit_snapshots.json',
-      );
-
-  Future<File> _notesFile(String serverId, {bool create = true}) async => File(
-        '${(await _serverDir(serverId, create: create)).path}${Platform.pathSeparator}notes.json',
-      );
-
-  Future<File> _customAppUrlsFile(String serverId, {bool create = true}) async =>
-      File(
-        '${(await _serverDir(serverId, create: create)).path}${Platform.pathSeparator}custom_app_urls.json',
-      );
-
-  Future<File> _apiCompatCacheFile(
-    String serverId, {
-    bool create = true,
-  }) async =>
-      File(
-        '${(await _serverDir(serverId, create: create)).path}${Platform.pathSeparator}api_compat_cache.json',
-      );
-
   Future<String> _computeBackupsIndexHmac(
     String serverId,
     String canonicalRecordsJson,
@@ -333,13 +403,30 @@ class LocalFileConfigVaultService implements ConfigVaultService {
     String serverId,
     List<OfficialConfigBackupRecord> records,
   ) async {
+    if (isVolatileKeyProvider?.call() == true) {
+      throw ConfigVaultKeychainUnavailableException(
+        'OS Keychain is unavailable; refusing to write an unsigned Config Vault backup index.',
+      );
+    }
     final listJson = records.map((e) => e.toJson()).toList(growable: false);
     final canonical = jsonEncode(listJson);
-    final isVolatile = isVolatileKeyProvider?.call() == true;
+    final String hmacHex;
+    try {
+      hmacHex = await _computeBackupsIndexHmac(serverId, canonical);
+    } on VaultUnavailableException catch (e) {
+      throw ConfigVaultKeychainUnavailableException(
+        'OS Keychain is unavailable; refusing to write an unsigned Config Vault backup index.',
+        cause: e,
+      );
+    }
+    if (isVolatileKeyProvider?.call() == true) {
+      throw ConfigVaultKeychainUnavailableException(
+        'OS Keychain fell back to volatile memory; refusing to write an unsigned Config Vault backup index.',
+      );
+    }
     final envelope = <String, dynamic>{
       'version': 1,
-      if (!isVolatile)
-        'hmac': await _computeBackupsIndexHmac(serverId, canonical),
+      'hmac': hmacHex,
       'records': listJson,
     };
     await _writePrivateString(
@@ -352,8 +439,20 @@ class LocalFileConfigVaultService implements ConfigVaultService {
   Future<List<OfficialConfigBackupRecord>> loadBackups(String serverId) async {
     final file = await _backupsIndexFile(serverId, create: false);
     if (!file.existsSync()) return const [];
+    if (isVolatileKeyProvider?.call() == true) {
+      throw ConfigVaultKeychainUnavailableException(
+        'OS Keychain is unavailable; cannot verify Config Vault backup index signature.',
+      );
+    }
     final rawText = await file.readAsString();
-    final decoded = jsonDecode(rawText);
+    final dynamic decoded;
+    try {
+      decoded = jsonDecode(rawText);
+    } on FormatException {
+      throw const ConfigVaultIntegrityException(
+        'Config Vault backup index contains malformed JSON; refusing potentially tampered metadata.',
+      );
+    }
     if (decoded is! Map<String, dynamic> || decoded['records'] is! List) {
       throw const ConfigVaultIntegrityException(
         'Config Vault backup index is missing the signed envelope structure; '
@@ -362,22 +461,32 @@ class LocalFileConfigVaultService implements ConfigVaultService {
     }
     final recordsRaw = decoded['records'] as List<dynamic>;
     final storedHmac = decoded['hmac']?.toString().trim() ?? '';
-    final isVolatile = isVolatileKeyProvider?.call() == true;
-    if (!isVolatile) {
-      if (storedHmac.isEmpty) {
-        throw const ConfigVaultIntegrityException(
-          'Config Vault backup index is missing required HMAC-SHA256 signature; '
-          'refusing potentially tampered backup metadata.',
-        );
-      }
-      final expectedHmac =
+    if (storedHmac.isEmpty) {
+      throw const ConfigVaultIntegrityException(
+        'Config Vault backup index is missing required HMAC-SHA256 signature; '
+        'refusing potentially tampered backup metadata.',
+      );
+    }
+    final String expectedHmac;
+    try {
+      expectedHmac =
           await _computeBackupsIndexHmac(serverId, jsonEncode(recordsRaw));
-      if (!_constantTimeHexEquals(storedHmac, expectedHmac)) {
-        throw const ConfigVaultIntegrityException(
-          'Config Vault backup index failed HMAC-SHA256 integrity check; '
-          'refusing potentially tampered backup metadata.',
-        );
-      }
+    } on VaultUnavailableException catch (e) {
+      throw ConfigVaultKeychainUnavailableException(
+        'OS Keychain is unavailable; cannot verify Config Vault backup index signature.',
+        cause: e,
+      );
+    }
+    if (isVolatileKeyProvider?.call() == true) {
+      throw ConfigVaultKeychainUnavailableException(
+        'OS Keychain fell back to volatile memory; cannot verify Config Vault backup index signature.',
+      );
+    }
+    if (!_constantTimeHexEquals(storedHmac, expectedHmac)) {
+      throw const ConfigVaultIntegrityException(
+        'Config Vault backup index failed HMAC-SHA256 integrity check; '
+        'refusing potentially tampered backup metadata.',
+      );
     }
     return recordsRaw
         .whereType<Map<String, dynamic>>()
@@ -395,61 +504,77 @@ class LocalFileConfigVaultService implements ConfigVaultService {
     required bool includesSecretSeed,
     required bool includesPoolKeys,
     String note = '',
-  }) async {
-    final dir = await _serverDir(serverId);
-    final backupsDir =
-        Directory('${dir.path}${Platform.pathSeparator}archives');
-    await _ensurePrivateDir(backupsDir);
-    final safeFile =
-        filename.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_').trim();
-    final id =
-        'bkp-${DateTime.now().microsecondsSinceEpoch}-${++_atomicWriteSeq}';
-    final shouldEncrypt = includesSecretSeed || includesPoolKeys;
-    final diskName = shouldEncrypt ? '${id}_$safeFile.pdenc' : '${id}_$safeFile';
-    final outFile = File('${backupsDir.path}${Platform.pathSeparator}$diskName');
+  }) =>
+      _withServerLock(serverId, () async {
+        final shouldEncrypt = includesSecretSeed || includesPoolKeys;
+        if (!shouldEncrypt && isVolatileKeyProvider?.call() == true) {
+          throw ConfigVaultKeychainUnavailableException(
+            'OS Keychain is unavailable; refusing to save an unsigned Config Vault backup.',
+          );
+        }
+        final id =
+            'bkp-${DateTime.now().microsecondsSinceEpoch}-${++_atomicWriteSeq}';
+        final digest = sha256.convert(bytes).toString();
+        // Encrypt (and validate non-volatile Keychain) BEFORE creating dirs/files.
+        final payload = shouldEncrypt
+            ? await _encryptBytes(bytes, serverId: serverId, backupId: id)
+            : bytes;
 
-    final digest = sha256.convert(bytes).toString();
-    final payload = shouldEncrypt
-        ? await _encryptBytes(bytes, serverId: serverId, backupId: id)
-        : bytes;
-    await _writePrivateBytes(outFile, payload);
+        final dir = await _serverDir(serverId);
+        final backupsDir =
+            Directory('${dir.path}${Platform.pathSeparator}archives');
+        await _ensurePrivateDir(backupsDir);
+        final safeFileRaw =
+            filename.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_').trim();
+        final safeFile =
+            (safeFileRaw.isEmpty || safeFileRaw == '.' || safeFileRaw == '..')
+                ? 'backup.tar'
+                : safeFileRaw;
+        final diskName =
+            shouldEncrypt ? '${id}_$safeFile.pdenc' : '${id}_$safeFile';
+        final outFile =
+            File('${backupsDir.path}${Platform.pathSeparator}$diskName');
 
-    final record = OfficialConfigBackupRecord(
-      id: id,
-      serverId: serverId,
-      hostname: hostname,
-      truenasVersion: truenasVersion,
-      filename: filename,
-      localPath: outFile.path,
-      sizeBytes: bytes.length,
-      sha256Hex: digest,
-      includesSecretSeed: includesSecretSeed,
-      includesPoolKeys: includesPoolKeys,
-      createdAt: DateTime.now(),
-      isEncrypted: shouldEncrypt,
-      note: note,
-    );
+        await _writePrivateBytes(outFile, payload);
 
-    final existing = (await loadBackups(serverId)).toList();
-    existing.insert(0, record);
-    await _saveBackupsIndex(serverId, existing);
-    return record;
-  }
+        final record = OfficialConfigBackupRecord(
+          id: id,
+          serverId: serverId,
+          hostname: hostname,
+          truenasVersion: truenasVersion,
+          filename: filename,
+          localPath: outFile.path,
+          archiveFileName: diskName,
+          sizeBytes: bytes.length,
+          sha256Hex: digest,
+          includesSecretSeed: includesSecretSeed,
+          includesPoolKeys: includesPoolKeys,
+          createdAt: DateTime.now(),
+          isEncrypted: shouldEncrypt,
+          note: note,
+        );
+
+        final existing = (await loadBackups(serverId)).toList();
+        existing.insert(0, record);
+        await _saveBackupsIndex(serverId, existing);
+        return record;
+      });
 
   @override
   Future<void> updateBackupNote({
     required String serverId,
     required String backupId,
     required String note,
-  }) async {
-    final existing = (await loadBackups(serverId)).toList();
-    for (var i = 0; i < existing.length; i++) {
-      if (existing[i].id == backupId) {
-        existing[i] = existing[i].copyWith(note: note);
-      }
-    }
-    await _saveBackupsIndex(serverId, existing);
-  }
+  }) =>
+      _withServerLock(serverId, () async {
+        final existing = (await loadBackups(serverId)).toList();
+        for (var i = 0; i < existing.length; i++) {
+          if (existing[i].id == backupId) {
+            existing[i] = existing[i].copyWith(note: note);
+          }
+        }
+        await _saveBackupsIndex(serverId, existing);
+      });
 
   @override
   Future<List<int>> readOfficialBackupBytes({
@@ -461,11 +586,17 @@ class LocalFileConfigVaultService implements ConfigVaultService {
     if (record == null) {
       throw StateError('Backup record $backupId not found in Config Vault.');
     }
-    final file = File(record.localPath);
+    final expectedSha = record.sha256Hex.trim();
+    if (!_sha256HexRe.hasMatch(expectedSha)) {
+      throw ConfigVaultIntegrityException(
+        'Backup archive "$backupId" is missing a valid SHA-256 digest.',
+      );
+    }
+    final file = await _resolveContainedArchiveFile(serverId, record);
     if (!file.existsSync()) {
       throw FileSystemException(
         'Backup archive missing on disk',
-        record.localPath,
+        file.path,
       );
     }
     final raw = await file.readAsBytes();
@@ -477,14 +608,12 @@ class LocalFileConfigVaultService implements ConfigVaultService {
             expectEncrypted: true,
           )
         : raw;
-    if (record.sha256Hex.trim().isNotEmpty) {
-      final actualSha = sha256.convert(plaintext).toString();
-      if (!_constantTimeHexEquals(actualSha, record.sha256Hex.trim())) {
-        throw ConfigVaultIntegrityException(
-          'Backup archive "$backupId" failed SHA-256 integrity verification '
-          '(expected ${record.sha256Hex.substring(0, 12)}…, got ${actualSha.substring(0, 12)}…).',
-        );
-      }
+    final actualSha = sha256.convert(plaintext).toString();
+    if (!_constantTimeHexEquals(actualSha, record.sha256Hex.trim())) {
+      throw ConfigVaultIntegrityException(
+        'Backup archive "$backupId" failed SHA-256 integrity verification '
+        '(expected ${expectedSha.substring(0, 12)}…, got ${actualSha.substring(0, 12)}…).',
+      );
     }
     return plaintext;
   }
@@ -504,12 +633,30 @@ class LocalFileConfigVaultService implements ConfigVaultService {
       serverId: serverId,
       backupId: backupId,
     );
+    return writeExportedBackupFile(
+      serverId: serverId,
+      destinationPath: destinationPath,
+      bytes: plaintext,
+      containsSecrets: record.includesSecretSeed || record.includesPoolKeys,
+    );
+  }
+
+  @override
+  Future<File> writeExportedBackupFile({
+    required String serverId,
+    required String destinationPath,
+    required List<int> bytes,
+    required bool containsSecrets,
+  }) async {
     final outFile = File(destinationPath);
     if (!outFile.parent.existsSync()) {
       outFile.parent.createSync(recursive: true);
     }
-    final containsSecrets = record.includesSecretSeed || record.includesPoolKeys;
-    if (containsSecrets && !Platform.isWindows && !Platform.isAndroid) {
+    if (!containsSecrets) {
+      await outFile.writeAsBytes(bytes, flush: true);
+      return outFile;
+    }
+    if (!Platform.isWindows && !Platform.isAndroid) {
       // Stage inside a private 0700 directory with 0600 permissions before
       // moving/copying to minimize umask TOCTOU exposure on shared desktops.
       final stagingDir = Directory(
@@ -520,29 +667,31 @@ class LocalFileConfigVaultService implements ConfigVaultService {
         '${stagingDir.path}${Platform.pathSeparator}exp_${DateTime.now().microsecondsSinceEpoch}_${++_atomicWriteSeq}',
       );
       try {
-        await _writePrivateBytes(staged, plaintext);
+        await _writePrivateBytes(staged, bytes);
         try {
           await staged.rename(outFile.path);
         } on FileSystemException {
           // Cross-filesystem move fallback (e.g. USB drive): write then tighten perms.
-          await outFile.writeAsBytes(plaintext, flush: true);
-          await _chmodPosix(outFile.path, '0600');
+          await outFile.writeAsBytes(bytes, flush: true);
+          await chmodPosixPath(outFile.path, '0600');
           if (await staged.exists()) await staged.delete();
         }
       } catch (_) {
         try {
           if (await staged.exists()) await staged.delete();
-        } on FileSystemException {
-          // Best-effort temp cleanup.
+        } on FileSystemException catch (e) {
+          developer.log(
+            'Best-effort staged export cleanup failed for "${staged.path}".',
+            name: 'pooldeck.config_vault',
+            error: e,
+          );
         }
         rethrow;
       }
     } else {
-      await outFile.writeAsBytes(plaintext, flush: true);
-      if (containsSecrets) {
-        await _chmodPosix(outFile.path, '0600');
-        await _restrictWindowsAcl(outFile.path);
-      }
+      await outFile.writeAsBytes(bytes, flush: true);
+      await chmodPosixPath(outFile.path, '0600');
+      await restrictWindowsAclPath(outFile.path);
     }
     return outFile;
   }
@@ -551,153 +700,76 @@ class LocalFileConfigVaultService implements ConfigVaultService {
   Future<void> deleteBackup({
     required String serverId,
     required String backupId,
-  }) async {
-    final existing = (await loadBackups(serverId)).toList();
-    final target = existing.where((b) => b.id == backupId).firstOrNull;
-    if (target != null) {
-      final file = File(target.localPath);
-      if (file.existsSync()) {
-        await file.delete();
-      }
-    }
-    existing.removeWhere((b) => b.id == backupId);
-    await _saveBackupsIndex(serverId, existing);
-  }
+  }) =>
+      _withServerLock(serverId, () async {
+        final existing = (await loadBackups(serverId)).toList();
+        final target = existing.where((b) => b.id == backupId).firstOrNull;
+        if (target != null) {
+          final file = await _resolveContainedArchiveFile(serverId, target);
+          if (file.existsSync()) {
+            await file.delete();
+          }
+        }
+        existing.removeWhere((b) => b.id == backupId);
+        await _saveBackupsIndex(serverId, existing);
+      });
 
   @override
-  Future<List<ConfigAuditSnapshot>> loadAuditSnapshots(String serverId) async {
-    final file = await _snapshotsFile(serverId, create: false);
-    if (!file.existsSync()) return const [];
-    try {
-      final decoded = jsonDecode(await file.readAsString()) as List<dynamic>;
-      return decoded
-          .whereType<Map<String, dynamic>>()
-          .map(ConfigAuditSnapshot.fromJson)
-          .toList();
-    } catch (_) {
-      return const [];
-    }
-  }
+  Future<List<ConfigAuditSnapshot>> loadAuditSnapshots(String serverId) =>
+      _metadata.loadAuditSnapshots(serverId);
 
   @override
-  Future<void> saveAuditSnapshot(ConfigAuditSnapshot snapshot) async {
-    final existing = (await loadAuditSnapshots(snapshot.serverId)).toList();
-    existing.insert(0, snapshot);
-    // Keep most recent 30 audit snapshots locally
-    final trimmed = existing.take(30).toList();
-    await _writePrivateString(
-      await _snapshotsFile(snapshot.serverId),
-      const JsonEncoder.withIndent('  ')
-          .convert(trimmed.map((e) => e.toJson()).toList()),
-    );
-  }
+  Future<void> saveAuditSnapshot(ConfigAuditSnapshot snapshot) =>
+      _metadata.saveAuditSnapshot(snapshot);
 
   @override
-  Future<Map<String, ConfigNoteEntry>> loadNotes(String serverId) async {
-    final file = await _notesFile(serverId, create: false);
-    if (!file.existsSync()) return const {};
-    try {
-      final decoded = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
-      return decoded.map(
-        (k, v) => MapEntry(
-          k,
-          ConfigNoteEntry.fromJson(Map<String, dynamic>.from(v as Map)),
-        ),
-      );
-    } catch (_) {
-      return const {};
-    }
-  }
+  Future<Map<String, ConfigNoteEntry>> loadNotes(String serverId) =>
+      _metadata.loadNotes(serverId);
 
   @override
   Future<void> saveNote({
     required String serverId,
     required ConfigNoteEntry entry,
-  }) async {
-    final notes = Map<String, ConfigNoteEntry>.from(await loadNotes(serverId));
-    notes[entry.targetKey] = entry;
-    await _writePrivateString(
-      await _notesFile(serverId),
-      const JsonEncoder.withIndent('  ')
-          .convert(notes.map((k, v) => MapEntry(k, v.toJson()))),
-    );
-  }
+  }) =>
+      _metadata.saveNote(serverId: serverId, entry: entry);
 
   @override
   Future<void> deleteNote({
     required String serverId,
     required String targetKey,
-  }) async {
-    final notes = Map<String, ConfigNoteEntry>.from(await loadNotes(serverId));
-    notes.remove(targetKey);
-    await _writePrivateString(
-      await _notesFile(serverId),
-      const JsonEncoder.withIndent('  ')
-          .convert(notes.map((k, v) => MapEntry(k, v.toJson()))),
-    );
-  }
+  }) =>
+      _metadata.deleteNote(serverId: serverId, targetKey: targetKey);
 
   @override
-  Future<Map<String, String>> loadCustomAppUrls(String serverId) async {
-    final file = await _customAppUrlsFile(serverId, create: false);
-    if (!file.existsSync()) return const {};
-    try {
-      final decoded = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
-      return decoded.map((k, v) => MapEntry(k, v.toString()));
-    } catch (_) {
-      return const {};
-    }
-  }
+  Future<Map<String, String>> loadCustomAppUrls(String serverId) =>
+      _metadata.loadCustomAppUrls(serverId);
 
   @override
   Future<void> saveCustomAppUrl({
     required String serverId,
     required String appName,
     required String url,
-  }) async {
-    final map = Map<String, String>.from(await loadCustomAppUrls(serverId));
-    map[appName] = url.trim();
-    await _writePrivateString(
-      await _customAppUrlsFile(serverId),
-      const JsonEncoder.withIndent('  ').convert(map),
-    );
-  }
+  }) =>
+      _metadata.saveCustomAppUrl(serverId: serverId, appName: appName, url: url);
 
   @override
   Future<void> deleteCustomAppUrl({
     required String serverId,
     required String appName,
-  }) async {
-    final map = Map<String, String>.from(await loadCustomAppUrls(serverId));
-    map.remove(appName);
-    await _writePrivateString(
-      await _customAppUrlsFile(serverId),
-      const JsonEncoder.withIndent('  ').convert(map),
-    );
-  }
+  }) =>
+      _metadata.deleteCustomAppUrl(serverId: serverId, appName: appName);
 
   @override
   Future<Map<String, dynamic>?> loadApiCompatCache({
     required String serverId,
     required String serverVersion,
     required String contractFingerprint,
-  }) async {
-    final file = await _apiCompatCacheFile(serverId, create: false);
-    if (!file.existsSync()) return null;
-    try {
-      final decoded = jsonDecode(await file.readAsString());
-      if (decoded is! Map) return null;
-      if (decoded['serverVersion']?.toString() != serverVersion) return null;
-      if (decoded['contractFingerprint']?.toString() != contractFingerprint) {
-        return null;
-      }
-      final summary = decoded['summary'];
-      if (summary is! Map) return null;
-      return Map<String, dynamic>.from(summary);
-    } catch (_) {
-      return null;
-    }
-  }
+  }) =>
+      _metadata.loadApiCompatCache(
+        serverId: serverId,
+        serverVersion: serverVersion,
+        contractFingerprint: contractFingerprint,
+      );
 
   @override
   Future<void> saveApiCompatCache({
@@ -705,34 +777,43 @@ class LocalFileConfigVaultService implements ConfigVaultService {
     required String serverVersion,
     required String contractFingerprint,
     required Map<String, dynamic> summaryJson,
-  }) async {
-    final payload = {
-      'serverVersion': serverVersion,
-      'contractFingerprint': contractFingerprint,
-      'cachedAt': DateTime.now().toIso8601String(),
-      'summary': summaryJson,
-    };
-    await _writePrivateString(
-      await _apiCompatCacheFile(serverId),
-      jsonEncode(payload),
-    );
-  }
+  }) =>
+      _metadata.saveApiCompatCache(
+        serverId: serverId,
+        serverVersion: serverVersion,
+        contractFingerprint: contractFingerprint,
+        summaryJson: summaryJson,
+      );
 
   @override
-  Future<void> deleteServerData(String serverId) async {
-    final cleaned =
-        serverId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_').trim();
-    final safeId = (cleaned.isEmpty || cleaned == '.' || cleaned == '..')
-        ? 'srv_${sha256.convert(utf8.encode(serverId)).toString().substring(0, 16)}'
-        : cleaned;
-    final base = await _baseDir();
-    final baseAbs = base.absolute.path;
-    final dir = Directory('$baseAbs${Platform.pathSeparator}$safeId');
-    final dirAbs = dir.absolute.path;
-    if (!dirAbs.startsWith('$baseAbs${Platform.pathSeparator}')) return;
-    if (await dir.exists()) {
-      await dir.delete(recursive: true);
-    }
+  Future<void> deleteServerData(String serverId) =>
+      _withServerLock(serverId, () async {
+        final safeId = serverDirNameFor(serverId);
+        final base = await _baseDir(create: false);
+        final baseAbs = base.absolute.path;
+        final dir = Directory('$baseAbs${Platform.pathSeparator}$safeId');
+        final dirAbs = dir.absolute.path;
+        if (!dirAbs.startsWith('$baseAbs${Platform.pathSeparator}')) return;
+        if (await dir.exists()) {
+          await dir.delete(recursive: true);
+        }
+      });
+
+  @override
+  Future<String?> resolveServerVaultDirectoryPath(String serverId) async {
+    final dir = await _serverDir(serverId, create: false);
+    return dir.path;
   }
+
+  static List<String> buildWindowsIcaclsArgs(
+    String path, {
+    required String username,
+    bool isDirectory = false,
+  }) =>
+      buildWindowsConfigVaultIcaclsArgs(
+        path,
+        username: username,
+        isDirectory: isDirectory,
+      );
 }
 

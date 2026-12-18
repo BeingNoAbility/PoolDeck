@@ -113,17 +113,6 @@ class KeychainSecureVaultService implements SecureVaultService {
     };
   }
 
-  Future<void> _write(String key, String value) async {
-    try {
-      await _storage.write(key: key, value: value);
-      _usingVolatileFallback = false;
-      _fallbackMemory.remove(key);
-    } catch (_) {
-      _usingVolatileFallback = true;
-      _fallbackMemory[key] = value;
-    }
-  }
-
   Future<void> _writeAuthoritativeOrThrow(String key, String value) async {
     try {
       await _storage.write(key: key, value: value);
@@ -226,7 +215,7 @@ class KeychainSecureVaultService implements SecureVaultService {
     } else {
       profiles.add(profile);
     }
-    await _write(
+    await _writeAuthoritativeOrThrow(
       _profilesKey,
       jsonEncode(profiles.map((p) => p.toJson()).toList()),
     );
@@ -263,7 +252,7 @@ class KeychainSecureVaultService implements SecureVaultService {
     };
     final removed = existing.where((p) => p.id == profileId).toList();
     final remaining = existing.where((p) => p.id != profileId).toList();
-    await _write(
+    await _writeAuthoritativeOrThrow(
       _profilesKey,
       jsonEncode(remaining.map((p) => p.toJson()).toList()),
     );
@@ -290,7 +279,7 @@ class KeychainSecureVaultService implements SecureVaultService {
 
   @override
   Future<void> saveApiKey(String profileId, String apiKey) =>
-      _write('$_apiKeyPrefix$profileId', apiKey);
+      _writeAuthoritativeOrThrow('$_apiKeyPrefix$profileId', apiKey);
 
   @override
   Future<void> deleteApiKey(String profileId) =>
@@ -327,12 +316,27 @@ class KeychainSecureVaultService implements SecureVaultService {
       _deleteBestEffort('$_passwordPrefix$profileId');
 
   @override
-  Future<String?> getPinnedFingerprint(String serverKey) =>
-      _readBestEffort('$_certPinPrefix$serverKey');
+  Future<VaultReadResult<String>> readPinnedFingerprintResult(
+    String serverKey,
+  ) =>
+      _readResult('$_certPinPrefix$serverKey');
+
+  @override
+  Future<String?> getPinnedFingerprint(String serverKey) async {
+    final res = await readPinnedFingerprintResult(serverKey);
+    return switch (res) {
+      VaultFound<String>(:final value) => value,
+      VaultAbsent<String>() => null,
+      VaultUnavailable<String>(:final error) => throw VaultUnavailableException(
+          'OS Keychain read failed for TLS pin "$serverKey"; refusing silent TOFU downgrade.',
+          cause: error,
+        ),
+    };
+  }
 
   @override
   Future<void> savePinnedFingerprint(String serverKey, String sha256Hex) =>
-      _write(
+      _writeAuthoritativeOrThrow(
         '$_certPinPrefix$serverKey',
         TofuCertVerifier.normalizeFingerprint(sha256Hex),
       );
@@ -389,11 +393,7 @@ class KeychainSecureVaultService implements SecureVaultService {
 
   @override
   Future<void> setBiometricLockEnabled(bool enabled) async {
-    if (enabled) {
-      await _writeAuthoritativeOrThrow(_biometricKey, 'true');
-    } else {
-      await _write(_biometricKey, 'false');
-    }
+    await _writeAuthoritativeOrThrow(_biometricKey, enabled ? 'true' : 'false');
   }
 
   @override
@@ -420,15 +420,21 @@ class KeychainSecureVaultService implements SecureVaultService {
     final res = await _readResult(_vaultMasterKey);
     switch (res) {
       case VaultFound<String>(:final value):
-        if (value.isNotEmpty) {
-          try {
-            final decoded = base64Decode(value);
-            if (decoded.length == 32) return decoded;
-          } on FormatException {
-            throw const VaultUnavailableException(
-              'Stored Config Vault master key is malformed; refusing to overwrite.',
-            );
-          }
+        if (value.isEmpty) {
+          throw const VaultUnavailableException(
+            'Stored Config Vault master key is empty; refusing to overwrite.',
+          );
+        }
+        try {
+          final decoded = base64Decode(value);
+          if (decoded.length == 32) return decoded;
+          throw VaultUnavailableException(
+            'Stored Config Vault master key has invalid length (${decoded.length} bytes); refusing to overwrite.',
+          );
+        } on FormatException {
+          throw const VaultUnavailableException(
+            'Stored Config Vault master key is malformed; refusing to overwrite.',
+          );
         }
       case VaultUnavailable<String>(:final error):
         // CRITICAL SECURITY INVARIANT: Never mint and persist a replacement
@@ -594,8 +600,31 @@ class InMemorySecureVaultService implements SecureVaultService {
   }
 
   @override
-  Future<String?> getPinnedFingerprint(String serverKey) async =>
-      _pins[serverKey];
+  Future<VaultReadResult<String>> readPinnedFingerprintResult(
+    String serverKey,
+  ) async {
+    if (_consumeUnavailable()) {
+      return const VaultUnavailable<String>(
+        'Simulated transient Keychain read error',
+      );
+    }
+    final pin = _pins[serverKey];
+    if (pin != null) return VaultFound<String>(pin);
+    return const VaultAbsent<String>();
+  }
+
+  @override
+  Future<String?> getPinnedFingerprint(String serverKey) async {
+    final res = await readPinnedFingerprintResult(serverKey);
+    return switch (res) {
+      VaultFound<String>(:final value) => value,
+      VaultAbsent<String>() => null,
+      VaultUnavailable<String>(:final error) => throw VaultUnavailableException(
+          'OS Keychain read failed for TLS pin "$serverKey"; refusing silent TOFU downgrade.',
+          cause: error,
+        ),
+    };
+  }
 
   @override
   Future<void> savePinnedFingerprint(String serverKey, String sha256Hex) async {
@@ -631,6 +660,11 @@ class InMemorySecureVaultService implements SecureVaultService {
 
   @override
   Future<void> setBiometricLockEnabled(bool enabled) async {
+    if (_consumeUnavailable()) {
+      throw const VaultUnavailableException(
+        'OS Keychain write failed for biometric lock toggle.',
+      );
+    }
     _biometricEnabled = enabled;
   }
 

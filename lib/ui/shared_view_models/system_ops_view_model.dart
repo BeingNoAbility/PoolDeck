@@ -1,19 +1,16 @@
-import 'package:flutter/foundation.dart';
+import 'dart:developer' as developer;
+
 import 'package:pooldeck/data/models/system_ops_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/data/repositories/nas_operation.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
-import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
-
-part 'system_ops_view_model_actions.dart';
+import 'package:pooldeck/ui/shared_view_models/session_scoped_view_model.dart';
 
 /// Lazy-loaded ViewModel for Daily Operations (Notifications, Services,
-/// Storage Maintenance, 2FA, General System, NTP & API Keys).
-///
-/// Decoupled from [DashboardViewModel] so initial overview boot stays fast and
-/// each ops tab loads its configuration on demand.
-abstract class _SystemOpsViewModelBase extends ChangeNotifier {
-  _SystemOpsViewModelBase({
+/// Storage Maintenance, 2FA, General System, NTP, API Keys & TLS/ACME).
+class SystemOpsViewModel extends SessionScopedViewModel {
+  SystemOpsViewModel({
     required this.repository,
     required this.dashboardViewModel,
   });
@@ -59,26 +56,8 @@ abstract class _SystemOpsViewModelBase extends ChangeNotifier {
   List<NtpServerDto> _ntpServers = const [];
   List<ApiKeyDto> _apiKeys = const [];
 
-  bool _busy = false;
-  bool _disposed = false;
-  String? _lastActionError;
-
-  void _safeNotify() {
-    if (!_disposed) {
-      notifyListeners();
-    }
-  }
-
-  @override
-  void dispose() {
-    _disposed = true;
-    super.dispose();
-  }
-
   // --- Getters ---
   bool get isReadOnlySession => repository.isReadOnlySession;
-  bool get isBusy => _busy;
-  String? get lastActionError => _lastActionError;
 
   bool get loadingNotifications => _loadingNotifications;
   bool get notificationsLoaded => _notificationsLoaded;
@@ -117,8 +96,17 @@ abstract class _SystemOpsViewModelBase extends ChangeNotifier {
   List<NtpServerDto> get ntpServers => _ntpServers;
   List<ApiKeyDto> get apiKeys => _apiKeys;
 
-  /// Resolves the currently logged-in administrator's full [NasUserDto] from
-  /// the active dashboard snapshot (giving email, SSH public key, and 2FA state).
+  bool get supportsSmbMinimumProtocol =>
+      repository.sessionRepository.capabilities.supportsSmbMinimumProtocol ||
+      _smbConfig.usesMinimumProtocol;
+
+  ServiceStatusDto? get upsService {
+    for (final s in _services) {
+      if (s.service == 'ups') return s;
+    }
+    return null;
+  }
+
   NasUserDto? get currentAdminUser {
     final snap = dashboardViewModel.snapshot;
     final uname = repository.currentUsername;
@@ -129,22 +117,14 @@ abstract class _SystemOpsViewModelBase extends ChangeNotifier {
     return null;
   }
 
-  /// Extracts the active session API Key's integer prefix ID if authenticated
-  /// with a TrueNAS `id-secret` API key, preventing accidental self-revocation.
   int? get activeSessionApiKeyId {
     final key = repository.activeSessionApiKey;
     if (key == null || !key.contains('-')) return null;
     return int.tryParse(key.split('-').first);
   }
 
-  int _sessionGeneration = 0;
-
-  /// Refreshes read-only lock state in UI without wiping cached server data.
-  void notifySessionChanged() => notifyListeners();
-
-  void clear() {
-    _sessionGeneration++;
-    _busy = false;
+  @override
+  void onClearState() {
     _loadingNotifications = false;
     _loadingServices = false;
     _loadingSecurity = false;
@@ -157,7 +137,6 @@ abstract class _SystemOpsViewModelBase extends ChangeNotifier {
     _servicesError = null;
     _securityError = null;
     _generalError = null;
-    _lastActionError = null;
     _mailConfig = const MailConfigDto();
     _alertServices = const [];
     _alertClasses = const AlertClassConfigDto();
@@ -177,34 +156,86 @@ abstract class _SystemOpsViewModelBase extends ChangeNotifier {
     _timezoneChoices = const {};
     _ntpServers = const [];
     _apiKeys = const [];
-    _safeNotify();
   }
+
+  Future<T> executeOperation<T>(
+    NasOperation<T> operation, {
+    bool reloadNotifications = false,
+    bool reloadServices = false,
+    bool reloadSecurity = false,
+    bool reloadGeneral = false,
+    bool refreshDashboard = false,
+  }) =>
+      executeNasOperation<T>(
+        operation,
+        dispatch: repository.runOperation,
+        reload: () async {
+          if (reloadNotifications) await loadNotifications(force: true);
+          if (reloadServices) await loadServices(force: true);
+          if (reloadSecurity) await loadSecurity(force: true);
+          if (reloadGeneral) await loadGeneralAndKeys(force: true);
+          if (refreshDashboard) await dashboardViewModel.refresh();
+        },
+      );
+
+  Future<void> setServiceAutostart({
+    required ServiceStatusDto service,
+    required bool enable,
+  }) =>
+      runBusy(() async {
+        await repository.setServiceAutostart(service: service, enable: enable);
+        await loadServices(force: true);
+      });
+
+  Future<void> restartWebUi() => runBusy(repository.security.restartWebUi);
+
+  Future<({List<String> compressions, List<String> recordSizes})>
+      fetchDatasetChoices() => repository.fetchDatasetChoices();
+
+  Map<String, dynamic> buildSmbUpdatePayload({
+    required String netbiosName,
+    required String workgroup,
+    required String description,
+    required bool appleExtensions,
+    required bool multichannel,
+    required String minimumProtocol,
+  }) =>
+      repository.buildSmbUpdatePayload(
+        netbiosName: netbiosName,
+        workgroup: workgroup,
+        description: description,
+        appleExtensions: appleExtensions,
+        multichannel: multichannel,
+        minimumProtocol: minimumProtocol,
+      );
+
+  // --- Lazy Loaders ---
 
   Future<void> loadNotifications({bool force = false}) async {
     if (!repository.isConnected) return;
     if (_loadingNotifications || (_notificationsLoaded && !force)) return;
-    final gen = _sessionGeneration;
+    final gen = sessionGeneration;
     _loadingNotifications = true;
     _notificationsError = null;
-    _safeNotify();
+    safeNotifyListeners();
     try {
       final results = await Future.wait<dynamic>([
         repository.fetchMailConfig().catchError((_) => const MailConfigDto()),
         repository.fetchAlertServices().catchError((_) => const <AlertServiceDto>[]),
         repository.fetchAlertClasses().catchError((_) => const AlertClassConfigDto()),
       ]);
-      if (gen != _sessionGeneration) return;
+      if (!isCurrentGeneration(gen)) return;
       _mailConfig = results[0] as MailConfigDto;
       _alertServices = results[1] as List<AlertServiceDto>;
       _alertClasses = results[2] as AlertClassConfigDto;
       _notificationsLoaded = true;
     } catch (e) {
-      if (gen != _sessionGeneration) return;
-      _notificationsError = e.toString();
+      if (!isCurrentGeneration(gen)) return;
+      _notificationsError = unwrapPoolDeckErrorMessage(e);
     } finally {
-      if (gen == _sessionGeneration) {
+      if (isCurrentGeneration(gen)) {
         _loadingNotifications = false;
-        _safeNotify();
+        safeNotifyListeners();
       }
     }
   }
@@ -212,10 +243,10 @@ abstract class _SystemOpsViewModelBase extends ChangeNotifier {
   Future<void> loadServices({bool force = false}) async {
     if (!repository.isConnected) return;
     if (_loadingServices || (_servicesLoaded && !force)) return;
-    final gen = _sessionGeneration;
+    final gen = sessionGeneration;
     _loadingServices = true;
     _servicesError = null;
-    _safeNotify();
+    safeNotifyListeners();
     try {
       final results = await Future.wait<dynamic>([
         repository.fetchServices(),
@@ -225,7 +256,7 @@ abstract class _SystemOpsViewModelBase extends ChangeNotifier {
         repository.fetchNfsGlobalConfig().catchError((_) => const NfsGlobalConfigDto()),
         repository.fetchFtpGlobalConfig().catchError((_) => const FtpGlobalConfigDto()),
       ]);
-      if (gen != _sessionGeneration || _disposed) return;
+      if (!isCurrentGeneration(gen)) return;
       _services = results[0] as List<ServiceStatusDto>;
       _upsConfig = results[1] as UpsStatusDto;
       _sshConfig = results[2] as SshConfigDto;
@@ -234,28 +265,28 @@ abstract class _SystemOpsViewModelBase extends ChangeNotifier {
       _ftpConfig = results[5] as FtpGlobalConfigDto;
       _servicesLoaded = true;
     } catch (e) {
-      if (gen != _sessionGeneration || _disposed) return;
-      _servicesError = e.toString();
+      if (!isCurrentGeneration(gen)) return;
+      _servicesError = unwrapPoolDeckErrorMessage(e);
     } finally {
-      if (gen == _sessionGeneration && !_disposed) {
+      if (isCurrentGeneration(gen)) {
         _loadingServices = false;
-        _safeNotify();
+        safeNotifyListeners();
       }
     }
   }
 
   Future<void> ensureUpsChoicesLoaded() async {
     if (_upsDrivers.isNotEmpty) return;
-    final gen = _sessionGeneration;
+    final gen = sessionGeneration;
     try {
       final res = await Future.wait<dynamic>([
         repository.fetchUpsDriverChoices(),
         repository.fetchUpsPortChoices(),
       ]);
-      if (gen != _sessionGeneration || _disposed) return;
+      if (!isCurrentGeneration(gen)) return;
       _upsDrivers = res[0] as Map<String, String>;
       _upsPorts = res[1] as List<String>;
-      _safeNotify();
+      safeNotifyListeners();
     } catch (_) {
       // Keep safe defaults.
     }
@@ -264,27 +295,27 @@ abstract class _SystemOpsViewModelBase extends ChangeNotifier {
   Future<void> loadSecurity({bool force = false}) async {
     if (!repository.isConnected) return;
     if (_loadingSecurity || (_securityLoaded && !force)) return;
-    final gen = _sessionGeneration;
+    final gen = sessionGeneration;
     _loadingSecurity = true;
     _securityError = null;
-    _safeNotify();
+    safeNotifyListeners();
     try {
       final results = await Future.wait<dynamic>([
-        repository.fetchTwoFactorConfig(),
-        repository
+        repository.security.fetchTwoFactorConfig(),
+        repository.security
             .fetchCertificates()
             .catchError((_) => const <TlsCertificateDto>[]),
-        repository
+        repository.security
             .fetchAcmeAuthenticators()
             .catchError((_) => const <AcmeDnsAuthenticatorDto>[]),
-        repository
+        repository.security
             .fetchAcmeServerChoices()
             .catchError((_) => const <String, String>{}),
-        repository
+        repository.security
             .fetchSystemGeneralConfig()
             .catchError((_) => _generalConfig),
       ]);
-      if (gen != _sessionGeneration || _disposed) return;
+      if (!isCurrentGeneration(gen)) return;
       _twoFactorConfig = results[0] as TwoFactorConfigDto;
       _certificates = results[1] as List<TlsCertificateDto>;
       _acmeAuthenticators = results[2] as List<AcmeDnsAuthenticatorDto>;
@@ -292,12 +323,12 @@ abstract class _SystemOpsViewModelBase extends ChangeNotifier {
       _generalConfig = results[4] as SystemGeneralConfigDto;
       _securityLoaded = true;
     } catch (e) {
-      if (gen != _sessionGeneration || _disposed) return;
-      _securityError = e.toString();
+      if (!isCurrentGeneration(gen)) return;
+      _securityError = unwrapPoolDeckErrorMessage(e);
     } finally {
-      if (gen == _sessionGeneration && !_disposed) {
+      if (isCurrentGeneration(gen)) {
         _loadingSecurity = false;
-        _safeNotify();
+        safeNotifyListeners();
       }
     }
   }
@@ -305,64 +336,52 @@ abstract class _SystemOpsViewModelBase extends ChangeNotifier {
   Future<void> loadGeneralAndKeys({bool force = false}) async {
     if (!repository.isConnected) return;
     if (_loadingGeneral || (_generalLoaded && !force)) return;
-    final gen = _sessionGeneration;
+    final gen = sessionGeneration;
     _loadingGeneral = true;
     _generalError = null;
-    _safeNotify();
+    safeNotifyListeners();
     try {
       final results = await Future.wait<dynamic>([
-        repository
+        repository.security
             .fetchSystemGeneralConfig()
             .catchError((_) => const SystemGeneralConfigDto()),
-        repository.fetchNtpServers().catchError((_) => const <NtpServerDto>[]),
-        repository.fetchApiKeys().catchError((_) => const <ApiKeyDto>[]),
+        repository.security
+            .fetchNtpServers()
+            .catchError((_) => const <NtpServerDto>[]),
+        repository.security
+            .fetchApiKeys()
+            .catchError((_) => const <ApiKeyDto>[]),
       ]);
-      if (gen != _sessionGeneration) return;
+      if (!isCurrentGeneration(gen)) return;
       _generalConfig = results[0] as SystemGeneralConfigDto;
       _ntpServers = results[1] as List<NtpServerDto>;
       _apiKeys = results[2] as List<ApiKeyDto>;
       _generalLoaded = true;
     } catch (e) {
-      if (gen != _sessionGeneration) return;
-      _generalError = e.toString();
+      if (!isCurrentGeneration(gen)) return;
+      _generalError = unwrapPoolDeckErrorMessage(e);
     } finally {
-      if (gen == _sessionGeneration) {
+      if (isCurrentGeneration(gen)) {
         _loadingGeneral = false;
-        _safeNotify();
+        safeNotifyListeners();
       }
     }
   }
 
   Future<void> ensureTimezoneChoicesLoaded() async {
     if (_timezoneChoices.isNotEmpty) return;
+    final gen = sessionGeneration;
     try {
-      _timezoneChoices = await repository.fetchTimezoneChoices();
-      _safeNotify();
-    } catch (_) {}
-  }
-
-  Future<T> _runBusy<T>(Future<T> Function() fn) async {
-    _busy = true;
-    _lastActionError = null;
-    _safeNotify();
-    try {
-      return await fn();
+      final choices = await repository.security.fetchTimezoneChoices();
+      if (!isCurrentGeneration(gen)) return;
+      _timezoneChoices = choices;
+      safeNotifyListeners();
     } catch (e) {
-      _lastActionError = e.toString();
-      rethrow;
-    } finally {
-      _busy = false;
-      _safeNotify();
+      developer.log(
+        'Failed to load timezone choices.',
+        name: 'pooldeck.system_ops_vm',
+        error: e,
+      );
     }
   }
-
-}
-
-class SystemOpsViewModel extends _SystemOpsViewModelBase
-    with
-        _SystemOpsViewModelActions {
-  SystemOpsViewModel({
-    required super.repository,
-    required super.dashboardViewModel,
-  });
 }

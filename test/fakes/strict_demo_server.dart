@@ -2,7 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
-import 'package:pooldeck/data/services/demo/truenas_schema_validator.dart';
+
+import 'truenas_schema_validator.dart';
 
 Map<String, dynamic>? _cachedMethods25;
 Map<String, dynamic>? _cachedMethods27;
@@ -77,7 +78,23 @@ StrictTrueNasSchemaValidator createOfficialSchemaValidator({
     validOtpCode: validOtpCode,
     simulatedMethodSchemaOverrides: simulatedMethodSchemaOverrides,
     simulatedRemovedMethods: simulatedRemovedMethods,
-    strictSchemaValidator: validator,
+    onBeforeDispatch: (method, params, {required isReadOnlySession}) {
+      final violation = validator.validateCall(
+        method: method,
+        params: params,
+        isReadOnlySession: isReadOnlySession,
+        simulatedRemovedMethods: simulatedRemovedMethods,
+      );
+      return violation == null
+          ? null
+          : (code: violation.code, message: violation.toString());
+    },
+    methodsSchemaBuilder: ({required isReadOnlySession}) =>
+        validator.buildCoreGetMethodsResponse(
+          isReadOnlySession: isReadOnlySession,
+          removedMethods: simulatedRemovedMethods,
+          schemaOverrides: simulatedMethodSchemaOverrides,
+        ),
     scalePreset: scalePreset,
   );
   return (server: server, validator: validator);

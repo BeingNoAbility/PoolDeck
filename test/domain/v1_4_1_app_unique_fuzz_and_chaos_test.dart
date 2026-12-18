@@ -451,7 +451,9 @@ x-casaos:
       );
 
       // Tampering backups.json metadata index MUST fail HMAC-SHA256 integrity check
-      final indexFile = File('${tmpDir.path}/srv-chaos/backups.json');
+      final indexFile = File(
+        '${tmpDir.path}/${LocalFileConfigVaultService.serverDirNameFor('srv-chaos')}/backups.json',
+      );
       expect(indexFile.existsSync(), isTrue);
       final tamperedIndex =
           indexFile.readAsStringSync().replaceFirst('Chaos test backup', 'Tampered note');

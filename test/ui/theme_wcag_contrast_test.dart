@@ -34,10 +34,19 @@ void main() {
       final pairs = <(String, Color, Color)>[
         ('healthy on healthyContainer', c.healthy, c.healthyContainer),
         ('healthy on cardSurface', c.healthy, cardSurface),
+        ('onHealthyFill on healthyFill', c.onHealthyFill, c.healthyFill),
         ('attention on attentionContainer', c.attention, c.attentionContainer),
         ('attention on cardSurface', c.attention, cardSurface),
+        ('onAttentionFill on attentionFill', c.onAttentionFill, c.attentionFill),
         ('critical on criticalContainer', c.critical, c.criticalContainer),
         ('critical on cardSurface', c.critical, cardSurface),
+        ('onCriticalFill on criticalFill', c.onCriticalFill, c.criticalFill),
+        ('white on heroGradientStart', Colors.white, c.heroGradientStart),
+        ('white on heroGradientEnd', Colors.white, c.heroGradientEnd),
+        ('white on attentionGradientStart', Colors.white, c.attentionGradientStart),
+        ('white on attentionGradientEnd', Colors.white, c.attentionGradientEnd),
+        ('white on criticalGradientStart', Colors.white, c.criticalGradientStart),
+        ('white on criticalGradientEnd', Colors.white, c.criticalGradientEnd),
         ('protected on protectedContainer', c.protected, c.protectedContainer),
         ('protected on cardSurface', c.protected, cardSurface),
         (
@@ -49,6 +58,8 @@ void main() {
         ('sandbox on sandboxContainer', c.sandbox, c.sandboxContainer),
         ('proBadge on proBadgeContainer', c.proBadge, c.proBadgeContainer),
         ('baySlogFg on baySlogTint', c.baySlogFg, c.baySlogTint),
+        ('terminalForeground on terminalBackground', c.terminalForeground, c.terminalBackground),
+        ('terminalError on terminalBackground', c.terminalError, c.terminalBackground),
       ];
 
       for (final (name, fg, bg) in pairs) {

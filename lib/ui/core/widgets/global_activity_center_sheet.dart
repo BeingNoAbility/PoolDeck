@@ -181,7 +181,7 @@ class _GlobalActivityCenterSheetState extends State<GlobalActivityCenterSheet> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _jobsError = e.toString();
+        _jobsError = AppLocalizations.of(context).formatUserError(e);
         _loadingJobs = false;
       });
     }
@@ -198,6 +198,19 @@ class _GlobalActivityCenterSheetState extends State<GlobalActivityCenterSheet> {
     setState(() => _dismissingIds.add(alert.uuid));
     try {
       await vm.dismissAlert(alert.uuid);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              AppLocalizations.of(context).localizeConnectionError(
+                AppLocalizations.of(context).formatUserError(e),
+              ),
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _dismissingIds.remove(alert.uuid));
     }
@@ -207,6 +220,19 @@ class _GlobalActivityCenterSheetState extends State<GlobalActivityCenterSheet> {
     setState(() => _dismissingAll = true);
     try {
       await vm.dismissAllAlerts();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              AppLocalizations.of(context).localizeConnectionError(
+                AppLocalizations.of(context).formatUserError(e),
+              ),
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _dismissingAll = false);
     }
@@ -218,29 +244,34 @@ class _GlobalActivityCenterSheetState extends State<GlobalActivityCenterSheet> {
   ) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(AppLocalizations.of(context).actAbortJob((job.id).toString())),
-        content: Text(
-          AppLocalizations.of(context).actSendAbortSignalToTruenas(
-            job.friendlyTitle(AppLocalizations.of(context)),
-            job.friendlyTitle(AppLocalizations.of(context)),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(AppLocalizations.of(context).tofuCancel),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: context.semanticColors.critical,
-              foregroundColor: Colors.white,
+      builder: (dialogCtx) {
+        final l10n = AppLocalizations.of(dialogCtx);
+        final colors = dialogCtx.semanticColors;
+        return AlertDialog(
+          title: Text(l10n.actAbortJob((job.id).toString())),
+          content: SingleChildScrollView(
+            child: Text(
+              l10n.actSendAbortSignalToTruenas(
+                job.friendlyTitle(l10n),
+              ),
             ),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(AppLocalizations.of(context).actAbortJobf0a8),
           ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(false),
+              child: Text(l10n.tofuCancel),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: colors.criticalFill,
+                foregroundColor: colors.onCriticalFill,
+              ),
+              onPressed: () => Navigator.of(dialogCtx).pop(true),
+              child: Text(l10n.actAbortJobConfirm),
+            ),
+          ],
+        );
+      },
     );
     if (confirmed != true || !mounted) return;
     setState(() => _abortingJobIds.add(job.id));
@@ -250,7 +281,10 @@ class _GlobalActivityCenterSheetState extends State<GlobalActivityCenterSheet> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString())),
+          SnackBar(
+            content: Text(AppLocalizations.of(context).formatUserError(e)),
+            behavior: SnackBarBehavior.floating,
+          ),
         );
       }
     } finally {
@@ -283,7 +317,7 @@ class _GlobalActivityCenterSheetState extends State<GlobalActivityCenterSheet> {
     return null;
   }
 
-  String _formatAlertTime(DateTime? dt, {required bool isZh}) {
+  String _formatAlertTime(DateTime? dt, ) {
     if (dt == null) return '';
     final diff = DateTime.now().difference(dt.toLocal());
     if (diff.inMinutes < 1) return AppLocalizations.of(context).actJustNow;
@@ -298,7 +332,6 @@ class _GlobalActivityCenterSheetState extends State<GlobalActivityCenterSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final vm = context.watch<DashboardViewModel>();
@@ -367,9 +400,9 @@ class _GlobalActivityCenterSheetState extends State<GlobalActivityCenterSheet> {
           ),
           const SizedBox(height: 12),
           if (_tab == 0)
-            _buildAlertsTab(context, vm, alerts, isZh, theme, colors)
+            _buildAlertsTab(context, vm, alerts, theme, colors)
           else
-            _buildJobsTab(context, vm, isZh, theme, colors),
+            _buildJobsTab(context, vm, theme, colors),
         ],
       ),
     );

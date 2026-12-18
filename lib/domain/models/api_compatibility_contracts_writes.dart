@@ -1,6 +1,6 @@
-part of 'api_compatibility_models.dart';
+import 'package:pooldeck/domain/models/api_compatibility_models.dart';
 
-const List<ExpectedRpcContract> _kWriteExpectedContracts = [
+const List<ExpectedRpcContract> kWriteExpectedContracts = [
   // ── Exhaustive Write Contract Coverage (all mutating RPCs in lib/) ──
   ExpectedRpcContract(
     method: 'acme.dns.authenticator.update',

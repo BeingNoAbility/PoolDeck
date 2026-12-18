@@ -1,17 +1,18 @@
-import 'package:flutter/services.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_dialog_primitives.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/virtualization_dtos.dart';
+import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
-import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/virtualization_view_model.dart';
 import 'package:pooldeck/ui/virtualization/lxc_containers_section.dart';
 import 'package:pooldeck/ui/virtualization/vm_editors.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// Unified Virtual Machines (`vm.*` / `vm.device.*`) + Experimental Incus
@@ -38,27 +39,16 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
     String action, {
     bool force = false,
   }) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final virtVm = context.read<VirtualizationViewModel>();
-    final plan = virtVm.planPowerAction(
+    final op = virtVm.repository.powerActionOp(
       vm: vm,
       action: action,
       force: force,
-      isZh: isZh,
     );
-    await confirmAndRunOpsAction(
+    await PoolDeckActionRunner.of(context).runOperationAction(
       context,
-      plan: plan,
-      action: () async {
-        final ok = await virtVm.executePowerAction(
-          vmId: vm.id,
-          action: action,
-          force: force,
-        );
-        if (!ok) {
-          throw Exception(virtVm.lastActionError ?? 'Power action failed');
-        }
-      },
+      operation: op,
+      execute: (o) => virtVm.executeOperation(o, refreshDashboard: true),
       successMessage: AppLocalizations.of(context).virtSentCommandTo((action).toString(), (vm.name).toString()),
     );
   }
@@ -83,11 +73,11 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
       return;
     }
 
-    // L1 Direct launch: open noVNC/SPICE console directly without a blocking
-    // relay modal; provide quick Copy URL fallback in a floating SnackBar.
+    // L1 Direct launch: open noVNC/SPICE console through OsBridgeService strict
+    // http/https scheme allowlist + MissingPlugin/PlatformException safety.
     final uri = Uri.tryParse(url);
     final launched = uri != null &&
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
+        await context.read<DashboardViewModel>().openNativeWebUi(uri);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -99,14 +89,13 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
         behavior: SnackBarBehavior.floating,
         action: SnackBarAction(
           label: AppLocalizations.of(context).virtCopyUrl,
-          onPressed: () => Clipboard.setData(ClipboardData(text: url)),
+          onPressed: () => copyToClipboardWithFeedback(context, url),
         ),
       ),
     );
   }
 
   Future<void> _cloneVm(VirtualMachineDto vm) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final virtVm = context.read<VirtualizationViewModel>();
     final newName = await showDialog<String>(
       context: context,
@@ -114,22 +103,16 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
     );
     if (newName == null || newName.isEmpty || !mounted) return;
 
-    final plan = virtVm.planCloneVm(vm: vm, newName: newName, isZh: isZh);
-    await confirmAndRunOpsAction(
+    final op = virtVm.repository.cloneVmOp(vm: vm, newName: newName);
+    await PoolDeckActionRunner.of(context).runOperationAction(
       context,
-      plan: plan,
-      action: () async {
-        final ok = await virtVm.cloneVm(vmId: vm.id, newName: newName);
-        if (!ok) {
-          throw Exception(virtVm.lastActionError ?? 'Clone failed');
-        }
-      },
+      operation: op,
+      execute: (o) => virtVm.executeOperation(o, refreshDashboard: true),
       successMessage: AppLocalizations.of(context).virtClonedVmAs((newName).toString()),
     );
   }
 
   Future<void> _deleteVm(VirtualMachineDto vm) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final virtVm = context.read<VirtualizationViewModel>();
     var deleteZvols = false;
 
@@ -138,11 +121,9 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
       context: context,
       builder: (dialogCtx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
-          final plan = virtVm.planDeleteVm(
-            vm: vm,
-            deleteZvols: deleteZvols,
-            isZh: isZh,
-          );
+          final plan = virtVm.repository
+              .deleteVmOp(vm: vm, deleteZvols: deleteZvols)
+              .toExecutionPlan();
           return DryRunPreviewDialog(
             plan: plan,
             initiallyExpanded: false,
@@ -158,7 +139,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
                 onChanged: (v) =>
                     setDialogState(() => deleteZvols = v ?? false),
                 title: Text(
-                  AppLocalizations.of(context).virtAlsoPermanentlyDestroyAttachedZvol,
+                  AppLocalizations.of(ctx).virtAlsoPermanentlyDestroyAttachedZvol,
                   style: TextStyle(
                     color: deleteZvols
                         ? Theme.of(ctx).colorScheme.error
@@ -176,13 +157,10 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
     if (confirmed != true || !mounted) return;
 
     try {
-      final ok = await virtVm.deleteVm(
-        vmId: vm.id,
-        deleteZvols: deleteZvols,
+      await virtVm.executeOperation(
+        virtVm.repository.deleteVmOp(vm: vm, deleteZvols: deleteZvols),
+        refreshDashboard: true,
       );
-      if (!ok) {
-        throw Exception(virtVm.lastActionError ?? 'Delete failed');
-      }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -196,7 +174,11 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(AppLocalizations.of(context).opsOperationFailed((e).toString())),
+          content: Text(
+            AppLocalizations.of(context).opsOperationFailed(
+              AppLocalizations.of(context).formatUserError(e),
+            ),
+          ),
           backgroundColor: Theme.of(context).colorScheme.error,
           behavior: SnackBarBehavior.floating,
         ),
@@ -206,9 +188,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final theme = Theme.of(context);
-    final colors = context.semanticColors;
     final vm = context.watch<VirtualizationViewModel>();
     final compat = Provider.of<ApiCompatibilityViewModel?>(context);
     final vmCreateLocked = compat?.isMethodLocked('vm.create') ?? false;
@@ -219,11 +199,6 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
         child: Center(child: CircularProgressIndicator()),
       );
     }
-
-    final caps = vm.capabilities;
-    final availGiB = caps.availableMemoryBytes > 0
-        ? (caps.availableMemoryBytes / (1024 * 1024 * 1024)).toStringAsFixed(1)
-        : '--';
 
     return Column(
       key: const Key('virtual_machines_view'),
@@ -252,211 +227,230 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
               ),
             ),
           ),
-
-        // 1. Host Virtualization Capabilities Strip
-        Container(
-          key: const Key('vm_host_capability_strip'),
-          padding: const EdgeInsets.all(16),
-          margin: const EdgeInsets.only(bottom: 14),
-          decoration: BoxDecoration(
-            color: theme.cardTheme.color ?? theme.colorScheme.surface,
-            borderRadius: BorderRadius.circular(context.poolDeckCardRadius),
-            border: Border.all(color: colors.cardBorder),
-          ),
-          child: Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  SoftBadgePill(
-                    label: caps.supportsVirtualization
-                        ? (AppLocalizations.of(context).virtKvmReady)
-                        : (AppLocalizations.of(context).virtKvmUnavailable),
-                    color: caps.supportsVirtualization
-                        ? colors.healthy
-                        : colors.attention,
-                  ),
-                  SoftBadgePill(
-                    label: AppLocalizations.of(context).virtFreeRamGib((availGiB).toString()),
-                    color: theme.colorScheme.primary,
-                  ),
-                  SoftBadgePill(
-                    label: AppLocalizations.of(context).virtRunning((vm.runningVmCount).toString(), (vm.vms.length).toString()),
-                    color: vm.runningVmCount > 0
-                        ? colors.healthy
-                        : theme.colorScheme.onSurfaceVariant,
-                  ),
-                  SoftBadgePill(
-                    label: 'Max ${caps.maxSupportedVcpus} vCPU',
-                    color: theme.colorScheme.secondary,
-                  ),
-                ],
-              ),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  FilledButton.icon(
-                    key: const Key('vm_create_btn'),
-                    onPressed: (vm.isReadOnlySession || vmCreateLocked)
-                        ? null
-                        : () => VmCreateWizardSheet.show(context),
-                    icon: Icon(
-                      vmCreateLocked
-                          ? Icons.lock_outline_rounded
-                          : Icons.add_rounded,
-                      size: 18,
-                    ),
-                    label: Text(
-                      vmCreateLocked
-                          ? (AppLocalizations.of(context).stgLockedApiDrift)
-                          : (AppLocalizations.of(context).virtNewVm),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-
-        // 2. KVM Virtual Machines List
+        _buildHostCapabilityStrip(context, vm, vmCreateLocked: vmCreateLocked),
         if (vm.vms.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(24),
-            margin: const EdgeInsets.only(bottom: 14),
-            decoration: BoxDecoration(
-              color: theme.cardTheme.color ?? theme.colorScheme.surface,
-              borderRadius: BorderRadius.circular(context.poolDeckCardRadius),
-              border: Border.all(color: colors.cardBorder),
-            ),
-            child: Column(
-              children: [
-                Icon(
-                  Icons.computer_rounded,
-                  size: 36,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  AppLocalizations.of(context).virtNoKvmVirtualMachinesYet,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  AppLocalizations.of(context).virtDeployHomeAssistantUbuntuWindows,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          )
+          _buildEmptyVmsCard(context)
         else
-          ...vm.vms.map((item) => _buildVmCard(context, item, vm, isZh)),
-
-        // 3. TrueNAS 27.0+ Production LXC Containers OR 25.10 Experimental Incus Read-Only Card
+          ...vm.vms.map((item) => _buildVmCard(context, item, vm)),
         if (vm.supportsLxcContainers)
           const LxcContainersSection()
         else ...[
           const SizedBox(height: 4),
-          PoolDeckCollapsibleCard(
-          headerKey: const Key('incus_ro_card_header'),
-          persistKey: 'incus_ro_instances',
-          title: AppLocalizations.of(context).virtIncusInstancesReadOnly,
-          summaryText: AppLocalizations.of(context).virtExperimentalInstanceSStrictlyRead((vm.experimentalInstances.length).toString()),
-          leadingIcon: Icons.science_outlined,
-          accentColor: theme.colorScheme.tertiary,
-          initiallyExpanded: false,
-          trailingBadge: SoftBadgePill(
-            label: AppLocalizations.of(context).virtReadOnly,
-            color: theme.colorScheme.tertiary,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                AppLocalizations.of(context).virtIncusInstancesOnThisTruenas,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 12),
-              if (vm.experimentalInstances.isEmpty)
-                Text(
-                  AppLocalizations.of(context).virtNoIncusInstancesDetectedOn,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                )
-              else
-                ...vm.experimentalInstances.map(
-                  (inst) => Container(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: colors.cardBorder),
-                      color: theme.colorScheme.surfaceContainerLowest,
-                    ),
-                    child: Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Icon(
-                          inst.type == 'VM'
-                              ? Icons.developer_board_rounded
-                              : Icons.widgets_outlined,
-                          size: 18,
-                          color: theme.colorScheme.tertiary,
-                        ),
-                        Text(
-                          inst.name,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        SoftBadgePill(
-                          label: inst.type,
-                          color: theme.colorScheme.primary,
-                        ),
-                        SoftBadgePill(
-                          label: inst.status,
-                          color: inst.status == 'RUNNING'
-                              ? colors.healthy
-                              : theme.colorScheme.onSurfaceVariant,
-                        ),
-                        if (inst.cpu.isNotEmpty)
-                          Text(
-                            'CPU ${inst.cpu}',
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        if (inst.memoryBytes > 0)
-                          Text(
-                            '${(inst.memoryBytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GiB',
-                            style: theme.textTheme.bodySmall,
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
+          _buildIncusReadOnlyCard(context, vm),
         ],
       ],
+    );
+  }
+
+  Widget _buildHostCapabilityStrip(
+    BuildContext context,
+    VirtualizationViewModel vm, {
+    required bool vmCreateLocked,
+  }) {
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    final l10n = AppLocalizations.of(context);
+    final caps = vm.capabilities;
+    final availGiB = caps.availableMemoryBytes > 0
+        ? (caps.availableMemoryBytes / (1024 * 1024 * 1024)).toStringAsFixed(1)
+        : '--';
+    return Container(
+      key: const Key('vm_host_capability_strip'),
+      padding: const EdgeInsets.all(16),
+      margin: const EdgeInsets.only(bottom: 14),
+      decoration: BoxDecoration(
+        color: theme.cardTheme.color ?? theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(context.poolDeckCardRadius),
+        border: Border.all(color: colors.cardBorder),
+      ),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 10,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SoftBadgePill(
+                label: caps.supportsVirtualization
+                    ? l10n.virtKvmReady
+                    : l10n.virtKvmUnavailable,
+                color: caps.supportsVirtualization
+                    ? colors.healthy
+                    : colors.attention,
+              ),
+              SoftBadgePill(
+                label: l10n.virtFreeRamGib(availGiB),
+                color: theme.colorScheme.primary,
+              ),
+              SoftBadgePill(
+                label: l10n.virtRunning(
+                  vm.runningVmCount.toString(),
+                  vm.vms.length.toString(),
+                ),
+                color: vm.runningVmCount > 0
+                    ? colors.healthy
+                    : theme.colorScheme.onSurfaceVariant,
+              ),
+              SoftBadgePill(
+                label: l10n.vmMaxSupportedVcpus(caps.maxSupportedVcpus.toString()),
+                color: theme.colorScheme.secondary,
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                key: const Key('vm_create_btn'),
+                onPressed: (vm.isReadOnlySession || vmCreateLocked)
+                    ? null
+                    : () => VmCreateWizardSheet.show(context),
+                icon: Icon(
+                  vmCreateLocked ? Icons.lock_outline_rounded : Icons.add_rounded,
+                  size: 18,
+                ),
+                label: Text(
+                  vmCreateLocked ? l10n.stgLockedApiDrift : l10n.virtNewVm,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyVmsCard(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    final l10n = AppLocalizations.of(context);
+    return Container(
+      padding: const EdgeInsets.all(24),
+      margin: const EdgeInsets.only(bottom: 14),
+      decoration: BoxDecoration(
+        color: theme.cardTheme.color ?? theme.colorScheme.surface,
+        borderRadius: BorderRadius.circular(context.poolDeckCardRadius),
+        border: Border.all(color: colors.cardBorder),
+      ),
+      child: Column(
+        children: [
+          Icon(
+            Icons.computer_rounded,
+            size: 36,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(height: 10),
+          Text(
+            l10n.virtNoKvmVirtualMachinesYet,
+            style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            l10n.virtDeployHomeAssistantUbuntuWindows,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildIncusReadOnlyCard(
+    BuildContext context,
+    VirtualizationViewModel vm,
+  ) {
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    final l10n = AppLocalizations.of(context);
+    return PoolDeckCollapsibleCard(
+      headerKey: const Key('incus_ro_card_header'),
+      persistKey: 'incus_ro_instances',
+      title: l10n.virtIncusInstancesReadOnly,
+      summaryText: l10n.virtExperimentalInstanceSStrictlyRead(
+        vm.experimentalInstances.length.toString(),
+      ),
+      leadingIcon: Icons.science_outlined,
+      accentColor: theme.colorScheme.tertiary,
+      initiallyExpanded: false,
+      trailingBadge: SoftBadgePill(
+        label: l10n.virtReadOnly,
+        color: theme.colorScheme.tertiary,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            l10n.virtIncusInstancesOnThisTruenas,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (vm.experimentalInstances.isEmpty)
+            Text(
+              l10n.virtNoIncusInstancesDetectedOn,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            )
+          else
+            ...vm.experimentalInstances.map(
+              (inst) => Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: colors.cardBorder),
+                  color: theme.colorScheme.surfaceContainerLowest,
+                ),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Icon(
+                      inst.type == 'VM'
+                          ? Icons.developer_board_rounded
+                          : Icons.widgets_outlined,
+                      size: 18,
+                      color: theme.colorScheme.tertiary,
+                    ),
+                    Text(
+                      inst.name,
+                      style: theme.textTheme.titleSmall
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    SoftBadgePill(
+                      label: inst.type,
+                      color: theme.colorScheme.primary,
+                    ),
+                    SoftBadgePill(
+                      label: inst.status,
+                      color: inst.status == 'RUNNING'
+                          ? colors.healthy
+                          : theme.colorScheme.onSurfaceVariant,
+                    ),
+                    if (inst.cpu.isNotEmpty)
+                      Text('CPU ${inst.cpu}', style: theme.textTheme.bodySmall),
+                    if (inst.memoryBytes > 0)
+                      Text(
+                        '${(inst.memoryBytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GiB',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -464,7 +458,6 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
     BuildContext context,
     VirtualMachineDto item,
     VirtualizationViewModel virtVm,
-    bool isZh,
   ) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
@@ -540,140 +533,149 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
               ),
               const SizedBox(height: 10),
             ],
-            // Power & Console Actions
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (!item.isRunning)
-                  FilledButton.icon(
-                    key: Key('vm_start_btn_${item.id}'),
-                    onPressed: (virtVm.isReadOnlySession || virtVm.isBusy)
-                        ? null
-                        : () => _runPowerAction(item, 'start'),
-                    icon: const Icon(Icons.play_arrow_rounded, size: 18),
-                    label: Text(AppLocalizations.of(context).virtStart),
-                  ),
-                if (item.isRunning) ...[
-                  FilledButton.tonalIcon(
-                    key: Key('vm_console_btn_${item.id}'),
-                    onPressed: item.hasDisplayDevice
-                        ? () => _openWebConsole(item)
-                        : null,
-                    icon: const Icon(Icons.desktop_windows_rounded, size: 17),
-                    label: Text(AppLocalizations.of(context).virtWebConsoleNovnc),
-                  ),
-                  OutlinedButton.icon(
-                    key: Key('vm_stop_btn_${item.id}'),
-                    onPressed: (virtVm.isReadOnlySession || virtVm.isBusy)
-                        ? null
-                        : () => _runPowerAction(item, 'stop'),
-                    icon: const Icon(Icons.power_settings_new_rounded, size: 17),
-                    label: Text(AppLocalizations.of(context).virtShutdown),
-                  ),
-                  OutlinedButton.icon(
-                    key: Key('vm_restart_btn_${item.id}'),
-                    onPressed: (virtVm.isReadOnlySession || virtVm.isBusy)
-                        ? null
-                        : () => _runPowerAction(item, 'restart'),
-                    icon: const Icon(Icons.restart_alt_rounded, size: 17),
-                    label: Text(AppLocalizations.of(context).appWizRestart),
-                  ),
-                  OutlinedButton.icon(
-                    key: Key('vm_poweroff_btn_${item.id}'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: theme.colorScheme.error,
-                    ),
-                    onPressed: (virtVm.isReadOnlySession || virtVm.isBusy)
-                        ? null
-                        : () => _runPowerAction(item, 'poweroff', force: true),
-                    icon: const Icon(Icons.flash_off_rounded, size: 17),
-                    label: Text(AppLocalizations.of(context).virtPowerOff),
-                  ),
-                ],
-              ],
-            ),
+            _buildVmPowerActions(context, item, virtVm, theme),
             const SizedBox(height: 10),
-            // Configuration & Hardware Actions
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton.icon(
-                  key: Key('vm_edit_btn_${item.id}'),
-                  onPressed: virtVm.isReadOnlySession
-                      ? null
-                      : () => VmEditSheet.show(context, item),
-                  icon: const Icon(Icons.tune_rounded, size: 16),
-                  label: Text(AppLocalizations.of(context).virtEdit5301),
-                ),
-                OutlinedButton.icon(
-                  key: Key('vm_devices_btn_${item.id}'),
-                  onPressed: () => VmDevicesSheet.show(context, item),
-                  icon: const Icon(Icons.memory_rounded, size: 16),
-                  label: Text(
-                    AppLocalizations.of(context).virtDevices((item.devices.length).toString()),
-                  ),
-                ),
-                OutlinedButton.icon(
-                  key: Key('vm_clone_btn_${item.id}'),
-                  onPressed: (virtVm.isReadOnlySession || virtVm.isBusy)
-                      ? null
-                      : () => _cloneVm(item),
-                  icon: const Icon(Icons.copy_all_rounded, size: 16),
-                  label: Text(AppLocalizations.of(context).opsClone),
-                ),
-                TextButton.icon(
-                  key: Key('vm_delete_btn_${item.id}'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: theme.colorScheme.error,
-                  ),
-                  onPressed: (virtVm.isReadOnlySession || virtVm.isBusy)
-                      ? null
-                      : () => _deleteVm(item),
-                  icon: const Icon(Icons.delete_outline_rounded, size: 16),
-                  label: Text(AppLocalizations.of(context).acctDeletef6fd),
-                ),
-              ],
-            ),
-            if (item.devices.isNotEmpty) ...[
-              const Divider(height: 20),
-              Text(
-                AppLocalizations.of(context).virtAttachedVirtualHardware,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 8),
-              ...item.devices.map(
-                (dev) => Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Row(
-                    children: [
-                      SoftBadgePill(
-                        label: dev.dtype,
-                        color: theme.colorScheme.secondary,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          dev.summaryLine(),
-                          style: theme.textTheme.bodySmall,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
+            _buildVmConfigActions(context, item, virtVm, theme),
+            if (item.devices.isNotEmpty)
+              ..._buildVmAttachedHardware(context, item, theme),
           ],
         ),
       ),
     );
   }
+
+  Widget _buildVmPowerActions(
+    BuildContext context,
+    VirtualMachineDto item,
+    VirtualizationViewModel virtVm,
+    ThemeData theme,
+  ) {
+    final l10n = AppLocalizations.of(context);
+    final blocked = virtVm.isReadOnlySession || virtVm.isBusy;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        if (!item.isRunning)
+          FilledButton.icon(
+            key: Key('vm_start_btn_${item.id}'),
+            onPressed: blocked ? null : () => _runPowerAction(item, 'start'),
+            icon: const Icon(Icons.play_arrow_rounded, size: 18),
+            label: Text(l10n.virtStart),
+          ),
+        if (item.isRunning) ...[
+          FilledButton.tonalIcon(
+            key: Key('vm_console_btn_${item.id}'),
+            onPressed:
+                item.hasDisplayDevice ? () => _openWebConsole(item) : null,
+            icon: const Icon(Icons.desktop_windows_rounded, size: 17),
+            label: Text(l10n.virtWebConsoleNovnc),
+          ),
+          OutlinedButton.icon(
+            key: Key('vm_stop_btn_${item.id}'),
+            onPressed: blocked ? null : () => _runPowerAction(item, 'stop'),
+            icon: const Icon(Icons.power_settings_new_rounded, size: 17),
+            label: Text(l10n.virtShutdown),
+          ),
+          OutlinedButton.icon(
+            key: Key('vm_restart_btn_${item.id}'),
+            onPressed: blocked ? null : () => _runPowerAction(item, 'restart'),
+            icon: const Icon(Icons.restart_alt_rounded, size: 17),
+            label: Text(l10n.appWizRestart),
+          ),
+          OutlinedButton.icon(
+            key: Key('vm_poweroff_btn_${item.id}'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: theme.colorScheme.error,
+            ),
+            onPressed: blocked
+                ? null
+                : () => _runPowerAction(item, 'poweroff', force: true),
+            icon: const Icon(Icons.flash_off_rounded, size: 17),
+            label: Text(l10n.virtPowerOff),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildVmConfigActions(
+    BuildContext context,
+    VirtualMachineDto item,
+    VirtualizationViewModel virtVm,
+    ThemeData theme,
+  ) {
+    final l10n = AppLocalizations.of(context);
+    final blocked = virtVm.isReadOnlySession || virtVm.isBusy;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        OutlinedButton.icon(
+          key: Key('vm_edit_btn_${item.id}'),
+          onPressed:
+              virtVm.isReadOnlySession ? null : () => VmEditSheet.show(context, item),
+          icon: const Icon(Icons.tune_rounded, size: 16),
+          label: Text(l10n.virtEditConfig),
+        ),
+        OutlinedButton.icon(
+          key: Key('vm_devices_btn_${item.id}'),
+          onPressed: () => VmDevicesSheet.show(context, item),
+          icon: const Icon(Icons.memory_rounded, size: 16),
+          label: Text(l10n.virtDevices(item.devices.length.toString())),
+        ),
+        OutlinedButton.icon(
+          key: Key('vm_clone_btn_${item.id}'),
+          onPressed: blocked ? null : () => _cloneVm(item),
+          icon: const Icon(Icons.copy_all_rounded, size: 16),
+          label: Text(l10n.opsClone),
+        ),
+        TextButton.icon(
+          key: Key('vm_delete_btn_${item.id}'),
+          style: TextButton.styleFrom(foregroundColor: theme.colorScheme.error),
+          onPressed: blocked ? null : () => _deleteVm(item),
+          icon: const Icon(Icons.delete_outline_rounded, size: 16),
+          label: Text(l10n.acctDeleteAction),
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _buildVmAttachedHardware(
+    BuildContext context,
+    VirtualMachineDto item,
+    ThemeData theme,
+  ) =>
+      [
+        const Divider(height: 20),
+        Text(
+          AppLocalizations.of(context).virtAttachedVirtualHardware,
+          style: theme.textTheme.labelMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 8),
+        ...item.devices.map(
+          (dev) => Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(
+              children: [
+                SoftBadgePill(label: dev.dtype, color: theme.colorScheme.secondary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    dev.summaryLine(),
+                    style: theme.textTheme.bodySmall,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ];
 }
 
 class _CloneVmNameDialog extends StatefulWidget {
@@ -699,7 +701,7 @@ class _CloneVmNameDialogState extends State<_CloneVmNameDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(
-        AppLocalizations.of(context).virtCloneVm((widget.vmName).toString()),
+        AppLocalizations.of(context).vmPlanCloneVm((widget.vmName).toString()),
       ),
       content: TextField(
         key: const Key('vm_clone_name_field'),

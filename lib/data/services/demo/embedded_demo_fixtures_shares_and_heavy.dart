@@ -1,8 +1,19 @@
-part of 'embedded_demo_truenas_server.dart';
+import 'dart:convert';
+import 'dart:typed_data';
 
-extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
-  void _seedSharesAppsAndOpsFixtures() {
-    _smbShares
+import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
+
+extension DemoFixturesSharesAndHeavyExtension on EmbeddedDemoTrueNasServer {
+  void seedSharesAppsAndOpsFixtures() {
+    _seedSharesAndAclFixtures();
+    _seedSnapshotsAndAppsFixtures();
+    _seedDemoFilesFixtures();
+    _seedServicesAndOpsConfigFixtures();
+    _seedSystemGeneralAndKeysFixtures();
+  }
+
+  void _seedSharesAndAclFixtures() {
+    state.smbShares
       ..clear()
       ..addAll([
         {
@@ -23,7 +34,7 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
         },
       ]);
 
-    _acls
+    state.acls
       ..clear()
       ..addAll({
         '/mnt/tank/app-configs': {
@@ -91,7 +102,10 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
         },
       });
 
-    _snapshots
+  }
+
+  void _seedSnapshotsAndAppsFixtures() {
+    state.snapshots
       ..clear()
       ..addAll([
         {
@@ -128,7 +142,7 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
         },
       ]);
 
-    _snapshotTasks
+    state.snapshotTasks
       ..clear()
       ..addAll([
         {
@@ -142,12 +156,12 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
         },
       ]);
 
-    _dockerPool = appsPoolConfigured ? 'tank' : null;
-    _apps.clear();
-    _appRollbackVersions.clear();
-    _upToDateImageApps.clear();
+    state.dockerPool = appsPoolConfigured ? 'tank' : null;
+    state.apps.clear();
+    state.appRollbackVersions.clear();
+    state.upToDateImageApps.clear();
     if (appsPoolConfigured) {
-      _apps.add({
+      state.apps.add({
         'id': 'jellyfin',
         'name': 'jellyfin',
         'state': 'RUNNING',
@@ -169,7 +183,7 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
         },
       });
       if (isV27OrNewer) {
-        _apps.add({
+        state.apps.add({
           'id': 'immich',
           'name': 'immich',
           'state': 'RUNNING',
@@ -193,9 +207,12 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
       }
     }
 
+  }
+
+  void _seedDemoFilesFixtures() {
     // Seed crisp in-memory gradient PNG & UTF-8 text files for File Browser preview/download.
-    final samplePng = EmbeddedDemoTrueNasServer._generateDemoLandscapePng(width: 240, height: 150);
-    _demoFiles
+    final samplePng = DemoServerState.generateDemoLandscapePng(width: 240, height: 150);
+    state.demoFiles
       ..clear()
       ..addAll({
         '/mnt/tank/photos/cover.jpg': samplePng,
@@ -213,17 +230,20 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
           utf8.encode('App configs checklist:\n- UID 568 apps access verified\n'),
         ),
       });
-    _demoDirs
+    state.demoDirs
       ..clear()
       ..addAll({
         '/mnt/tank/photos/2026-Kyoto-Trip',
         '/mnt/tank/photos/Family-Portraits',
         '/mnt/tank/app-configs/Archive',
       });
-    _downloadPayloadsByJobId.clear();
+    state.downloadPayloadsByJobId.clear();
 
+  }
+
+  void _seedServicesAndOpsConfigFixtures() {
     // Stateful Daily Operations fixtures
-    _services
+    state.services
       ..clear()
       ..addAll([
         {'id': 4, 'service': 'cifs', 'enable': true, 'state': 'RUNNING'},
@@ -235,7 +255,7 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
         {'id': 15, 'service': 'iscsitarget', 'enable': false, 'state': 'STOPPED'},
         {'id': 16, 'service': 'nvmet', 'enable': false, 'state': 'STOPPED'},
       ]);
-    _scrubTasks
+    state.scrubTasks
       ..clear()
       ..addAll([
         {
@@ -254,7 +274,7 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
           },
         },
       ]);
-    _mailConfig = {
+    state.mailConfig = {
       'fromemail': '',
       'fromname': 'TrueNAS Demo',
       'outgoingserver': '',
@@ -264,7 +284,7 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
       'user': '',
       'pass': '',
     };
-    _alertServices
+    state.alertServices
       ..clear()
       ..addAll([
         {
@@ -276,10 +296,10 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
           'attributes': {'email': ''},
         },
       ]);
-    _alertClasses = {
+    state.alertClasses = {
       'classes': <String, dynamic>{},
     };
-    _upsConfig = {
+    state.upsConfig = {
       'mode': 'MASTER',
       'identifier': 'ups',
       'driver': 'usbhid-ups\$3:APC Back-UPS USB',
@@ -293,7 +313,10 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
       'monpwd': 'demo-ups-secret',
       'powerdown': true,
     };
-    _sshConfig = {
+  }
+
+  void _seedSystemGeneralAndKeysFixtures() {
+    state.sshConfig = {
       'passwordauth': false,
       'rootlogin': false,
       'tcpport': 22,
@@ -301,7 +324,7 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
       'sftp_log_level': 'ERROR',
       'bindiface': <String>[],
     };
-    _smbConfig = {
+    state.smbConfig = {
       'netbiosname': 'truenas-demo',
       'workgroup': 'WORKGROUP',
       'description': 'PoolDeck Demo NAS',
@@ -310,14 +333,14 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
       'multichannel': false,
       'localmaster': true,
     };
-    _nfsConfig = {
+    state.nfsConfig = {
       'protocols': ['NFSV3', 'NFSV4'],
       'allow_nonroot': false,
       'v4_krb': false,
       'mountd_port': null,
       'bindip': <String>[],
     };
-    _ftpConfig = {
+    state.ftpConfig = {
       'port': 21,
       'clients': 32,
       'ipconnections': 0,
@@ -326,12 +349,12 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
       'onlyanonymous': false,
       'onlylocal': true,
     };
-    _twoFactorConfig = {
+    state.twoFactorConfig = {
       'enabled': requireTwoFactor,
       'window': 1,
       'services': {'ssh': false},
     };
-    _systemGeneralConfig = {
+    state.systemGeneralConfig = {
       'timezone': 'Asia/Shanghai',
       'language': 'en',
       'kbdmap': 'us',
@@ -341,7 +364,7 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
       'ui_certificate': {'id': 1, 'name': 'truenas_default'},
       'crash_reporting': false,
     };
-    _ntpServers
+    state.ntpServers
       ..clear()
       ..addAll([
         {
@@ -363,7 +386,7 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
           'maxpoll': 10,
         },
       ]);
-    _apiKeyRecords
+    state.apiKeyRecords
       ..clear()
       ..addAll([
         {
@@ -385,13 +408,19 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
   /// Appends a realistic heavy homelab / enterprise topology on top of the
   /// baseline demo fixtures: 24 disks, 100 datasets, 500 snapshots, 60 shares
   /// (45 SMB + 15 NFS), 40 Docker apps, 10 VMs, and 8 LXC containers.
-  void _seedHeavyPowerUserTopology() {
+  void seedHeavyPowerUserTopology() {
+    _seedHeavyDisksAndDatasets();
+    _seedHeavySharesAndSnapshots();
+    _seedHeavyWorkloads();
+  }
+
+  void _seedHeavyDisksAndDatasets() {
     // 1. Expand disks to 24 physical bays (adding 16 drives: sdg..sdv)
     for (var i = 0; i < 16; i++) {
       final dev = 'sd${String.fromCharCode(0x67 + i)}'; // sdg..sdv
       final isNvme = i >= 12;
       final name = isNvme ? 'nvme${i - 10}n1' : dev;
-      _disks.add({
+      state.disks.add({
         'identifier': '{serial_lunid}SCALE-DRV-${i + 9}',
         'name': name,
         'devname': name,
@@ -407,12 +436,12 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
 
     // 2. Expand filesystem datasets to >=100 (105 total incl. root & ZVOL)
     var dsIdx = 1;
-    while (_datasets.length < 105) {
+    while (state.datasets.length < 105) {
       final pool = dsIdx % 3 == 0 ? 'pro-vault' : 'tank';
       final id = '$pool/scale-ds-${dsIdx.toString().padLeft(3, '0')}';
       final mount = '/mnt/$id';
       final managed = dsIdx % 2 == 0;
-      _datasets.add({
+      state.datasets.add({
         'id': id,
         'name': id,
         'pool': pool,
@@ -432,7 +461,7 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
         'compression': {'value': 'LZ4'},
         'recordsize': {'value': '128K'},
       });
-      _acls[mount] = {
+      state.acls[mount] = {
         'path': mount,
         'acltype': 'NFS4',
         'trivial': true,
@@ -441,12 +470,15 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
       dsIdx++;
     }
 
+  }
+
+  void _seedHeavySharesAndSnapshots() {
     // 3. Expand SMB + NFS shares to 60 total (45 SMB + 15 NFS)
     var smbId = 100;
-    while (_smbShares.length < 45) {
-      final ds = _datasets[smbId % _datasets.length];
+    while (state.smbShares.length < 45) {
+      final ds = state.datasets[smbId % state.datasets.length];
       final name = 'ScaleShare_${smbId - 99}';
-      _smbShares.add({
+      state.smbShares.add({
         'id': smbId,
         'name': name,
         'path': ds['mountpoint'],
@@ -460,9 +492,9 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
       smbId++;
     }
     var nfsId = 100;
-    while (_nfsShares.length < 15) {
-      final ds = _datasets[(nfsId + 10) % _datasets.length];
-      _nfsShares.add({
+    while (state.nfsShares.length < 15) {
+      final ds = state.datasets[(nfsId + 10) % state.datasets.length];
+      state.nfsShares.add({
         'id': nfsId,
         'path': ds['mountpoint'],
         'comment': 'Scale NFS #$nfsId',
@@ -477,10 +509,10 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
     // 4. Expand snapshots to 500 total
     final baseEpochMs = DateTime(2026, 12, 1).millisecondsSinceEpoch;
     var snapIdx = 1;
-    while (_snapshots.length < 500) {
-      final ds = _datasets[snapIdx % 10]['id'] as String;
+    while (state.snapshots.length < 500) {
+      final ds = state.datasets[snapIdx % 10]['id'] as String;
       final snapName = 'auto-scale-${snapIdx.toString().padLeft(4, '0')}';
-      _snapshots.add({
+      state.snapshots.add({
         'id': '$ds@$snapName',
         'name': '$ds@$snapName',
         'dataset': ds,
@@ -493,13 +525,15 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
       });
       snapIdx++;
     }
+  }
 
+  void _seedHeavyWorkloads() {
     // 5. Expand installed Docker apps to 40 total
     var appIdx = 1;
-    while (_apps.length < 40) {
+    while (state.apps.length < 40) {
       final name = 'scale-app-${appIdx.toString().padLeft(2, '0')}';
       final running = appIdx % 4 != 0;
-      _apps.add({
+      state.apps.add({
         'id': name,
         'name': name,
         'state': running ? 'RUNNING' : 'STOPPED',
@@ -531,9 +565,9 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
 
     // 6. Expand VMs to 10 total
     var vmId = 100;
-    while (_vms.length < 10) {
+    while (state.vms.length < 10) {
       final running = vmId % 2 == 0;
-      _vms.add({
+      state.vms.add({
         'id': vmId,
         'name': 'scale-vm-${vmId - 99}',
         'description': 'Power-user stress VM #$vmId',
@@ -555,9 +589,9 @@ extension _EmbeddedDemoFixturesSharesAndHeavy on EmbeddedDemoTrueNasServer {
 
     // 7. Expand LXC containers to 8 total
     var lxcId = 10;
-    while (_lxcContainers.length < 8) {
+    while (state.lxcContainers.length < 8) {
       final running = lxcId % 2 == 0;
-      _lxcContainers.add({
+      state.lxcContainers.add({
         'id': lxcId,
         'uuid': '6a1c8e20-2222-4000-8000-${lxcId.toString().padLeft(12, '0')}',
         'name': 'scale-lxc-$lxcId',

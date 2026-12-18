@@ -18,6 +18,7 @@ class _UserFullEditorSheetState extends State<UserFullEditorSheet> {
   late bool _smb;
   late bool _locked;
   late Set<int> _selectedGroupIds;
+  bool _submitting = false;
 
   @override
   void initState() {
@@ -43,7 +44,7 @@ class _UserFullEditorSheetState extends State<UserFullEditorSheet> {
   }
 
   Future<void> _submit() async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    if (_submitting) return;
     final isPro =
         Provider.of<AppPreferencesViewModel?>(context, listen: false)
             ?.isProMode ??
@@ -60,24 +61,22 @@ class _UserFullEditorSheetState extends State<UserFullEditorSheet> {
       if (_passwordCtrl.text.isNotEmpty) 'password': _passwordCtrl.text,
     };
 
-    final plan = vm.planUpdateUserFull(
-      user: widget.user,
-      payload: payload,
-      isZh: isZh,
-    );
-    final ok = await confirmAndRunOpsAction(
-      context,
-      plan: plan,
-      action: () async {
-        final saved = await vm.updateUserFull(
-          userId: widget.user.id,
+    setState(() => _submitting = true);
+    try {
+      final ok = await PoolDeckActionRunner.of(context).runOperationAction<void>(
+        context,
+        operation: vm.repository.updateUserFullOp(
+          user: widget.user,
           payload: payload,
-        );
-        if (!saved) throw Exception(vm.lastActionError ?? 'Update user failed');
-      },
-      successMessage: AppLocalizations.of(context).acctUserUpdated((widget.user.username).toString()),
-    );
-    if (ok && mounted) Navigator.of(context).pop(true);
+        ),
+        execute: (op) => vm.executeOperation(op, reloadAccounts: true),
+        successMessage:
+            AppLocalizations.of(context).acctUserUpdated(widget.user.username),
+      );
+      if (ok && mounted) Navigator.of(context).pop(true);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   @override
@@ -85,6 +84,7 @@ class _UserFullEditorSheetState extends State<UserFullEditorSheet> {
     final isPro =
         Provider.of<AppPreferencesViewModel?>(context)?.isProMode ?? false;
     final vm = context.watch<SharingAndPoolViewModel>();
+    final readOnly = isPoolDeckReadOnly(context);
     final shells = vm.shellChoices.isNotEmpty
         ? vm.shellChoices
         : const {
@@ -99,6 +99,8 @@ class _UserFullEditorSheetState extends State<UserFullEditorSheet> {
     return PoolDeckSheetScaffold(
       icon: Icons.manage_accounts_rounded,
       title: AppLocalizations.of(context).acctEditUser((widget.user.username).toString()),
+      requiresWriteAccess: true,
+      isBusy: _submitting,
       body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -221,12 +223,12 @@ class _UserFullEditorSheetState extends State<UserFullEditorSheet> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(false),
           child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('user_edit_save_btn'),
-          onPressed: _submit,
+          onPressed: (_submitting || readOnly) ? null : _submit,
           child: Text(AppLocalizations.of(context).acctReviewSave),
         ),
       ],
@@ -252,6 +254,7 @@ class _GroupEditorSheetState extends State<GroupEditorSheet> {
   late TextEditingController _gidCtrl;
   late bool _smb;
   late Set<int> _memberIds;
+  bool _submitting = false;
 
   @override
   void initState() {
@@ -271,7 +274,7 @@ class _GroupEditorSheetState extends State<GroupEditorSheet> {
   }
 
   Future<void> _submit() async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    if (_submitting) return;
     final vm = context.read<SharingAndPoolViewModel>();
     final name = _nameCtrl.text.trim();
     if (name.isEmpty) return;
@@ -283,24 +286,25 @@ class _GroupEditorSheetState extends State<GroupEditorSheet> {
       'users': _memberIds.toList(growable: false),
     };
 
-    final plan = vm.planSaveGroup(
-      groupId: widget.existing?.id,
-      payload: payload,
-      isZh: isZh,
-    );
-    final ok = await confirmAndRunOpsAction(
-      context,
-      plan: plan,
-      action: () async {
-        final saved = await vm.saveGroup(
+    setState(() => _submitting = true);
+    try {
+      final ok = await PoolDeckActionRunner.of(context).runOperationAction<void>(
+        context,
+        operation: vm.repository.saveGroupOp(
           groupId: widget.existing?.id,
           payload: payload,
-        );
-        if (!saved) throw Exception(vm.lastActionError ?? 'Save group failed');
-      },
-      successMessage: AppLocalizations.of(context).acctGroupSaved,
-    );
-    if (ok && mounted) Navigator.of(context).pop(true);
+        ),
+        execute: (op) => vm.executeOperation(
+          op,
+          reloadAccounts: true,
+          refreshDashboard: false,
+        ),
+        successMessage: AppLocalizations.of(context).acctGroupSaved,
+      );
+      if (ok && mounted) Navigator.of(context).pop(true);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   @override
@@ -314,6 +318,8 @@ class _GroupEditorSheetState extends State<GroupEditorSheet> {
       title: widget.existing != null
           ? (AppLocalizations.of(context).acctEditGroup((widget.existing!.name).toString()))
           : (AppLocalizations.of(context).acctNewLocalGroup),
+      requiresWriteAccess: true,
+      isBusy: _submitting,
       body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -380,12 +386,14 @@ class _GroupEditorSheetState extends State<GroupEditorSheet> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(false),
           child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('group_save_btn'),
-          onPressed: _submit,
+          onPressed: (_submitting || isPoolDeckReadOnly(context))
+              ? null
+              : _submit,
           child: Text(AppLocalizations.of(context).acctReviewSave),
         ),
       ],
@@ -421,33 +429,39 @@ class _ResetUserPasswordDialogState extends State<_ResetUserPasswordDialog> {
         : widget.user.username;
     return AlertDialog(
       title: Text(
-        AppLocalizations.of(context).acctResetPassword3f28((displayName).toString()),
+        AppLocalizations.of(context).acctResetPasswordTitle((displayName).toString()),
       ),
-      content: SizedBox(
-        width: 380,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              key: const Key('account_reset_pw_field'),
-              controller: _passCtrl,
-              obscureText: true,
-              decoration: InputDecoration(
-                labelText:
-                    AppLocalizations.of(context).acctNewPasswordMin4Chars,
+      content: SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: (MediaQuery.sizeOf(context).width - 48).clamp(240.0, 380.0),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                key: const Key('account_reset_pw_field'),
+                controller: _passCtrl,
+                obscureText: true,
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(
+                  labelText:
+                      AppLocalizations.of(context).acctNewPasswordMin4Chars,
+                ),
               ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              key: const Key('account_reset_pw_confirm_field'),
-              controller: _confirmCtrl,
-              obscureText: true,
-              decoration: InputDecoration(
-                labelText: AppLocalizations.of(context).acctConfirmNewPassword,
-                errorText: _err,
+              const SizedBox(height: 10),
+              TextField(
+                key: const Key('account_reset_pw_confirm_field'),
+                controller: _confirmCtrl,
+                obscureText: true,
+                textInputAction: TextInputAction.done,
+                decoration: InputDecoration(
+                  labelText: AppLocalizations.of(context).acctConfirmNewPassword,
+                  errorText: _err,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
       actions: [

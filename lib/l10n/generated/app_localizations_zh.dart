@@ -216,9 +216,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get dryRunConfirm => '确认执行';
 
   @override
-  String get dryRunCancel => '取消';
-
-  @override
   String get settingsAppearance => '外观与主题';
 
   @override
@@ -402,9 +399,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get timeMachinePolicyTitle => '自动留档保护策略';
-
-  @override
-  String get timeMachinePresetOff => '关闭';
 
   @override
   String get timeMachinePresetLight => '轻量 7 天';
@@ -639,16 +633,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get loginAccessModeTitle => '登录权限模式';
-
-  @override
-  String get loginModeReadOnlyDesc => '仅允许只读查询，客户端自动拦截全部写入请求，不创建 API Key。';
-
-  @override
   String get loginModeFullAdminTitle => '完整管理模式';
-
-  @override
-  String get loginModeFullAdminDesc => '开启建池、共享、快照、换盘与应用部署（每次写入前仍强制展示操作前确认清单）。';
 
   @override
   String get readOnlyBadgeClient => '安全只读中';
@@ -824,36 +809,11 @@ class AppLocalizationsZh extends AppLocalizations {
       'TrueNAS 服务端只读账号无权导出官方原始配置包（因归档可包含密钥种子）；你仍可正常使用下方的 7 域声明式配置审计、Diff 对比与本地备忘本。';
 
   @override
-  String opsUpsConfigured(String mode) {
-    return 'UPS 断电保护（$mode）';
-  }
-
-  @override
-  String opsReplicationStatus(int count) {
-    return '本地/异地复制：$count 项';
-  }
-
-  @override
-  String opsCloudSyncStatus(int count) {
-    return '云端同步：$count 项';
-  }
-
-  @override
-  String opsVmsSummary(int running, int total) {
-    return '虚拟机：$running/$total 运行中';
-  }
-
-  @override
-  String opsVmErrorAlert(int count) {
-    return '$count 台虚拟机异常 — 立即排查';
-  }
-
-  @override
   String get storageZvolsTitle => '块存储卷（ZVOL，供虚拟机 / iSCSI 使用）';
 
   @override
   String storageScrubScheduled(String schedule) {
-    return '定时体检 Scrub：$schedule';
+    return '定时数据校验：$schedule';
   }
 
   @override
@@ -1014,12 +974,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get opsPlanCreateAlertService4a2f => '创建告警推送服务';
-
-  @override
-  String get opsPlanUpdateAlertServicef5a7 => '更新告警推送服务';
-
-  @override
   String opsPlanDeleteAlertService(Object p0) {
     return '删除告警通道「$p0」';
   }
@@ -1027,9 +981,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get opsPlanTruenasWillStopSendingAlert =>
       '删除后 TrueNAS 将不再通过该通道发送告警通知。';
-
-  @override
-  String get opsPlanDeleteAlertService1d61 => '删除告警推送服务';
 
   @override
   String opsPlanTestAlertService(Object p0) {
@@ -1299,18 +1250,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get opsPlanCreateNtpServer => '添加 NTP 服务器';
 
   @override
-  String get opsPlanUpdateNtpServer5437 => '更新 NTP 服务器';
-
-  @override
   String opsPlanDeleteNtpServer(Object p0) {
     return '删除 NTP 服务器「$p0」';
   }
 
   @override
   String get opsPlanRemovesThisNtpServerFrom => '从系统时间同步列表中移除该 NTP 服务器。';
-
-  @override
-  String get opsPlanDeleteNtpServer6b65 => '删除 NTP 服务器';
 
   @override
   String opsPlanCreateApiKey(Object p0) {
@@ -1408,8 +1353,8 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String opsPlanRemovesDns01Authenticator(Object p0) {
-    return '删除后依赖该认证器的 ACME 证书将无法自动续签。';
+  String opsPlanRemovesDns01Authenticator(String p0) {
+    return '删除 DNS-01 认证器「$p0」。删除后依赖该认证器的 ACME 证书将无法自动续签。';
   }
 
   @override
@@ -1429,7 +1374,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get netPlanStagesConfigurationChangesSafelyWithout =>
-      '本次仅将配置写入 TrueNAS 待提交草稿队列，不会立即中断网络；保存后请点击顶部「测试应用更改 (60 秒自动回滚保护)」使之生效。';
+      '本次仅将配置写入 TrueNAS 待提交草稿队列，不会立即中断网络；保存后请点击顶部「测试应用更改（60 秒自动回滚）」使之生效。';
 
   @override
   String netPlanNoticeCarriesYourActivePooldeck(Object p0) {
@@ -1452,13 +1397,13 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String netPlanMigratesFromOntoNewBridge(Object p0, Object p1, Object p2) {
-    return '将物理网卡 $p1 的 IP ($p0) 无损迁移至新建网桥 $p2，并把 $p1 设为无 IP 的网桥成员。此步骤先进入暂存队列，随后点击「60 秒安全测试应用」即可生效。';
+  String netPlanMigratesFromOntoNewBridge(String p0, String p1, String p2) {
+    return '将物理网卡 $p1 的 IP（$p0）无损迁移至新建网桥 $p2，并把 $p1 设为无 IP 的网桥成员。此步骤先进入暂存队列，随后点击顶部「测试应用更改（60 秒自动回滚）」即可生效。';
   }
 
   @override
   String get netPlanAfterStagingClickTestChanges =>
-      '务必在暂存完成后点击顶部「测试应用更改（60 秒自动回滚保护）」，确认连通后再点击「保持更改」固化。';
+      '务必在暂存完成后点击顶部「测试应用更改（60 秒自动回滚）」，确认连通后再点击「保持更改」固化。';
 
   @override
   String netPlanClearIpDhcpOn(Object p0) {
@@ -1556,16 +1501,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String netPlanUpdateCronJob1032(Object p0) {
-    return '更新定时任务 #$p0';
-  }
-
-  @override
-  String netPlanCreateCronJobb8be(Object p0) {
-    return '新建定时任务「$p0」';
-  }
-
-  @override
   String get netPlanRunCronJobNow => '立即运行定时任务';
 
   @override
@@ -1584,11 +1519,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String netPlanRemovesCronJob(Object p0) {
     return '移除定时任务「$p0」。';
-  }
-
-  @override
-  String netPlanDeleteCronJobe58e(Object p0) {
-    return '删除定时任务 #$p0';
   }
 
   @override
@@ -1671,9 +1601,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String netPlanClonesInto(Object p0, Object p1) {
     return '基于「$p0」创建一个新的系统启动快照「$p1」。';
   }
-
-  @override
-  String get netPlanCloneBootEnvironment53c5 => '克隆启动环境';
 
   @override
   String netPlanDestroyBootEnvironment(Object p0) {
@@ -1789,11 +1716,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String protPlanRemovesCloudCredentialEnsureNo(Object p0) {
     return '删除云凭证「$p0」（请确保没有云同步或云备份任务仍在引用它）。';
-  }
-
-  @override
-  String protPlanDeleteCloudCredentialdcd4(Object p0) {
-    return '删除云凭证 #$p0';
   }
 
   @override
@@ -2009,16 +1931,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String protPlanUpdateRsyncTask3186(Object p0) {
-    return '更新 Rsync 任务 #$p0';
-  }
-
-  @override
-  String protPlanCreateRsyncTask2cea(Object p0) {
-    return '新建 Rsync 任务「$p0」';
-  }
-
-  @override
   String get protPlanRunRsyncTaskNow => '立即执行 Rsync 同步';
 
   @override
@@ -2040,11 +1952,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String protPlanDeleteRsyncTask90fc(Object p0) {
-    return '删除 Rsync 任务 #$p0';
-  }
-
-  @override
   String sharePlanUpdateSmbShare(Object p0) {
     return '更新 SMB 共享「$p0」';
   }
@@ -2052,11 +1959,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get sharePlanUpdatesSmbShareStatusPurpose =>
       '调整 SMB 共享启停、用途预设、匿名访问与浏览可见性参数。';
-
-  @override
-  String sharePlanUpdateSmbShare1998(Object p0) {
-    return '更新 SMB 共享 #$p0';
-  }
 
   @override
   String get sharePlanUpdateSmbShareAcl => '更新 SMB 共享级权限 (Share ACL)';
@@ -2115,11 +2017,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String sharePlanUpdateUser5e8f(Object p0) {
-    return '更新用户「$p0」';
-  }
-
-  @override
   String sharePlanUpdateGroup(Object p0) {
     return '更新用户组「$p0」';
   }
@@ -2134,16 +2031,6 @@ class AppLocalizationsZh extends AppLocalizations {
       '配置用户组 GID、SMB 权限开关及成员归属（支持自定义 GID 对齐 Docker PGID）。';
 
   @override
-  String sharePlanUpdateGroup5d0c(Object p0) {
-    return '更新用户组 #$p0';
-  }
-
-  @override
-  String sharePlanCreateGroupc313(Object p0) {
-    return '新建用户组「$p0」';
-  }
-
-  @override
   String sharePlanDeleteGroup(Object p0) {
     return '删除用户组「$p0」';
   }
@@ -2151,11 +2038,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String sharePlanDeletesLocalGroupGidMember(Object p0, Object p1) {
     return '删除本地用户组「$p0」(GID $p1)，成员账号本身不会被删除。';
-  }
-
-  @override
-  String sharePlanDeleteGroupa823(Object p0) {
-    return '删除用户组 #$p0';
   }
 
   @override
@@ -2179,13 +2061,8 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String sharePlanExpandsZfsPoolOnlineTo(Object p0) {
-    return '当您已将存储池中的所有成员盘替换为更大容量硬盘后，触发 ZFS 在线释放新增空间（不中断共享服务）。';
-  }
-
-  @override
-  String sharePlanExpandPoolfab8(Object p0) {
-    return '在线扩容池「$p0」';
+  String sharePlanExpandsZfsPoolOnlineTo(String p0) {
+    return '在线扩展存储池「$p0」，释放替换大容量硬盘后的新增空间（不中断共享服务）。';
   }
 
   @override
@@ -2195,12 +2072,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String sharePlanAttachesUnusedDriveToVdev(
-    Object p0,
-    Object p1,
-    Object p2,
-    Object p3,
+    String p0,
+    String p1,
+    String p2,
+    String p3,
   ) {
-    return '将空闲硬盘 $p0 ($p1) 附加至 $p2 Vdev ($p3)，升级为冗余镜像保护。';
+    return '将空闲硬盘 $p0（$p1）附加至 $p2 Vdev（$p3），升级为冗余镜像保护。';
   }
 
   @override
@@ -2350,12 +2227,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get sharePlanUpdateS3Bucket2cb4 => '更新 S3 存储桶';
-
-  @override
-  String get sharePlanCreateS3Bucketb5cb => '创建 S3 存储桶';
-
-  @override
   String sharePlanDeregisterS3Bucket(Object p0) {
     return '注销 S3 存储桶「$p0」';
   }
@@ -2364,9 +2235,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String sharePlanStopsServingS3BucketIts(Object p0, Object p1) {
     return '停止通过 S3 协议提供存储桶「$p0」。底层 ZFS 数据集（$p1）与已存入对象将完好保留在硬盘上。';
   }
-
-  @override
-  String get sharePlanDeregisterS3Bucket75b2 => '注销 S3 存储桶注册';
 
   @override
   String sharePlanCreateS3AccessKey(Object p0) {
@@ -2392,11 +2260,8 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get sharePlanDeleteS3AccessKey4415 => '删除 S3 访问密钥';
-
-  @override
-  String vmPlanImmediatelyCutsPowerToUnsaved(Object p0) {
-    return '强行切断虚拟机电源，相当于直接拔插头，可能导致客户机内未落盘数据损坏。';
+  String vmPlanImmediatelyCutsPowerToUnsaved(String p0) {
+    return '强行切断虚拟机「$p0」电源（相当于直接拔插头），可能导致客户机内未落盘数据损坏。';
   }
 
   @override
@@ -2419,15 +2284,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get vmPlanUpdatesVmCpuMemoryBootloader =>
-      '更新虚拟机 CPU、内存、引导模式与开机自启设置（部分硬件更改需重启生效）。';
-
-  @override
-  String vmPlanUpdateVme11f(Object p0) {
-    return '更新虚拟机 #$p0';
-  }
-
-  @override
   String vmPlanAttachVirtualDevice(Object p0) {
     return '挂载虚拟设备 ($p0)';
   }
@@ -2438,13 +2294,8 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String vmPlanClonesIntoNewVm(Object p0, Object p1) {
-    return '完整复制虚拟机配置与磁盘快照为新虚拟机「$p1」。';
-  }
-
-  @override
-  String vmPlanCloneVm61f8(Object p0, Object p1) {
-    return '克隆虚拟机 #$p0 → $p1';
+  String vmPlanClonesIntoNewVm(String p0, String p1) {
+    return '将虚拟机「$p0」的配置与磁盘快照完整克隆为新虚拟机「$p1」。';
   }
 
   @override
@@ -2465,11 +2316,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get vmPlanZvolsTrueIsEnabledAll =>
       '已勾选 zvols=true：关联的虚拟磁盘数据将被永久摧毁且无法找回！';
-
-  @override
-  String vmPlanDeleteVm76d7(Object p0) {
-    return '删除虚拟机 #$p0';
-  }
 
   @override
   String vmPlanUpdateVmDevice(Object p0) {
@@ -2540,19 +2386,13 @@ class AppLocalizationsZh extends AppLocalizations {
       '立即强杀容器进程，可能导致容器内未落盘写入损坏。';
 
   @override
-  String vmPlanSendsCleanShutdownSignalFalls(Object p0) {
-    return '向容器发送关机信号，等待最多 ${p0}s 后如未退出再强停。';
+  String vmPlanSendsCleanShutdownSignalFalls(String p0) {
+    return '向容器发送关机信号，等待最多 $p0 秒后如未退出再强停。';
   }
 
   @override
   String get vmPlanCautionForceKillTerminatesImmediately =>
       '高危操作：强杀相当于直接断电，请仅在容器无响应时使用。';
-
-  @override
-  String get vmPlanForceKillContainerd6d7 => '强制终止容器';
-
-  @override
-  String get vmPlanGracefullyStopContainer2776 => '优雅停止容器';
 
   @override
   String vmPlanUpdateLxcContainer(Object p0) {
@@ -2653,8 +2493,8 @@ class AppLocalizationsZh extends AppLocalizations {
       '建议：ZFS 使用率超过 80% 会显著加剧碎片化并拖慢写入，超过 90% 属高危';
 
   @override
-  String auditCheckPoolsOver80(Object p0, Object p1) {
-    return '以下存储池已超 80% 警戒线：$p1';
+  String auditCheckPoolsOver80(String p0) {
+    return '以下存储池已超 80% 警戒线：$p0';
   }
 
   @override
@@ -2735,8 +2575,8 @@ class AppLocalizationsZh extends AppLocalizations {
       '建议：每个承载 SMB 数据的共享数据集都应被定时快照（含递归任务）覆盖，防勒索或误删';
 
   @override
-  String auditCheckSharedDatasetsWithoutSnapshotSchedul(Object p0, Object p1) {
-    return '以下共享数据集尚未被定时快照覆盖：$p1';
+  String auditCheckSharedDatasetsWithoutSnapshotSchedul(String p0) {
+    return '以下共享数据集尚未被定时快照覆盖：$p0';
   }
 
   @override
@@ -2761,9 +2601,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get auditCheckUpsBatteryPowerProtection => 'UPS 不间断电源断电保护';
-
-  @override
-  String get auditCheckActivea733 => '已启用';
 
   @override
   String get auditCheckNotSet => '未配置';
@@ -2810,9 +2647,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get auditCheckWebuiForceHttpHttpsRedirect => '管理后台强制 HTTPS 跳转';
 
   @override
-  String get auditCheckEnabled => '已开启';
-
-  @override
   String get auditCheckOff => '未强制';
 
   @override
@@ -2827,11 +2661,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get auditCheckAlertNotificationChannels => '故障告警通知推送通道';
-
-  @override
-  String auditCheckActivec249(Object p0) {
-    return '$p0 个通道';
-  }
 
   @override
   String get auditCheckNone => '无';
@@ -2864,8 +2693,8 @@ class AppLocalizationsZh extends AppLocalizations {
       '建议：除只读公共目录外，关闭 SMB 的「Allow Guest Access」防止局域网任意设备无密读写';
 
   @override
-  String auditCheckGuestAccessibleSmbShares(Object p0, Object p1) {
-    return '检测到允许匿名访客的 SMB 共享：$p1';
+  String auditCheckGuestAccessibleSmbShares(String p0) {
+    return '检测到允许匿名访客的 SMB 共享：$p0';
   }
 
   @override
@@ -2884,8 +2713,8 @@ class AppLocalizationsZh extends AppLocalizations {
       '建议：为 NFS 共享指定允许的局域网段或主机 IP 白名单';
 
   @override
-  String auditCheckNfsExportsWithNoNetwork(Object p0, Object p1) {
-    return '以下 NFS 共享未限制客户端网段/主机：$p1';
+  String auditCheckNfsExportsWithNoNetwork(String p0) {
+    return '以下 NFS 共享未限制客户端网段/主机：$p0';
   }
 
   @override
@@ -2903,13 +2732,13 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get auditCheckDisabledEnableInSystemOps =>
-      '尚未开启（可前往「系统运维 → 安全与 2FA」扫码开启）';
+      '尚未开启（可前往「系统 → 2FA 与证书」扫码开启）';
 
   @override
   String get auditCheckSshKeyOnlyNoRoot => 'SSH 仅密钥与禁 Root 加固';
 
   @override
-  String auditCheckNeedsHardening(Object p0) {
+  String auditCheckNeedsHardening(String p0) {
     return '$p0 项待加固';
   }
 
@@ -2944,11 +2773,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get auditCheckCheckingForOfficialUpdates => '正在联网检查 TrueNAS 官方更新…';
 
   @override
-  String auditCheckUpToDate2dd3(Object p0) {
-    return '已是最新（$p0）';
-  }
-
-  @override
   String get auditCheckDockerAppsHealthImagePinning => 'Docker 应用健康与镜像版本锁定';
 
   @override
@@ -2959,11 +2783,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String auditCheckLatest(Object p0) {
     return '$p0 个用 :latest';
-  }
-
-  @override
-  String auditCheckHealthyb4cc(Object p0) {
-    return '$p0 个应用正常';
   }
 
   @override
@@ -2989,17 +2808,12 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String auditCheckHealthy2b4(Object p0) {
-    return '$p0 台正常';
-  }
-
-  @override
   String get auditCheckRecommendedReviewVmsReportingError =>
       '建议：排查处于 ERROR 态的虚拟机（常见于已关机直通 PCIe/USB 设备变动）';
 
   @override
-  String auditCheckVmsReportingError(Object p0, Object p1) {
-    return 'TrueNAS 报告异常虚拟机：$p1';
+  String auditCheckVmsReportingError(String p0) {
+    return 'TrueNAS 报告异常虚拟机：$p0';
   }
 
   @override
@@ -3018,8 +2832,8 @@ class AppLocalizationsZh extends AppLocalizations {
       '建议：确保千兆/万兆物理网口未因网线接触不良意外降速至 100Mbps';
 
   @override
-  String auditCheckPotentialLinkSpeedDowngrade(Object p0, Object p1) {
-    return '检测到疑似降速网口：$p1';
+  String auditCheckPotentialLinkSpeedDowngrade(String p0) {
+    return '检测到疑似降速网口：$p0';
   }
 
   @override
@@ -3040,8 +2854,8 @@ class AppLocalizationsZh extends AppLocalizations {
       '建议：配置 Tailscale / ZeroTier / WireGuard / 自有域名，外出无缝加密访问';
 
   @override
-  String auditCheckDetectedOnNasBindRemote(Object p0, Object p1) {
-    return '已在 NAS 检测到 $p1 — 建议在 PoolDeck 绑定远程地址';
+  String auditCheckDetectedOnNasBindRemote(String p0) {
+    return '已在 NAS 检测到 $p0 — 建议在 PoolDeck 绑定远程地址';
   }
 
   @override
@@ -3303,7 +3117,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get guardrailReasonExternalServiceGroupApps =>
-      '包含自定义/应用服务组权限（apps (GID 568)），已锁定防误破坏应用或共享';
+      '包含自定义/应用服务组权限（apps （GID 568）），已锁定防误破坏应用或共享';
 
   @override
   String guardrailReasonExternalServiceGroupGid(Object p0) {
@@ -3312,7 +3126,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get guardrailReasonExternalServiceUserApps =>
-      '包含服务或非家庭成员账号权限（apps (UID 568)），已锁定防误破坏应用';
+      '包含服务或非家庭成员账号权限（apps （UID 568）），已锁定防误破坏应用';
 
   @override
   String guardrailReasonExternalServiceUserUid(Object p0) {
@@ -3846,7 +3660,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get carePackTrimTitle => '固态硬盘池自动性能优化 (Auto-TRIM)';
+  String get carePackTrimTitle => '全固态存储池自动性能优化（Auto-TRIM）';
 
   @override
   String get carePackTrimDone => '全固态存储池已就绪（或当前为机械盘池无需开启）';
@@ -4378,6 +4192,10 @@ class AppLocalizationsZh extends AppLocalizations {
       '极高风险：原地回滚会永久销毁该快照之后的所有新增与修改文件，且无法撤销！建议优先使用“安全克隆恢复”。';
 
   @override
+  String get ucPlanRollbackSnapNewerWarn =>
+      '在此快照之后创建的较新快照可能会阻止回滚，必要时需先删除较新快照后再执行。';
+
+  @override
   String ucPlanSyncthingPairTitle(Object p0) {
     return '配对异地加密互备 → $p0';
   }
@@ -4889,9 +4707,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get acctGroupDeleted => '用户组已删除';
 
   @override
-  String get acctDeletef6fd => '删除';
-
-  @override
   String acctUserUpdated(String p0) {
     return '用户「$p0」配置已更新';
   }
@@ -4965,11 +4780,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get acctGroupMembers => '选择组成员';
 
   @override
-  String acctResetPassword3f28(String p0) {
-    return '重置密码：$p0';
-  }
-
-  @override
   String get acctNewPasswordMin4Chars => '新密码（至少 4 位）';
 
   @override
@@ -5024,17 +4834,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appHubStores => '商店源';
 
   @override
-  String appHubStores86e0(String p0) {
-    return '商店源 ($p0)';
-  }
-
-  @override
   String appHubMyApps(String p0) {
     return '我的应用 ($p0)';
   }
-
-  @override
-  String get appHubCurated0c0c => '精选场景';
 
   @override
   String get appHubMarketplace => '应用市场';
@@ -5125,9 +4927,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appHubTruenasOfficial => 'TrueNAS 官方';
 
   @override
-  String get appHubOfficialTruenasCatalog99cb => 'TrueNAS 官方目录认证';
-
-  @override
   String get appHubOneClickAdaptedInstall => '通过标准模板一键适配安装';
 
   @override
@@ -5141,15 +4940,10 @@ class AppLocalizationsZh extends AppLocalizations {
       '搜索 TrueNAS 官方与已订阅社区应用（如 jellyfin、immich）…';
 
   @override
-  String get appHubSyncOfficialCatalog => '同步 TrueNAS 官方目录 (catalog.sync)';
+  String get appHubSyncOfficialCatalog => '同步 TrueNAS 官方目录';
 
   @override
   String get appHubAllSources => '全部来源';
-
-  @override
-  String appHubTruenasOfficial6b8f(String p0) {
-    return 'TrueNAS 官方 ($p0)';
-  }
 
   @override
   String get appHubAddStore => '添加社区源';
@@ -5172,9 +4966,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get appHubNoMatchingAppsFoundTry => '未找到匹配的应用，试试换个关键词。';
-
-  @override
-  String get appHubSyncOfficialCatalog9543 => '立即同步官方目录';
 
   @override
   String get appHubManageCommunityStores => '管理第三方商店源';
@@ -5227,9 +5018,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String appWizInstalledSuccessfully(String p0, String p1) {
     return '$p0（$p1）安装成功！';
   }
-
-  @override
-  String get appWizDismiss70af => '关闭提示';
 
   @override
   String get appWizOpenAppNow => '立即打开应用';
@@ -5315,7 +5103,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String appWizImage(String p0) {
-    return '锁定镜像: $p0';
+    return '锁定镜像：$p0';
   }
 
   @override
@@ -5325,10 +5113,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get appWizEnterAValidTailscaleMagicdns =>
       '请输入有效的 Tailscale MagicDNS 域名或 100.x IP。';
-
-  @override
-  String get appWizEnterAValidTailscaleMagicdns42eb =>
-      '请先输入有效的 Tailscale MagicDNS 域名或 100.x IP。';
 
   @override
   String appWizReachableMs(String p0, String p1, String p2) {
@@ -5459,8 +5243,8 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String cmpThisTemplateReferencesVariablesWithout(String p0, String p1) {
-    return '该模板包含未提供默认值的环境变量：$p1。TrueNAS 部署时不会自动填充这些值，建议先在下方最终 YAML 中填入实际配置再部署。';
+  String cmpThisTemplateReferencesVariablesWithout(String p0) {
+    return '该模板包含未提供默认值的环境变量：$p0。TrueNAS 部署时不会自动填充这些值，建议先在下方最终 YAML 中填入实际配置再部署。';
   }
 
   @override
@@ -5551,11 +5335,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String vaultUploadedToTruenasSystemWillcb63(String p0) {
-    return '配置归档「$p0」已上传至 TrueNAS，系统将自动重启生效';
-  }
-
-  @override
   String get vaultDeleteLocalBackup => '删除本地配置备份？';
 
   @override
@@ -5603,7 +5382,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get vaultNoteThisBacksUpTruenas =>
-      '说明：此处备份的是 TrueNAS 系统设置与账号配置（仅数 MB），不含您的照片与文档；如需备份文件请前往「存储与备份」。';
+      '说明：此处备份的是 TrueNAS 系统设置与账号配置（仅数 MB），不含您的照片与文档；如需备份文件请前往「存储 → 备份保护」。';
 
   @override
   String get vaultBackUpYourPoolsShared =>
@@ -5614,7 +5393,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get vaultOsKeychainIsUnavailableVolatile =>
-      '系统密钥链当前不可用（临时内存会话）：已禁止使用临时内存密钥加密落盘，防止重启后备份永久无法解密。请先恢复系统钥匙串，或关闭“同时备份密钥”仅下载基础配置。';
+      '系统密钥链当前不可用（临时内存会话）：已禁止写入未签名或临时加密的保险库备份。请先恢复系统钥匙串，或使用「直接下载并另存为本地文件」。';
 
   @override
   String get vaultContainsPasswordSecretseedZfsPool =>
@@ -5626,7 +5405,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get vaultClientReadOnlyInspectionMode =>
-      '当前处于客户端只读巡检模式：为防意外导出敏感配置文件，请先点击顶部“只读模式”徽章解锁完整管理权限后再下载官方配置归档。';
+      '当前处于客户端只读巡检模式：为防意外导出敏感配置文件，请先点击顶部「安全只读中」徽章解锁完整管理权限后再下载官方配置归档。';
 
   @override
   String get vaultRestoreFromLocalFileDb => '从本地文件恢复配置 (.db / .tar)';
@@ -5712,9 +5491,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get vaultChanged => '变更';
 
   @override
-  String get vaultIgnoredfabf => '已忽略';
-
-  @override
   String get vaultReview => '待处理';
 
   @override
@@ -5726,18 +5502,13 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String vaultAndMore(String p0, String p1) {
-    return '…等共 $p1 项';
+  String vaultAndMore(String p0) {
+    return '…另有 $p0 项';
   }
 
   @override
   String vaultBeforeTarget(String p0) {
     return '基线建议 / 原值：$p0';
-  }
-
-  @override
-  String vaultNotecf40(String p0) {
-    return '本地备注：$p0';
   }
 
   @override
@@ -5761,9 +5532,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get vaultDecryptExport => '解密并导出';
-
-  @override
-  String get vaultExportBackup84bf => '导出备份文件';
 
   @override
   String get vaultTargetItem => '关联对象（存储池 / 共享 / 应用 / 系统）';
@@ -5898,9 +5666,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get connUsername => '用户名';
 
   @override
-  String get connSavePasswordInOsKeychain8dda => '在系统钥匙串中记住密码（不修改 NAS）';
-
-  @override
   String get connConnect => '连接';
 
   @override
@@ -5951,9 +5716,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get connLocksWriteRpcsOnConnect => '开启后每次连接先锁定写操作，需要修改配置时可随时在顶栏解锁。';
-
-  @override
-  String get connUsername84c2 => '登录用户名';
 
   @override
   String connStoredCredentialsCurrent(String p0) {
@@ -6325,12 +6087,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String actSendAbortSignalToTruenas(String p0, String p1) {
-    return '将向 TrueNAS 发送中止信号（$p1）。正在进行的数据操作可能被中断。';
+  String actSendAbortSignalToTruenas(String p0) {
+    return '将向 TrueNAS 发送中止信号（「$p0」）。正在进行的数据操作可能被中断。';
   }
-
-  @override
-  String get actAbortJobf0a8 => '确认中止';
 
   @override
   String get actJustNow => '刚刚';
@@ -6439,7 +6198,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String bnrNetworkAntiLockoutTestS(String p0) {
-    return '网络防失联测试中 · 还剩 ${p0}s 自动回滚';
+    return '网络防失联测试中 · 还剩 $p0 秒自动回滚';
   }
 
   @override
@@ -6494,9 +6253,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get appEdCopiedComposeYaml => '已复制 Compose YAML';
-
-  @override
-  String get appEdInvalidComposeYamle119 => 'YAML 语法有误';
 
   @override
   String appEdDetectedDockerComposeIncludeExternal(String p0) {
@@ -6671,13 +6427,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get psWizNoRedundancy => '无冗余扩容';
 
   @override
-  String psWizSwitchToOptimalZeroWaste(
-    String p0,
-    String p1,
-    String p2,
-    String p3,
-  ) {
-    return '一键切换最优零浪费方案（仅选 $p0 块同容量盘 • $p3 • 可用 $p2）';
+  String psWizSwitchToOptimalZeroWaste(String p0, String p1, String p2) {
+    return '一键切换最优零浪费方案（仅选 $p0 块同容量盘 • $p1 • 可用 $p2）';
   }
 
   @override
@@ -6695,7 +6446,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String psWizAllDrivesStoreIdenticalCopies(String p0, String p1) {
-    return '所有硬盘保存同一份完整数据，允许坏 $p1 块盘，但可用空间仅等于最小单盘容量（非 RAID10）。';
+    return '全部 $p0 块硬盘保存同一份完整数据（允许坏 $p1 块盘），但可用空间仅等于最小单盘容量（非 RAID10）。';
   }
 
   @override
@@ -6722,16 +6473,13 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get psWizUseLowercaseAsciiLettersDigits =>
-      '仅支持小写英文字母、数字、下划线或短横线（如 xiaoming），不可含中文或空格；中文请填在下方“显示姓名”。';
+      '仅支持小写英文字母、数字、下划线或短横线（如 xiaoming），不可含中文或空格；中文请填在下方「称呼 / 昵称」。';
 
   @override
   String get psWizPleaseEnterAValidLogin => '请输入英文登录名。';
 
   @override
   String get psWizPleaseEnterTheMemberDisplay => '请输入成员显示姓名。';
-
-  @override
-  String get psWizPasswordMustBeAtLeast3962 => '密码至少需要 4 位字符。';
 
   @override
   String get psWizPasswordsDoNotMatch => '两次输入的密码不一致，请重新核对。';
@@ -6763,11 +6511,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String bayFree(String p0) {
     return '余 $p0';
-  }
-
-  @override
-  String bayFree8195(String p0) {
-    return '可用 $p0';
   }
 
   @override
@@ -6849,9 +6592,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get bayWriteLogSlog => '写日志加速盘 (SLOG)';
-
-  @override
-  String get bayWriteLogSlog4604 => '写加速盘 (SLOG)';
 
   @override
   String get bayHotSparesSpare => '热备盘 (SPARE)';
@@ -6992,7 +6732,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get bayQuickWipeClearsPartitionTables =>
-      '快速擦除会清空该空闲盘的分区表与旧 ZFS 池签名，随后即可纳入新建存储池。执行前仍需经过操作确认清单。';
+      '快速擦除会清空该空闲盘的分区表与旧池签名，随后即可纳入新建存储池。执行前仍需经过操作确认清单。';
 
   @override
   String get bayQuickWipeUnusedDrive => '快速擦除此空闲盘（清除分区/旧签名）';
@@ -7172,16 +6912,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pdUiCreateSpace => '新建空间';
 
   @override
-  String pdUiVmError(String p0) {
-    return '虚拟机状态异常：$p0';
-  }
-
-  @override
-  String pdUiVmErrors(String p0, String p1) {
-    return '虚拟机状态异常：$p0、$p1';
-  }
-
-  @override
   String pdUiTruenasIsOlderThanThe(String p0) {
     return '当前 TrueNAS 版本（$p0）低于推荐的 25.10，部分功能可能受限或不可用，建议升级系统。';
   }
@@ -7342,9 +7072,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get fbrNewFolder => '新建文件夹';
 
   @override
-  String get fbrUpload8bdf => '上传文件';
-
-  @override
   String get fbrQuickViewerUploaderPreviewDownload =>
       '轻量文件速览与上传（看图/看文本/下载/新建目录/≤50MB 上传，不改原生 ACL）。说明：TrueNAS 官方接口刻意未提供远程改名与删除，批量删改或传大视频请使用下方一键 FileBrowser 或电脑 SMB 挂载。';
 
@@ -7493,7 +7220,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String tmWizDelta(String p0, String p1) {
-    return '$p0  •  增量占用: $p1';
+    return '$p0  •  增量占用：$p1';
   }
 
   @override
@@ -7526,8 +7253,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get modeDismissTip => '不再提示';
 
   @override
-  String modeViewingProSectionViaDirect(String p0, String p1) {
-    return '您正通过快捷入口查看专业配置「$p1」（当前仍处于简洁模式）。';
+  String modeViewingProSectionViaDirect(String p0) {
+    return '您正通过快捷入口查看专业配置「$p0」（当前仍处于简洁模式）。';
   }
 
   @override
@@ -7563,12 +7290,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get deskAuditConfigVault => '一键体检与配置备份';
 
   @override
-  String get deskSharesApps => '共享与服务';
-
-  @override
-  String deskSharesAppsc5fa(String p0, String p1) {
-    return '$p0 共享 · $p1 应用';
-  }
+  String get deskSharesApps => '共享与应用';
 
   @override
   String deskVmsActive(String p0, String p1) {
@@ -7585,9 +7307,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String deskUpdate(String p0) {
     return '可升级 $p0';
   }
-
-  @override
-  String get deskChecking820d => '检查更新中…';
 
   @override
   String get deskUpToDate => '版本最新';
@@ -7648,11 +7367,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String deskCrit3bd8(String p0) {
-    return '$p0 故障';
-  }
-
-  @override
   String deskWarn(String p0) {
     return '$p0 预警';
   }
@@ -7697,9 +7411,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String deskOn(String p0) {
     return '$p0 启用';
   }
-
-  @override
-  String get deskNone => '未配置';
 
   @override
   String get desk321Protection => '3-2-1 保护态势';
@@ -7765,9 +7476,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get deskManagebf58 => '查看 / 一键配置';
-
-  @override
   String deskChild(String p0) {
     return '$p0 个子数据集';
   }
@@ -7805,7 +7513,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get deskCouldNotLaunchOsSmb => '未能拉起系统文件管理器，请使用“发给家人的连接卡片”手动连接';
+  String get deskCouldNotLaunchOsSmb => '未能拉起系统文件管理器，请使用「家人连接卡片」手动连接。';
 
   @override
   String get deskBrowseFiles => '浏览文件';
@@ -7823,25 +7531,25 @@ class AppLocalizationsZh extends AppLocalizations {
   String get deskDeleteSpace => '删除空间';
 
   @override
-  String get deskSharePath => '共享路径: ';
+  String get deskSharePath => '共享路径：';
 
   @override
-  String get deskParentDataset => '  •  归属数据集: ';
+  String get deskParentDataset => '  •  归属数据集：';
 
   @override
-  String get deskDataset => '数据集: ';
+  String get deskDataset => '数据集：';
 
   @override
-  String get deskMountpoint => '  •  挂载路径: ';
+  String get deskMountpoint => '  •  挂载路径：';
 
   @override
   String deskParentDatasetUsedAvailable(String p0, String p1) {
-    return '归属数据集已用: $p0 • 可用空间: $p1';
+    return '归属数据集已用：$p0 • 可用空间：$p1';
   }
 
   @override
   String deskUsedAvailable(String p0, String p1) {
-    return '已用空间: $p0 • 可用空间: $p1';
+    return '已用空间：$p0 • 可用空间：$p1';
   }
 
   @override
@@ -7893,18 +7601,18 @@ class AppLocalizationsZh extends AppLocalizations {
       '当前为「简洁模式」：聚焦大白话家用体验，低频专业运维按需展开';
 
   @override
-  String get deskAlwaysPreviewLowRiskRpc => '低危操作也强制弹出 Dry-Run 预览';
+  String get deskAlwaysPreviewLowRiskRpc => '低危操作也弹窗确认';
 
   @override
   String get deskWhenOffReversibleActionsRun =>
-      '默认开启快捷直执行（测试邮件、手动快照、自启切换等通过底部「查看 RPC」审阅）；开启后所有写操作均弹窗确认';
+      '默认低危可逆操作快捷直执行（可在提示栏查看详情）；开启后所有修改均弹窗确认。';
 
   @override
   String get deskAutoRefreshFrequency => '面板自动刷新频率';
 
   @override
   String get deskLightPulseRefreshesCpuRam =>
-      '轻脉搏仅更新 CPU/内存/网速（1 个轻量请求）；切后台时自动暂停省电';
+      '轻脉搏仅更新 CPU、内存与网速（极低开销）；切后台时自动暂停省电。';
 
   @override
   String get deskScreenCaptureProtection => '隐私防截屏保护';
@@ -8069,16 +7777,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mobFamily => '家庭成员';
 
   @override
-  String get mobAlertsUps => '告警与保护';
-
-  @override
-  String get mobAlertsUps4d9f => '告警与 UPS';
-
-  @override
   String get mobEmailAlertsUpsAutoShutdown => '邮件告警通道与 UPS 自动关机';
-
-  @override
-  String get mobSecurityAudit => '安全与体检';
 
   @override
   String get mobSecurityAuditVault => '安全体检与配置库';
@@ -8093,9 +7792,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mob2faTotpLoginTlsCertificates => '动态口令登录与 HTTPS 证书';
 
   @override
-  String get mobNetworkServices => '网络与服务';
-
-  @override
   String get mobNetworkStaticIp => '网络与静态 IP';
 
   @override
@@ -8103,9 +7799,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get mobStartStopConfigureServices => 'SMB / SSH / UPS 启停与配置';
-
-  @override
-  String get mobSystemAutomation => '系统与自动化';
 
   @override
   String get mobCronJobsScriptsBootEnvs => '定时任务、脚本与启动环境';
@@ -8117,9 +7810,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mobTimezoneNtpApiKeysCompat => '时区、NTP、密钥与接口诊断';
 
   @override
-  String get mobClientPreferences => '客户端偏好设置';
-
-  @override
   String get mobReadOnlySafetyLock => '只读安全保护锁';
 
   @override
@@ -8129,7 +7819,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mobAlwaysPreviewLowRiskRpc => '低危操作也强制预览 RPC';
 
   @override
-  String get mobWhenOffReversibleActionsRun => '默认低危可逆操作直接执行并提供「查看 RPC」入口';
+  String get mobWhenOffReversibleActionsRun => '默认低危可逆操作直接执行并提供详情入口。';
 
   @override
   String get mobPausesInBackgroundToSave => '切后台自动暂停省电，实时告警推送始终开启';
@@ -8177,7 +7867,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mobHome => '总览';
 
   @override
-  String get mobPools => '硬盘池';
+  String get mobPools => '存储池';
 
   @override
   String get mobDatasets => '数据集';
@@ -8195,9 +7885,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get mobImport => '立即导入';
-
-  @override
-  String get mobImportd6fb => '导入旧池';
 
   @override
   String get mobManage => '查看 / 配置';
@@ -8256,18 +7943,8 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String opsLocked7b43(String p0) {
-    return '不兼容已锁 ($p0)';
-  }
-
-  @override
   String opsRbac(String p0) {
     return '权限未开放 ($p0)';
-  }
-
-  @override
-  String opsCompatible6c96(String p0) {
-    return '兼容 ($p0)';
   }
 
   @override
@@ -8379,7 +8056,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String opsUser(String p0) {
-    return '用户: $p0';
+    return '用户：$p0';
   }
 
   @override
@@ -8413,7 +8090,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String opsTimeoutS(String p0) {
-    return '超时 ${p0}s';
+    return '超时 $p0 秒';
   }
 
   @override
@@ -8530,9 +8207,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get opsInitShutdownScriptSaved => '开关机脚本已保存';
 
   @override
-  String get opsAddInitShutdownScript808d => '新增开关机脚本';
-
-  @override
   String get opsEditInitShutdownScript => '编辑开关机脚本';
 
   @override
@@ -8569,25 +8243,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get opsScriptFileScript => '脚本文件 (SCRIPT)';
 
   @override
-  String get opsShellCommandb1cc => 'Shell 命令';
-
-  @override
   String get opsRequired => '请输入命令';
 
   @override
   String get opsScriptPath => '脚本绝对路径';
 
   @override
-  String get opsRequiredeed6 => '请输入脚本路径';
-
-  @override
   String get opsComment => '备注说明';
-
-  @override
-  String get opsTimeoutS5584 => '超时 (秒)';
-
-  @override
-  String get opsEnableddf17 => '启用脚本';
 
   @override
   String get opsPleaseEnterAQuotaGreater => '请输入大于 0 的容量上限（GB）。';
@@ -8755,9 +8417,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get opsNoIp => '未分配 IP';
 
   @override
-  String get opsMgmtNic5f15 => '当前管理通道';
-
-  @override
   String get opsEditInterface => '编辑 IP / 参数';
 
   @override
@@ -8765,7 +8424,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String opsMembers(String p0) {
-    return '桥接成员: $p0';
+    return '桥接成员：$p0';
   }
 
   @override
@@ -8785,9 +8444,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get opsHostname => '主机名 (Hostname)';
-
-  @override
-  String get opsRequired2ee => '不能为空';
 
   @override
   String get opsDomain => '域名 (Domain)';
@@ -8850,7 +8506,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String opsBridgeStagedClickTestChanges(String p0) {
-    return '网桥 $p0 已暂存！请点击顶部「测试应用更改 (60 秒自动回滚)」完成切换';
+    return '网桥 $p0 已暂存！请点击顶部「测试应用更改（60 秒自动回滚）」完成切换。';
   }
 
   @override
@@ -8874,9 +8530,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get opsBridgeStaticIpv4 => '网桥静态 IPv4 地址';
-
-  @override
-  String get opsRequired3ee => '请填写静态 IP';
 
   @override
   String get opsEnter60sAntiLockoutTest => '暂存后直接进入 60 秒防失联测试（单次确认）';
@@ -8912,9 +8565,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get opsInterfaceName => '接口名称';
-
-  @override
-  String get opsDescription55f8 => '接口说明';
 
   @override
   String get opsEnableIpv4Dhcp => '启用 IPv4 DHCP 自动获取';
@@ -8954,13 +8604,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get opsDestinationCidr => '目标网段 (CIDR)';
 
   @override
-  String get opsRequired4ee => '请输入目标网段';
-
-  @override
   String get opsGatewayIp => '下一跳网关 IP';
-
-  @override
-  String get opsRequired5ee => '请输入网关 IP';
 
   @override
   String get opsDescriptionOptional => '备注说明（可选）';
@@ -8991,9 +8635,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get opsImmediately => '立即推送 (IMMEDIATELY)';
-
-  @override
-  String get opsHourlyd936 => '每小时汇总 (HOURLY)';
 
   @override
   String get opsDaily => '每日汇总 (DAILY)';
@@ -9129,9 +8770,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get opsNoExternalAlertServicesConfigured => '暂未配置任何外部告警通道。';
 
   @override
-  String get opsEnabled2df => '已启用';
-
-  @override
   String get opsDisabled => '已停用';
 
   @override
@@ -9218,9 +8856,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get opsChatIdsCommaSeparated => 'Chat IDs（多个用逗号分隔）';
 
   @override
-  String get opsChannelNamed5eb => '频道名称';
-
-  @override
   String get opsServiceAttributesJson => '通道属性 (JSON)';
 
   @override
@@ -9286,16 +8921,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get opsThresholdDays => '最小间隔天数 (Threshold)';
 
   @override
-  String get opsDescription255 => '备注说明';
-
-  @override
   String get opsHour => '时';
-
-  @override
-  String get opsDom61f6 => '日';
-
-  @override
-  String get opsDowc348 => '周';
 
   @override
   String get opsCreateScrubSchedule => '创建定期 Scrub 计划';
@@ -9355,25 +8981,7 @@ class AppLocalizationsZh extends AppLocalizations {
       '全部 4 项基础自动养护均已就绪！您无需任何日常手动操作。';
 
   @override
-  String get opsActivea733 => '已开启';
-
-  @override
   String get opsRecommended => '推荐开启';
-
-  @override
-  String opsOneClickAutoCareSafeguard(String p0) {
-    return '一键开启系统自动护航（还有 $p0 项推荐未开启）';
-  }
-
-  @override
-  String get opsSetTimezoneNtpHttpsMonthly =>
-      '一次配齐时区校时、HTTPS、月度数据校验、SSD 优化与定时硬盘体检，配完后静默运行';
-
-  @override
-  String get opsConfigure792c => '一键配置';
-
-  @override
-  String get opsDismiss => '忽略提醒';
 
   @override
   String get opsNew2faTotpSecretIssued =>
@@ -9406,9 +9014,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get opsGlobal2faIsCurrentlyOff =>
       '当前尚未启用全局 2FA。按下方防锁死三步向导绑定手机验证器后即可一键开启。';
-
-  @override
-  String get opsOffe3de => '未开启';
 
   @override
   String get opsDisableGlobal2fa => '关闭全局 2FA';
@@ -9618,9 +9223,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get opsWorkgroup => '工作组 (Workgroup)';
 
   @override
-  String get opsDescription355 => '描述信息';
-
-  @override
   String get opsEnableAppleSmb23Extensions =>
       '启用 Apple SMB2/3 扩展（macOS / Time Machine 优化）';
 
@@ -9687,9 +9289,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get opsMaxClients => '最大连接数';
 
   @override
-  String get opsTimeoutS255 => '超时(秒)';
-
-  @override
   String get opsAllowLocalUsersOnlyNo => '仅允许本地账号登录（禁止匿名）';
 
   @override
@@ -9733,9 +9332,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get opsRestart => '重启服务';
-
-  @override
-  String get opsConfigure279 => '配置参数';
 
   @override
   String get opsStartAutomaticallyAtBoot => '开机自动启动';
@@ -9948,11 +9544,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get opsExpired => '已过期';
 
   @override
-  String opsDLeft(String p0) {
-    return '剩余 ${p0}d';
-  }
-
-  @override
   String get opsCreateSelfSignedCert => '快速生成新自签名证书';
 
   @override
@@ -9967,11 +9558,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String opsExpiredD(String p0) {
     return ' · 已过期 $p0 天';
-  }
-
-  @override
-  String opsDLeft0a55(String p0) {
-    return ' · 剩余 $p0 天';
   }
 
   @override
@@ -10099,8 +9685,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get protLocalUndoSnapshots => '本地防误删快照';
 
   @override
-  String protEnabled(String p0, String p1, String p2) {
-    return '共 $p2 条任务，已启用 $p1 条';
+  String protEnabled(int count, int enabled) {
+    return '共 $count 条任务，已启用 $enabled 条';
   }
 
   @override
@@ -10116,8 +9702,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get protEncryptedCloudBackup => '云端加密备份';
 
   @override
-  String protS3B2WebdavSftp(String p0, String p1) {
-    return 'S3 / 阿里云 OSS / B2 / WebDAV • 共 $p1 条';
+  String protS3B2WebdavSftp(int count) {
+    return 'S3 / 阿里云 OSS / B2 / WebDAV / SFTP • 共 $count 条';
   }
 
   @override
@@ -10131,8 +9717,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get protEncryptedCloudBackupRestic => '加密云备份 (Restic)';
 
   @override
-  String protDeduplicatedEncryptedBackups(String p0, String p1) {
-    return '去重端到端加密云端多版本仓库 • 共 $p1 条';
+  String protDeduplicatedEncryptedBackups(int count) {
+    return '去重端到端加密云端多版本仓库 • 共 $count 条';
   }
 
   @override
@@ -10145,8 +9731,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get protZfsReplicationTasks => 'ZFS 跨池/异地复制 (Replication)';
 
   @override
-  String protLocalOrSshZfsReplication(String p0, String p1) {
-    return '本机跨池或 SSH 异地增量快照复制 • 共 $p1 条';
+  String protLocalOrSshZfsReplication(int count) {
+    return '本机跨池或 SSH 异地增量快照复制 • 共 $count 条';
   }
 
   @override
@@ -10159,8 +9745,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get protRsyncSynchronizationTasks => 'Rsync 文件同步';
 
   @override
-  String protCrossNasFileSynchronization(String p0, String p1) {
-    return '跨品牌 NAS / Linux 服务器文件级同步 • 共 $p1 条';
+  String protCrossNasFileSynchronization(int count) {
+    return '跨品牌 NAS / Linux 服务器文件级同步 • 共 $count 条';
   }
 
   @override
@@ -10174,11 +9760,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get protSavedCloudCredentials => '已保存的云网盘凭证';
-
-  @override
-  String protCloudCredentialsSshKeychaind6da(String p0, String p1) {
-    return '云凭证 $p0 个 • SSH 密钥链 $p1 个';
-  }
 
   @override
   String protSavedCloudAccountS(String p0) {
@@ -10196,9 +9777,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get protSshKeychain => 'SSH 密钥链 (用于异地复制 / Rsync)';
-
-  @override
-  String get protAdd61cc => '新增 SSH 凭证';
 
   @override
   String get protCopyPublicKey => '复制公钥';
@@ -10231,9 +9809,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get protCloudSyncCompleted => '云同步已执行完成';
 
   @override
-  String get protPausedcd5d => '已暂停';
-
-  @override
   String get protSyncNow => '立即同步';
 
   @override
@@ -10258,16 +9833,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get protReplicationCompleted => 'ZFS 复制已完成';
 
   @override
-  String get protRunNow4ee8 => '立即复制';
-
-  @override
   String get protReplicationDeleted => 'ZFS 复制已删除';
 
   @override
   String get protRsyncCompleted => 'Rsync 同步已完成';
-
-  @override
-  String get protRunNow24e => '立即同步';
 
   @override
   String get protRsyncTaskDeleted => 'Rsync 任务已删除';
@@ -10330,8 +9899,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get protTaskEnabled => '启用此定时任务';
 
   @override
-  String protVerifiedOk(String p0, String p1) {
-    return '连通性验证通过：$p1';
+  String protVerifiedOk(String p0) {
+    return '连通性验证通过：$p0';
   }
 
   @override
@@ -10471,9 +10040,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get protEncryptionSaltOptional => '加密盐 Salt (可选，自动脱敏)';
 
   @override
-  String get protTaskEnabledaa44 => '启用定时任务';
-
-  @override
   String get protResticBackupRequiresAnEncryption => 'Restic 加密云备份必须设置仓库加密密码';
 
   @override
@@ -10502,9 +10068,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get protKeepLast => '保留最近份数';
-
-  @override
-  String get protEnableddf17 => '启用定时任务';
 
   @override
   String get protSshKeychainCredentialSaved => 'SSH 密钥链凭证已保存';
@@ -10561,22 +10124,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get protLocal => '本机跨池 (LOCAL)';
 
   @override
-  String get protDirectionfd8e => '方向';
-
-  @override
   String get protPush => '推送 (PUSH)';
 
   @override
   String get protPull => '拉取 (PULL)';
 
   @override
-  String get protSshConnectionffc7 => 'SSH 连接凭证';
-
-  @override
   String get protSourceDataset => '源数据集';
-
-  @override
-  String get protTargetDataseted3d => '目标数据集路径';
 
   @override
   String get protBindPeriodicSnapshotTasksRecommended =>
@@ -10600,9 +10154,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get protRecursive => '递归包含子数据集';
 
   @override
-  String get protEnabled2df => '启用此复制任务';
-
-  @override
   String get protRsyncTaskSaved => 'Rsync 任务已保存';
 
   @override
@@ -10619,9 +10170,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get protManualHostUserPrivateKey => '手动主机 + 执行用户私钥 (Private Key)';
-
-  @override
-  String get protRemoteHost857d => '远端主机 IP';
 
   @override
   String get protSshPort => 'SSH 端口';
@@ -10645,12 +10193,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get protDeleteExtraFilesOnDestination => '同步删除目标多余文件 (Delete)';
 
   @override
-  String get protEnabled3df => '启用此任务';
-
-  @override
-  String get prot321BackupWizard05ab => '3-2-1 数据保护向导';
-
-  @override
   String get protGolden321Rule =>
       '黄金 3-2-1 法则：3 份数据副本、2 种不同介质、1 份异地/云端留存。选好目录和防线类型，我们帮您自动填好默认安全参数。';
 
@@ -10672,9 +10214,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get protCloudSyncS3B2Webdav => '云端对象存储/网盘同步 (CloudSync)';
-
-  @override
-  String get protEncryptedCloudBackup4bb7 => '云端网盘加密同步备份';
 
   @override
   String get protScheduledOffsiteCloudSync => '定时同步到阿里云 OSS / B2 / WebDAV 异地容灾';
@@ -10943,9 +10482,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get shrReadOnlyExport => '只读模式 (Read-Only)';
-
-  @override
-  String get shrEnableddf17 => '启用此共享';
 
   @override
   String get shrProUserGroupMapping => '专业参数：身份映射 (Maproot / Mapall)';
@@ -11267,11 +10803,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String stgPoolExportedSafely(String p0) {
     return '存储池「$p0」已安全导出（盘上数据已保留）';
-  }
-
-  @override
-  String stgExportDisconnectPool(String p0) {
-    return '安全导出 / 断开存储池「$p0」';
   }
 
   @override
@@ -11611,11 +11142,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String virtDeleteLxcContainer(String p0) {
-    return '删除 LXC 容器「$p0」';
-  }
-
-  @override
   String get virtSafeDefaultKeepsRecursiveFalse =>
       '安全默认关闭递归删除（recursive=false）：若容器根数据集下存在子数据集或快照，服务端将拒绝删除以防误毁数据。';
 
@@ -11689,9 +11215,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get virtUpdatedGlobalLxcSettings => '已更新全局 LXC 设置';
-
-  @override
-  String get virtGlobalLxcSettings5f3a => '全局 LXC 容器设置';
 
   @override
   String get virtPreferredPool => '默认容器存储池';
@@ -11819,20 +11342,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get virtPowerOff => '强行断电';
 
   @override
-  String get virtEdit5301 => '编辑配置';
-
-  @override
   String virtDevices(String p0) {
     return '硬件设备 ($p0)';
   }
 
   @override
   String get virtAttachedVirtualHardware => '已挂载虚拟硬件';
-
-  @override
-  String virtCloneVm(String p0) {
-    return '克隆虚拟机「$p0」';
-  }
 
   @override
   String get virtNewVmName => '新虚拟机名称';
@@ -11953,24 +11468,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get virtEditVirtualMachine => '编辑虚拟机配置';
 
   @override
-  String get virtVcpusad0b => 'vCPU';
-
-  @override
-  String get virtCores8c42 => '核心';
-
-  @override
-  String get virtThreadsbb12 => '线程';
-
-  @override
-  String get virtMemoryMib2406 => '内存 (MiB)';
-
-  @override
-  String get virtBootloaderc0d7 => '引导模式';
-
-  @override
-  String get virtAutostartOnBoota6db => '随 NAS 开机自启';
-
-  @override
   String get virtVmDeviceSaved => '虚拟硬件设备已保存';
 
   @override
@@ -11980,9 +11477,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get virtVmHardwareDevices => '虚拟硬件设备管理';
-
-  @override
-  String get virtDevices7281 => '项设备';
 
   @override
   String get virtNoVirtualDevicesAttachedYet => '当前尚未挂载硬件设备。';
@@ -12084,9 +11578,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get catLabelStorage => '文件与存储';
-
-  @override
-  String get catLabelBackup => '备份同步';
 
   @override
   String get catLabelDownloads => '下载工具';
@@ -12268,7 +11759,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String svcSshConfigBrief(String p0, String p1, String p2) {
-    return '端口 $p0 · 密码登录:$p1 · Root:$p2';
+    return '端口 $p0 · 密码登录：$p1 · Root:$p2';
   }
 
   @override
@@ -12710,9 +12201,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get cmdHintRun => '执行';
 
   @override
-  String get cmdHintClose => '关闭';
-
-  @override
   String cmdMatchCount(String p0) {
     return '$p0 项匹配';
   }
@@ -13081,4 +12569,680 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get opsOn => '开启';
+
+  @override
+  String get poolStatusSuspended => '已挂起 / I/O 中断';
+
+  @override
+  String get jobProgressStreamInterrupted =>
+      '在 TrueNAS 返回最终结果前连接已中断，请查看活动中心或刷新页面以确认任务状态。';
+
+  @override
+  String get tofuKeychainUnavailableTitle => '系统钥匙串暂不可用 — 请核对证书指纹';
+
+  @override
+  String get tofuKeychainUnavailableBody =>
+      'PoolDeck 无法从本机钥匙串读取已保存的证书指纹。为防止中间人劫持，应用不会静默回退到系统根证书。请先核对下方服务器 SHA-256 指纹后再继续。';
+
+  @override
+  String get tofuKeychainLinuxHint =>
+      '在 Linux 桌面上，请确认钥匙串服务（如 gnome-keyring / Secret Service）已解锁后重试。';
+
+  @override
+  String get tofuRetryKeychainButton => '重试读取钥匙串';
+
+  @override
+  String get tofuTrustSessionOnlyButton => '仅本次会话手动信任';
+
+  @override
+  String get vaultKeychainUnavailableTitle => '配置保险库已锁定（钥匙串不可用）';
+
+  @override
+  String get vaultKeychainUnavailableBody =>
+      '当前系统钥匙串不可用，PoolDeck 无法校验保险库签名或写入新条目。您可以重试解锁钥匙串，或直接下载备份并另存到本地文件。';
+
+  @override
+  String get vaultDirectSaveBackupAction => '直接下载并另存为本地文件';
+
+  @override
+  String get vaultIntegrityRestoreFromFileAction => '从本地 .tar / .db 文件直接恢复';
+
+  @override
+  String get vaultOpenFolderAction => '复制保险库目录路径';
+
+  @override
+  String get protNoDatasetsAvailableHint => '当前尚无可用的存储池或数据集。请先创建存储池后再新建此任务。';
+
+  @override
+  String get vaultNoTargetsForNoteHint => '当前尚无可用的存储池、空间或应用可附加备注。';
+
+  @override
+  String get manageDeleteProfileConfirmTitle => '删除已保存的服务器配置？';
+
+  @override
+  String manageDeleteProfileConfirmBody(String p0) {
+    return '此操作将永久移除「$p0」、本机钥匙串中保存的 API 密钥以及本机配置保险库数据。TrueNAS 服务器上的数据不受影响。';
+  }
+
+  @override
+  String get tofuForgetPinConfirmTitle => '遗忘已信任的证书指纹？';
+
+  @override
+  String tofuForgetPinConfirmBody(String p0) {
+    return '下次连接「$p0」时，您需要重新核对并信任其 TLS SHA-256 证书指纹。';
+  }
+
+  @override
+  String get extStoreRemoveConfirmTitle => '移除外部应用商店？';
+
+  @override
+  String extStoreRemoveConfirmBody(String p0) {
+    return '确定要将「$p0」从外部商店列表中移除吗？已在 TrueNAS 上安装的应用不受影响。';
+  }
+
+  @override
+  String get copiedToClipboard => '已复制到剪贴板';
+
+  @override
+  String get opsNetmaskInvalidError => '请输入合法的掩码位数（IPv4 为 1–32，IPv6 为 1–128）。';
+
+  @override
+  String get vmInvalidNumericError => '请输入有效的正整数。';
+
+  @override
+  String get bayReadCacheSimple => '读缓存盘';
+
+  @override
+  String get bayWriteLogSimple => '写加速盘';
+
+  @override
+  String get bayDedupSimple => '去重索引盘';
+
+  @override
+  String get bayHotSpareSimple => '热备盘';
+
+  @override
+  String get mobNoDataLoaded => '暂未加载到数据';
+
+  @override
+  String get syncthingApiKeyRequired => '请输入 Syncthing REST API 密钥。';
+
+  @override
+  String get syncthingHttpsTofu => 'HTTPS（证书校验）';
+
+  @override
+  String syncthingActiveVaultsCount(String p0) {
+    return '已配置同步保险库（$p0）';
+  }
+
+  @override
+  String get spaceCreatePoolFirst => '请先创建存储池。';
+
+  @override
+  String appUpgradeTargetVersion(String p0) {
+    return '目标版本：$p0';
+  }
+
+  @override
+  String driveIoErrorsSummary(String p0, String p1, String p2) {
+    return '读取：$p0 • 写入：$p1 • 校验：$p2';
+  }
+
+  @override
+  String poolRawCapacityLabel(String p0) {
+    return '原始容量 $p0';
+  }
+
+  @override
+  String extStoreAppsCount(String p0, String p1) {
+    return '$p0 个应用 · $p1';
+  }
+
+  @override
+  String get datasetEncryptedLocked => '已加密（锁定）';
+
+  @override
+  String datasetRecordSizeLabel(String p0) {
+    return '块大小：$p0';
+  }
+
+  @override
+  String lxcDatasetLabel(String p0) {
+    return '数据集：$p0';
+  }
+
+  @override
+  String get poolDeckLogoSemantics => 'PoolDeck 标志';
+
+  @override
+  String get demoServerDefaultName => '家庭 TrueNAS（演示）';
+
+  @override
+  String diskReplacementTooSmall(String p0, String p1) {
+    return '容量不足（$p0 < 最低要求 $p1）';
+  }
+
+  @override
+  String svcSmbBrief(String p0, String p1) {
+    return '苹果兼容：$p0 • 多通道：$p1';
+  }
+
+  @override
+  String svcNfsBrief(String p0) {
+    return '非 Root 挂载：$p0';
+  }
+
+  @override
+  String svcFtpBrief(String p0, String p1) {
+    return '端口 $p0 • TLS 加密：$p1';
+  }
+
+  @override
+  String vmMaxSupportedVcpus(String p0) {
+    return '最高支持 $p0 vCPU';
+  }
+
+  @override
+  String get tlsStatusValid => '有效';
+
+  @override
+  String tlsDaysShort(String p0) {
+    return '$p0 天';
+  }
+
+  @override
+  String get opsAwsAccessKeyId => 'AWS 访问密钥 ID';
+
+  @override
+  String get opsOvhAppKey => 'OVH 应用密钥（Application Key）';
+
+  @override
+  String get opsCloudflareApiToken => 'Cloudflare API 令牌';
+
+  @override
+  String get opsSecretAccessKey => '访问密钥（Secret Access Key）';
+
+  @override
+  String get opsOvhConsumerKey => 'OVH 消费者密钥（Consumer Key）';
+
+  @override
+  String get opsSmtpSsl465 => 'SSL / 隐式 TLS（端口 465）';
+
+  @override
+  String get opsSmtpTls587 => 'STARTTLS / TLS（端口 587）';
+
+  @override
+  String get opsSmtpPlain25 => '明文传输（端口 25 — 仅限局域网）';
+
+  @override
+  String get opsWarningRecommended => '警告及以上（推荐）';
+
+  @override
+  String get opsIncomingWebhookUrl => 'Webhook 回调地址';
+
+  @override
+  String get opsDefaultLabel => '默认';
+
+  @override
+  String get opsTotpWindowStrict => '0（严格 30 秒）';
+
+  @override
+  String get opsTotpWindowRecommended => '1（容错 ±30 秒，推荐）';
+
+  @override
+  String get opsHttpPortLabel => 'HTTP 端口';
+
+  @override
+  String get opsHttpsPortLabel => 'HTTPS 端口';
+
+  @override
+  String get opsNtpPreferPrefix => '首选 • ';
+
+  @override
+  String get opsStandardLabel => '标准';
+
+  @override
+  String opsGatewayPrefix(String p0) {
+    return '网关 $p0';
+  }
+
+  @override
+  String get opsIpv4Dhcp => 'IPv4 自动获取（DHCP）';
+
+  @override
+  String get s3AccessKeyIdLabel => '访问密钥 ID（Access Key ID）';
+
+  @override
+  String get s3SecretAccessKeyLabel => '私密访问密钥（Secret Access Key）';
+
+  @override
+  String get smbDefaultShareParams => '标准共享参数';
+
+  @override
+  String get smbLegacyShareParams => '传统兼容参数';
+
+  @override
+  String get smbMultiUserTimeMachine => '多用户时间机器（Time Machine）';
+
+  @override
+  String get smbPermFull => '完全控制';
+
+  @override
+  String get smbPermChange => '读写修改';
+
+  @override
+  String get tooltipShowPassword => '显示密码';
+
+  @override
+  String get tooltipHidePassword => '隐藏密码';
+
+  @override
+  String get tooltipClearSearch => '清空搜索';
+
+  @override
+  String get tooltipCopyDeviceId => '复制设备 ID';
+
+  @override
+  String get tooltipCloseSheet => '关闭面板';
+
+  @override
+  String get opsActionFailedFallback => '操作执行失败';
+
+  @override
+  String get opsServiceDown => '未连接';
+
+  @override
+  String get opsInterfacePhysical => '物理网卡';
+
+  @override
+  String get acctDeleteAction => '删除';
+
+  @override
+  String acctResetPasswordTitle(String p0) {
+    return '重置密码：$p0';
+  }
+
+  @override
+  String get actAbortJobConfirm => '确认中止';
+
+  @override
+  String get appEdInvalidComposeYamlHint => 'YAML 语法有误';
+
+  @override
+  String get appHubCuratedTab => '精选场景';
+
+  @override
+  String get appHubOfficialTruenasCatalogBadge => 'TrueNAS 官方目录认证';
+
+  @override
+  String appHubStoresCount(String p0) {
+    return '商店源 ($p0)';
+  }
+
+  @override
+  String get appHubSyncOfficialCatalogAction => '立即同步官方目录';
+
+  @override
+  String appHubTruenasOfficialCount(String p0) {
+    return 'TrueNAS 官方 ($p0)';
+  }
+
+  @override
+  String get appWizDismissBanner => '关闭提示';
+
+  @override
+  String get appWizEnterAValidTailscaleMagicdnsHint =>
+      '请先输入有效的 Tailscale MagicDNS 域名或 100.x IP。';
+
+  @override
+  String get auditCheckStatusActive => '已启用';
+
+  @override
+  String auditCheckActiveChannelsCount(Object p0) {
+    return '$p0 个通道';
+  }
+
+  @override
+  String auditCheckHealthyVmsCount(Object p0) {
+    return '$p0 台正常';
+  }
+
+  @override
+  String auditCheckHealthyAppsCount(Object p0) {
+    return '$p0 个应用正常';
+  }
+
+  @override
+  String auditCheckUpToDateVersion(Object p0) {
+    return '已是最新（$p0）';
+  }
+
+  @override
+  String bayFreeAmount(String p0) {
+    return '可用 $p0';
+  }
+
+  @override
+  String get connSavePasswordInOsKeychainZeroNas => '在系统钥匙串中记住密码（不修改 NAS）';
+
+  @override
+  String get connLoginUsername => '登录用户名';
+
+  @override
+  String get deskCheckingUpdates => '检查更新中…';
+
+  @override
+  String deskCritCount(String p0) {
+    return '$p0 故障';
+  }
+
+  @override
+  String get deskManageAction => '查看 / 一键配置';
+
+  @override
+  String deskSharesAppsSummary(String p0, String p1) {
+    return '$p0 共享 · $p1 应用';
+  }
+
+  @override
+  String get fbrUploadFileAction => '上传文件';
+
+  @override
+  String get mobAlertsUpsItem => '告警与 UPS';
+
+  @override
+  String get mobImportPoolAction => '导入旧池';
+
+  @override
+  String get netPlanCloneBootEnvironmentStep => '克隆启动环境';
+
+  @override
+  String netPlanCreateCronJobStep(Object p0) {
+    return '新建定时任务「$p0」';
+  }
+
+  @override
+  String netPlanDeleteCronJobStep(Object p0) {
+    return '删除定时任务 #$p0';
+  }
+
+  @override
+  String netPlanUpdateCronJobStep(Object p0) {
+    return '更新定时任务 #$p0';
+  }
+
+  @override
+  String get opsStatusActive => '已开启';
+
+  @override
+  String get opsAddInitShutdownScriptAction => '新增开关机脚本';
+
+  @override
+  String get opsAlertChannelName => '频道名称';
+
+  @override
+  String opsCompatibleCount(String p0) {
+    return '兼容 ($p0)';
+  }
+
+  @override
+  String get opsConfigureParams => '配置参数';
+
+  @override
+  String opsDaysLeftInline(String p0) {
+    return ' · 剩余 $p0 天';
+  }
+
+  @override
+  String get opsDescriptionNote => '备注说明';
+
+  @override
+  String get opsDescriptionDetail => '描述信息';
+
+  @override
+  String get opsDescriptionInterface => '接口说明';
+
+  @override
+  String get opsDomShort => '每月日期（日）';
+
+  @override
+  String get opsDowShort => '每周星期（周）';
+
+  @override
+  String get opsEnabledStatus => '已启用';
+
+  @override
+  String get opsEnabledScript => '启用脚本';
+
+  @override
+  String get opsHourlySummary => '每小时汇总 (HOURLY)';
+
+  @override
+  String opsLockedCount(String p0) {
+    return '不兼容已锁 ($p0)';
+  }
+
+  @override
+  String get opsMgmtNicLabel => '当前管理通道';
+
+  @override
+  String get opsStatusOff => '未开启';
+
+  @override
+  String get opsPlanCreateAlertServiceStep => '创建告警推送服务';
+
+  @override
+  String get opsPlanDeleteAlertServiceStep => '删除告警推送服务';
+
+  @override
+  String get opsPlanDeleteNtpServerStep => '删除 NTP 服务器';
+
+  @override
+  String get opsPlanUpdateAlertServiceStep => '更新告警推送服务';
+
+  @override
+  String get opsPlanUpdateNtpServerStep => '更新 NTP 服务器';
+
+  @override
+  String get opsFieldRequired => '不能为空';
+
+  @override
+  String get opsStaticIpRequired => '请填写静态 IP';
+
+  @override
+  String get opsTargetNetworkRequired => '请输入目标网段';
+
+  @override
+  String get opsGatewayIpRequired => '请输入网关 IP';
+
+  @override
+  String get opsScriptPathRequired => '请输入脚本路径';
+
+  @override
+  String get opsShellCommandLabel => 'Shell 命令';
+
+  @override
+  String get opsTimeoutSecondsShort => '超时（秒）';
+
+  @override
+  String get opsTimeoutSecondsLabel => '命令超时（秒）';
+
+  @override
+  String get prot321BackupWizardTitle => '3-2-1 数据保护向导';
+
+  @override
+  String get protAddSshCredential => '新增 SSH 凭证';
+
+  @override
+  String protCloudCredentialsSshKeychainSummary(String p0, String p1) {
+    return '云凭证 $p0 个 • SSH 密钥链 $p1 个';
+  }
+
+  @override
+  String get protReplicationDirection => '方向';
+
+  @override
+  String get protEnabledReplication => '启用此复制任务';
+
+  @override
+  String get protEnabledTask => '启用此任务';
+
+  @override
+  String get protEnabledScheduled => '启用定时任务';
+
+  @override
+  String get protEncryptedCloudBackupOption => '云端网盘加密同步备份';
+
+  @override
+  String get protPausedBadge => '已暂停';
+
+  @override
+  String protPlanCreateRsyncTaskStep(Object p0) {
+    return '新建 Rsync 任务「$p0」';
+  }
+
+  @override
+  String protPlanDeleteCloudCredentialStep(Object p0) {
+    return '删除云凭证 #$p0';
+  }
+
+  @override
+  String protPlanDeleteRsyncTaskStep(Object p0) {
+    return '删除 Rsync 任务 #$p0';
+  }
+
+  @override
+  String protPlanUpdateRsyncTaskStep(Object p0) {
+    return '更新 Rsync 任务 #$p0';
+  }
+
+  @override
+  String get protRemoteHostIp => '远端主机 IP';
+
+  @override
+  String get protRunNowSync => '立即同步';
+
+  @override
+  String get protRunNowReplicate => '立即复制';
+
+  @override
+  String get protSshConnectionCred => 'SSH 连接凭证';
+
+  @override
+  String get protTargetDatasetPath => '目标数据集路径';
+
+  @override
+  String get protTaskEnabledSchedule => '启用定期计划';
+
+  @override
+  String get psWizPasswordMinLengthError => '密码至少需要 4 位字符。';
+
+  @override
+  String sharePlanCreateGroupStep(Object p0) {
+    return '新建用户组「$p0」';
+  }
+
+  @override
+  String get sharePlanCreateS3BucketStep => '创建 S3 存储桶';
+
+  @override
+  String sharePlanDeleteGroupStep(Object p0) {
+    return '删除用户组 #$p0';
+  }
+
+  @override
+  String get sharePlanDeleteS3AccessKeyStep => '删除 S3 访问密钥';
+
+  @override
+  String get sharePlanDeregisterS3BucketStep => '注销 S3 存储桶注册';
+
+  @override
+  String sharePlanExpandPoolStep(Object p0) {
+    return '在线扩容池「$p0」';
+  }
+
+  @override
+  String sharePlanUpdateGroupStep(Object p0) {
+    return '更新用户组 #$p0';
+  }
+
+  @override
+  String get sharePlanUpdateS3BucketStep => '更新 S3 存储桶';
+
+  @override
+  String sharePlanUpdateSmbShareStep(Object p0) {
+    return '更新 SMB 共享 #$p0';
+  }
+
+  @override
+  String sharePlanUpdateUserStep(Object p0) {
+    return '更新用户「$p0」';
+  }
+
+  @override
+  String get shrEnabledShare => '启用此共享';
+
+  @override
+  String get vaultExportBackupAction => '导出备份文件';
+
+  @override
+  String get vaultIgnoredBadge => '已忽略';
+
+  @override
+  String vaultNoteWithValue(String p0) {
+    return '本地备注：$p0';
+  }
+
+  @override
+  String vaultUploadedToTruenasSystemWillReboot(String p0) {
+    return '配置归档「$p0」已上传至 TrueNAS，系统将自动重启生效';
+  }
+
+  @override
+  String get virtAutostartOnBootLabel => '随 NAS 开机自启';
+
+  @override
+  String get virtBootloaderMode => '引导模式';
+
+  @override
+  String get virtCoresField => '核心';
+
+  @override
+  String get virtDevicesUnit => '项设备';
+
+  @override
+  String get virtEditConfig => '编辑配置';
+
+  @override
+  String get virtGlobalLxcSettingsTitle => '全局 LXC 容器设置';
+
+  @override
+  String get virtMemoryMibField => '内存 (MiB)';
+
+  @override
+  String get virtThreadsField => '线程';
+
+  @override
+  String get virtVcpusField => 'vCPU';
+
+  @override
+  String vmPlanCloneVmStep(Object p0, Object p1) {
+    return '克隆虚拟机 #$p0 → $p1';
+  }
+
+  @override
+  String vmPlanDeleteVmStep(Object p0) {
+    return '删除虚拟机 #$p0';
+  }
+
+  @override
+  String get vmPlanForceKillContainerStep => '强制终止容器';
+
+  @override
+  String get vmPlanGracefullyStopContainerStep => '优雅停止容器';
+
+  @override
+  String vmPlanUpdateVmStep(Object p0) {
+    return '更新虚拟机 #$p0';
+  }
 }

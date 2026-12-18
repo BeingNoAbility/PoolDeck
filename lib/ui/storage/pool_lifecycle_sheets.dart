@@ -5,7 +5,7 @@ import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
-import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
 import 'package:provider/provider.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
@@ -37,17 +37,16 @@ class _PoolImportWizardSheetState extends State<PoolImportWizardSheet> {
   }
 
   Future<void> _importPool(ImportablePoolDto pool) async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.read<SharingAndPoolViewModel>();
-    final plan = vm.planImportPool(pool: pool, isZh: isZh);
-    final ok = await confirmAndRunOpsAction(
+    final ok = await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () async {
-        final imported = await vm.importPool(pool.guid);
-        if (!imported) throw Exception(vm.lastActionError ?? 'Import failed');
-      },
-      successMessage: AppLocalizations.of(context).stgPoolImportedOnline((pool.name).toString()),
+      operation: vm.repository.importPoolOp(pool: pool),
+      execute: (op) => vm.executeOperation(
+        op,
+        onResult: (_) => vm.removeImportablePool(pool.guid),
+      ),
+      successMessage:
+          AppLocalizations.of(context).stgPoolImportedOnline(pool.name),
     );
     if (ok && mounted) Navigator.of(context).pop(true);
   }
@@ -177,6 +176,7 @@ class PoolAttachMirrorSheet extends StatefulWidget {
 class _PoolAttachMirrorSheetState extends State<PoolAttachMirrorSheet> {
   VdevTopologyDto? _selectedVdev;
   DiskDto? _selectedDisk;
+  bool _submitting = false;
 
   List<VdevTopologyDto> get _eligibleVdevs => widget.pool.dataVdevs
       .where(
@@ -208,31 +208,28 @@ class _PoolAttachMirrorSheetState extends State<PoolAttachMirrorSheet> {
   }
 
   Future<void> _submit() async {
+    if (_submitting) return;
     final vdev = _selectedVdev;
     final disk = _selectedDisk;
     if (vdev == null || disk == null) return;
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.read<SharingAndPoolViewModel>();
-    final plan = vm.planAttachDiskToVdev(
-      pool: widget.pool,
-      vdev: vdev,
-      newDisk: disk,
-      isZh: isZh,
-    );
-    final ok = await confirmAndRunOpsAction(
-      context,
-      plan: plan,
-      action: () async {
-        final attached = await vm.attachDiskToVdev(
-          poolId: widget.pool.id,
-          targetVdevGuid: vdev.guid,
-          newDiskName: disk.name,
-        );
-        if (!attached) throw Exception(vm.lastActionError ?? 'Attach failed');
-      },
-      successMessage: AppLocalizations.of(context).stgAttachedToPoolMirror((disk.name).toString(), (widget.pool.name).toString()),
-    );
-    if (ok && mounted) Navigator.of(context).pop(true);
+    setState(() => _submitting = true);
+    try {
+      final ok = await PoolDeckActionRunner.of(context).runOperationAction<void>(
+        context,
+        operation: vm.repository.attachDiskToVdevOp(
+          pool: widget.pool,
+          vdev: vdev,
+          newDisk: disk,
+        ),
+        execute: (op) => vm.executeOperation(op),
+        successMessage: AppLocalizations.of(context)
+            .stgAttachedToPoolMirror(disk.name, widget.pool.name),
+      );
+      if (ok && mounted) Navigator.of(context).pop(true);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   @override
@@ -344,12 +341,15 @@ class _PoolAttachMirrorSheetState extends State<PoolAttachMirrorSheet> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(false),
           child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('pool_attach_confirm_btn'),
-          onPressed: (_selectedVdev != null && _selectedDisk != null)
+          onPressed: (!_submitting &&
+                  !isPoolDeckReadOnly(context) &&
+                  _selectedVdev != null &&
+                  _selectedDisk != null)
               ? _submit
               : null,
           child: Text(AppLocalizations.of(context).stgReviewAttach),
@@ -371,79 +371,93 @@ class PoolUpgradeDialog extends StatefulWidget {
 
 class _PoolUpgradeDialogState extends State<PoolUpgradeDialog> {
   bool _ackIrreversible = false;
+  bool _submitting = false;
 
   Future<void> _submit() async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    if (_submitting) return;
     final vm = context.read<SharingAndPoolViewModel>();
-    final plan = vm.planUpgradePool(pool: widget.pool, isZh: isZh);
-    final ok = await confirmAndRunOpsAction(
-      context,
-      plan: plan,
-      action: () async {
-        final upgraded = await vm.upgradePool(widget.pool.id);
-        if (!upgraded) throw Exception(vm.lastActionError ?? 'Upgrade failed');
-      },
-      successMessage: AppLocalizations.of(context).stgZfsFeatureFlagsUpgradedOn((widget.pool.name).toString()),
-    );
-    if (ok && mounted) Navigator.of(context).pop(true);
+    setState(() => _submitting = true);
+    try {
+      final ok = await PoolDeckActionRunner.of(context).runOperationAction<void>(
+        context,
+        operation: vm.repository.upgradePoolOp(pool: widget.pool),
+        execute: (op) => vm.executeOperation(
+          op,
+          onResult: (_) => vm.markPoolUpgraded(widget.pool.id),
+        ),
+        successMessage: AppLocalizations.of(context)
+            .stgZfsFeatureFlagsUpgradedOn(widget.pool.name),
+      );
+      if (ok && mounted) Navigator.of(context).pop(true);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.semanticColors;
+    final readOnly = isPoolDeckReadOnly(context);
 
     return AlertDialog(
       title: Text(
         AppLocalizations.of(context).stgUpgradeZfsFeatureFlags((widget.pool.name).toString()),
       ),
-      content: SizedBox(
-        width: 460,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: colors.critical.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: colors.critical.withValues(alpha: 0.4)),
-              ),
-              child: Text(
-                AppLocalizations.of(context).stgIrreversibleOneWayUpgradeOnce,
-                style: TextStyle(
-                  color: colors.critical,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
+      content: SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: (MediaQuery.sizeOf(context).width - 48).clamp(240.0, 460.0),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (readOnly) const OpsReadOnlyNoticeBanner(),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: colors.critical.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: colors.critical.withValues(alpha: 0.4)),
+                ),
+                child: Text(
+                  AppLocalizations.of(context).stgIrreversibleOneWayUpgradeOnce,
+                  style: TextStyle(
+                    color: colors.critical,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 12),
-            Material(
-              type: MaterialType.transparency,
-              child: CheckboxListTile(
-                key: const Key('pool_upgrade_ack_checkbox'),
-                contentPadding: EdgeInsets.zero,
-                controlAffinity: ListTileControlAffinity.leading,
-                title: Text(
-                  AppLocalizations.of(context).stgIUnderstandThisUpgradeIs,
-                  style: const TextStyle(fontSize: 13),
+              const SizedBox(height: 12),
+              Material(
+                type: MaterialType.transparency,
+                child: CheckboxListTile(
+                  key: const Key('pool_upgrade_ack_checkbox'),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(
+                    AppLocalizations.of(context).stgIUnderstandThisUpgradeIs,
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                  value: _ackIrreversible,
+                  onChanged: (v) => setState(() => _ackIrreversible = v ?? false),
                 ),
-                value: _ackIrreversible,
-                onChanged: (v) => setState(() => _ackIrreversible = v ?? false),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(false),
           child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('pool_upgrade_proceed_btn'),
-          onPressed: _ackIrreversible ? _submit : null,
+          onPressed: (!_submitting && !readOnly && _ackIrreversible)
+              ? _submit
+              : null,
           child: Text(AppLocalizations.of(context).stgReviewUpgrade),
         ),
       ],
@@ -465,33 +479,35 @@ class _PoolExportDialogState extends State<PoolExportDialog> {
   bool _cascade = true;
   bool _restartServices = false;
   bool _destroy = false;
+  bool _submitting = false;
 
   Future<void> _submit() async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    if (_submitting) return;
     final vm = context.read<SharingAndPoolViewModel>();
-    final plan = vm.planExportPool(
-      pool: widget.pool,
-      cascade: _cascade,
-      restartServices: _restartServices,
-      destroy: _destroy,
-      isZh: isZh,
-    );
-    final ok = await confirmAndRunOpsAction(
-      context,
-      plan: plan,
-      confirmationTextTarget: widget.pool.name,
-      action: () async {
-        final exported = await vm.exportPool(
-          poolId: widget.pool.id,
+    setState(() => _submitting = true);
+    try {
+      final ok = await PoolDeckActionRunner.of(context).runOperationAction<void>(
+        context,
+        operation: vm.repository.exportPoolOp(
+          pool: widget.pool,
           cascade: _cascade,
           restartServices: _restartServices,
           destroy: _destroy,
-        );
-        if (!exported) throw Exception(vm.lastActionError ?? 'Export failed');
-      },
-      successMessage: (_destroy ? (AppLocalizations.of(context).stgPoolDestroyed((widget.pool.name).toString())) : (AppLocalizations.of(context).stgPoolExportedSafely((widget.pool.name).toString()))),
-    );
-    if (ok && mounted) Navigator.of(context).pop(true);
+        ),
+        confirmationTextTarget: widget.pool.name,
+        execute: (op) => vm.executeOperation(
+          op,
+          onResult: (_) => vm.removePoolUpgradeCache(widget.pool.id),
+        ),
+        successMessage: _destroy
+            ? AppLocalizations.of(context).stgPoolDestroyed(widget.pool.name)
+            : AppLocalizations.of(context)
+                .stgPoolExportedSafely(widget.pool.name),
+      );
+      if (ok && mounted) Navigator.of(context).pop(true);
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   @override
@@ -500,7 +516,7 @@ class _PoolExportDialogState extends State<PoolExportDialog> {
 
     return AlertDialog(
       title: Text(
-        AppLocalizations.of(context).stgExportDisconnectPool((widget.pool.name).toString()),
+        AppLocalizations.of(context).sharePlanExportDisconnectPool((widget.pool.name).toString()),
       ),
       content: SizedBox(
         width: 480,
@@ -559,15 +575,20 @@ class _PoolExportDialogState extends State<PoolExportDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(false),
           child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('pool_export_proceed_btn'),
           style: _destroy
-              ? FilledButton.styleFrom(backgroundColor: colors.critical)
+              ? FilledButton.styleFrom(
+                  backgroundColor: colors.criticalFill,
+                  foregroundColor: colors.onCriticalFill,
+                )
               : null,
-          onPressed: _submit,
+          onPressed: (_submitting || isPoolDeckReadOnly(context))
+              ? null
+              : _submit,
           child: Text(AppLocalizations.of(context).stgNextConfirmPoolName),
         ),
       ],
@@ -606,7 +627,6 @@ class _PoolLifecycleSectionCardState extends State<PoolLifecycleSectionCard> {
   Widget build(BuildContext context) {
     final vm = Provider.of<SharingAndPoolViewModel?>(context);
     if (vm == null) return const SizedBox.shrink();
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final colors = context.semanticColors;
     final ro = vm.isReadOnlySession;
     final upgraded = vm.isPoolUpgraded(widget.pool.id);
@@ -652,18 +672,15 @@ class _PoolLifecycleSectionCardState extends State<PoolLifecycleSectionCard> {
                 key: const Key('pool_lifecycle_expand_btn'),
                 onPressed: ro
                     ? null
-                    : () => confirmAndRunOpsAction(
+                    : () => PoolDeckActionRunner.of(context)
+                            .runOperationAction<void>(
                           context,
-                          plan: vm.planExpandPool(pool: widget.pool, isZh: isZh),
-                          action: () async {
-                            final ok = await vm.expandPool(widget.pool.id);
-                            if (!ok) {
-                              throw Exception(
-                                vm.lastActionError ?? 'Expand failed',
-                              );
-                            }
-                          },
-                          successMessage: AppLocalizations.of(context).stgPoolExpanded((widget.pool.name).toString()),
+                          operation: vm.repository.expandPoolOp(
+                            pool: widget.pool,
+                          ),
+                          execute: (op) => vm.executeOperation(op),
+                          successMessage: AppLocalizations.of(context)
+                              .stgPoolExpanded(widget.pool.name),
                         ),
                 icon: const Icon(Icons.open_in_full_rounded, size: 16),
                 label: Text(AppLocalizations.of(context).stgExpandPool),

@@ -26,6 +26,7 @@ class _S3BucketEditorSheetState extends State<S3BucketEditorSheet> {
   late final TextEditingController _ownerCtrl;
   late String _layout;
   late bool _enabled;
+  bool _submitting = false;
   String? _error;
 
   @override
@@ -35,7 +36,7 @@ class _S3BucketEditorSheetState extends State<S3BucketEditorSheet> {
     _datasetCtrl = TextEditingController(text: widget.existing?.dataset ?? '');
     final dash = Provider.of<DashboardViewModel?>(context, listen: false);
     final defaultOwner = widget.existing?.owner ??
-        dash?.repository.activeSession?.currentUser.username ??
+        dash?.sessionRepository.activeSession?.currentUser.username ??
         'truenas_admin';
     _ownerCtrl = TextEditingController(text: defaultOwner);
     _layout = widget.existing?.layout ?? 'BUCKET';
@@ -51,7 +52,7 @@ class _S3BucketEditorSheetState extends State<S3BucketEditorSheet> {
   }
 
   Future<void> _submit() async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    if (_submitting) return;
     final name = _nameCtrl.text.trim();
     final owner = _ownerCtrl.text.trim();
     final dataset = _datasetCtrl.text.trim();
@@ -82,46 +83,47 @@ class _S3BucketEditorSheetState extends State<S3BucketEditorSheet> {
     };
 
     final vm = context.read<SharingAndPoolViewModel>();
-    final plan = vm.planSaveS3Bucket(
-      existingId: widget.existing?.id,
-      payload: payload,
-      isZh: isZh,
-    );
-    final ok = await confirmAndRunOpsAction(
-      context,
-      plan: plan,
-      action: () async {
-        final saved = await vm.saveS3Bucket(
+    setState(() => _submitting = true);
+    try {
+      final ok = await PoolDeckActionRunner.of(context).runOperationAction<void>(
+        context,
+        operation: vm.repository.webShareAndS3.saveS3BucketOp(
           existingId: widget.existing?.id,
           payload: payload,
-        );
-        if (!saved) {
-          throw Exception(vm.lastActionError ?? 'Save S3 bucket failed');
-        }
-      },
-      successMessage:
-          AppLocalizations.of(context).shrSavedS3Bucket((name).toString()),
-    );
-    if (ok && mounted) Navigator.of(context).pop();
+        ),
+        execute: (op) => vm.executeOperation(
+          op,
+          reloadS3: true,
+          refreshDashboard: false,
+        ),
+        successMessage: AppLocalizations.of(context).shrSavedS3Bucket(name),
+      );
+      if (ok && mounted) Navigator.of(context).pop();
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final isEdit = widget.existing != null;
+    final readOnly = isPoolDeckReadOnly(context);
     return PoolDeckSheetScaffold(
       key: const Key('s3_bucket_editor_sheet'),
       title: isEdit
           ? (AppLocalizations.of(context).shrEditS3Bucket)
           : (AppLocalizations.of(context).shrCreateS3Bucket),
       icon: Icons.cloud_queue_rounded,
+      requiresWriteAccess: true,
+      isBusy: _submitting,
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
           child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('s3_bucket_save_btn'),
-          onPressed: _submit,
+          onPressed: (_submitting || readOnly) ? null : _submit,
           child: Text(AppLocalizations.of(context).bayPreviewSave),
         ),
       ],
@@ -227,6 +229,7 @@ class _S3AccessKeyCreateDialogState extends State<S3AccessKeyCreateDialog> {
   final _nameCtrl = TextEditingController();
   late final TextEditingController _userCtrl;
   bool _manageBuckets = false;
+  bool _submitting = false;
   String? _error;
 
   @override
@@ -234,7 +237,7 @@ class _S3AccessKeyCreateDialogState extends State<S3AccessKeyCreateDialog> {
     super.initState();
     final dash = Provider.of<DashboardViewModel?>(context, listen: false);
     _userCtrl = TextEditingController(
-      text: dash?.repository.activeSession?.currentUser.username ??
+      text: dash?.sessionRepository.activeSession?.currentUser.username ??
           'truenas_admin',
     );
   }
@@ -247,7 +250,7 @@ class _S3AccessKeyCreateDialogState extends State<S3AccessKeyCreateDialog> {
   }
 
   Future<void> _submit() async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    if (_submitting) return;
     final name = _nameCtrl.text.trim();
     final username = _userCtrl.text.trim();
     if (name.isEmpty || username.isEmpty) {
@@ -263,88 +266,100 @@ class _S3AccessKeyCreateDialogState extends State<S3AccessKeyCreateDialog> {
       'manage_buckets': _manageBuckets,
     };
     final vm = context.read<SharingAndPoolViewModel>();
-    final plan = vm.planCreateS3AccessKey(payload: payload, isZh: isZh);
+    setState(() => _submitting = true);
     S3CreatedAccessKeyDto? created;
-    final ok = await confirmAndRunOpsAction(
-      context,
-      plan: plan,
-      action: () async {
-        created = await vm.createS3AccessKey(payload);
-        if (created == null) {
-          throw Exception(vm.lastActionError ?? 'Create S3 access key failed');
-        }
-      },
-      successMessage: AppLocalizations.of(context).shrIssuedS3Key((name).toString()),
-    );
-    if (!ok || !mounted || created == null) return;
+    try {
+      created = await PoolDeckActionRunner.of(context)
+          .runOperation<S3CreatedAccessKeyDto>(
+        context,
+        operation: vm.repository.webShareAndS3.createS3AccessKeyOp(
+          payload: payload,
+        ),
+        execute: (op) => vm.executeOperation(
+          op,
+          reloadS3: true,
+          refreshDashboard: false,
+        ),
+        successMessage: AppLocalizations.of(context).shrIssuedS3Key(name),
+      );
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+    if (!mounted || created == null) return;
     Navigator.of(context).pop();
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => _OneTimeS3SecretDialog(created: created!),
+      builder: (_) => _OneTimeS3SecretDialog(created: created!),
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    final readOnly = isPoolDeckReadOnly(context);
     return AlertDialog(
       key: const Key('s3_create_key_dialog'),
       title: Text(AppLocalizations.of(context).shrIssueS3Sigv4AccessKey),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextField(
-              key: const Key('s3_key_name_field'),
-              controller: _nameCtrl,
-              decoration: InputDecoration(
-                labelText: AppLocalizations.of(context).shrKeyName,
-                hintText: 'Restic-Backup',
-              ),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              key: const Key('s3_key_user_field'),
-              controller: _userCtrl,
-              decoration: InputDecoration(
-                labelText: AppLocalizations.of(context).shrBoundUsername,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Material(
-              type: MaterialType.transparency,
-              child: CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: _manageBuckets,
-                onChanged: (v) => setState(() => _manageBuckets = v ?? false),
-                title: Text(
-                  AppLocalizations.of(context).shrAllowManagingBucketsViaS3,
+      content: SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: (MediaQuery.sizeOf(context).width - 48).clamp(240.0, 420.0),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (readOnly) const OpsReadOnlyNoticeBanner(),
+              TextField(
+                key: const Key('s3_key_name_field'),
+                controller: _nameCtrl,
+                decoration: InputDecoration(
+                  labelText: AppLocalizations.of(context).shrKeyName,
+                  hintText: 'Restic-Backup',
                 ),
               ),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: 6),
-              Text(
-                _error!,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.error,
-                  fontSize: 12,
+              const SizedBox(height: 10),
+              TextField(
+                key: const Key('s3_key_user_field'),
+                controller: _userCtrl,
+                decoration: InputDecoration(
+                  labelText: AppLocalizations.of(context).shrBoundUsername,
                 ),
               ),
+              const SizedBox(height: 8),
+              Material(
+                type: MaterialType.transparency,
+                child: CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _manageBuckets,
+                  onChanged: (v) => setState(() => _manageBuckets = v ?? false),
+                  title: Text(
+                    AppLocalizations.of(context).shrAllowManagingBucketsViaS3,
+                  ),
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  _error!,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.error,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
           child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('s3_key_create_submit_btn'),
-          onPressed: _submit,
+          onPressed: (_submitting || readOnly) ? null : _submit,
           child: Text(AppLocalizations.of(context).opsPreviewIssue),
         ),
       ],
@@ -364,49 +379,55 @@ class _OneTimeS3SecretDialog extends StatelessWidget {
       title: Text(
         AppLocalizations.of(context).shrSaveYourS3SecretShown,
       ),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              AppLocalizations.of(context).shrOnceClosedThisSecretCannot,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.error,
-                fontWeight: FontWeight.w600,
+      content: SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: (MediaQuery.sizeOf(context).width - 48).clamp(240.0, 460.0),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                AppLocalizations.of(context).shrOnceClosedThisSecretCannot,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.error,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
-            Text('Access Key ID', style: theme.textTheme.labelMedium),
-            SelectableText(
-              created.key.accessKey,
-              key: const Key('s3_revealed_access_key'),
-              style: const TextStyle(fontFamily: 'monospace'),
-            ),
-            const SizedBox(height: 10),
-            Text('Secret Access Key', style: theme.textTheme.labelMedium),
-            SelectableText(
-              created.secret,
-              key: const Key('s3_revealed_secret_key'),
-              style: const TextStyle(
-                fontFamily: 'monospace',
-                fontWeight: FontWeight.w700,
+              const SizedBox(height: 12),
+              Text(
+                AppLocalizations.of(context).s3AccessKeyIdLabel,
+                style: theme.textTheme.labelMedium,
               ),
-            ),
-          ],
+              SelectableText(
+                created.key.accessKey,
+                key: const Key('s3_revealed_access_key'),
+                style: const TextStyle(fontFamily: 'monospace'),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                AppLocalizations.of(context).s3SecretAccessKeyLabel,
+                style: theme.textTheme.labelMedium,
+              ),
+              SelectableText(
+                created.secret,
+                key: const Key('s3_revealed_secret_key'),
+                style: const TextStyle(
+                  fontFamily: 'monospace',
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
       actions: [
         TextButton.icon(
-          onPressed: () {
-            Clipboard.setData(
-              ClipboardData(
-                text:
-                    'Access Key: ${created.key.accessKey}\nSecret: ${created.secret}',
-              ),
-            );
-          },
+          onPressed: () => copyToClipboardWithFeedback(
+            context,
+            'Access Key: ${created.key.accessKey}\nSecret: ${created.secret}',
+          ),
           icon: const Icon(Icons.copy_rounded, size: 16),
           label: Text(AppLocalizations.of(context).shrCopyPair),
         ),
@@ -444,6 +465,7 @@ class _S3GlobalConfigSheetState extends State<S3GlobalConfigSheet> {
   late final TextEditingController _regionCtrl;
   late final TextEditingController _managedRootCtrl;
   late final TextEditingController _serversCtrl;
+  bool _submitting = false;
   String? _error;
 
   @override
@@ -464,7 +486,7 @@ class _S3GlobalConfigSheetState extends State<S3GlobalConfigSheet> {
   }
 
   Future<void> _save() async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    if (_submitting) return;
     final servers = int.tryParse(_serversCtrl.text.trim());
     if (servers == null || servers < 1 || servers > 12) {
       setState(
@@ -478,35 +500,41 @@ class _S3GlobalConfigSheetState extends State<S3GlobalConfigSheet> {
       'servers': servers,
     };
     final vm = context.read<SharingAndPoolViewModel>();
-    final plan = vm.planUpdateS3Config(payload: payload, isZh: isZh);
-    final ok = await confirmAndRunOpsAction(
-      context,
-      plan: plan,
-      action: () async {
-        final saved = await vm.updateS3Config(payload);
-        if (!saved) {
-          throw Exception(vm.lastActionError ?? 'Update S3 config failed');
-        }
-      },
-      successMessage: AppLocalizations.of(context).shrSavedS3ServiceSettings,
-    );
-    if (ok && mounted) Navigator.of(context).pop();
+    setState(() => _submitting = true);
+    try {
+      final ok = await PoolDeckActionRunner.of(context)
+          .runOperationAction<S3GlobalConfigDto>(
+        context,
+        operation: vm.repository.webShareAndS3.updateS3ConfigOp(
+          payload: payload,
+        ),
+        execute: (op) => vm.executeOperation(op, refreshDashboard: false),
+        successMessage:
+            AppLocalizations.of(context).shrSavedS3ServiceSettings,
+      );
+      if (ok && mounted) Navigator.of(context).pop();
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final readOnly = isPoolDeckReadOnly(context);
     return PoolDeckSheetScaffold(
       key: const Key('s3_global_config_sheet'),
       title: AppLocalizations.of(context).shrNativeS3ServiceSettings,
       icon: Icons.tune_rounded,
+      requiresWriteAccess: true,
+      isBusy: _submitting,
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
           child: Text(AppLocalizations.of(context).tofuCancel),
         ),
         FilledButton(
           key: const Key('s3_config_save_btn'),
-          onPressed: _save,
+          onPressed: (_submitting || readOnly) ? null : _save,
           child: Text(AppLocalizations.of(context).bayPreviewSave),
         ),
       ],

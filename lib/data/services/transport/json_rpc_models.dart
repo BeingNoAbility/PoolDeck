@@ -2,7 +2,12 @@ import 'package:pooldeck/domain/models/domain_messages.dart';
 import 'package:pooldeck/domain/models/transport_models.dart';
 
 export 'package:pooldeck/domain/models/transport_models.dart'
-    show PoolDeckException, TrueNasJobProgress;
+    show
+        KeychainPinLookupUnavailableException,
+        PoolDeckException,
+        TrueNasJobFailedException,
+        TrueNasJobProgress,
+        unwrapPoolDeckErrorMessage;
 
 /// Lifecycle state of the WebSocket JSON-RPC 2.0 connection.
 enum RpcConnectionState {
@@ -67,19 +72,12 @@ class JsonRpcError {
   String toString() => 'JsonRpcError(code: $code, message: $message)';
 }
 
-class JsonRpcNotification {
-  const JsonRpcNotification({
-    required this.method,
-    required this.params,
-  });
-
-  final String method;
-  final dynamic params;
-}
-
 class TrueNasConnectionException extends PoolDeckException {
   const TrueNasConnectionException(super.message, {this.cause});
   final Object? cause;
+
+  @override
+  String get errorTypeName => 'TrueNasConnectionException';
 }
 
 class TrueNasRpcException extends PoolDeckException {
@@ -94,6 +92,9 @@ class TrueNasRpcException extends PoolDeckException {
 
   final String method;
   final JsonRpcError error;
+
+  @override
+  String get errorTypeName => 'TrueNasRpcException';
 }
 
 class TrueNasAuthException extends PoolDeckException {
@@ -103,6 +104,9 @@ class TrueNasAuthException extends PoolDeckException {
   });
 
   final AuthFailureCode code;
+
+  @override
+  String get errorTypeName => 'TrueNasAuthException';
 }
 
 /// Thrown when TrueNAS `auth.login_ex` replies with `OTP_REQUIRED` for an
@@ -117,6 +121,9 @@ class TwoFactorRequiredException extends PoolDeckException {
         );
 
   final String username;
+
+  @override
+  String get errorTypeName => 'TwoFactorRequiredException';
 }
 
 class TrueNasUnsupportedVersionException extends PoolDeckException {
@@ -126,6 +133,9 @@ class TrueNasUnsupportedVersionException extends PoolDeckException {
         );
 
   final String detectedVersion;
+
+  @override
+  String get errorTypeName => 'TrueNasUnsupportedVersionException';
 }
 
 /// Thrown by [TrueNasRpcClient] when a mutating RPC is attempted during a
@@ -137,6 +147,9 @@ class ReadOnlySessionException extends PoolDeckException {
         );
 
   final String blockedMethod;
+
+  @override
+  String get errorTypeName => 'ReadOnlySessionException';
 }
 
 /// Thrown by [TrueNasRpcClient] when runtime schema introspection
@@ -154,4 +167,7 @@ class ApiSchemaIncompatibleException extends PoolDeckException {
 
   final String method;
   final List<String> reasons;
+
+  @override
+  String get errorTypeName => 'ApiSchemaIncompatibleException';
 }

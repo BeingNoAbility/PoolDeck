@@ -1,8 +1,17 @@
-part of 'embedded_demo_truenas_server.dart';
 
-extension _EmbeddedDemoFixturesCore on EmbeddedDemoTrueNasServer {
-  void _seedCoreStorageFixtures() {
-    _alerts
+import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
+
+extension DemoFixturesCoreExtension on EmbeddedDemoTrueNasServer {
+  void seedCoreStorageFixtures() {
+    _seedCoreAlerts();
+    _seedCorePools();
+    _seedCoreDisks();
+    _seedCoreUsers();
+    _seedCoreDatasets();
+  }
+
+  void _seedCoreAlerts() {
+    state.alerts
       ..clear()
       ..addAll([
         {
@@ -32,8 +41,10 @@ extension _EmbeddedDemoFixturesCore on EmbeddedDemoTrueNasServer {
           },
         },
       ]);
+  }
 
-    _pools
+  void _seedCorePools() {
+    state.pools
       ..clear()
       ..addAll([
         {
@@ -145,10 +156,18 @@ extension _EmbeddedDemoFixturesCore on EmbeddedDemoTrueNasServer {
           'autotrim': {'value': 'on'},
         },
       ]);
+  }
 
-    _disks
+  void _seedCoreDisks() {
+    state.disks
       ..clear()
       ..addAll([
+        ..._seedTankAndUnusedDisks(),
+        ..._seedNvmeDisks(),
+      ]);
+  }
+
+  List<Map<String, dynamic>> _seedTankAndUnusedDisks() => [
         {
           'name': 'sdb',
           'serial': 'WD-WMC123401',
@@ -251,6 +270,9 @@ extension _EmbeddedDemoFixturesCore on EmbeddedDemoTrueNasServer {
           'hddstandby': 'ALWAYS ON',
           'advpowermgmt': 'DISABLED',
         },
+      ];
+
+  List<Map<String, dynamic>> _seedNvmeDisks() => [
         {
           'name': 'nvme0n1',
           'serial': 'S64GNX0T1122',
@@ -307,9 +329,10 @@ extension _EmbeddedDemoFixturesCore on EmbeddedDemoTrueNasServer {
           'hddstandby': 'ALWAYS ON',
           'advpowermgmt': 'DISABLED',
         },
-      ]);
+      ];
 
-    _users
+  void _seedCoreUsers() {
+    state.users
       ..clear()
       ..addAll([
         {
@@ -346,10 +369,18 @@ extension _EmbeddedDemoFixturesCore on EmbeddedDemoTrueNasServer {
           'roles': [],
         },
       ]);
+  }
 
-    _datasets
+  void _seedCoreDatasets() {
+    state.datasets
       ..clear()
       ..addAll([
+        ..._seedPrimaryDatasets(),
+        ..._seedAuxiliaryDatasets(),
+      ]);
+  }
+
+  List<Map<String, dynamic>> _seedPrimaryDatasets() => [
         {
           'id': 'tank/photos',
           'name': 'tank/photos',
@@ -403,6 +434,9 @@ extension _EmbeddedDemoFixturesCore on EmbeddedDemoTrueNasServer {
           'aclmode': {'value': 'RESTRICTED'},
           'encrypted': false,
         },
+      ];
+
+  List<Map<String, dynamic>> _seedAuxiliaryDatasets() => [
         if (appsPoolConfigured) ...[
           {
             'id': 'tank/ix-apps',
@@ -470,7 +504,5 @@ extension _EmbeddedDemoFixturesCore on EmbeddedDemoTrueNasServer {
           'type': 'VOLUME',
           'encrypted': false,
         },
-      ]);
-
-  }
+      ];
 }

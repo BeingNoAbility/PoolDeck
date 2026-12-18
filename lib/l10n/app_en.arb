@@ -92,7 +92,7 @@
   "guardrailReadOnlyLabel": "Read-Only Protected",
   "guardrailReadOnlyTooltip": "Complex native configuration detected. PoolDeck protects it in read-only mode to avoid overwriting advanced rules.",
   "dryRunTitle": "Preview Underlying TrueNAS Actions",
-  "dryRunSubtitle": "Review the exact TrueNAS JSON-RPC actions before applying changes.",
+  "dryRunSubtitle": "Review the exact TrueNAS actions before applying changes.",
   "dryRunStepCount": "{count, plural, =1{1 TrueNAS action} other{{count} TrueNAS actions}}",
   "@dryRunStepCount": {
     "placeholders": {
@@ -102,7 +102,6 @@
     }
   },
   "dryRunConfirm": "Run Now",
-  "dryRunCancel": "Cancel",
   "settingsAppearance": "Appearance",
   "settingsThemeSystem": "System",
   "settingsThemeLight": "Light",
@@ -193,7 +192,6 @@
     }
   },
   "timeMachinePolicyTitle": "Automatic Protection Schedule",
-  "timeMachinePresetOff": "Off",
   "timeMachinePresetLight": "7-Day Daily",
   "timeMachinePresetDaily14": "14-Day Family",
   "timeMachinePresetHourly": "Hourly + 30d",
@@ -358,10 +356,7 @@
       }
     }
   },
-  "loginAccessModeTitle": "Access Mode",
-  "loginModeReadOnlyDesc": "Allows read-only queries only, blocks all write requests on the client, and skips creating an API key.",
   "loginModeFullAdminTitle": "Full Management",
-  "loginModeFullAdminDesc": "Enable pool, space, snapshot, disk swap, and app wizards (every write still shows an action preview confirmation).",
   "readOnlyBadgeClient": "Read-Only Safe Mode",
   "readOnlyBadgeServer": "TrueNAS Read-Only Role",
   "readOnlyUnlockAction": "Unlock Admin",
@@ -443,49 +438,6 @@
   "otpSubmitAction": "Verify & Sign In",
   "otpUseApiKeyHint": "Tip: You can also sign in directly with a TrueNAS API Key (Settings > My API Keys) to skip interactive 2FA.",
   "configVaultServerRoDisabledHint": "Disabled for TrueNAS Read-Only Role: TrueNAS restricts config.save archive exports to Full Admin accounts because backups can include encryption keys. Declarative audit snapshots and local notes remain fully available below.",
-  "opsUpsConfigured": "UPS Protected ({mode})",
-  "@opsUpsConfigured": {
-    "placeholders": {
-      "mode": {
-        "type": "String"
-      }
-    }
-  },
-  "opsReplicationStatus": "Replication: {count} task(s)",
-  "@opsReplicationStatus": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "opsCloudSyncStatus": "Cloud Sync: {count} task(s)",
-  "@opsCloudSyncStatus": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "opsVmsSummary": "VMs: {running}/{total} running",
-  "@opsVmsSummary": {
-    "placeholders": {
-      "running": {
-        "type": "int"
-      },
-      "total": {
-        "type": "int"
-      }
-    }
-  },
-  "opsVmErrorAlert": "{count} VM Error — Inspect",
-  "@opsVmErrorAlert": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "storageZvolsTitle": "Block Storage Volumes (ZVOLs for VMs / iSCSI)",
   "storageScrubScheduled": "Scrub: {schedule}",
   "@storageScrubScheduled": {
@@ -603,8 +555,6 @@
       }
     }
   },
-  "opsPlanCreateAlertService4a2f": "Create alert service",
-  "opsPlanUpdateAlertServicef5a7": "Update alert service",
   "opsPlanDeleteAlertService": "Delete Alert Service \"{p0}\"",
   "@opsPlanDeleteAlertService": {
     "placeholders": {
@@ -614,7 +564,6 @@
     }
   },
   "opsPlanTruenasWillStopSendingAlert": "TrueNAS will stop sending alert notifications to this channel.",
-  "opsPlanDeleteAlertService1d61": "Delete alert service",
   "opsPlanTestAlertService": "Test Alert Service \"{p0}\"",
   "@opsPlanTestAlertService": {
     "placeholders": {
@@ -829,7 +778,6 @@
   },
   "opsPlanKeepsTruenasSystemClockAccurate": "Keeps TrueNAS system clock accurate for 2FA TOTP & TLS certificate validation.",
   "opsPlanCreateNtpServer": "Create NTP server",
-  "opsPlanUpdateNtpServer5437": "Update NTP server",
   "opsPlanDeleteNtpServer": "Delete NTP Server \"{p0}\"",
   "@opsPlanDeleteNtpServer": {
     "placeholders": {
@@ -839,7 +787,6 @@
     }
   },
   "opsPlanRemovesThisNtpServerFrom": "Removes this NTP server from TrueNAS time synchronization.",
-  "opsPlanDeleteNtpServer6b65": "Delete NTP server",
   "opsPlanCreateApiKey": "Create API Key \"{p0}\"",
   "@opsPlanCreateApiKey": {
     "placeholders": {
@@ -966,11 +913,11 @@
       }
     }
   },
-  "opsPlanRemovesDns01Authenticator": "Removes DNS-01 authenticator \"{p0}\".",
+  "opsPlanRemovesDns01Authenticator": "Removes DNS-01 authenticator \"{p0}\". ACME certificates depending on it will no longer auto-renew.",
   "@opsPlanRemovesDns01Authenticator": {
     "placeholders": {
       "p0": {
-        "type": "Object"
+        "type": "String"
       }
     }
   },
@@ -998,7 +945,7 @@
       }
     }
   },
-  "netPlanStagesConfigurationChangesSafelyWithout": "Stages configuration changes safely without dropping the network immediately. Click \"Test Changes (60s auto-rollback)\" next to apply safely.",
+  "netPlanStagesConfigurationChangesSafelyWithout": "Stages configuration changes safely without dropping the network immediately. Click \"Test Changes (60s Auto-Rollback)\" next to apply safely.",
   "netPlanNoticeCarriesYourActivePooldeck": "Notice: \"{p0}\" carries your active PoolDeck session. When tested, TrueNAS auto-rolls back after 60s if you lose connectivity.",
   "@netPlanNoticeCarriesYourActivePooldeck": {
     "placeholders": {
@@ -1035,17 +982,17 @@
   "@netPlanMigratesFromOntoNewBridge": {
     "placeholders": {
       "p0": {
-        "type": "Object"
+        "type": "String"
       },
       "p1": {
-        "type": "Object"
+        "type": "String"
       },
       "p2": {
-        "type": "Object"
+        "type": "String"
       }
     }
   },
-  "netPlanAfterStagingClickTestChanges": "After staging, click \"Test Changes (60s auto-rollback)\" and then \"Keep Changes\" once verified.",
+  "netPlanAfterStagingClickTestChanges": "After staging, click \"Test Changes (60s Auto-Rollback)\" and then \"Keep Changes\" once verified.",
   "netPlanClearIpDhcpOn": "Clear IP/DHCP on {p0}",
   "@netPlanClearIpDhcpOn": {
     "placeholders": {
@@ -1175,22 +1122,6 @@
       }
     }
   },
-  "netPlanUpdateCronJob1032": "Update cron job #{p0}",
-  "@netPlanUpdateCronJob1032": {
-    "placeholders": {
-      "p0": {
-        "type": "Object"
-      }
-    }
-  },
-  "netPlanCreateCronJobb8be": "Create cron job \"{p0}\"",
-  "@netPlanCreateCronJobb8be": {
-    "placeholders": {
-      "p0": {
-        "type": "Object"
-      }
-    }
-  },
   "netPlanRunCronJobNow": "Run Cron Job Now",
   "netPlanImmediatelyRunsAs": "Immediately runs as {p0}: {p1}",
   "@netPlanImmediatelyRunsAs": {
@@ -1214,14 +1145,6 @@
   "netPlanDeleteCronJob": "Delete Cron Job",
   "netPlanRemovesCronJob": "Removes Cron job \"{p0}\".",
   "@netPlanRemovesCronJob": {
-    "placeholders": {
-      "p0": {
-        "type": "Object"
-      }
-    }
-  },
-  "netPlanDeleteCronJobe58e": "Delete cron job #{p0}",
-  "@netPlanDeleteCronJobe58e": {
     "placeholders": {
       "p0": {
         "type": "Object"
@@ -1343,7 +1266,6 @@
       }
     }
   },
-  "netPlanCloneBootEnvironment53c5": "Clone boot environment",
   "netPlanDestroyBootEnvironment": "Destroy Boot Environment \"{p0}\"",
   "@netPlanDestroyBootEnvironment": {
     "placeholders": {
@@ -1480,14 +1402,6 @@
   "protPlanDeleteCloudCredential": "Delete Cloud Credential",
   "protPlanRemovesCloudCredentialEnsureNo": "Removes cloud credential \"{p0}\" (ensure no tasks reference it).",
   "@protPlanRemovesCloudCredentialEnsureNo": {
-    "placeholders": {
-      "p0": {
-        "type": "Object"
-      }
-    }
-  },
-  "protPlanDeleteCloudCredentialdcd4": "Delete cloud credential #{p0}",
-  "@protPlanDeleteCloudCredentialdcd4": {
     "placeholders": {
       "p0": {
         "type": "Object"
@@ -1770,22 +1684,6 @@
       }
     }
   },
-  "protPlanUpdateRsyncTask3186": "Update rsync task #{p0}",
-  "@protPlanUpdateRsyncTask3186": {
-    "placeholders": {
-      "p0": {
-        "type": "Object"
-      }
-    }
-  },
-  "protPlanCreateRsyncTask2cea": "Create rsync task \"{p0}\"",
-  "@protPlanCreateRsyncTask2cea": {
-    "placeholders": {
-      "p0": {
-        "type": "Object"
-      }
-    }
-  },
   "protPlanRunRsyncTaskNow": "Run Rsync Task Now",
   "protPlanImmediatelyRunsRsyncTask": "Immediately runs Rsync task \"{p0}\".",
   "@protPlanImmediatelyRunsRsyncTask": {
@@ -1812,14 +1710,6 @@
       }
     }
   },
-  "protPlanDeleteRsyncTask90fc": "Delete rsync task #{p0}",
-  "@protPlanDeleteRsyncTask90fc": {
-    "placeholders": {
-      "p0": {
-        "type": "Object"
-      }
-    }
-  },
   "sharePlanUpdateSmbShare": "Update SMB Share \"{p0}\"",
   "@sharePlanUpdateSmbShare": {
     "placeholders": {
@@ -1829,14 +1719,6 @@
     }
   },
   "sharePlanUpdatesSmbShareStatusPurpose": "Updates SMB share status, purpose preset, guest access, and browsing options.",
-  "sharePlanUpdateSmbShare1998": "Update SMB share #{p0}",
-  "@sharePlanUpdateSmbShare1998": {
-    "placeholders": {
-      "p0": {
-        "type": "Object"
-      }
-    }
-  },
   "sharePlanUpdateSmbShareAcl": "Update SMB Share ACL",
   "sharePlanUpdatesShareLevelSmbAcl": "Updates Share-level SMB ACL for \"{p0}\" without altering underlying filesystem ACLs.",
   "@sharePlanUpdatesShareLevelSmbAcl": {
@@ -1906,14 +1788,6 @@
       }
     }
   },
-  "sharePlanUpdateUser5e8f": "Update user \"{p0}\"",
-  "@sharePlanUpdateUser5e8f": {
-    "placeholders": {
-      "p0": {
-        "type": "Object"
-      }
-    }
-  },
   "sharePlanUpdateGroup": "Update Group \"{p0}\"",
   "@sharePlanUpdateGroup": {
     "placeholders": {
@@ -1931,22 +1805,6 @@
     }
   },
   "sharePlanConfiguresGroupGidSmbSupport": "Configures group GID, SMB support, and member assignments.",
-  "sharePlanUpdateGroup5d0c": "Update group #{p0}",
-  "@sharePlanUpdateGroup5d0c": {
-    "placeholders": {
-      "p0": {
-        "type": "Object"
-      }
-    }
-  },
-  "sharePlanCreateGroupc313": "Create group \"{p0}\"",
-  "@sharePlanCreateGroupc313": {
-    "placeholders": {
-      "p0": {
-        "type": "Object"
-      }
-    }
-  },
   "sharePlanDeleteGroup": "Delete Group \"{p0}\"",
   "@sharePlanDeleteGroup": {
     "placeholders": {
@@ -1962,14 +1820,6 @@
         "type": "Object"
       },
       "p1": {
-        "type": "Object"
-      }
-    }
-  },
-  "sharePlanDeleteGroupa823": "Delete group #{p0}",
-  "@sharePlanDeleteGroupa823": {
-    "placeholders": {
-      "p0": {
         "type": "Object"
       }
     }
@@ -2013,15 +1863,7 @@
   "@sharePlanExpandsZfsPoolOnlineTo": {
     "placeholders": {
       "p0": {
-        "type": "Object"
-      }
-    }
-  },
-  "sharePlanExpandPoolfab8": "Expand pool \"{p0}\"",
-  "@sharePlanExpandPoolfab8": {
-    "placeholders": {
-      "p0": {
-        "type": "Object"
+        "type": "String"
       }
     }
   },
@@ -2033,20 +1875,20 @@
       }
     }
   },
-  "sharePlanAttachesUnusedDriveToVdev": "Attaches unused drive {p0} ({p1}) to {p2} vdev for mirror redundancy.",
+  "sharePlanAttachesUnusedDriveToVdev": "Attaches unused drive {p0} ({p1}) to {p2} vdev ({p3}) for mirror redundancy.",
   "@sharePlanAttachesUnusedDriveToVdev": {
     "placeholders": {
       "p0": {
-        "type": "Object"
+        "type": "String"
       },
       "p1": {
-        "type": "Object"
+        "type": "String"
       },
       "p2": {
-        "type": "Object"
+        "type": "String"
       },
       "p3": {
-        "type": "Object"
+        "type": "String"
       }
     }
   },
@@ -2213,8 +2055,6 @@
       }
     }
   },
-  "sharePlanUpdateS3Bucket2cb4": "Update S3 bucket",
-  "sharePlanCreateS3Bucketb5cb": "Create S3 bucket",
   "sharePlanDeregisterS3Bucket": "Deregister S3 Bucket \"{p0}\"",
   "@sharePlanDeregisterS3Bucket": {
     "placeholders": {
@@ -2234,7 +2074,6 @@
       }
     }
   },
-  "sharePlanDeregisterS3Bucket75b2": "Deregister S3 bucket",
   "sharePlanCreateS3AccessKey": "Create S3 Access Key \"{p0}\"",
   "@sharePlanCreateS3AccessKey": {
     "placeholders": {
@@ -2268,12 +2107,11 @@
       }
     }
   },
-  "sharePlanDeleteS3AccessKey4415": "Delete S3 access key",
   "vmPlanImmediatelyCutsPowerToUnsaved": "Immediately cuts power to \"{p0}\" — unsaved guest data may be lost.",
   "@vmPlanImmediatelyCutsPowerToUnsaved": {
     "placeholders": {
       "p0": {
-        "type": "Object"
+        "type": "String"
       }
     }
   },
@@ -2305,15 +2143,6 @@
       }
     }
   },
-  "vmPlanUpdatesVmCpuMemoryBootloader": "Updates VM CPU, memory, bootloader, and autostart settings.",
-  "vmPlanUpdateVme11f": "Update VM #{p0}",
-  "@vmPlanUpdateVme11f": {
-    "placeholders": {
-      "p0": {
-        "type": "Object"
-      }
-    }
-  },
   "vmPlanAttachVirtualDevice": "Attach virtual device ({p0})",
   "@vmPlanAttachVirtualDevice": {
     "placeholders": {
@@ -2334,21 +2163,10 @@
   "@vmPlanClonesIntoNewVm": {
     "placeholders": {
       "p0": {
-        "type": "Object"
+        "type": "String"
       },
       "p1": {
-        "type": "Object"
-      }
-    }
-  },
-  "vmPlanCloneVm61f8": "Clone VM #{p0} -> {p1}",
-  "@vmPlanCloneVm61f8": {
-    "placeholders": {
-      "p0": {
-        "type": "Object"
-      },
-      "p1": {
-        "type": "Object"
+        "type": "String"
       }
     }
   },
@@ -2377,14 +2195,6 @@
     }
   },
   "vmPlanZvolsTrueIsEnabledAll": "zvols=true is enabled: all data on attached ZVOL disks will be permanently erased!",
-  "vmPlanDeleteVm76d7": "Delete VM #{p0}",
-  "@vmPlanDeleteVm76d7": {
-    "placeholders": {
-      "p0": {
-        "type": "Object"
-      }
-    }
-  },
   "vmPlanUpdateVmDevice": "Update VM Device ({p0})",
   "@vmPlanUpdateVmDevice": {
     "placeholders": {
@@ -2490,13 +2300,11 @@
   "@vmPlanSendsCleanShutdownSignalFalls": {
     "placeholders": {
       "p0": {
-        "type": "Object"
+        "type": "String"
       }
     }
   },
   "vmPlanCautionForceKillTerminatesImmediately": "Caution: Force kill terminates immediately; use only when unresponsive.",
-  "vmPlanForceKillContainerd6d7": "Force kill container",
-  "vmPlanGracefullyStopContainer2776": "Gracefully stop container",
   "vmPlanUpdateLxcContainer": "Update LXC Container \"{p0}\"",
   "@vmPlanUpdateLxcContainer": {
     "placeholders": {
@@ -2569,10 +2377,7 @@
   "@auditCheckPoolsOver80": {
     "placeholders": {
       "p0": {
-        "type": "Object"
-      },
-      "p1": {
-        "type": "Object"
+        "type": "String"
       }
     }
   },
@@ -2661,10 +2466,7 @@
   "@auditCheckSharedDatasetsWithoutSnapshotSchedul": {
     "placeholders": {
       "p0": {
-        "type": "Object"
-      },
-      "p1": {
-        "type": "Object"
+        "type": "String"
       }
     }
   },
@@ -2688,7 +2490,6 @@
   },
   "auditCheckRecommendedKeepOffsiteReplicationClo": "Recommended: Keep offsite replication & cloud sync tasks passing",
   "auditCheckUpsBatteryPowerProtection": "UPS Battery Power Protection",
-  "auditCheckActivea733": "Active",
   "auditCheckNotSet": "Not set",
   "auditCheckRecommendedConfigureUpsForClean": "Recommended: Configure UPS for clean shutdown during power outages",
   "auditCheckUpsConfiguredActive": "UPS configured & active",
@@ -2734,20 +2535,11 @@
     }
   },
   "auditCheckWebuiForceHttpHttpsRedirect": "WebUI Force HTTP -> HTTPS Redirect",
-  "auditCheckEnabled": "Enabled",
   "auditCheckOff": "Off",
   "auditCheckRecommendedEnableHttpHttpsRedirect": "Recommended: Enable HTTP -> HTTPS redirect in System -> General Settings",
   "auditCheckHttpsRedirectEnabled": "HTTPS redirect enabled",
   "auditCheckHttpHttpsRedirectIsDisabled": "HTTP -> HTTPS redirect is disabled",
   "auditCheckAlertNotificationChannels": "Alert Notification Channels",
-  "auditCheckActivec249": "{p0} active",
-  "@auditCheckActivec249": {
-    "placeholders": {
-      "p0": {
-        "type": "Object"
-      }
-    }
-  },
   "auditCheckNone": "None",
   "auditCheckRecommendedEnable1AlertService": "Recommended: Enable >= 1 alert service (Email / Telegram / Webhook) so disk failures are never missed",
   "auditCheckAlertNotificationServiceSActive": "{p0} alert notification service(s) active",
@@ -2774,10 +2566,7 @@
   "@auditCheckGuestAccessibleSmbShares": {
     "placeholders": {
       "p0": {
-        "type": "Object"
-      },
-      "p1": {
-        "type": "Object"
+        "type": "String"
       }
     }
   },
@@ -2796,10 +2585,7 @@
   "@auditCheckNfsExportsWithNoNetwork": {
     "placeholders": {
       "p0": {
-        "type": "Object"
-      },
-      "p1": {
-        "type": "Object"
+        "type": "String"
       }
     }
   },
@@ -2807,13 +2593,13 @@
   "auditCheckDisabled": "Disabled",
   "auditCheckRecommendedEnableGlobal2faTotp": "Recommended: Enable global 2FA (TOTP) for administrators",
   "auditCheckEnabledGloballyOnTruenas": "Enabled globally on TrueNAS",
-  "auditCheckDisabledEnableInSystemOps": "Disabled (enable in System Ops > 2FA & Security)",
+  "auditCheckDisabledEnableInSystemOps": "Disabled (enable in System > 2FA & TLS)",
   "auditCheckSshKeyOnlyNoRoot": "SSH Key-Only & No-Root Hardening",
-  "auditCheckNeedsHardening": "Needs hardening",
+  "auditCheckNeedsHardening": "{p0} items need hardening",
   "@auditCheckNeedsHardening": {
     "placeholders": {
       "p0": {
-        "type": "Object"
+        "type": "String"
       }
     }
   },
@@ -2833,14 +2619,6 @@
     }
   },
   "auditCheckCheckingForOfficialUpdates": "Checking for official updates…",
-  "auditCheckUpToDate2dd3": "Up to date ({p0})",
-  "@auditCheckUpToDate2dd3": {
-    "placeholders": {
-      "p0": {
-        "type": "Object"
-      }
-    }
-  },
   "auditCheckDockerAppsHealthImagePinning": "Docker Apps Health & Image Pinning",
   "auditCheckCrashed": "{p0} crashed",
   "@auditCheckCrashed": {
@@ -2852,14 +2630,6 @@
   },
   "auditCheckLatest": "{p0} :latest",
   "@auditCheckLatest": {
-    "placeholders": {
-      "p0": {
-        "type": "Object"
-      }
-    }
-  },
-  "auditCheckHealthyb4cc": "{p0} healthy",
-  "@auditCheckHealthyb4cc": {
     "placeholders": {
       "p0": {
         "type": "Object"
@@ -2892,23 +2662,12 @@
       }
     }
   },
-  "auditCheckHealthy2b4": "{p0} healthy",
-  "@auditCheckHealthy2b4": {
-    "placeholders": {
-      "p0": {
-        "type": "Object"
-      }
-    }
-  },
   "auditCheckRecommendedReviewVmsReportingError": "Recommended: Review VMs reporting ERROR (often PCIe/USB passthrough changes on stopped VMs)",
   "auditCheckVmsReportingError": "VMs reporting ERROR: {p0}",
   "@auditCheckVmsReportingError": {
     "placeholders": {
       "p0": {
-        "type": "Object"
-      },
-      "p1": {
-        "type": "Object"
+        "type": "String"
       }
     }
   },
@@ -2927,10 +2686,7 @@
   "@auditCheckPotentialLinkSpeedDowngrade": {
     "placeholders": {
       "p0": {
-        "type": "Object"
-      },
-      "p1": {
-        "type": "Object"
+        "type": "String"
       }
     }
   },
@@ -2943,10 +2699,7 @@
   "@auditCheckDetectedOnNasBindRemote": {
     "placeholders": {
       "p0": {
-        "type": "Object"
-      },
-      "p1": {
-        "type": "Object"
+        "type": "String"
       }
     }
   },
@@ -4530,6 +4283,7 @@
     }
   },
   "ucPlanRollbackSnapWarn": "CRITICAL: In-place rollback PERMANENTLY DESTROYS all changes made AFTER this snapshot! Prefer Safe Clone Recovery.",
+  "ucPlanRollbackSnapNewerWarn": "Any newer snapshots taken after this point may prevent rollback unless removed first.",
   "ucPlanSyncthingPairTitle": "Pair Encrypted Off-site Backup → {p0}",
   "@ucPlanSyncthingPairTitle": {
     "placeholders": {
@@ -5007,7 +4761,6 @@
   "acctDelete": "Delete",
   "acctEdit": "Edit",
   "acctGroupDeleted": "Group deleted",
-  "acctDeletef6fd": "Delete",
   "acctUserUpdated": "User \"{p0}\" updated",
   "@acctUserUpdated": {
     "placeholders": {
@@ -5051,14 +4804,6 @@
   "acctCustomGidOptional": "Custom GID (optional)",
   "acctSambaAuthenticationSmbGroup": "Samba Authentication (SMB Group)",
   "acctGroupMembers": "Group Members",
-  "acctResetPassword3f28": "Reset Password: {p0}",
-  "@acctResetPassword3f28": {
-    "placeholders": {
-      "p0": {
-        "type": "String"
-      }
-    }
-  },
   "acctNewPasswordMin4Chars": "New Password (min 4 chars)",
   "acctConfirmNewPassword": "Confirm New Password",
   "acctMinimum4Characters": "Minimum 4 characters",
@@ -5077,14 +4822,6 @@
   "appHubVms": "VMs",
   "appHubImportCompose": "Import Compose",
   "appHubStores": "Stores",
-  "appHubStores86e0": "Stores ({p0})",
-  "@appHubStores86e0": {
-    "placeholders": {
-      "p0": {
-        "type": "String"
-      }
-    }
-  },
   "appHubMyApps": "My Apps ({p0})",
   "@appHubMyApps": {
     "placeholders": {
@@ -5093,7 +4830,6 @@
       }
     }
   },
-  "appHubCurated0c0c": "Curated",
   "appHubMarketplace": "Marketplace",
   "appHubAppStores": "App Stores",
   "appHubExploreCuratedScenarios": "Explore Curated Scenarios",
@@ -5174,21 +4910,12 @@
   "appHubInstallNewInstance": "Install New Instance",
   "appHubAllScenarios": "All Scenarios",
   "appHubTruenasOfficial": "TrueNAS Official",
-  "appHubOfficialTruenasCatalog99cb": "Official TrueNAS Catalog",
   "appHubOneClickAdaptedInstall": "One-click adapted install",
   "appHubInstall": "Install",
   "appHubAdaptInstall": "Adapt & Install",
   "appHubSearchOfficialTruenasSubscribedCommunity": "Search Official TrueNAS & subscribed community apps…",
   "appHubSyncOfficialCatalog": "Sync Official Catalog",
   "appHubAllSources": "All Sources",
-  "appHubTruenasOfficial6b8f": "TrueNAS Official ({p0})",
-  "@appHubTruenasOfficial6b8f": {
-    "placeholders": {
-      "p0": {
-        "type": "String"
-      }
-    }
-  },
   "appHubAddStore": "Add Store",
   "appHubAllCategories": "All Categories",
   "appHubFailedToLoadCatalog": "Failed to load catalog: {p0}",
@@ -5202,7 +4929,6 @@
   "appHubTruenasOfficialCatalogIsEmpty": "TrueNAS official catalog is empty (not synced on the NAS yet) and Read-Only mode cannot trigger a catalog sync. Your deployed Custom Compose apps remain visible in \"My Apps\".",
   "appHubOfficialCatalogIsCurrentlyEmpty": "Official catalog is currently empty (TrueNAS may not have synced yet or is offline).",
   "appHubNoMatchingAppsFoundTry": "No matching apps found. Try another keyword.",
-  "appHubSyncOfficialCatalog9543": "Sync Official Catalog",
   "appHubManageCommunityStores": "Manage Community Stores",
   "appHubShowMoreRemaining": "Show More ({p0} remaining)",
   "@appHubShowMoreRemaining": {
@@ -5235,7 +4961,6 @@
       }
     }
   },
-  "appWizDismiss70af": "Dismiss",
   "appWizOpenAppNow": "Open App Now",
   "appWizCopiedAppUrl": "Copied app URL",
   "appWizCopyUrl": "Copy URL",
@@ -5298,7 +5023,6 @@
   },
   "appWizEnableGpuHardwareAccelerationOpenvino": "Enable GPU Hardware Acceleration (OpenVINO ML + /dev/dri)",
   "appWizEnterAValidTailscaleMagicdns": "Enter a valid Tailscale MagicDNS hostname or 100.x IP.",
-  "appWizEnterAValidTailscaleMagicdns42eb": "Enter a valid Tailscale MagicDNS hostname or 100.x IP first.",
   "appWizReachableMs": "Reachable: {p0}:{p1} ({p2} ms)",
   "@appWizReachableMs": {
     "placeholders": {
@@ -5400,9 +5124,6 @@
     "placeholders": {
       "p0": {
         "type": "String"
-      },
-      "p1": {
-        "type": "String"
       }
     }
   },
@@ -5479,14 +5200,6 @@
       }
     }
   },
-  "vaultUploadedToTruenasSystemWillcb63": "Uploaded \"{p0}\" to TrueNAS; system will reboot to apply",
-  "@vaultUploadedToTruenasSystemWillcb63": {
-    "placeholders": {
-      "p0": {
-        "type": "String"
-      }
-    }
-  },
   "vaultDeleteLocalBackup": "Delete Local Backup?",
   "vaultPermanentlyDeleteFromYourLocal": "Permanently delete \"{p0}\" from your local vault? Your running TrueNAS configuration is unaffected.",
   "@vaultPermanentlyDeleteFromYourLocal": {
@@ -5526,13 +5239,13 @@
   "vaultRestoreThisBackupConfigUpload": "Restore this backup (config.upload)",
   "vaultExportToFile": "Export to file",
   "vaultDeleteBackup": "Delete backup",
-  "vaultNoteThisBacksUpTruenas": "Note: This backs up TrueNAS OS settings & accounts (a few MB), not your photos/files. Use \"Storage & Backup\" for file backups.",
+  "vaultNoteThisBacksUpTruenas": "Note: This backs up TrueNAS OS settings & accounts (a few MB), not your photos/files. Use \"Storage -> Backup / Data Protection\" for file backups.",
   "vaultBackUpYourPoolsShared": "Back up your pools, Shared Spaces, family accounts, and settings in one click using the official TrueNAS backup format. Restore cleanly on any fresh TrueNAS install.",
   "vaultAlsoBackUpSavedCredentials": "Also back up saved credentials & encrypted pool keys (recommended)",
-  "vaultOsKeychainIsUnavailableVolatile": "OS Keychain is unavailable (volatile session): encrypted secret backups are blocked so you never create an archive that cannot be decrypted after restart. Restore your OS Keychain or toggle off secrets to save a plain database backup.",
+  "vaultOsKeychainIsUnavailableVolatile": "OS Keychain is unavailable (volatile session): encrypted secret backups are blocked so you never create an archive that cannot be decrypted after restart. Restore your OS Keychain or use Direct Save to File.",
   "vaultContainsPasswordSecretseedZfsPool": "Contains password secretseed & ZFS pool keys: automatically encrypted at rest with Keychain-backed AES-256-GCM (PDV2, 0600 .tar.pdenc). Use \"Export to file\" below to decrypt into a native TrueNAS .tar archive for cross-device recovery.",
   "vaultThisBackupIncludesSensitiveKeys": "This backup includes sensitive keys and is automatically encrypted on this device. Tip: to recover even if this computer is replaced, click \"Export to file\" below to save a decrypted archive onto an offline USB drive.",
-  "vaultClientReadOnlyInspectionMode": "Client Read-Only Inspection Mode is active: unlock Full Management from the top bar before downloading official config archives.",
+  "vaultClientReadOnlyInspectionMode": "Client Read-Only Inspection Mode is active: tap the Read-Only badge in the top bar to unlock Full Management before downloading official config archives.",
   "vaultRestoreFromLocalFileDb": "Restore from Local File (.db / .tar)",
   "vaultHomeSafetyCheckConfigHistory": "Home Safety Check & Config History",
   "vaultSaveConfigCheckpoint": "Save Config Checkpoint",
@@ -5617,7 +5330,6 @@
   "vaultAdded": "ADDED",
   "vaultRemoved": "REMOVED",
   "vaultChanged": "CHANGED",
-  "vaultIgnoredfabf": "IGNORED",
   "vaultReview": "REVIEW",
   "vaultOk": "OK",
   "vaultCurrent": "Current: {p0}",
@@ -5633,22 +5345,11 @@
     "placeholders": {
       "p0": {
         "type": "String"
-      },
-      "p1": {
-        "type": "String"
       }
     }
   },
   "vaultBeforeTarget": "Before / Target: {p0}",
   "@vaultBeforeTarget": {
-    "placeholders": {
-      "p0": {
-        "type": "String"
-      }
-    }
-  },
-  "vaultNotecf40": "Note: {p0}",
-  "@vaultNotecf40": {
     "placeholders": {
       "p0": {
         "type": "String"
@@ -5662,7 +5363,6 @@
   "vaultSecurityNoticeTheExportedTar": "Security notice: The exported .tar file will be decrypted to the native TrueNAS archive format (containing secretseed & pool keys). Store it offline safely.",
   "vaultDestinationPath": "Destination Path",
   "vaultDecryptExport": "Decrypt & Export",
-  "vaultExportBackup84bf": "Export Backup",
   "vaultTargetItem": "Target Item",
   "connApiKey": "API Key",
   "connKeychainPassword": "Keychain password",
@@ -5731,7 +5431,6 @@
     }
   },
   "connUsername": "Username",
-  "connSavePasswordInOsKeychain8dda": "Save password in OS Keychain (zero NAS writes)",
   "connConnect": "Connect",
   "connLanAddressCannotBeEmpty": "LAN address cannot be empty.",
   "connInvalidLanAddressEnterAn": "Invalid LAN address. Enter an IP, hostname, or host:port.",
@@ -5749,7 +5448,6 @@
   "connAndroidEnforcesEncryptedWssTofu": "Android enforces encrypted WSS + TOFU pinning.",
   "connStartInReadOnlyMode": "Start in Read-Only Mode by default",
   "connLocksWriteRpcsOnConnect": "Locks write RPCs on connect until you explicitly unlock Full Management.",
-  "connUsername84c2": "Username",
   "connStoredCredentialsCurrent": "Stored Credentials (Current: {p0})",
   "@connStoredCredentialsCurrent": {
     "placeholders": {
@@ -5958,13 +5656,9 @@
     "placeholders": {
       "p0": {
         "type": "String"
-      },
-      "p1": {
-        "type": "String"
       }
     }
   },
-  "actAbortJobf0a8": "Abort Job",
   "actJustNow": "Just now",
   "actMAgo": "{p0}m ago",
   "@actMAgo": {
@@ -6100,7 +5794,6 @@
   "appEdReadOnlyInspectionModeYou": "Read-Only Inspection Mode: you can inspect or copy the live Compose YAML; unlock Full Management to apply changes.",
   "appEdReLint": "Re-Lint",
   "appEdCopiedComposeYaml": "Copied Compose YAML",
-  "appEdInvalidComposeYamle119": "Invalid Compose YAML",
   "appEdDetectedDockerComposeIncludeExternal": "Detected Docker Compose include ({p0} external file(s)): PoolDeck preserves include directives verbatim; services inside external files are not linted inline.",
   "@appEdDetectedDockerComposeIncludeExternal": {
     "placeholders": {
@@ -6233,9 +5926,6 @@
       },
       "p2": {
         "type": "String"
-      },
-      "p3": {
-        "type": "String"
       }
     }
   },
@@ -6279,7 +5969,6 @@
   "psWizUseLowercaseAsciiLettersDigits": "Use lowercase ASCII letters, digits, _ or - only (e.g. alex), starting with a letter.",
   "psWizPleaseEnterAValidLogin": "Please enter a valid login username.",
   "psWizPleaseEnterTheMemberDisplay": "Please enter the member display name.",
-  "psWizPasswordMustBeAtLeast3962": "Password must be at least 4 characters.",
   "psWizPasswordsDoNotMatch": "Passwords do not match.",
   "psWizCreateFamilyMember": "Create Family Member: {p0}",
   "@psWizCreateFamilyMember": {
@@ -6313,14 +6002,6 @@
   "psWizConfirmPassword": "Confirm Password",
   "bayFree": "{p0} free",
   "@bayFree": {
-    "placeholders": {
-      "p0": {
-        "type": "String"
-      }
-    }
-  },
-  "bayFree8195": "{p0} free",
-  "@bayFree8195": {
     "placeholders": {
       "p0": {
         "type": "String"
@@ -6404,7 +6085,6 @@
   "bayDedupVdevDedup": "Dedup VDEV (DEDUP)",
   "bayReadCacheL2arc": "Read Cache (L2ARC)",
   "bayWriteLogSlog": "Write Log (SLOG)",
-  "bayWriteLogSlog4604": "Write Log (SLOG)",
   "bayHotSparesSpare": "Hot Spares (SPARE)",
   "bayDriveBays": "Drive Bays ({p0})",
   "@bayDriveBays": {
@@ -6494,7 +6174,7 @@
   "bayAggregatedFromOfficialTruenasTelemetry": "Aggregated from official TrueNAS telemetry (ZFS I/O errors, 24h thermals & system SMART alerts). For power-on hours, raw 05/C5/C6 attributes, or NVMe wear charts, pair with Scheduled SMART Self-Tests or deploy Scrutiny from the App Center.",
   "bayAdvancedMaintenance": "Advanced Maintenance",
   "bayOnlyNeededWhenRepurposingDrives": "Only needed when repurposing drives with leftover partitions",
-  "bayQuickWipeClearsPartitionTables": "Quick Wipe clears partition tables and leftover ZFS labels on this unused drive so it can join a new pool. Requires Dry-Run confirmation.",
+  "bayQuickWipeClearsPartitionTables": "Quick Wipe clears partition tables and leftover pool labels on this unused drive so it can join a new pool. Requires confirmation before running.",
   "bayQuickWipeUnusedDrive": "Quick Wipe Unused Drive",
   "bayOldZfsPoolWipeFirst": "Old ZFS pool ({p0}) • Wipe first",
   "@bayOldZfsPoolWipeFirst": {
@@ -6602,7 +6282,7 @@
       }
     }
   },
-  "pdUiWaitingForTruenasMiddleware": "Waiting for TrueNAS middleware...",
+  "pdUiWaitingForTruenasMiddleware": "Waiting for TrueNAS background task…",
   "pdUiOk": "OK",
   "pdUi3StepQuickSetupGuide": "3-Step Quick Setup Guide",
   "pdUi3CompletedFinishTheseSteps": "{p0} / 3 completed • Finish these steps to get your family connected",
@@ -6625,25 +6305,6 @@
   "pdUiCreateYourFirstSharedSpace": "Create Your First Shared Space",
   "pdUiCreateAFolderAssignPermissions": "Create a folder, assign permissions, and publish an SMB share in one step.",
   "pdUiCreateSpace": "Create Space",
-  "pdUiVmError": "VM error: {p0}",
-  "@pdUiVmError": {
-    "placeholders": {
-      "p0": {
-        "type": "String"
-      }
-    }
-  },
-  "pdUiVmErrors": "VM errors: {p0}, {p1}",
-  "@pdUiVmErrors": {
-    "placeholders": {
-      "p0": {
-        "type": "String"
-      },
-      "p1": {
-        "type": "String"
-      }
-    }
-  },
   "pdUiTruenasIsOlderThanThe": "TrueNAS {p0} is older than the recommended 25.10 baseline. Some features may be limited or unavailable; upgrading is recommended.",
   "@pdUiTruenasIsOlderThanThe": {
     "placeholders": {
@@ -6765,7 +6426,6 @@
     }
   },
   "fbrNewFolder": "New Folder",
-  "fbrUpload8bdf": "Upload",
   "fbrQuickViewerUploaderPreviewDownload": "Quick viewer & uploader (preview, download, new folder, <=50 MB upload without altering ACLs). Note: TrueNAS official API intentionally omits remote rename/delete — use FileBrowser or SMB mount below for bulk file management.",
   "fbrReadOnlySafeModeBrowse": "Read-only safe mode: browse, preview images/text, and download without altering files or ACLs (TrueNAS official API also omits remote delete).",
   "fbrOpenFilebrowser": "Open FileBrowser",
@@ -6889,9 +6549,6 @@
     "placeholders": {
       "p0": {
         "type": "String"
-      },
-      "p1": {
-        "type": "String"
       }
     }
   },
@@ -6913,17 +6570,6 @@
   "desk21CheckAudit": "21-Check Audit",
   "deskAuditConfigVault": "Audit & config vault",
   "deskSharesApps": "Shares & Apps",
-  "deskSharesAppsc5fa": "{p0} Shares · {p1} Apps",
-  "@deskSharesAppsc5fa": {
-    "placeholders": {
-      "p0": {
-        "type": "String"
-      },
-      "p1": {
-        "type": "String"
-      }
-    }
-  },
   "deskVmsActive": "{p0}/{p1} VMs active",
   "@deskVmsActive": {
     "placeholders": {
@@ -6945,7 +6591,6 @@
       }
     }
   },
-  "deskChecking820d": "Checking…",
   "deskUpToDate": "Up to Date",
   "deskSafeBootEnvRollback": "Safe Boot Env rollback",
   "deskBaysSmart": "Bays & SMART",
@@ -6991,14 +6636,6 @@
   },
   "deskMaxC": "max {p0}°C",
   "@deskMaxC": {
-    "placeholders": {
-      "p0": {
-        "type": "String"
-      }
-    }
-  },
-  "deskCrit3bd8": "{p0} Crit",
-  "@deskCrit3bd8": {
     "placeholders": {
       "p0": {
         "type": "String"
@@ -7065,7 +6702,6 @@
       }
     }
   },
-  "deskNone": "None",
   "desk321Protection": "3-2-1 Protection",
   "deskManage": "Manage >",
   "deskLocalSnapshots": "Local Snapshots",
@@ -7099,7 +6735,6 @@
       }
     }
   },
-  "deskManagebf58": "Manage",
   "deskChild": "{p0} child",
   "@deskChild": {
     "placeholders": {
@@ -7144,7 +6779,7 @@
       }
     }
   },
-  "deskCouldNotLaunchOsSmb": "Could not launch OS SMB mount",
+  "deskCouldNotLaunchOsSmb": "Could not launch OS SMB mount. Use \"Family Connection Card\" to connect manually.",
   "deskBrowseFiles": "Browse Files",
   "deskMoreActions": "More actions",
   "deskEditShare": "Edit Share",
@@ -7207,10 +6842,10 @@
   "deskWorkspaceMode": "Workspace Mode",
   "deskProModeAllTruenasAdmin": "Pro Mode: all TrueNAS admin consoles, ZFS internals & power tools",
   "deskSimpleModeCalmPlainLanguage": "Simple Mode: calm plain-language home deck; advanced ops hidden until needed",
-  "deskAlwaysPreviewLowRiskRpc": "Always Preview Low-Risk RPC Calls",
-  "deskWhenOffReversibleActionsRun": "When off, reversible actions run directly with a \"View RPC\" SnackBar; turn on to confirm every call",
+  "deskAlwaysPreviewLowRiskRpc": "Always Confirm Low-Risk Actions",
+  "deskWhenOffReversibleActionsRun": "When off, quick reversible actions run directly with a details button; turn on to confirm every change.",
   "deskAutoRefreshFrequency": "Auto-Refresh Frequency",
-  "deskLightPulseRefreshesCpuRam": "Light pulse refreshes CPU/RAM/NIC (1 cheap RPC); pauses automatically in background",
+  "deskLightPulseRefreshesCpuRam": "Light pulse refreshes CPU, memory & network traffic; pauses automatically in background.",
   "deskScreenCaptureProtection": "Screen Capture Protection",
   "deskBlockScreenshotsScreenRecordingAnd": "Block screenshots/screen recording and hide recent-apps previews (off by default)",
   "deskInspectOrClearSavedNas": "Inspect or clear saved NAS profiles and pinned SHA-256 fingerprints",
@@ -7364,27 +6999,21 @@
   "mobNfsBlock": "NFS/Block",
   "mobUsers": "Users",
   "mobFamily": "Family",
-  "mobAlertsUps": "Alerts & UPS",
-  "mobAlertsUps4d9f": "Alerts & UPS",
   "mobEmailAlertsUpsAutoShutdown": "Email alerts & UPS auto-shutdown",
-  "mobSecurityAudit": "Security & Audit",
   "mobSecurityAuditVault": "Security Audit & Vault",
   "mob21CheckAuditOsConfig": "21-check audit & OS config backups",
   "mob2faTls": "2FA & TLS",
   "mob2faTotpLoginTlsCertificates": "2FA TOTP login & TLS certificates",
-  "mobNetworkServices": "Network & Services",
   "mobNetworkStaticIp": "Network & Static IP",
   "mobStaticIpDns60sRollback": "Static IP, DNS & 60s rollback",
   "mobStartStopConfigureServices": "Start, stop & configure services",
-  "mobSystemAutomation": "System & Automation",
   "mobCronJobsScriptsBootEnvs": "Cron jobs, scripts & Boot Envs",
   "mobGeneralKeysApi": "General, Keys & API",
   "mobTimezoneNtpApiKeysCompat": "Timezone, NTP, API keys & compat",
-  "mobClientPreferences": "Client Preferences",
   "mobReadOnlySafetyLock": "Read-Only Safety Lock",
   "mobAuthenticateToUnlockFullManagement": "Authenticate to unlock Full Management",
   "mobAlwaysPreviewLowRiskRpc": "Always Preview Low-Risk RPC",
-  "mobWhenOffReversibleActionsRun": "When off, reversible actions run directly with a \"View RPC\" SnackBar",
+  "mobWhenOffReversibleActionsRun": "When off, quick reversible actions run directly with a details link.",
   "mobPausesInBackgroundToSave": "Pauses in background to save battery; alert push stays active",
   "mobSavedServersTrustedCertificatesTofu": "Saved Servers & Trusted Certificates (TOFU)",
   "mobRestoreAllPoolShareApp": "Restore all pool, share & app cards to default collapsed state",
@@ -7413,7 +7042,6 @@
     }
   },
   "mobImport": "Import",
-  "mobImportd6fb": "Import",
   "mobManage": "Manage",
   "opsApiSchemaDriftGuardWrite": "API Schema Drift Guard ({p0} write RPC(s) auto-locked)",
   "@opsApiSchemaDriftGuardWrite": {
@@ -7488,24 +7116,8 @@
       }
     }
   },
-  "opsLocked7b43": "Locked ({p0})",
-  "@opsLocked7b43": {
-    "placeholders": {
-      "p0": {
-        "type": "String"
-      }
-    }
-  },
   "opsRbac": "RBAC ({p0})",
   "@opsRbac": {
-    "placeholders": {
-      "p0": {
-        "type": "String"
-      }
-    }
-  },
-  "opsCompatible6c96": "Compatible ({p0})",
-  "@opsCompatible6c96": {
     "placeholders": {
       "p0": {
         "type": "String"
@@ -7712,13 +7324,12 @@
   "opsMin": "Min",
   "opsHr": "Hr",
   "opsDom": "DoM",
-  "opsMon": "Mon",
+  "opsMon": "Month",
   "opsDow": "DoW",
   "opsCronJobEnabled": "Enable this cron job",
   "opsHideStdoutAvoidAlertMail": "Hide stdout (avoid alert mail spam)",
   "opsHideStderr": "Hide stderr",
   "opsInitShutdownScriptSaved": "Init/Shutdown script saved",
-  "opsAddInitShutdownScript808d": "Add Init / Shutdown Script",
   "opsEditInitShutdownScript": "Edit Init / Shutdown Script",
   "opsUsefulQuickTemplates": "Useful Quick Templates",
   "opsEnableWakeOnLanOn": "Enable Wake-on-LAN on Boot",
@@ -7731,13 +7342,9 @@
   "opsType": "Type",
   "opsCommandCommand": "Command (COMMAND)",
   "opsScriptFileScript": "Script File (SCRIPT)",
-  "opsShellCommandb1cc": "Shell Command",
   "opsRequired": "Required",
   "opsScriptPath": "Script Path",
-  "opsRequiredeed6": "Required",
   "opsComment": "Comment",
-  "opsTimeoutS5584": "Timeout (s)",
-  "opsEnableddf17": "Enabled",
   "opsPleaseEnterAQuotaGreater": "Please enter a quota greater than 0 GB.",
   "opsUpdatedPropertiesFor": "Updated properties for \"{p0}\".",
   "@opsUpdatedPropertiesFor": {
@@ -7849,7 +7456,6 @@
   },
   "opsConfigureStaticLanIpWith": "Configure static LAN IP with 60s auto-rollback protection",
   "opsNoIp": "No IP",
-  "opsMgmtNic5f15": "Mgmt NIC",
   "opsEditInterface": "Edit Interface",
   "opsStaticIp": "Static IP",
   "opsMembers": "Members: {p0}",
@@ -7866,7 +7472,6 @@
   "opsAlidns223555": "AliDNS (223.5.5.5)",
   "opsDnspod119292929": "DNSPod (119.29.29.29)",
   "opsHostname": "Hostname",
-  "opsRequired2ee": "Required",
   "opsDomain": "Domain",
   "opsIpv4DefaultGateway": "IPv4 Default Gateway",
   "opsIpv6DefaultGateway": "IPv6 Default Gateway",
@@ -7915,7 +7520,7 @@
       }
     }
   },
-  "opsBridgeStagedClickTestChanges": "Bridge {p0} staged! Click \"Test Changes (60s)\" at the top to apply",
+  "opsBridgeStagedClickTestChanges": "Bridge {p0} staged! Click \"Test Changes (60s Auto-Rollback)\" at the top to apply.",
   "@opsBridgeStagedClickTestChanges": {
     "placeholders": {
       "p0": {
@@ -7930,7 +7535,6 @@
   "opsNewBridgeName": "New Bridge Name",
   "opsMustStartWithBrFollowed": "Must start with br followed by digits (e.g. br0)",
   "opsBridgeStaticIpv4": "Bridge Static IPv4",
-  "opsRequired3ee": "Required",
   "opsEnter60sAntiLockoutTest": "Enter 60s anti-lockout test window immediately (single confirmation)",
   "opsTruenasAutomaticallyRollsBackIf": "TrueNAS automatically rolls back if you do not click \"Keep Changes\" within 60 seconds.",
   "opsReviewStart60sTest": "Review & Start 60s Test",
@@ -7955,7 +7559,6 @@
   "opsChangesAreStagedSafelyBefore": "Changes are staged safely before 60-second test commit",
   "opsInterfaceType": "Interface Type",
   "opsInterfaceName": "Interface Name",
-  "opsDescription55f8": "Description",
   "opsEnableIpv4Dhcp": "Enable IPv4 DHCP",
   "opsEnableIpv6AutoSlaac": "Enable IPv6 Auto (SLAAC)",
   "opsStaticIpAliasesOneCidr": "Static IP Aliases (one CIDR per line)",
@@ -7968,9 +7571,7 @@
   "opsStaticRouteSaved": "Static route saved",
   "opsEditStaticRoute": "Edit Static Route",
   "opsDestinationCidr": "Destination (CIDR)",
-  "opsRequired4ee": "Required",
   "opsGatewayIp": "Gateway IP",
-  "opsRequired5ee": "Required",
   "opsDescriptionOptional": "Description (optional)",
   "opsPleaseFillInBothFrom": "Please fill in both From Email and Outgoing SMTP Server.",
   "opsEmailAlertNotificationSettingsSaved": "Email & alert notification settings saved! Click \"Send Test Email\" to verify.",
@@ -7980,7 +7581,6 @@
   "opsAlertClassName": "Alert Class Name",
   "opsNotificationFrequency": "Notification Frequency",
   "opsImmediately": "Immediately",
-  "opsHourlyd936": "Hourly",
   "opsDaily": "Daily",
   "opsNeverMute": "Never (Mute)",
   "opsSeverityLevel": "Severity Level",
@@ -8059,7 +7659,6 @@
   "opsKeepAtLeast1Channel": "Keep at least 1 channel enabled so drive faults or pool degradation never go unnoticed.",
   "opsAddChannel": "Add Channel",
   "opsNoExternalAlertServicesConfigured": "No external alert services configured yet.",
-  "opsEnabled2df": "Enabled",
   "opsDisabled": "Disabled",
   "opsChannelAttributes": "Channel attributes",
   "opsTestAlertDeliveredTo": "Test alert delivered to \"{p0}\"!",
@@ -8120,7 +7719,6 @@
   "opsOverrideRecipientEmailOptional": "Override Recipient Email (optional)",
   "opsTelegramBotToken": "Telegram Bot Token",
   "opsChatIdsCommaSeparated": "Chat IDs (comma-separated)",
-  "opsChannelNamed5eb": "Channel Name",
   "opsServiceAttributesJson": "Service Attributes (JSON)",
   "opsViewRpc": "View RPC",
   "opsOperationFailed": "Operation failed: {p0}",
@@ -8167,10 +7765,7 @@
   "opsWeeklySun0300": "Weekly Sun 03:00",
   "opsCustomCron": "Custom Cron",
   "opsThresholdDays": "Threshold Days",
-  "opsDescription255": "Description",
   "opsHour": "Hour",
-  "opsDom61f6": "DOM",
-  "opsDowc348": "DOW",
   "opsCreateScrubSchedule": "Create Scrub Schedule",
   "opsSaveScrubSchedule": "Save Scrub Schedule",
   "opsDeleteSchedule": "Delete Schedule",
@@ -8208,19 +7803,7 @@
     }
   },
   "opsAll4CoreMaintenanceSafeguards": "All 4 core maintenance safeguards are already active!",
-  "opsActivea733": "Active",
   "opsRecommended": "Recommended",
-  "opsOneClickAutoCareSafeguard": "One-Click Auto-Care ({p0} safeguard(s) recommended)",
-  "@opsOneClickAutoCareSafeguard": {
-    "placeholders": {
-      "p0": {
-        "type": "String"
-      }
-    }
-  },
-  "opsSetTimezoneNtpHttpsMonthly": "Set timezone, NTP, HTTPS, monthly Scrub, Auto-TRIM & SMART tests in one step",
-  "opsConfigure792c": "Configure",
-  "opsDismiss": "Dismiss",
   "opsNew2faTotpSecretIssued": "New 2FA TOTP secret issued! Scan the QR code and verify a 6-digit code.",
   "ops6DigitCodeDidNot": "6-digit code did not match. Ensure phone and NAS clocks (NTP) are synced and retry.",
   "opsGlobalTruenas2faIsNow": "Global TrueNAS 2FA is now ENABLED!",
@@ -8237,7 +7820,6 @@
   "opsAdministratorTwoFactorAuth2fa": "Administrator Two-Factor Auth (2FA / TOTP)",
   "opsGlobal2faIsActivePassword": "Global 2FA is ACTIVE: password logins require a 6-digit TOTP code (API keys continue working).",
   "opsGlobal2faIsCurrentlyOff": "Global 2FA is currently OFF. Follow the 3-step anti-lockout guide below to enable it safely.",
-  "opsOffe3de": "Off",
   "opsDisableGlobal2fa": "Disable Global 2FA",
   "opsAntiLockout2faSetupWizard": "Anti-Lockout 2FA Setup Wizard",
   "ops6DigitCodeVerifiedReady": "6-digit code verified • Ready to enable",
@@ -8317,7 +7899,6 @@
   "opsGlobalSmbSettings": "Global SMB Settings",
   "opsNetbiosName": "NetBIOS Name",
   "opsWorkgroup": "Workgroup",
-  "opsDescription355": "Description",
   "opsEnableAppleSmb23Extensions": "Enable Apple SMB2/3 Extensions",
   "opsEnableSmbMultichannel": "Enable SMB Multichannel",
   "opsAggregatesMultipleNicPathsFor": "Aggregates multiple NIC paths for higher SMB throughput.",
@@ -8339,7 +7920,6 @@
   "opsFtpSettingsSaved": "FTP settings saved.",
   "opsFtpServiceSettings": "FTP Service Settings",
   "opsMaxClients": "Max Clients",
-  "opsTimeoutS255": "Timeout (s)",
   "opsAllowLocalUsersOnlyNo": "Allow Local Users Only (No Anonymous)",
   "opsEnableFtpsTlsEncryption": "Enable FTPS (TLS Encryption)",
   "opsTlsCertificateForFtps": "TLS Certificate for FTPS",
@@ -8361,7 +7941,6 @@
   "opsAutostartOnTapToTurn": "Autostart ON (tap to turn off)",
   "opsAutostartOffTapToTurn": "Autostart OFF (tap to turn on)",
   "opsRestart": "Restart",
-  "opsConfigure279": "Configure",
   "opsStartAutomaticallyAtBoot": "Start Automatically at Boot",
   "opsConfigureInWebui": "Configure in WebUI",
   "opsLoadingTruenasSystemServices": "Loading TrueNAS system services…",
@@ -8522,28 +8101,12 @@
     }
   },
   "opsExpired": "Expired",
-  "opsDLeft": "{p0}d left",
-  "@opsDLeft": {
-    "placeholders": {
-      "p0": {
-        "type": "String"
-      }
-    }
-  },
   "opsCreateSelfSignedCert": "Create Self-Signed Cert",
   "opsAddAcmeDnsAuth": "Add ACME DNS Auth",
   "opsNoTlsCertificatesReturnedBy": "No TLS certificates returned by server.",
   "opsActiveUi": "Active UI",
   "opsExpiredD": " · Expired {p0}d",
   "@opsExpiredD": {
-    "placeholders": {
-      "p0": {
-        "type": "String"
-      }
-    }
-  },
-  "opsDLeft0a55": " · {p0}d left",
-  "@opsDLeft0a55": {
     "placeholders": {
       "p0": {
         "type": "String"
@@ -8635,17 +8198,14 @@
   },
   "protPeriodicSnapshotTasks": "Periodic Snapshot Tasks",
   "protLocalUndoSnapshots": "Local Undo Snapshots",
-  "protEnabled": "{p0} ({p1} enabled)",
+  "protEnabled": "{count, plural, =1{1 task} other{{count} tasks}} ({enabled} enabled)",
   "@protEnabled": {
     "placeholders": {
-      "p0": {
-        "type": "String"
+      "count": {
+        "type": "int"
       },
-      "p1": {
-        "type": "String"
-      },
-      "p2": {
-        "type": "String"
+      "enabled": {
+        "type": "int"
       }
     }
   },
@@ -8653,56 +8213,44 @@
   "protAddSnapshotTask": "Add Snapshot Task",
   "protCloudSyncTasks": "Cloud Sync Tasks",
   "protEncryptedCloudBackup": "Encrypted Cloud Backup",
-  "protS3B2WebdavSftp": "S3 / B2 / WebDAV / SFTP • {p0}",
+  "protS3B2WebdavSftp": "S3 / Aliyun OSS / B2 / WebDAV / SFTP • {count, plural, =1{1 task} other{{count} tasks}}",
   "@protS3B2WebdavSftp": {
     "placeholders": {
-      "p0": {
-        "type": "String"
-      },
-      "p1": {
-        "type": "String"
+      "count": {
+        "type": "int"
       }
     }
   },
   "protNoCloudSyncTasksConfigured": "No Cloud Sync tasks configured yet.",
   "protAddCloudSyncTask": "Add Cloud Sync Task",
   "protEncryptedCloudBackupRestic": "Encrypted Cloud Backup (Restic)",
-  "protDeduplicatedEncryptedBackups": "Deduplicated encrypted backups • {p0}",
+  "protDeduplicatedEncryptedBackups": "Deduplicated encrypted backups • {count, plural, =1{1 task} other{{count} tasks}}",
   "@protDeduplicatedEncryptedBackups": {
     "placeholders": {
-      "p0": {
-        "type": "String"
-      },
-      "p1": {
-        "type": "String"
+      "count": {
+        "type": "int"
       }
     }
   },
   "protNoEncryptedCloudBackupTasks": "No encrypted cloud backup tasks yet.",
   "protAddEncryptedBackup": "Add Encrypted Backup",
   "protZfsReplicationTasks": "ZFS Replication Tasks",
-  "protLocalOrSshZfsReplication": "Local or SSH ZFS replication • {p0}",
+  "protLocalOrSshZfsReplication": "Local or SSH ZFS replication • {count, plural, =1{1 task} other{{count} tasks}}",
   "@protLocalOrSshZfsReplication": {
     "placeholders": {
-      "p0": {
-        "type": "String"
-      },
-      "p1": {
-        "type": "String"
+      "count": {
+        "type": "int"
       }
     }
   },
   "protNoZfsReplicationTasksConfigured": "No ZFS replication tasks configured.",
   "protAddReplicationTask": "Add Replication Task",
   "protRsyncSynchronizationTasks": "Rsync Synchronization Tasks",
-  "protCrossNasFileSynchronization": "Cross-NAS file synchronization • {p0}",
+  "protCrossNasFileSynchronization": "Cross-NAS file synchronization • {count, plural, =1{1 task} other{{count} tasks}}",
   "@protCrossNasFileSynchronization": {
     "placeholders": {
-      "p0": {
-        "type": "String"
-      },
-      "p1": {
-        "type": "String"
+      "count": {
+        "type": "int"
       }
     }
   },
@@ -8710,17 +8258,6 @@
   "protAddRsyncTask": "Add Rsync Task",
   "protCloudCredentialsSshKeychain": "Cloud Credentials & SSH Keychain",
   "protSavedCloudCredentials": "Saved Cloud Credentials",
-  "protCloudCredentialsSshKeychaind6da": "{p0} Cloud Credentials • {p1} SSH Keychain",
-  "@protCloudCredentialsSshKeychaind6da": {
-    "placeholders": {
-      "p0": {
-        "type": "String"
-      },
-      "p1": {
-        "type": "String"
-      }
-    }
-  },
   "protSavedCloudAccountS": "{p0} saved cloud account(s)",
   "@protSavedCloudAccountS": {
     "placeholders": {
@@ -8733,7 +8270,6 @@
   "protAdd": "Add",
   "protCredentialDeleted": "Credential deleted",
   "protSshKeychain": "SSH Keychain",
-  "protAdd61cc": "Add",
   "protCopyPublicKey": "Copy Public Key",
   "protPublicKeyCopied": "Public key copied",
   "protSshCredentialDeleted": "SSH credential deleted",
@@ -8744,7 +8280,6 @@
   "protRunNow": "Run Now",
   "protSnapshotTaskDeleted": "Snapshot task deleted",
   "protCloudSyncCompleted": "Cloud Sync completed",
-  "protPausedcd5d": "PAUSED",
   "protSyncNow": "Sync Now",
   "protCloudSyncAborted": "Cloud Sync aborted",
   "protCloudSyncDeleted": "Cloud Sync deleted",
@@ -8753,10 +8288,8 @@
   "protBackupNow": "Backup Now",
   "protCloudBackupDeleted": "Cloud Backup deleted",
   "protReplicationCompleted": "Replication completed",
-  "protRunNow4ee8": "Run Now",
   "protReplicationDeleted": "Replication deleted",
   "protRsyncCompleted": "Rsync completed",
-  "protRunNow24e": "Run Now",
   "protRsyncTaskDeleted": "Rsync task deleted",
   "protScheduleFrequency": "Schedule Frequency",
   "protWeeklySun": "Weekly Sun",
@@ -8781,9 +8314,6 @@
   "@protVerifiedOk": {
     "placeholders": {
       "p0": {
-        "type": "String"
-      },
-      "p1": {
         "type": "String"
       }
     }
@@ -8839,7 +8369,6 @@
   "protEncryptFilesBeforeLeavingTruenas": "Encrypt files before leaving TrueNAS",
   "protEncryptionPasswordRedacted": "Encryption Password (redacted)",
   "protEncryptionSaltOptional": "Encryption Salt (optional)",
-  "protTaskEnabledaa44": "Task enabled",
   "protResticBackupRequiresAnEncryption": "Restic backup requires an encryption password",
   "protEncryptedCloudBackupSaved": "Encrypted Cloud Backup saved",
   "protEditEncryptedCloudBackup": "Edit Encrypted Cloud Backup",
@@ -8850,7 +8379,6 @@
   "protBucket": "Bucket",
   "protRepoFolder": "Repo Folder",
   "protKeepLast": "Keep Last",
-  "protEnableddf17": "Enabled",
   "protSshKeychainCredentialSaved": "SSH keychain credential saved",
   "protAddSshKeychainCredential": "Add SSH Keychain Credential",
   "protSshKeyPair": "SSH Key Pair",
@@ -8869,26 +8397,21 @@
   "protTaskName": "Task Name",
   "protTransport": "Transport",
   "protLocal": "LOCAL",
-  "protDirectionfd8e": "Direction",
   "protPush": "PUSH",
   "protPull": "PULL",
-  "protSshConnectionffc7": "SSH Connection",
   "protSourceDataset": "Source Dataset",
-  "protTargetDataseted3d": "Target Dataset",
   "protBindPeriodicSnapshotTasksRecommended": "Bind Periodic Snapshot Tasks (Recommended)",
   "protSnapshotNamingSchemaAlsoInclude": "Snapshot Naming Schema (also_include_naming_schema)",
   "protPullSnapshotNamingSchemaNaming": "Pull Snapshot Naming Schema (naming_schema)",
   "protRequiredWhenNoPeriodicSnapshot": "Required when no periodic snapshot task is bound",
   "protBoundToPeriodicSnapshotTask": "Bound to periodic snapshot task(s): replication runs automatically after snapshots complete.",
   "protRecursive": "Recursive",
-  "protEnabled2df": "Enabled",
   "protRsyncTaskSaved": "Rsync task saved",
   "protEditRsyncTask": "Edit Rsync Task",
   "protNewRsyncTask": "New Rsync Task",
   "protMode": "Mode",
   "protSshAuthKeychainCredentialRecommended": "SSH Auth (Keychain Credential Recommended)",
   "protManualHostUserPrivateKey": "Manual Host + User Private Key",
-  "protRemoteHost857d": "Remote Host",
   "protSshPort": "SSH Port",
   "protUser": "User",
   "protAutoScanRemoteHostKey": "Auto-scan Remote Host Key (ssh_keyscan)",
@@ -8896,8 +8419,6 @@
   "protRemoteModule": "Remote Module",
   "protCompressTransfer": "Compress transfer",
   "protDeleteExtraFilesOnDestination": "Delete extra files on destination",
-  "protEnabled3df": "Enabled",
-  "prot321BackupWizard05ab": "3-2-1 Backup Wizard",
   "protGolden321Rule": "Golden 3-2-1 rule: 3 copies, 2 media types, 1 offsite copy. Pick a folder and protection layer to prefill safe defaults.",
   "protChooseASharedSpaceAnd": "Choose a shared space and backup layer to prefill safe default schedules.",
   "protStep1ChooseDatasetTo": "Step 1: Choose Dataset to Protect",
@@ -8905,7 +8426,6 @@
   "protLocalAutoSnapshots": "Local Auto-Snapshots",
   "protInstantZeroOverheadRollback": "Instant zero-overhead rollback",
   "protCloudSyncS3B2Webdav": "Cloud Sync (S3 / B2 / WebDAV)",
-  "protEncryptedCloudBackup4bb7": "Encrypted Cloud Backup",
   "protScheduledOffsiteCloudSync": "Scheduled offsite cloud sync",
   "protEncryptedDeduplicatedCloudBackup": "Encrypted Deduplicated Cloud Backup",
   "protMultiVersionEncryptedResticBackup": "Multi-version encrypted Restic backup",
@@ -9064,7 +8584,6 @@
   "shrAuthorizedNetworksCidr": "Authorized Networks (CIDR)",
   "shrAuthorizedHostsOptional": "Authorized Hosts (optional)",
   "shrReadOnlyExport": "Read-Only Export",
-  "shrEnableddf17": "Enabled",
   "shrProUserGroupMapping": "Pro: User/Group Mapping",
   "shrOptionalMaprootMapall": "Optional maproot / mapall",
   "shrLoadingLiveSmbStatus": "Loading live SMB status…",
@@ -9276,14 +8795,6 @@
   },
   "stgPoolExportedSafely": "Pool \"{p0}\" exported safely",
   "@stgPoolExportedSafely": {
-    "placeholders": {
-      "p0": {
-        "type": "String"
-      }
-    }
-  },
-  "stgExportDisconnectPool": "Export / Disconnect Pool \"{p0}\"",
-  "@stgExportDisconnectPool": {
     "placeholders": {
       "p0": {
         "type": "String"
@@ -9502,14 +9013,6 @@
       }
     }
   },
-  "virtDeleteLxcContainer": "Delete LXC Container \"{p0}\"",
-  "@virtDeleteLxcContainer": {
-    "placeholders": {
-      "p0": {
-        "type": "String"
-      }
-    }
-  },
   "virtSafeDefaultKeepsRecursiveFalse": "Safe default keeps recursive=false: deletion is refused if child datasets or snapshots exist.",
   "virtForceStopIfStillRunning": "Force stop if still running (force)",
   "virtAlsoPermanentlyDestroyChildDatasets": "Also permanently destroy child datasets, snapshots & clones (recursive)",
@@ -9553,7 +9056,6 @@
   "virtShutdownTimeout5300s": "Shutdown Timeout (5–300s)",
   "virtAutostartOnBoot": "Autostart on Boot",
   "virtUpdatedGlobalLxcSettings": "Updated global LXC settings",
-  "virtGlobalLxcSettings5f3a": "Global LXC Settings",
   "virtPreferredPool": "Preferred Pool",
   "virtUnset": "Unset",
   "virtDefaultBridge": "Default Bridge",
@@ -9667,7 +9169,6 @@
   "virtShutdown": "Shutdown",
   "virtStart": "Start",
   "virtPowerOff": "Power Off",
-  "virtEdit5301": "Edit",
   "virtDevices": "Devices ({p0})",
   "@virtDevices": {
     "placeholders": {
@@ -9677,14 +9178,6 @@
     }
   },
   "virtAttachedVirtualHardware": "Attached Virtual Hardware",
-  "virtCloneVm": "Clone VM \"{p0}\"",
-  "@virtCloneVm": {
-    "placeholders": {
-      "p0": {
-        "type": "String"
-      }
-    }
-  },
   "virtNewVmName": "New VM Name",
   "virtMacGenerationFailed": "MAC generation failed: {p0}",
   "@virtMacGenerationFailed": {
@@ -9768,12 +9261,6 @@
     }
   },
   "virtEditVirtualMachine": "Edit Virtual Machine",
-  "virtVcpusad0b": "vCPUs",
-  "virtCores8c42": "Cores",
-  "virtThreadsbb12": "Threads",
-  "virtMemoryMib2406": "Memory (MiB)",
-  "virtBootloaderc0d7": "Bootloader",
-  "virtAutostartOnBoota6db": "Autostart on boot",
   "virtVmDeviceSaved": "VM device saved",
   "virtDetached": "Detached {p0}",
   "@virtDetached": {
@@ -9784,7 +9271,6 @@
     }
   },
   "virtVmHardwareDevices": "VM Hardware Devices",
-  "virtDevices7281": "devices",
   "virtNoVirtualDevicesAttachedYet": "No virtual devices attached yet.",
   "virtRemoveDevice": "Remove device",
   "virtAttachNewDevice": "Attach New Device",
@@ -9850,7 +9336,6 @@
   "catLabelPhotos": "Photos",
   "catLabelPhotography": "Photography",
   "catLabelStorage": "Storage",
-  "catLabelBackup": "Backup",
   "catLabelDownloads": "Downloads",
   "catLabelNetworking": "Networking",
   "catLabelNetwork": "Network",
@@ -10309,7 +9794,7 @@
     }
   },
   "acctUserSshSet": "Set",
-  "acctUserSshNone": "None",
+  "acctUserSshNone": "Not configured",
   "acctUserLocked": "Locked",
   "acctUserActive": "Active",
   "acctGroupSummary": "{p0} members{p1}{p2}",
@@ -10377,7 +9862,6 @@
   "cmdBadgePro": "PRO",
   "cmdHintMove": "Move",
   "cmdHintRun": "Run",
-  "cmdHintClose": "Close",
   "cmdMatchCount": "{p0} matches",
   "@cmdMatchCount": {
     "placeholders": {
@@ -10630,5 +10114,566 @@
   "cmdNavSettingsTitle": "Client Preferences",
   "cmdNavSettingsSub": "Workspace mode, refresh rate, theme, language & saved servers",
   "cmdNavSettingsKw": "settings preferences theme dark language refresh tofu",
-  "opsOn": "ON"
+  "opsOn": "ON",
+  "poolStatusSuspended": "Suspended / I/O Halted",
+  "jobProgressStreamInterrupted": "The connection ended before TrueNAS reported a final result. Check Recent Activity or refresh to verify the task status.",
+  "tofuKeychainUnavailableTitle": "Keychain Unavailable — Verify Certificate",
+  "tofuKeychainUnavailableBody": "PoolDeck could not read the saved certificate fingerprint from your device keychain. To protect against interception, PoolDeck will not fall back to system root CAs. Verify the SHA-256 fingerprint below before continuing.",
+  "tofuKeychainLinuxHint": "On Linux desktops, make sure your keyring service (for example gnome-keyring / Secret Service) is unlocked, then retry.",
+  "tofuRetryKeychainButton": "Retry Keychain",
+  "tofuTrustSessionOnlyButton": "Trust for This Session Only",
+  "vaultKeychainUnavailableTitle": "Config Vault Locked (Keychain Unavailable)",
+  "vaultKeychainUnavailableBody": "The OS keychain is currently unavailable, so PoolDeck cannot verify vault signatures or write new vault entries. Retry unlocking the keychain, or download a backup directly to a local file.",
+  "vaultDirectSaveBackupAction": "Download & Save Directly to File",
+  "vaultIntegrityRestoreFromFileAction": "Restore from Local .tar / .db File",
+  "vaultOpenFolderAction": "Copy Vault Folder Path",
+  "protNoDatasetsAvailableHint": "No storage pools or datasets are available yet. Create a storage pool first before adding this task.",
+  "vaultNoTargetsForNoteHint": "No pools, spaces, or apps are available yet to attach a note.",
+  "manageDeleteProfileConfirmTitle": "Delete Saved Server Profile?",
+  "manageDeleteProfileConfirmBody": "This permanently removes \"{p0}\", its saved API key in the keychain, and its local config vault data on this device. Your TrueNAS server data will not be affected.",
+  "@manageDeleteProfileConfirmBody": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "tofuForgetPinConfirmTitle": "Forget Trusted Certificate?",
+  "tofuForgetPinConfirmBody": "Next time you connect to \"{p0}\", you will need to verify and trust its TLS SHA-256 fingerprint again.",
+  "@tofuForgetPinConfirmBody": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "extStoreRemoveConfirmTitle": "Remove External App Store?",
+  "extStoreRemoveConfirmBody": "Remove \"{p0}\" from your synced catalog list? Already installed apps on TrueNAS are unaffected.",
+  "@extStoreRemoveConfirmBody": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "copiedToClipboard": "Copied to clipboard",
+  "opsNetmaskInvalidError": "Enter a valid CIDR prefix length (1-32 for IPv4, 1-128 for IPv6).",
+  "vmInvalidNumericError": "Enter a valid positive whole number.",
+  "bayReadCacheSimple": "Read Cache",
+  "bayWriteLogSimple": "Write Cache",
+  "bayDedupSimple": "Dedup Table",
+  "bayHotSpareSimple": "Hot Spare",
+  "mobNoDataLoaded": "No data loaded yet",
+  "syncthingApiKeyRequired": "Please enter the Syncthing REST API key.",
+  "syncthingHttpsTofu": "HTTPS (Trusted Cert)",
+  "syncthingActiveVaultsCount": "Active Vaults ({p0})",
+  "@syncthingActiveVaultsCount": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "spaceCreatePoolFirst": "Create a storage pool first.",
+  "appUpgradeTargetVersion": "Target version: {p0}",
+  "@appUpgradeTargetVersion": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "driveIoErrorsSummary": "Read: {p0} • Write: {p1} • Checksum: {p2}",
+  "@driveIoErrorsSummary": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      },
+      "p1": {
+        "type": "String"
+      },
+      "p2": {
+        "type": "String"
+      }
+    }
+  },
+  "poolRawCapacityLabel": "Raw {p0}",
+  "@poolRawCapacityLabel": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "extStoreAppsCount": "{p0} apps · {p1}",
+  "@extStoreAppsCount": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      },
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "datasetEncryptedLocked": "ENCRYPTED (LOCKED)",
+  "datasetRecordSizeLabel": "Record size: {p0}",
+  "@datasetRecordSizeLabel": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "lxcDatasetLabel": "Dataset: {p0}",
+  "@lxcDatasetLabel": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "poolDeckLogoSemantics": "PoolDeck logo",
+  "demoServerDefaultName": "Home TrueNAS (Demo)",
+  "diskReplacementTooSmall": "Too small ({p0} < required {p1})",
+  "@diskReplacementTooSmall": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      },
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "svcSmbBrief": "Apple: {p0} • Multi-channel: {p1}",
+  "@svcSmbBrief": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      },
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "svcNfsBrief": "Non-root mount: {p0}",
+  "@svcNfsBrief": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "svcFtpBrief": "Port {p0} • TLS: {p1}",
+  "@svcFtpBrief": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      },
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "vmMaxSupportedVcpus": "Max {p0} vCPU",
+  "@vmMaxSupportedVcpus": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "tlsStatusValid": "Valid",
+  "tlsDaysShort": "{p0}d",
+  "@tlsDaysShort": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "opsAwsAccessKeyId": "AWS Access Key ID",
+  "opsOvhAppKey": "OVH Application Key",
+  "opsCloudflareApiToken": "Cloudflare API Token",
+  "opsSecretAccessKey": "Secret Access Key / Application Secret",
+  "opsOvhConsumerKey": "OVH Consumer Key",
+  "opsSmtpSsl465": "SSL / Implicit TLS (465)",
+  "opsSmtpTls587": "STARTTLS / TLS (587)",
+  "opsSmtpPlain25": "Plain (25 — LAN Relay only)",
+  "opsWarningRecommended": "WARNING (Recommended)",
+  "opsIncomingWebhookUrl": "Incoming Webhook URL",
+  "opsDefaultLabel": "DEFAULT",
+  "opsTotpWindowStrict": "0 (Strict 30s)",
+  "opsTotpWindowRecommended": "1 (±30s, Recommended)",
+  "opsHttpPortLabel": "HTTP Port",
+  "opsHttpsPortLabel": "HTTPS Port",
+  "opsNtpPreferPrefix": "Prefer • ",
+  "opsStandardLabel": "Standard",
+  "opsGatewayPrefix": "GW {p0}",
+  "@opsGatewayPrefix": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "opsIpv4Dhcp": "IPv4 DHCP",
+  "s3AccessKeyIdLabel": "Access Key ID",
+  "s3SecretAccessKeyLabel": "Secret Access Key",
+  "smbDefaultShareParams": "Default share parameters",
+  "smbLegacyShareParams": "Legacy share parameters",
+  "smbMultiUserTimeMachine": "Multi-user Time Machine",
+  "smbPermFull": "Full Control",
+  "smbPermChange": "Read & Write",
+  "tooltipShowPassword": "Show password",
+  "tooltipHidePassword": "Hide password",
+  "tooltipClearSearch": "Clear search",
+  "tooltipCopyDeviceId": "Copy Device ID",
+  "tooltipCloseSheet": "Close panel",
+  "opsActionFailedFallback": "Operation failed",
+  "opsServiceDown": "DOWN",
+  "opsInterfacePhysical": "PHYSICAL",
+  "acctDeleteAction": "Delete",
+  "acctResetPasswordTitle": "Reset Password: {p0}",
+  "@acctResetPasswordTitle": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "actAbortJobConfirm": "Abort Job",
+  "appEdInvalidComposeYamlHint": "Invalid Compose YAML",
+  "appHubCuratedTab": "Curated",
+  "appHubOfficialTruenasCatalogBadge": "Official TrueNAS Catalog",
+  "appHubStoresCount": "Stores ({p0})",
+  "@appHubStoresCount": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "appHubSyncOfficialCatalogAction": "Sync Official Catalog",
+  "appHubTruenasOfficialCount": "TrueNAS Official ({p0})",
+  "@appHubTruenasOfficialCount": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "appWizDismissBanner": "Dismiss",
+  "appWizEnterAValidTailscaleMagicdnsHint": "Enter a valid Tailscale MagicDNS hostname or 100.x IP first.",
+  "auditCheckStatusActive": "Active",
+  "auditCheckActiveChannelsCount": "{p0} active",
+  "@auditCheckActiveChannelsCount": {
+    "placeholders": {
+      "p0": {
+        "type": "Object"
+      }
+    }
+  },
+  "auditCheckHealthyVmsCount": "{p0} healthy",
+  "@auditCheckHealthyVmsCount": {
+    "placeholders": {
+      "p0": {
+        "type": "Object"
+      }
+    }
+  },
+  "auditCheckHealthyAppsCount": "{p0} healthy",
+  "@auditCheckHealthyAppsCount": {
+    "placeholders": {
+      "p0": {
+        "type": "Object"
+      }
+    }
+  },
+  "auditCheckUpToDateVersion": "Up to date ({p0})",
+  "@auditCheckUpToDateVersion": {
+    "placeholders": {
+      "p0": {
+        "type": "Object"
+      }
+    }
+  },
+  "bayFreeAmount": "{p0} free",
+  "@bayFreeAmount": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "connSavePasswordInOsKeychainZeroNas": "Save password in OS Keychain (zero NAS writes)",
+  "connLoginUsername": "Username",
+  "deskCheckingUpdates": "Checking…",
+  "deskCritCount": "{p0} Crit",
+  "@deskCritCount": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "deskManageAction": "Manage",
+  "deskSharesAppsSummary": "{p0} Shares · {p1} Apps",
+  "@deskSharesAppsSummary": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      },
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "fbrUploadFileAction": "Upload",
+  "mobAlertsUpsItem": "Alerts & UPS",
+  "mobImportPoolAction": "Import",
+  "netPlanCloneBootEnvironmentStep": "Clone boot environment",
+  "netPlanCreateCronJobStep": "Create cron job \"{p0}\"",
+  "@netPlanCreateCronJobStep": {
+    "placeholders": {
+      "p0": {
+        "type": "Object"
+      }
+    }
+  },
+  "netPlanDeleteCronJobStep": "Delete cron job #{p0}",
+  "@netPlanDeleteCronJobStep": {
+    "placeholders": {
+      "p0": {
+        "type": "Object"
+      }
+    }
+  },
+  "netPlanUpdateCronJobStep": "Update cron job #{p0}",
+  "@netPlanUpdateCronJobStep": {
+    "placeholders": {
+      "p0": {
+        "type": "Object"
+      }
+    }
+  },
+  "opsStatusActive": "Active",
+  "opsAddInitShutdownScriptAction": "Add Init / Shutdown Script",
+  "opsAlertChannelName": "Channel Name",
+  "opsCompatibleCount": "Compatible ({p0})",
+  "@opsCompatibleCount": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "opsConfigureParams": "Configure",
+  "opsDaysLeftInline": " · {p0}d left",
+  "@opsDaysLeftInline": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "opsDescriptionNote": "Description",
+  "opsDescriptionDetail": "Description",
+  "opsDescriptionInterface": "Description",
+  "opsDomShort": "Day of Month (DoM)",
+  "opsDowShort": "Day of Week (DoW)",
+  "opsEnabledStatus": "Enabled",
+  "opsEnabledScript": "Enabled",
+  "opsHourlySummary": "Hourly",
+  "opsLockedCount": "Locked ({p0})",
+  "@opsLockedCount": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "opsMgmtNicLabel": "Mgmt NIC",
+  "opsStatusOff": "Off",
+  "opsPlanCreateAlertServiceStep": "Create alert service",
+  "opsPlanDeleteAlertServiceStep": "Delete alert service",
+  "opsPlanDeleteNtpServerStep": "Delete NTP server",
+  "opsPlanUpdateAlertServiceStep": "Update alert service",
+  "opsPlanUpdateNtpServerStep": "Update NTP server",
+  "opsFieldRequired": "Required",
+  "opsStaticIpRequired": "Required",
+  "opsTargetNetworkRequired": "Required",
+  "opsGatewayIpRequired": "Required",
+  "opsScriptPathRequired": "Required",
+  "opsShellCommandLabel": "Shell Command",
+  "opsTimeoutSecondsShort": "Timeout (s)",
+  "opsTimeoutSecondsLabel": "Command Timeout (s)",
+  "prot321BackupWizardTitle": "3-2-1 Backup Wizard",
+  "protAddSshCredential": "Add",
+  "protCloudCredentialsSshKeychainSummary": "{p0} Cloud Credentials • {p1} SSH Keychain",
+  "@protCloudCredentialsSshKeychainSummary": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      },
+      "p1": {
+        "type": "String"
+      }
+    }
+  },
+  "protReplicationDirection": "Direction",
+  "protEnabledReplication": "Enabled",
+  "protEnabledTask": "Enabled",
+  "protEnabledScheduled": "Enabled",
+  "protEncryptedCloudBackupOption": "Encrypted Cloud Backup",
+  "protPausedBadge": "PAUSED",
+  "protPlanCreateRsyncTaskStep": "Create rsync task \"{p0}\"",
+  "@protPlanCreateRsyncTaskStep": {
+    "placeholders": {
+      "p0": {
+        "type": "Object"
+      }
+    }
+  },
+  "protPlanDeleteCloudCredentialStep": "Delete cloud credential #{p0}",
+  "@protPlanDeleteCloudCredentialStep": {
+    "placeholders": {
+      "p0": {
+        "type": "Object"
+      }
+    }
+  },
+  "protPlanDeleteRsyncTaskStep": "Delete rsync task #{p0}",
+  "@protPlanDeleteRsyncTaskStep": {
+    "placeholders": {
+      "p0": {
+        "type": "Object"
+      }
+    }
+  },
+  "protPlanUpdateRsyncTaskStep": "Update rsync task #{p0}",
+  "@protPlanUpdateRsyncTaskStep": {
+    "placeholders": {
+      "p0": {
+        "type": "Object"
+      }
+    }
+  },
+  "protRemoteHostIp": "Remote Host",
+  "protRunNowSync": "Run Now",
+  "protRunNowReplicate": "Run Now",
+  "protSshConnectionCred": "SSH Connection",
+  "protTargetDatasetPath": "Target Dataset",
+  "protTaskEnabledSchedule": "Schedule enabled",
+  "psWizPasswordMinLengthError": "Password must be at least 4 characters.",
+  "sharePlanCreateGroupStep": "Create group \"{p0}\"",
+  "@sharePlanCreateGroupStep": {
+    "placeholders": {
+      "p0": {
+        "type": "Object"
+      }
+    }
+  },
+  "sharePlanCreateS3BucketStep": "Create S3 bucket",
+  "sharePlanDeleteGroupStep": "Delete group #{p0}",
+  "@sharePlanDeleteGroupStep": {
+    "placeholders": {
+      "p0": {
+        "type": "Object"
+      }
+    }
+  },
+  "sharePlanDeleteS3AccessKeyStep": "Delete S3 access key",
+  "sharePlanDeregisterS3BucketStep": "Deregister S3 bucket",
+  "sharePlanExpandPoolStep": "Expand pool \"{p0}\"",
+  "@sharePlanExpandPoolStep": {
+    "placeholders": {
+      "p0": {
+        "type": "Object"
+      }
+    }
+  },
+  "sharePlanUpdateGroupStep": "Update group #{p0}",
+  "@sharePlanUpdateGroupStep": {
+    "placeholders": {
+      "p0": {
+        "type": "Object"
+      }
+    }
+  },
+  "sharePlanUpdateS3BucketStep": "Update S3 bucket",
+  "sharePlanUpdateSmbShareStep": "Update SMB share #{p0}",
+  "@sharePlanUpdateSmbShareStep": {
+    "placeholders": {
+      "p0": {
+        "type": "Object"
+      }
+    }
+  },
+  "sharePlanUpdateUserStep": "Update user \"{p0}\"",
+  "@sharePlanUpdateUserStep": {
+    "placeholders": {
+      "p0": {
+        "type": "Object"
+      }
+    }
+  },
+  "shrEnabledShare": "Enabled",
+  "vaultExportBackupAction": "Export Backup",
+  "vaultIgnoredBadge": "IGNORED",
+  "vaultNoteWithValue": "Note: {p0}",
+  "@vaultNoteWithValue": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "vaultUploadedToTruenasSystemWillReboot": "Uploaded \"{p0}\" to TrueNAS; system will reboot to apply",
+  "@vaultUploadedToTruenasSystemWillReboot": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "virtAutostartOnBootLabel": "Autostart on boot",
+  "virtBootloaderMode": "Bootloader",
+  "virtCoresField": "Cores",
+  "virtDevicesUnit": "devices",
+  "virtEditConfig": "Edit",
+  "virtGlobalLxcSettingsTitle": "Global LXC Settings",
+  "virtMemoryMibField": "Memory (MiB)",
+  "virtThreadsField": "Threads",
+  "virtVcpusField": "vCPUs",
+  "vmPlanCloneVmStep": "Clone VM #{p0} -> {p1}",
+  "@vmPlanCloneVmStep": {
+    "placeholders": {
+      "p0": {
+        "type": "Object"
+      },
+      "p1": {
+        "type": "Object"
+      }
+    }
+  },
+  "vmPlanDeleteVmStep": "Delete VM #{p0}",
+  "@vmPlanDeleteVmStep": {
+    "placeholders": {
+      "p0": {
+        "type": "Object"
+      }
+    }
+  },
+  "vmPlanForceKillContainerStep": "Force kill container",
+  "vmPlanGracefullyStopContainerStep": "Gracefully stop container",
+  "vmPlanUpdateVmStep": "Update VM #{p0}",
+  "@vmPlanUpdateVmStep": {
+    "placeholders": {
+      "p0": {
+        "type": "Object"
+      }
+    }
+  }
 }

@@ -1,4 +1,3 @@
-part of 'truenas_dtos.dart';
 
 /// TrueNAS 25.10+ Docker Apps engine configuration & live runtime status
 /// combining `docker.status` and `docker.config`.

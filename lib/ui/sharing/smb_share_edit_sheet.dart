@@ -6,7 +6,7 @@ import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
-import 'package:pooldeck/ui/ops/ops_ui_helpers.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
@@ -81,7 +81,7 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
     super.dispose();
   }
 
-  String _presetPlainLabel(SmbPresetDto p, bool isZh) {
+  String _presetPlainLabel(SmbPresetDto p) {
     switch (p.key) {
       case 'DEFAULT_SHARE':
         return AppLocalizations.of(context).shrDefaultShareDefaultShare;
@@ -100,7 +100,6 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
   }
 
   Future<void> _saveShareConfig() async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.read<SharingAndPoolViewModel>();
     final payload = <String, dynamic>{
       'name': _nameCtrl.text.trim().isEmpty ? widget.share.name : _nameCtrl.text.trim(),
@@ -116,332 +115,357 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
         },
     };
 
-    final plan = vm.planUpdateSmbShare(
-      share: widget.share,
-      payload: payload,
-      isProtectedDataset: widget.isProtectedDataset,
-      isZh: isZh,
-    );
-    final ok = await confirmAndRunOpsAction(
+    final ok = await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () async {
-        final saved = await vm.updateSmbShare(
-          shareId: widget.share.id,
-          payload: payload,
-        );
-        if (!saved) throw Exception(vm.lastActionError ?? 'Update failed');
-      },
+      operation: vm.repository.updateSmbShareOp(
+        share: widget.share,
+        payload: payload,
+        isProtectedDataset: widget.isProtectedDataset,
+      ),
+      execute: (op) => vm.executeOperation(op),
       successMessage: AppLocalizations.of(context).shrSmbShareSettingsUpdated,
     );
     if (ok && mounted) Navigator.of(context).pop(true);
   }
 
   Future<void> _saveShareAcl() async {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.read<SharingAndPoolViewModel>();
-    final plan = vm.planSetSmbShareAcl(
-      shareName: widget.share.name,
-      entries: _aclEntries,
-      isZh: isZh,
-    );
-    await confirmAndRunOpsAction(
+    await PoolDeckActionRunner.of(context).runOperationAction<void>(
       context,
-      plan: plan,
-      action: () async {
-        final saved = await vm.setSmbShareAcl(
-          shareName: widget.share.name,
-          entries: _aclEntries,
-        );
-        if (!saved) throw Exception(vm.lastActionError ?? 'Share ACL update failed');
-      },
+      operation: vm.repository.setSmbShareAclOp(
+        shareName: widget.share.name,
+        entries: _aclEntries,
+      ),
+      execute: (op) => vm.executeOperation(op, refreshDashboard: false),
       successMessage: AppLocalizations.of(context).shrSmbShareAclSaved,
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final vm = context.watch<SharingAndPoolViewModel>();
     final colors = context.semanticColors;
     final ro = vm.isReadOnlySession;
-
-    final presets = vm.smbPresets.isNotEmpty
-        ? vm.smbPresets
-        : const [
-            SmbPresetDto(key: 'DEFAULT_SHARE', verboseName: 'Default share parameters'),
-            SmbPresetDto(key: 'LEGACY_SHARE', verboseName: 'Legacy share parameters'),
-            SmbPresetDto(key: 'TIMEMACHINE_SHARE', verboseName: 'Multi-user time machine'),
-            SmbPresetDto(key: 'MULTIPROTOCOL_SHARE', verboseName: 'Multi-protocol shares'),
-            SmbPresetDto(key: 'PRIVATE_DATASETS_SHARE', verboseName: 'Private SMB Datasets'),
-          ];
+    final l10n = AppLocalizations.of(context);
+    final presets = _resolvedPresets(vm, l10n);
     final effectivePurpose = presets.any((p) => p.key == _purpose)
         ? _purpose
         : presets.first.key;
 
     return PoolDeckSheetScaffold(
       icon: Icons.folder_shared_rounded,
-      title: AppLocalizations.of(context).shrEditSmbShare((widget.share.name).toString()),
+      title: l10n.shrEditSmbShare(widget.share.name),
       body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-              Text(
-                widget.share.path,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      fontFamily: 'monospace',
+          Text(
+            widget.share.path,
+            style: Theme.of(context)
+                .textTheme
+                .bodySmall
+                ?.copyWith(fontFamily: 'monospace'),
+          ),
+          if (widget.isProtectedDataset) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: colors.attention.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+                border:
+                    Border.all(color: colors.attention.withValues(alpha: 0.4)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.shield_outlined, size: 18, color: colors.attention),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      l10n.shrProtectedDatasetEditsHereOnly,
+                      style: const TextStyle(fontSize: 12),
                     ),
-              ),
-              if (widget.isProtectedDataset) ...[
-                const SizedBox(height: 10),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: colors.attention.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: colors.attention.withValues(alpha: 0.4)),
                   ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.shield_outlined, size: 18, color: colors.attention),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          AppLocalizations.of(context).shrProtectedDatasetEditsHereOnly,
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                      ),
-                    ],
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Material(
+            type: MaterialType.transparency,
+            child: SwitchListTile(
+              key: const Key('smb_edit_enabled_switch'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.shrShareEnabled),
+              value: _enabled,
+              onChanged: ro ? null : (v) => setState(() => _enabled = v),
+            ),
+          ),
+          TextField(
+            key: const Key('smb_edit_name_field'),
+            controller: _nameCtrl,
+            enabled: !ro,
+            decoration: InputDecoration(labelText: l10n.shrShareName),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const Key('smb_edit_comment_field'),
+            controller: _commentCtrl,
+            enabled: !ro,
+            decoration: InputDecoration(labelText: l10n.shrDescriptionComment),
+          ),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            key: const Key('smb_edit_purpose_dropdown'),
+            isExpanded: true,
+            initialValue: effectivePurpose,
+            decoration:
+                InputDecoration(labelText: l10n.shrOfficialPurposePreset),
+            items: presets
+                .map(
+                  (p) => DropdownMenuItem(
+                    value: p.key,
+                    child: Text(
+                      _presetPlainLabel(p),
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
-                ),
-              ],
-              const SizedBox(height: 12),
-              Material(
-                type: MaterialType.transparency,
-                child: SwitchListTile(
-                  key: const Key('smb_edit_enabled_switch'),
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(AppLocalizations.of(context).shrShareEnabled),
-                  value: _enabled,
-                  onChanged: ro ? null : (v) => setState(() => _enabled = v),
-                ),
-              ),
-              TextField(
-                key: const Key('smb_edit_name_field'),
-                controller: _nameCtrl,
-                enabled: !ro,
-                decoration: InputDecoration(labelText: AppLocalizations.of(context).shrShareName),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const Key('smb_edit_comment_field'),
-                controller: _commentCtrl,
-                enabled: !ro,
-                decoration: InputDecoration(labelText: AppLocalizations.of(context).shrDescriptionComment),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<String>(
-                key: const Key('smb_edit_purpose_dropdown'),
-                isExpanded: true,
-                initialValue: effectivePurpose,
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context).shrOfficialPurposePreset,
-                ),
-                items: presets
-                    .map(
-                      (p) => DropdownMenuItem(
-                        value: p.key,
-                        child: Text(
-                          _presetPlainLabel(p, isZh),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: ro
-                    ? null
-                    : (v) {
-                        if (v != null) setState(() => _purpose = v);
-                      },
-              ),
-              if (_purpose == 'TIMEMACHINE_SHARE')
-                Builder(
-                  builder: (ctx) {
-                    final theme = Theme.of(ctx);
-                    final opsVm = ctx.watch<SystemOpsViewModel?>();
-                    final appleEnabled =
-                        opsVm == null || !opsVm.servicesLoaded || opsVm.smbConfig.appleExtensions;
-                    if (appleEnabled) return const SizedBox.shrink();
-                    return Padding(
-                      padding: const EdgeInsets.only(top: 10),
-                      child: Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.errorContainer.withValues(alpha: 0.45),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: theme.colorScheme.error.withValues(alpha: 0.4),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.apple_rounded,
-                              size: 18,
-                              color: theme.colorScheme.error,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                AppLocalizations.of(context).shrEnableGlobalSmbAppleSmb2,
-                                style: const TextStyle(fontSize: 12),
-                              ),
-                            ),
-                            if (!ro) ...[
-                              const SizedBox(width: 8),
-                              FilledButton.tonal(
-                                key: const Key('smb_enable_aapl_btn'),
-                                onPressed: opsVm.isBusy
-                                    ? null
-                                    : () async {
-                                        final plan = opsVm.planUpdateSmbGlobalConfig(
-                                          payload: const {'aapl_extensions': true},
-                                          isZh: isZh,
-                                        );
-                                        await confirmAndRunOpsAction(
-                                          ctx,
-                                          plan: plan,
-                                          action: () => opsVm.executeUpdateSmbGlobalConfig(
-                                            const {'aapl_extensions': true},
-                                          ),
-                                          successMessage: AppLocalizations.of(context).shrAppleSmb23ExtensionsEnabled,
-                                        );
-                                      },
-                                child: Text(AppLocalizations.of(context).shrEnable),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    );
+                )
+                .toList(),
+            onChanged: ro
+                ? null
+                : (v) {
+                    if (v != null) setState(() => _purpose = v);
                   },
-                ),
-              const SizedBox(height: 8),
-              Material(
-                type: MaterialType.transparency,
-                child: SwitchListTile(
-                  key: const Key('smb_edit_guestok_switch'),
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(AppLocalizations.of(context).shrAllowGuestAccessGuestok),
-                  subtitle: Text(
-                    _purpose == 'LEGACY_SHARE'
-                        ? (AppLocalizations.of(context).shrDisableToPreventUnauthenticatedLan)
-                        : (AppLocalizations.of(context).shrGuestOkIsAvailableUnder),
-                    style: const TextStyle(fontSize: 12),
-                  ),
-                  value: _purpose == 'LEGACY_SHARE' ? _guestOk : false,
-                  onChanged: (ro || _purpose != 'LEGACY_SHARE')
-                      ? null
-                      : (v) => setState(() => _guestOk = v),
-                ),
-              ),
-              Material(
-                type: MaterialType.transparency,
-                child: SwitchListTile(
-                  key: const Key('smb_edit_abe_switch'),
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(AppLocalizations.of(context).shrAccessBasedShareEnumerationAbe),
-                  value: _abe,
-                  onChanged: ro ? null : (v) => setState(() => _abe = v),
-                ),
-              ),
-              Material(
-                type: MaterialType.transparency,
-                child: SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(AppLocalizations.of(context).shrBrowsableToNetworkClients),
-                  value: _browsable,
-                  onChanged: ro ? null : (v) => setState(() => _browsable = v),
-                ),
-              ),
-              const SizedBox(height: 10),
-              // Pro Track: Share-Level ACL
-              PoolDeckCollapsibleCard(
-                key: const Key('smb_edit_share_acl_card'),
-                title: AppLocalizations.of(context).shrProSmbShareAcl,
-                summaryText: AppLocalizations.of(context).shrEntriesSeparateFromZfsFilesystem((_aclEntries.length).toString()),
-                leadingIcon: Icons.admin_panel_settings_outlined,
-                child: _loadingAcl
-                    ? const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                      )
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          for (var i = 0; i < _aclEntries.length; i++) ...[
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    '${_aclEntries[i].aeWhoStr} (${_aclEntries[i].aeWhoSid})',
-                                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                DropdownButton<String>(
-                                  key: Key('smb_acl_perm_$i'),
-                                  value: const {'FULL', 'CHANGE', 'READ'}
-                                          .contains(_aclEntries[i].aePerm)
-                                      ? _aclEntries[i].aePerm
-                                      : 'FULL',
-                                  items: const [
-                                    DropdownMenuItem(value: 'FULL', child: Text('FULL')),
-                                    DropdownMenuItem(value: 'CHANGE', child: Text('CHANGE')),
-                                    DropdownMenuItem(value: 'READ', child: Text('READ')),
-                                  ],
-                                  onChanged: ro
-                                      ? null
-                                      : (v) {
-                                          if (v == null) return;
-                                          final updated = List<SmbShareAclEntryDto>.from(_aclEntries);
-                                          updated[i] = SmbShareAclEntryDto(
-                                            aeWhoSid: _aclEntries[i].aeWhoSid,
-                                            aeWhoStr: _aclEntries[i].aeWhoStr,
-                                            aePerm: v,
-                                            aeType: _aclEntries[i].aeType,
-                                          );
-                                          setState(() => _aclEntries = updated);
-                                        },
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                          ],
-                          const SizedBox(height: 8),
-                          OutlinedButton.icon(
-                            key: const Key('smb_save_share_acl_btn'),
-                            onPressed: ro ? null : _saveShareAcl,
-                            icon: const Icon(Icons.save_outlined, size: 16),
-                            label: Text(AppLocalizations.of(context).shrSaveShareAcl),
-                          ),
-                        ],
-                      ),
-              ),
-            ],
+          ),
+          if (_purpose == 'TIMEMACHINE_SHARE')
+            _buildAppleExtensionsBanner(context, l10n, ro),
+          const SizedBox(height: 8),
+          ..._buildShareOptionSwitches(l10n, ro),
+          const SizedBox(height: 10),
+          _buildShareAclCard(l10n, ro),
+        ],
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(false),
-          child: Text(AppLocalizations.of(context).tofuCancel),
+          child: Text(l10n.tofuCancel),
         ),
         FilledButton(
           key: const Key('smb_edit_save_btn'),
           onPressed: ro ? null : _saveShareConfig,
-          child: Text(AppLocalizations.of(context).shrReviewSave),
+          child: Text(l10n.shrReviewSave),
         ),
       ],
+    );
+  }
+
+  List<SmbPresetDto> _resolvedPresets(
+    SharingAndPoolViewModel vm,
+    AppLocalizations l10n,
+  ) {
+    if (vm.smbPresets.isNotEmpty) return vm.smbPresets;
+    return [
+      SmbPresetDto(
+        key: 'DEFAULT_SHARE',
+        verboseName: l10n.smbDefaultShareParams,
+      ),
+      SmbPresetDto(
+        key: 'LEGACY_SHARE',
+        verboseName: l10n.smbLegacyShareParams,
+      ),
+      SmbPresetDto(
+        key: 'TIMEMACHINE_SHARE',
+        verboseName: l10n.smbMultiUserTimeMachine,
+      ),
+      const SmbPresetDto(
+        key: 'MULTIPROTOCOL_SHARE',
+        verboseName: 'Multi-protocol shares',
+      ),
+      const SmbPresetDto(
+        key: 'PRIVATE_DATASETS_SHARE',
+        verboseName: 'Private SMB Datasets',
+      ),
+    ];
+  }
+
+  Widget _buildAppleExtensionsBanner(
+    BuildContext context,
+    AppLocalizations l10n,
+    bool ro,
+  ) {
+    return Builder(
+      builder: (ctx) {
+        final theme = Theme.of(ctx);
+        final opsVm = ctx.watch<SystemOpsViewModel?>();
+        final appleEnabled = opsVm == null ||
+            !opsVm.servicesLoaded ||
+            opsVm.smbConfig.appleExtensions;
+        if (appleEnabled) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.errorContainer.withValues(alpha: 0.45),
+              borderRadius: BorderRadius.circular(10),
+              border:
+                  Border.all(color: theme.colorScheme.error.withValues(alpha: 0.4)),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.apple_rounded,
+                    size: 18, color: theme.colorScheme.error),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    l10n.shrEnableGlobalSmbAppleSmb2,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+                if (!ro) ...[
+                  const SizedBox(width: 8),
+                  FilledButton.tonal(
+                    key: const Key('smb_enable_aapl_btn'),
+                    onPressed: opsVm.isBusy
+                        ? null
+                        : () => PoolDeckActionRunner.of(ctx)
+                                .runOperationAction<void>(
+                              ctx,
+                              operation: opsVm.repository.updateSmbGlobalConfigOp(
+                                payload: const {'aapl_extensions': true},
+                              ),
+                              execute: (op) => opsVm.executeOperation(
+                                op,
+                                reloadServices: true,
+                              ),
+                              successMessage: l10n.shrAppleSmb23ExtensionsEnabled,
+                            ),
+                    child: Text(l10n.shrEnable),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  List<Widget> _buildShareOptionSwitches(AppLocalizations l10n, bool ro) {
+    return [
+      Material(
+        type: MaterialType.transparency,
+        child: SwitchListTile(
+          key: const Key('smb_edit_guestok_switch'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(l10n.shrAllowGuestAccessGuestok),
+          subtitle: Text(
+            _purpose == 'LEGACY_SHARE'
+                ? l10n.shrDisableToPreventUnauthenticatedLan
+                : l10n.shrGuestOkIsAvailableUnder,
+            style: const TextStyle(fontSize: 12),
+          ),
+          value: _purpose == 'LEGACY_SHARE' ? _guestOk : false,
+          onChanged: (ro || _purpose != 'LEGACY_SHARE')
+              ? null
+              : (v) => setState(() => _guestOk = v),
+        ),
+      ),
+      Material(
+        type: MaterialType.transparency,
+        child: SwitchListTile(
+          key: const Key('smb_edit_abe_switch'),
+          contentPadding: EdgeInsets.zero,
+          title: Text(l10n.shrAccessBasedShareEnumerationAbe),
+          value: _abe,
+          onChanged: ro ? null : (v) => setState(() => _abe = v),
+        ),
+      ),
+      Material(
+        type: MaterialType.transparency,
+        child: SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(l10n.shrBrowsableToNetworkClients),
+          value: _browsable,
+          onChanged: ro ? null : (v) => setState(() => _browsable = v),
+        ),
+      ),
+    ];
+  }
+
+  Widget _buildShareAclCard(AppLocalizations l10n, bool ro) {
+    return PoolDeckCollapsibleCard(
+      key: const Key('smb_edit_share_acl_card'),
+      title: l10n.shrProSmbShareAcl,
+      summaryText: l10n.shrEntriesSeparateFromZfsFilesystem(
+        _aclEntries.length.toString(),
+      ),
+      leadingIcon: Icons.admin_panel_settings_outlined,
+      child: _loadingAcl
+          ? const Padding(
+              padding: EdgeInsets.all(12),
+              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < _aclEntries.length; i++) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${_aclEntries[i].aeWhoStr} (${_aclEntries[i].aeWhoSid})',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      DropdownButton<String>(
+                        key: Key('smb_acl_perm_$i'),
+                        value: const {'FULL', 'CHANGE', 'READ'}
+                                .contains(_aclEntries[i].aePerm)
+                            ? _aclEntries[i].aePerm
+                            : 'FULL',
+                        items: [
+                          DropdownMenuItem(
+                              value: 'FULL', child: Text(l10n.smbPermFull)),
+                          DropdownMenuItem(
+                              value: 'CHANGE', child: Text(l10n.smbPermChange)),
+                          DropdownMenuItem(
+                              value: 'READ', child: Text(l10n.accessReadOnly)),
+                        ],
+                        onChanged: ro
+                            ? null
+                            : (v) {
+                                if (v == null) return;
+                                final updated =
+                                    List<SmbShareAclEntryDto>.from(_aclEntries);
+                                updated[i] = SmbShareAclEntryDto(
+                                  aeWhoSid: _aclEntries[i].aeWhoSid,
+                                  aeWhoStr: _aclEntries[i].aeWhoStr,
+                                  aePerm: v,
+                                  aeType: _aclEntries[i].aeType,
+                                );
+                                setState(() => _aclEntries = updated);
+                              },
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                ],
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  key: const Key('smb_save_share_acl_btn'),
+                  onPressed: ro ? null : _saveShareAcl,
+                  icon: const Icon(Icons.save_outlined, size: 16),
+                  label: Text(l10n.shrSaveShareAcl),
+                ),
+              ],
+            ),
     );
   }
 }

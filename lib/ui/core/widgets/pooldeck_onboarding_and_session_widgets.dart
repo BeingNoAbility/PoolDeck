@@ -1,4 +1,9 @@
-part of 'pooldeck_widgets.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
+import 'package:provider/provider.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 
 /// Interactive 0→1 3-step onboarding strip shown on fresh NAS instances until
 /// the user creates a storage pool, adds a family SMB account, and creates a
@@ -29,83 +34,136 @@ class BeginnerOnboardingChecklistCard extends StatelessWidget {
   final VoidCallback? onUnlockFullAdmin;
   final VoidCallback? onDismiss;
 
+  Widget _buildStepTile(
+    ThemeData theme,
+    PoolDeckSemanticColors colors, {
+    required int number,
+    required bool done,
+    required String title,
+    required String subtitle,
+    required String actionLabel,
+    required VoidCallback? onTap,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: done
+            ? colors.healthyContainer.withValues(alpha: 0.45)
+            : theme.colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: done
+              ? colors.healthy.withValues(alpha: 0.35)
+              : colors.cardBorder,
+        ),
+      ),
+      child: Row(
+        children: [
+          CircleAvatar(
+            radius: 14,
+            backgroundColor:
+                done ? colors.healthyFill : theme.colorScheme.primaryContainer,
+            child: done
+                ? Icon(
+                    Icons.check_rounded,
+                    size: 16,
+                    color: colors.onHealthyFill,
+                  )
+                : Text(
+                    '$number',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: theme.colorScheme.primary,
+                    ),
+                  ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    decoration: done ? TextDecoration.lineThrough : null,
+                  ),
+                ),
+                Text(
+                  subtitle,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (!done) ...[
+            const SizedBox(width: 8),
+            FilledButton.tonal(
+              key: Key('checklist_step_${number}_btn'),
+              onPressed: onTap,
+              child: Text(actionLabel),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildReadOnlyUnlockBanner(
+    BuildContext context,
+    ThemeData theme,
+    PoolDeckSemanticColors colors,
+  ) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colors.attention.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colors.attention.withValues(alpha: 0.35)),
+      ),
+      child: Wrap(
+        spacing: 10,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        alignment: WrapAlignment.spaceBetween,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.lock_open_rounded, size: 18, color: colors.attention),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  AppLocalizations.of(context).pdUiFreshNasDetectedCurrentlyIn,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: colors.attention,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          FilledButton.icon(
+            key: const Key('checklist_unlock_full_admin_btn'),
+            onPressed: onUnlockFullAdmin,
+            icon: const Icon(Icons.admin_panel_settings_outlined, size: 16),
+            label: Text(AppLocalizations.of(context).pdUiUnlockFullManagement),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
+    final l10n = AppLocalizations.of(context);
     final doneCount =
         (hasPool ? 1 : 0) + (hasFamilyMember ? 1 : 0) + (hasSharedSpace ? 1 : 0);
-
-    Widget buildStep({
-      required int number,
-      required bool done,
-      required String title,
-      required String subtitle,
-      required String actionLabel,
-      required VoidCallback? onTap,
-    }) {
-      return Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: done
-              ? colors.healthyContainer.withValues(alpha: 0.45)
-              : theme.colorScheme.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: done
-                ? colors.healthy.withValues(alpha: 0.35)
-                : colors.cardBorder,
-          ),
-        ),
-        child: Row(
-          children: [
-            CircleAvatar(
-              radius: 14,
-              backgroundColor:
-                  done ? colors.healthy : theme.colorScheme.primaryContainer,
-              child: done
-                  ? const Icon(Icons.check_rounded, size: 16, color: Colors.white)
-                  : Text(
-                      '$number',
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        color: theme.colorScheme.primary,
-                      ),
-                    ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      decoration: done ? TextDecoration.lineThrough : null,
-                    ),
-                  ),
-                  Text(
-                    subtitle,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (!done) ...[
-              const SizedBox(width: 8),
-              FilledButton.tonal(
-                key: Key('checklist_step_${number}_btn'),
-                onPressed: onTap,
-                child: Text(actionLabel),
-              ),
-            ],
-          ],
-        ),
-      );
-    }
 
     return PoolDeckHoverCard(
       key: const Key('beginner_onboarding_checklist'),
@@ -126,13 +184,13 @@ class BeginnerOnboardingChecklistCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      AppLocalizations.of(context).pdUi3StepQuickSetupGuide,
+                      l10n.pdUi3StepQuickSetupGuide,
                       style: theme.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                     Text(
-                      AppLocalizations.of(context).pdUi3CompletedFinishTheseSteps((doneCount).toString()),
+                      l10n.pdUi3CompletedFinishTheseSteps(doneCount.toString()),
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -144,86 +202,45 @@ class BeginnerOnboardingChecklistCard extends StatelessWidget {
                 TextButton(
                   key: const Key('checklist_dismiss_btn'),
                   onPressed: onDismiss,
-                  child: Text(AppLocalizations.of(context).pdUiDismiss),
+                  child: Text(l10n.pdUiDismiss),
                 ),
             ],
           ),
           const SizedBox(height: 12),
           if (isReadOnly && !hasPool && onUnlockFullAdmin != null) ...[
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: colors.attention.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: colors.attention.withValues(alpha: 0.35),
-                ),
-              ),
-              child: Wrap(
-                spacing: 10,
-                runSpacing: 8,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                alignment: WrapAlignment.spaceBetween,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.lock_open_rounded,
-                        size: 18,
-                        color: colors.attention,
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          AppLocalizations.of(context).pdUiFreshNasDetectedCurrentlyIn,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: colors.attention,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  FilledButton.icon(
-                    key: const Key('checklist_unlock_full_admin_btn'),
-                    onPressed: onUnlockFullAdmin,
-                    icon: const Icon(Icons.admin_panel_settings_outlined,
-                        size: 16),
-                    label: Text(
-                      AppLocalizations.of(context).pdUiUnlockFullManagement,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            _buildReadOnlyUnlockBanner(context, theme, colors),
             const SizedBox(height: 12),
           ],
-          buildStep(
+          _buildStepTile(
+            theme,
+            colors,
             number: 1,
             done: hasPool,
-            title: AppLocalizations.of(context).pdUiCreateAProtectedStoragePool,
-            subtitle: AppLocalizations.of(context).pdUiGroupUnusedDrivesWithDrive,
-            actionLabel: AppLocalizations.of(context).pdUiCreatePool,
+            title: l10n.pdUiCreateAProtectedStoragePool,
+            subtitle: l10n.pdUiGroupUnusedDrivesWithDrive,
+            actionLabel: l10n.pdUiCreatePool,
             onTap: (!isReadOnly && hasUnusedDisks) ? onCreatePool : null,
           ),
           const SizedBox(height: 8),
-          buildStep(
+          _buildStepTile(
+            theme,
+            colors,
             number: 2,
             done: hasFamilyMember,
-            title: AppLocalizations.of(context).pdUiAddAFamilySmbAccount,
-            subtitle: AppLocalizations.of(context).pdUiTruenasDisablesSmbLoginFor,
-            actionLabel: AppLocalizations.of(context).pdUiAddMember,
+            title: l10n.pdUiAddAFamilySmbAccount,
+            subtitle: l10n.pdUiTruenasDisablesSmbLoginFor,
+            actionLabel: l10n.pdUiAddMember,
             onTap: !isReadOnly ? onAddMember : null,
           ),
           const SizedBox(height: 8),
-          buildStep(
+          _buildStepTile(
+            theme,
+            colors,
             number: 3,
             done: hasSharedSpace,
-            title: AppLocalizations.of(context).pdUiCreateYourFirstSharedSpace,
-            subtitle: AppLocalizations.of(context).pdUiCreateAFolderAssignPermissions,
-            actionLabel: AppLocalizations.of(context).pdUiCreateSpace,
+            title: l10n.pdUiCreateYourFirstSharedSpace,
+            subtitle: l10n.pdUiCreateAFolderAssignPermissions,
+            actionLabel: l10n.pdUiCreateSpace,
             onTap: (!isReadOnly && hasPool) ? onCreateSpace : null,
           ),
         ],
@@ -268,44 +285,49 @@ class _TwoFactorOtpDialogState extends State<TwoFactorOtpDialog> {
           Expanded(child: Text(l10n.otpDialogTitle)),
         ],
       ),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(l10n.otpDialogBody(widget.username)),
-            const SizedBox(height: 14),
-            TextField(
-              key: const Key('otp_code_input'),
-              controller: _otpCtrl,
-              autofocus: true,
-              keyboardType: TextInputType.number,
-              maxLength: 8,
-              decoration: InputDecoration(
-                labelText: l10n.otpCodeLabel,
-                hintText: '123456',
-                border: const OutlineInputBorder(),
+      content: SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: (MediaQuery.sizeOf(context).width - 48).clamp(240.0, 420.0),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(l10n.otpDialogBody(widget.username)),
+              const SizedBox(height: 14),
+              TextField(
+                key: const Key('otp_code_input'),
+                controller: _otpCtrl,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                textInputAction: TextInputAction.done,
+                maxLength: 8,
+                decoration: InputDecoration(
+                  labelText: l10n.otpCodeLabel,
+                  hintText: '123456',
+                  border: const OutlineInputBorder(),
+                ),
+                onSubmitted: (_) {
+                  final code = _otpCtrl.text.trim();
+                  if (code.isNotEmpty) Navigator.of(context).pop(code);
+                },
               ),
-              onSubmitted: (_) {
-                final code = _otpCtrl.text.trim();
-                if (code.isNotEmpty) Navigator.of(context).pop(code);
-              },
-            ),
-            const SizedBox(height: 6),
-            Text(
-              l10n.otpUseApiKeyHint,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+              const SizedBox(height: 6),
+              Text(
+                l10n.otpUseApiKeyHint,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: Text(l10n.dryRunCancel),
+          child: Text(l10n.tofuCancel),
         ),
         FilledButton(
           key: const Key('otp_submit_btn'),
@@ -319,148 +341,6 @@ class _TwoFactorOtpDialogState extends State<TwoFactorOtpDialog> {
     );
   }
 }
-
-/// Interactive ops & protection summary strip rendered on Overview ONLY when
-/// UPS, ZFS Replication, Cloud Sync, or KVM/LXC virtualization are configured.
-/// Every item routes natively inside PoolDeck (zero external WebUI kick-outs).
-class OpsProtectionSummaryStrip extends StatelessWidget {
-  const OpsProtectionSummaryStrip({
-    super.key,
-    required this.snapshot,
-    this.onNavigate,
-  });
-
-  final DashboardSnapshot snapshot;
-
-  /// Optional navigation override for tests; defaults to GoRouter `context.go`.
-  final ValueChanged<String>? onNavigate;
-
-  void _go(BuildContext context, String location) {
-    if (onNavigate != null) {
-      onNavigate!(location);
-      return;
-    }
-    GoRouter.maybeOf(context)?.go(location);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (!snapshot.hasOpsProtectionStripData) return const SizedBox.shrink();
-    final l10n = AppLocalizations.of(context);
-    final colors = context.semanticColors;
-    final theme = Theme.of(context);
-    final ups = snapshot.upsStatus;
-    final runningVms = snapshot.vms.where((v) => v.isRunning).length;
-    final errorVmList =
-        snapshot.vms.where((v) => v.hasError).toList(growable: false);
-    final errorVms = errorVmList.length;
-    final replErrors = snapshot.replications.where((r) => r.hasError).length;
-    final cloudErrors = snapshot.cloudSyncs.where((c) => c.hasError).length;
-
-    String vmErrorChipLabel() {
-      if (errorVmList.length == 1) {
-        return AppLocalizations.of(context).pdUiVmError((errorVmList.first.name).toString());
-      }
-      if (errorVmList.length == 2) {
-        return AppLocalizations.of(context).pdUiVmErrors((errorVmList[0].name).toString(), (errorVmList[1].name).toString());
-      }
-      return l10n.opsVmErrorAlert(errorVms);
-    }
-
-    Widget buildLinkButton({
-      Key? key,
-      required IconData icon,
-      required Color iconColor,
-      required String label,
-      required String route,
-      bool danger = false,
-    }) {
-      return SizedBox(
-        height: 30,
-        child: OutlinedButton.icon(
-          key: key,
-          onPressed: () => _go(context, route),
-          style: OutlinedButton.styleFrom(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            backgroundColor: danger ? colors.critical.withValues(alpha: 0.08) : null,
-            foregroundColor: danger ? colors.critical : theme.colorScheme.onSurface,
-            side: BorderSide(
-              color: danger
-                  ? colors.critical.withValues(alpha: 0.45)
-                  : colors.cardBorder,
-            ),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-            ),
-            textStyle: TextStyle(
-              fontSize: 12,
-              fontWeight: danger ? FontWeight.w700 : FontWeight.w600,
-            ),
-          ),
-          icon: Icon(icon, size: 15, color: iconColor),
-          label: Text(label),
-        ),
-      );
-    }
-
-    return Wrap(
-      key: const Key('ops_protection_strip'),
-      spacing: 8,
-      runSpacing: 6,
-      children: [
-        if (ups != null && ups.configured)
-          buildLinkButton(
-            key: const Key('ops_ups_summary_btn'),
-            icon: Icons.battery_charging_full_rounded,
-            iconColor: colors.healthy,
-            label: l10n.opsUpsConfigured(
-              l10n.localizeUpsMode(ups.mode),
-            ),
-            route: '/system?tab=notifications',
-          ),
-        if (snapshot.replications.isNotEmpty)
-          buildLinkButton(
-            key: const Key('ops_replication_summary_btn'),
-            icon: replErrors > 0 ? Icons.sync_problem_rounded : Icons.sync_rounded,
-            iconColor: replErrors > 0 ? colors.critical : colors.healthy,
-            label: l10n.opsReplicationStatus(snapshot.replications.length),
-            route: '/storage?tab=protection',
-            danger: replErrors > 0,
-          ),
-        if (snapshot.cloudSyncs.isNotEmpty)
-          buildLinkButton(
-            key: const Key('ops_cloudsync_summary_btn'),
-            icon: cloudErrors > 0
-                ? Icons.cloud_off_rounded
-                : Icons.cloud_done_outlined,
-            iconColor: cloudErrors > 0 ? colors.critical : colors.healthy,
-            label: l10n.opsCloudSyncStatus(snapshot.cloudSyncs.length),
-            route: '/storage?tab=protection',
-            danger: cloudErrors > 0,
-          ),
-        if (snapshot.vms.isNotEmpty)
-          buildLinkButton(
-            key: const Key('ops_vm_summary_chip'),
-            icon: Icons.developer_board_rounded,
-            iconColor: theme.colorScheme.primary,
-            label: l10n.opsVmsSummary(runningVms, snapshot.vms.length),
-            route: '/virtualization',
-          ),
-        if (errorVms > 0)
-          buildLinkButton(
-            key: const Key('ops_vm_error_chip'),
-            icon: Icons.error_outline_rounded,
-            iconColor: colors.critical,
-            label: vmErrorChipLabel(),
-            route: '/virtualization',
-            danger: true,
-          ),
-      ],
-    );
-  }
-}
-
 
 /// Shared shell-top banner for transient session recovery (`SessionPhase`) and
 /// volatile-keychain fallback alerts. Keeps the user on their current screen
@@ -486,20 +366,7 @@ class _SessionConnectionStatusBannerState
     if (_tofuDialogOpen || !mounted) return;
     _tofuDialogOpen = true;
     try {
-      final approved = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => TofuTrustDialog(
-          certificate: challenge.certificate,
-          previousFingerprint: challenge.expectedFingerprint,
-        ),
-      );
-      if (!mounted) return;
-      if (approved == true) {
-        await conn.acceptPendingCertificateAndRetry();
-      } else {
-        conn.dismissPendingCertificate();
-      }
+      await TofuTrustDialog.resolvePendingChallenge(context, conn);
     } finally {
       _tofuDialogOpen = false;
     }
@@ -508,7 +375,6 @@ class _SessionConnectionStatusBannerState
   @override
   Widget build(BuildContext context) {
     final conn = context.watch<ConnectionViewModel>();
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final colors = context.semanticColors;
     final phase = conn.sessionPhase;
     final challenge = conn.pendingCertChallenge;
@@ -572,10 +438,8 @@ class _SessionConnectionStatusBannerState
                 ),
                 IconButton(
                   key: const Key('legacy_version_notice_dismiss_btn'),
-                  tooltip: AppLocalizations.of(context).appWizDismiss70af,
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                  tooltip: AppLocalizations.of(context).appWizDismissBanner,
+                  constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                   onPressed: () => setState(
                     () => _dismissedLegacyNoticeSessionId = activeSessionId,
                   ),
@@ -620,7 +484,7 @@ class _SessionConnectionStatusBannerState
             ),
           ),
         if (showPhaseBanner)
-          _buildPhaseBanner(context, conn, phase, challenge, isZh, colors),
+          _buildPhaseBanner(context, conn, phase, challenge, colors),
       ],
     );
   }
@@ -630,7 +494,6 @@ class _SessionConnectionStatusBannerState
     ConnectionViewModel conn,
     SessionPhase phase,
     PendingCertificateChallenge? challenge,
-    bool isZh,
     PoolDeckSemanticColors colors,
   ) {
     final isCritical = phase == SessionPhase.disconnected ||
