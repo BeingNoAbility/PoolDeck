@@ -38,7 +38,7 @@ dependencies:
   go_router: ^18.2.0
   crypto: ^3.0.8
   cryptography: ^2.7.0
-  qr: ^3.0.2
+  qr: ^4.0.1
   yaml: ^3.1.4
   archive: ^4.0.7
   url_launcher: ^6.3.3
