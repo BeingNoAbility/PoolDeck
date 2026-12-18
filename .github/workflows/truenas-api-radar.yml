@@ -49,7 +49,7 @@ jobs:
           fi
       - name: Open or update deduplicated GitHub Issue on breaking drift
         if: steps.radar.outputs.exit_code == '2'
-        uses: actions/github-script@v8
+        uses: actions/github-script@v9
         with:
           script: |
             const fs = require('fs');
