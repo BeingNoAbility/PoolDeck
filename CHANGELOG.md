@@ -8,16 +8,16 @@ Every GitHub Release automatically extracts its corresponding version section fr
 ## [v1.7.0] - 2026-12-19
 
 ### English
-- Fixed real-world reliability issues including TrueNAS 27.0 two-factor (TOTP) login, community-train official app installs & removals, ZeroTier startup status, Keychain-unavailable certificate recovery, obfuscated Android error messages, and Windows Config Vault file updates ([`5f86491`](https://github.com/BeingNoAbility/PoolDeck/commit/5f86491ec246094940fd7af9697d4c56fd9e0cb4)).
+- Fixed real-world reliability issues including TrueNAS 27.0 two-factor (TOTP) login, community-train official app installs & removals, ZeroTier startup status, Keychain-unavailable certificate recovery, manual disconnect re-triggering launch auto-reconnect, obfuscated Android error messages, and Windows Config Vault file updates ([`5f86491`](https://github.com/BeingNoAbility/PoolDeck/commit/5f86491ec246094940fd7af9697d4c56fd9e0cb4), [`9d13cd2`](https://github.com/BeingNoAbility/PoolDeck/commit/9d13cd2cee0f260771f1175d18e5a097b180b08a)).
 - Hardened cross-platform security with mandatory Config Vault integrity checks, owner-only direct backup exports, external store DNS-rebinding SSRF blocking, Docker Compose escape protection, stricter Dry-Run secret redaction, and reliable read-only & 60-second anti-lockout controls on mobile ([`5f86491`](https://github.com/BeingNoAbility/PoolDeck/commit/5f86491ec246094940fd7af9697d4c56fd9e0cb4)).
 - Eliminated duplicate background job triggers on theme/screen changes, fixed dark-mode contrast and narrow-screen layout overflows, improved Scrutiny drive health recovery on flaky Wi-Fi, and polished bilingual copy across all views ([`5f86491`](https://github.com/BeingNoAbility/PoolDeck/commit/5f86491ec246094940fd7af9697d4c56fd9e0cb4)).
-- Streamlined the internal architecture with unified command execution, cleaner modular structure, Dart AST quality gates (`AG-01..AG-23`), and 82 security mutation checks at a 100% kill rate ([`5f86491`](https://github.com/BeingNoAbility/PoolDeck/commit/5f86491ec246094940fd7af9697d4c56fd9e0cb4)).
+- Streamlined the internal architecture with unified command execution, cleaner modular structure, Dart AST quality gates (`AG-01..AG-23`), and 82 security mutation checks at a 100% kill rate ([`5f86491`](https://github.com/BeingNoAbility/PoolDeck/commit/5f86491ec246094940fd7af9697d4c56fd9e0cb4), [`17b5be8`](https://github.com/BeingNoAbility/PoolDeck/commit/17b5be878e2dc0eb4d456602199bec0b764c227e)).
 
 ### 简体中文
-- 修复多项实机高频与高版本问题：TrueNAS 27.0 双因素（TOTP）登录、`community` 官方应用安装与卸载、ZeroTier 启动状态、系统钥匙串不可用时的证书临时恢复、Android 正式包错误提示可读性，以及 Windows 配置保险箱的可靠读写更新（[`5f86491`](https://github.com/BeingNoAbility/PoolDeck/commit/5f86491ec246094940fd7af9697d4c56fd9e0cb4)）。
+- 修复多项实机高频与高版本问题：TrueNAS 27.0 双因素（TOTP）登录、`community` 官方应用安装与卸载、ZeroTier 启动状态、系统钥匙串不可用时的证书临时恢复、手动断开后又触发启动自动重连、Android 正式包错误提示可读性，以及 Windows 配置保险箱的可靠读写更新（[`5f86491`](https://github.com/BeingNoAbility/PoolDeck/commit/5f86491ec246094940fd7af9697d4c56fd9e0cb4)、[`9d13cd2`](https://github.com/BeingNoAbility/PoolDeck/commit/9d13cd2cee0f260771f1175d18e5a097b180b08a)）。
 - 全面加固跨平台本地与网络安全：强制配置保险箱完整性校验与仅属主加密导出、阻断外部应用商店 DNS 重绑定 SSRF、补全 Docker Compose 容器逃逸防护、扩大干跑预览密钥脱敏范围，并补齐移动端网络页 60 秒防失联确认条（[`5f86491`](https://github.com/BeingNoAbility/PoolDeck/commit/5f86491ec246094940fd7af9697d4c56fd9e0cb4)）。
 - 根治切主题/转屏重复触发破坏性任务、修复暗黑模式关键按钮对比度与窄屏大字号溢出、增强移动 Wi-Fi 下 Scrutiny 单盘体检失败自动重试，并全面统一双语提示与危险操作确认体验（[`5f86491`](https://github.com/BeingNoAbility/PoolDeck/commit/5f86491ec246094940fd7af9697d4c56fd9e0cb4)）。
-- 完成极简架构减重与工程门禁升级：收敛单一命令与交互执行管道、精简模块分层并接入纯 Dart AST 架构守卫（`AG-01..AG-23`）与 82 项安全变异测试（100% 击杀率）（[`5f86491`](https://github.com/BeingNoAbility/PoolDeck/commit/5f86491ec246094940fd7af9697d4c56fd9e0cb4)）。
+- 完成极简架构减重与工程门禁升级：收敛单一命令与交互执行管道、精简模块分层并接入纯 Dart AST 架构守卫（`AG-01..AG-23`）与 82 项安全变异测试（100% 击杀率）（[`5f86491`](https://github.com/BeingNoAbility/PoolDeck/commit/5f86491ec246094940fd7af9697d4c56fd9e0cb4)、[`17b5be8`](https://github.com/BeingNoAbility/PoolDeck/commit/17b5be878e2dc0eb4d456602199bec0b764c227e)）。
 
 ---
 
