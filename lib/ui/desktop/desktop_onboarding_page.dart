@@ -26,7 +26,6 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
   final _flow = OnboardingFlowCoordinator();
   bool _readOnlyMode = false;
   bool _userToggledAccessMode = false;
-  bool _autoReconnectTriggered = false;
 
   @override
   void initState() {
@@ -42,21 +41,11 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
         prefs.completeWelcomeGuide();
       }
       if (!mounted) return;
-      if (!_autoReconnectTriggered &&
-          prefs.autoReconnectLastServer &&
-          !vm.hasActiveSession &&
-          !vm.isConnecting &&
-          vm.savedProfiles.isNotEmpty) {
-        _autoReconnectTriggered = true;
-        final sorted = [...vm.savedProfiles]..sort((a, b) {
-            final at = a.lastConnectedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-            final bt = b.lastConnectedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-            return bt.compareTo(at);
-          });
-        if (vm.hasStoredCredential(sorted.first.id)) {
-          await _connectSaved(vm, sorted.first);
-        }
-      }
+      await _flow.maybeAutoReconnectOnLaunch(
+        vm,
+        prefs,
+        onConnectSaved: (profile) => _connectSaved(vm, profile),
+      );
     });
   }
 

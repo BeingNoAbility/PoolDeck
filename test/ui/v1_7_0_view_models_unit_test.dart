@@ -7,10 +7,14 @@ import 'package:pooldeck/data/repositories/network_and_automation_repository.dar
 import 'package:pooldeck/data/repositories/sharing_and_pool_repository.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
 import 'package:pooldeck/data/repositories/virtualization_repository.dart';
+import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
+import 'package:pooldeck/data/services/os_bridge/ui_preferences_store.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
+import 'package:pooldeck/ui/core/controllers/onboarding_flow_coordinator.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/data_protection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
@@ -229,5 +233,120 @@ void main() {
       expect(virtVm.notifySessionChanged, returnsNormally);
       expect(netAutoVm.notifySessionChanged, returnsNormally);
     });
+
+    test(
+      'Launch auto-reconnect fires once on cold start and NEVER re-triggers after manual disconnect',
+      () async {
+        final vault = InMemorySecureVaultService();
+        final prefsStore = InMemoryUiPreferencesStore();
+        final profile = NasServerProfile(
+          id: 'auto-reconn-nas',
+          name: 'Auto Reconnect NAS',
+          lanHost: '127.0.0.1',
+          lanPort: 18443,
+          useTls: false,
+          lastConnectedAt: DateTime.utc(2026, 12, 19),
+        );
+        await vault.saveProfile(profile);
+        await vault.saveApiKey(profile.id, '1-demo-pooldeck-key');
+
+        final prefs = AppPreferencesViewModel(
+          vaultService: vault,
+          prefsStore: prefsStore,
+        );
+        addTearDown(prefs.dispose);
+        await prefs.initialize();
+        prefs.setAutoReconnectLastServer(true);
+
+        final rpc = TrueNasRpcClient();
+        final sessionRepo = SessionRepository(
+          rpcClient: rpc,
+          vaultService: vault,
+          endpointResolver: EndpointResolver(),
+        );
+        final connVm = ConnectionViewModel(
+          repository: sessionRepo,
+          vaultService: vault,
+          discoveryService: _NoopLanDiscovery(),
+        );
+        addTearDown(connVm.dispose);
+        await connVm.initialize();
+
+        // 1. Cold launch fires auto-reconnect exactly ONCE.
+        var connectCalls = 0;
+        final firstFlow = OnboardingFlowCoordinator();
+        await firstFlow.maybeAutoReconnectOnLaunch(
+          connVm,
+          prefs,
+          onConnectSaved: (_) async {
+            connectCalls++;
+          },
+        );
+        expect(connectCalls, 1);
+        expect(connVm.isLaunchAutoReconnectConsumed, isTrue);
+
+        // 2. Manual disconnect + returning to a freshly mounted Onboarding page
+        //    must NOT auto-reconnect again.
+        await connVm.disconnect();
+        final remountedFlow = OnboardingFlowCoordinator();
+        await remountedFlow.maybeAutoReconnectOnLaunch(
+          connVm,
+          prefs,
+          onConnectSaved: (_) async {
+            connectCalls++;
+          },
+        );
+        expect(connectCalls, 1);
+
+        // 3. Even if auto-reconnect was OFF at launch, enabling it mid-session
+        //    and then manually disconnecting must NOT reconnect on /onboarding.
+        final prefs2 = AppPreferencesViewModel(
+          vaultService: vault,
+          prefsStore: InMemoryUiPreferencesStore(),
+        );
+        addTearDown(prefs2.dispose);
+        await prefs2.initialize();
+        final connVm2 = ConnectionViewModel(
+          repository: SessionRepository(
+            rpcClient: TrueNasRpcClient(),
+            vaultService: vault,
+            endpointResolver: EndpointResolver(),
+          ),
+          vaultService: vault,
+          discoveryService: _NoopLanDiscovery(),
+        );
+        addTearDown(connVm2.dispose);
+        await connVm2.initialize();
+
+        var connectCalls2 = 0;
+        await OnboardingFlowCoordinator().maybeAutoReconnectOnLaunch(
+          connVm2,
+          prefs2,
+          onConnectSaved: (_) async {
+            connectCalls2++;
+          },
+        );
+        expect(connectCalls2, 0);
+
+        prefs2.setAutoReconnectLastServer(true);
+        await connVm2.disconnect();
+        await OnboardingFlowCoordinator().maybeAutoReconnectOnLaunch(
+          connVm2,
+          prefs2,
+          onConnectSaved: (_) async {
+            connectCalls2++;
+          },
+        );
+        expect(connectCalls2, 0);
+      },
+    );
   });
+}
+
+class _NoopLanDiscovery implements LanDiscoveryService {
+  @override
+  Stream<List<DiscoveredNas>> scan({
+    Duration duration = const Duration(seconds: 1),
+  }) =>
+      const Stream.empty();
 }

@@ -27,7 +27,6 @@ class MobileOnboardingPage extends StatefulWidget {
 
 class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
   final _flow = OnboardingFlowCoordinator();
-  bool _autoReconnectTriggered = false;
 
   @override
   void initState() {
@@ -43,23 +42,11 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
         prefs.completeWelcomeGuide();
       }
       if (!mounted) return;
-      if (!_autoReconnectTriggered &&
-          prefs.autoReconnectLastServer &&
-          !vm.hasActiveSession &&
-          !vm.isConnecting &&
-          vm.savedProfiles.isNotEmpty) {
-        _autoReconnectTriggered = true;
-        final sorted = [...vm.savedProfiles]..sort((a, b) {
-            final at = a.lastConnectedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-            final bt = b.lastConnectedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-            return bt.compareTo(at);
-          });
-        // Auto-connect on cold launch ONLY when a persisted credential
-        // (API key or OS hardware-keychain password) exists for that profile.
-        if (vm.hasStoredCredential(sorted.first.id)) {
-          await _connectSaved(vm, sorted.first);
-        }
-      }
+      await _flow.maybeAutoReconnectOnLaunch(
+        vm,
+        prefs,
+        onConnectSaved: (profile) => _connectSaved(vm, profile),
+      );
     });
   }
 

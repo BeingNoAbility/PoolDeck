@@ -87,6 +87,30 @@ class OnboardingFlowCoordinator {
     }
   }
 
+  /// Runs cold-launch auto-reconnect at most once per app lifecycle so manually
+  /// disconnecting and returning to `/onboarding` never reconnects in a loop.
+  Future<void> maybeAutoReconnectOnLaunch(
+    ConnectionViewModel vm,
+    AppPreferencesViewModel prefs, {
+    required Future<void> Function(NasServerProfile profile) onConnectSaved,
+  }) async {
+    if (!prefs.autoReconnectLastServer ||
+        vm.hasActiveSession ||
+        vm.isConnecting ||
+        vm.savedProfiles.isEmpty ||
+        !vm.tryConsumeLaunchAutoReconnect()) {
+      return;
+    }
+    final sorted = [...vm.savedProfiles]..sort((a, b) {
+        final at = a.lastConnectedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final bt = b.lastConnectedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        return bt.compareTo(at);
+      });
+    if (vm.hasStoredCredential(sorted.first.id)) {
+      await onConnectSaved(sorted.first);
+    }
+  }
+
   Future<void> connectDemo(
     BuildContext context,
     ConnectionViewModel vm, {

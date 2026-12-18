@@ -50,6 +50,7 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
   // cleared on logout/disconnect; rotated on every successful reconnect).
   String? _volatileReconnectToken;
   bool _hasEstablishedSession = false;
+  bool _launchAutoReconnectConsumed = false;
   bool _isReconnecting = false;
   bool _reconnectInFlight = false;
   int _reconnectAttempt = 0;
@@ -62,6 +63,15 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
   }
 
   bool get isReconnecting => _isReconnecting;
+  bool get isLaunchAutoReconnectConsumed => _launchAutoReconnectConsumed;
+
+  /// Atomically consumes the one-shot cold-launch auto-reconnect slot so it
+  /// runs at most once per app lifecycle and never after manual disconnect.
+  bool tryConsumeLaunchAutoReconnect() {
+    if (_launchAutoReconnectConsumed) return false;
+    _launchAutoReconnectConsumed = true;
+    return true;
+  }
   int get reconnectAttempt => _reconnectAttempt;
   bool get isServerDowngradedReadOnly => repository.isServerDowngradedReadOnly;
   bool get hasVolatileReconnectToken =>
@@ -227,6 +237,7 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
     bool readOnlyMode = false,
     CredentialPersistenceMode? credentialMode,
   }) async {
+    _launchAutoReconnectConsumed = true;
     _cancelAutoReconnect();
     _isConnecting = true;
     _errorMessage = null;
@@ -548,6 +559,7 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
   }
 
   Future<void> disconnect({bool revokeApiKey = false}) async {
+    _launchAutoReconnectConsumed = true;
     _cancelAutoReconnect();
     _clearRetryCredentials();
     _clearVolatileCredentials();
@@ -836,6 +848,7 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
     String? versionString,
     String? displayName,
   }) async {
+    _launchAutoReconnectConsumed = true;
     _cancelAutoReconnect();
     _clearRetryCredentials();
     _clearVolatileCredentials();
