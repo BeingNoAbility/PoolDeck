@@ -6,7 +6,7 @@ import 'package:pooldeck/domain/use_cases/recommended_care_pack_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/apps/app_center_hub.dart';
 import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
-import 'package:pooldeck/ui/connection/first_launch_welcome_view.dart';
+import 'package:pooldeck/ui/connection/truenas_install_resources.dart';
 import 'package:pooldeck/ui/storage/pool_and_space_wizards.dart';
 import 'package:pooldeck/ui/storage/pool_capacity_bays_card.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
@@ -524,10 +524,10 @@ class DesktopSettingsPage extends StatelessWidget {
         ListTile(
           key: const Key('settings_reopen_welcome_guide_btn'),
           leading: const Icon(Icons.menu_book_outlined),
-          title: Text(AppLocalizations.of(context).deskReopenQuickStartGuide),
-          subtitle: Text(AppLocalizations.of(context).deskReviewThe3StepTruenas),
+          title: Text(l10n.settingsInstallResourcesTitle),
+          subtitle: Text(l10n.settingsInstallResourcesSubtitle),
           trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: () => TrueNasInstallGuideSheet.show(context),
+          onTap: () => TrueNasInstallResourcesSheet.show(context),
         ),
         const Divider(height: 1),
         ListTile(

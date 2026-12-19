@@ -64,6 +64,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    // Skip first-launch wizard to reveal the Desktop manual connection form
+    await tester.tap(find.byKey(const Key('welcome_skip_btn')));
+    await tester.pumpAndSettle();
+
     // 1. Enter manual server details with TLS disabled (local loopback 2FA demo)
     await tester.enterText(
       find.byKey(const Key('connection_host_field')),
@@ -177,6 +181,9 @@ void main() {
         initialLocale: const Locale('en'),
       ),
     );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('welcome_skip_btn')));
     await tester.pumpAndSettle();
 
     await tester.enterText(

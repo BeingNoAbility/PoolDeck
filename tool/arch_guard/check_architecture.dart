@@ -778,25 +778,18 @@ class _LibFileAstChecker extends RecursiveAstVisitor<void> {
       }
     }
 
-    // AG-06: BorderRadius.circular(18) banned
+    // AG-06: BorderRadius.circular(18) banned (including inside ternary/parenthesized branches)
     if (!isThemeDir &&
         !isQrFile &&
         recv == 'BorderRadius' &&
         name == 'circular' &&
-        args.arguments.length == 1) {
-      final a = args.arguments.first;
-      final v = switch (a) {
-        IntegerLiteral() => a.value?.toDouble(),
-        DoubleLiteral() => a.value,
-        _ => null,
-      };
-      if (v == 18.0) {
-        _add(
-          'AG-06',
-          node.offset,
-          'BorderRadius.circular(18) is banned; use PoolDeckRadius.card (16) or .dialog (20).',
-        );
-      }
+        args.arguments.length == 1 &&
+        _containsNumericLiteral(args.arguments.first, 18.0)) {
+      _add(
+        'AG-06',
+        node.offset,
+        'BorderRadius.circular(18) is banned; use PoolDeckRadius.card (16) or .dialog (20).',
+      );
     }
 
     // AG-06: Hardcoded Color(0x...) outside theme & logo
@@ -896,6 +889,16 @@ class _LibFileAstChecker extends RecursiveAstVisitor<void> {
       }
     }
   }
+  bool _containsNumericLiteral(AstNode expr, double target) => switch (expr) {
+        IntegerLiteral() => expr.value?.toDouble() == target,
+        DoubleLiteral() => expr.value == target,
+        ParenthesizedExpression() =>
+          _containsNumericLiteral(expr.expression, target),
+        ConditionalExpression() =>
+          _containsNumericLiteral(expr.thenExpression, target) ||
+              _containsNumericLiteral(expr.elseExpression, target),
+        _ => false,
+      };
 }
 
 class _DirectChildVisitor extends GeneralizingAstVisitor<void> {

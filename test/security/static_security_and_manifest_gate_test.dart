@@ -1352,6 +1352,31 @@ void main() {
         reason: 'AG-20 must detect TrueNasJobFailedException extending TrueNasConnectionException in transport_models.dart',
       );
 
+      // AG-06: BorderRadius.circular(18) inside ternary / parenthesized expressions must be caught
+      final ag06TernaryViolations = arch_guard.checkLibSourceForTesting(
+        path: 'lib/ui/fake_ternary_radius.dart',
+        content: '''
+class _FakeBanner {
+  Object build(bool compact) => BorderRadius.circular(compact ? 18 : 22);
+  Object buildElse(bool compact) => BorderRadius.circular(compact ? 16 : (18.0));
+}
+''',
+      );
+      expect(
+        ag06TernaryViolations.where((v) => v.ruleId == 'AG-06').length,
+        2,
+        reason: 'AG-06 must catch banned radius 18 inside ConditionalExpression / ParenthesizedExpression',
+      );
+      final ag06CleanViolations = arch_guard.checkLibSourceForTesting(
+        path: 'lib/ui/fake_clean_radius.dart',
+        content:
+            'Object build(bool compact) => BorderRadius.circular(compact ? 16 : 22);',
+      );
+      expect(
+        ag06CleanViolations.where((v) => v.ruleId == 'AG-06'),
+        isEmpty,
+      );
+
       // AG-12(b): Local VariableDeclaration isGenuineTestFailure containing Compilation failed must be caught
       final ag12Violations = <arch_guard.GuardViolation>[];
       arch_guard.checkMutationRunnerSource(

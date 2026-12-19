@@ -9406,41 +9406,11 @@ abstract class AppLocalizations {
   /// **'Skip'**
   String get onbSkip;
 
-  /// No description provided for @onbPooldeckIsALocalFirst.
-  ///
-  /// In en, this message translates to:
-  /// **'PoolDeck is a local-first client for TrueNAS. Pick your workspace style and start from where you are:'**
-  String get onbPooldeckIsALocalFirst;
-
-  /// No description provided for @onbMode.
-  ///
-  /// In en, this message translates to:
-  /// **'Mode:'**
-  String get onbMode;
-
-  /// No description provided for @onbSimple.
-  ///
-  /// In en, this message translates to:
-  /// **'Simple'**
-  String get onbSimple;
-
-  /// No description provided for @onbProAdmin.
-  ///
-  /// In en, this message translates to:
-  /// **'Pro Admin'**
-  String get onbProAdmin;
-
   /// No description provided for @onbIHaveTruenas.
   ///
   /// In en, this message translates to:
   /// **'I Have TrueNAS'**
   String get onbIHaveTruenas;
-
-  /// No description provided for @onbNewToTruenas3Step.
-  ///
-  /// In en, this message translates to:
-  /// **'New to TrueNAS? 3-Step Guide'**
-  String get onbNewToTruenas3Step;
 
   /// No description provided for @onbTryDemoNas.
   ///
@@ -9448,59 +9418,221 @@ abstract class AppLocalizations {
   /// **'Try Demo NAS'**
   String get onbTryDemoNas;
 
-  /// No description provided for @onbInstallTruenasIn3Simple.
-  ///
-  /// In en, this message translates to:
-  /// **'Install TrueNAS in 3 Simple Steps'**
-  String get onbInstallTruenasIn3Simple;
-
-  /// No description provided for @onbPooldeckConnectsToYourOwn.
-  ///
-  /// In en, this message translates to:
-  /// **'PoolDeck connects to your own TrueNAS server (25.10 / 26.x / 27.0+). Here is how to get started:'**
-  String get onbPooldeckConnectsToYourOwn;
-
-  /// No description provided for @onbPrepareHardware.
-  ///
-  /// In en, this message translates to:
-  /// **'Prepare Hardware'**
-  String get onbPrepareHardware;
-
-  /// No description provided for @onbAny64BitPcOr.
-  ///
-  /// In en, this message translates to:
-  /// **'Any 64-bit PC or NAS with 8 GB+ RAM, 1 small OS boot SSD (32 GB+), 1+ data drives, and wired Ethernet.'**
-  String get onbAny64BitPcOr;
-
-  /// No description provided for @onbFlashOfficialIsoInstall.
-  ///
-  /// In en, this message translates to:
-  /// **'Flash Official ISO & Install'**
-  String get onbFlashOfficialIsoInstall;
-
-  /// No description provided for @onbDownloadTruenasCommunityEditionIso.
-  ///
-  /// In en, this message translates to:
-  /// **'Download TrueNAS Community Edition ISO from truenas.com, write it to a USB stick with Rufus / Ventoy / BalenaEtcher, boot from USB, and install onto the boot SSD.'**
-  String get onbDownloadTruenasCommunityEditionIso;
-
-  /// No description provided for @onbFindLanIpConnect.
-  ///
-  /// In en, this message translates to:
-  /// **'Find LAN IP & Connect'**
-  String get onbFindLanIpConnect;
-
-  /// No description provided for @onbAfterRebootNoteTheLan.
-  ///
-  /// In en, this message translates to:
-  /// **'After reboot, note the LAN IP shown on the console (e.g. 192.168.1.x) and enter it in PoolDeck with your admin credentials.'**
-  String get onbAfterRebootNoteTheLan;
-
   /// No description provided for @onbTryBuiltInDemoFirst.
   ///
   /// In en, this message translates to:
   /// **'Try Built-in Demo First'**
   String get onbTryBuiltInDemoFirst;
+
+  /// No description provided for @onbStep1Question.
+  ///
+  /// In en, this message translates to:
+  /// **'Where would you like to start?'**
+  String get onbStep1Question;
+
+  /// No description provided for @onbStep1Subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Answer 1–3 quick questions to tailor PoolDeck, or skip anytime.'**
+  String get onbStep1Subtitle;
+
+  /// No description provided for @onbHaveTruenasSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick read-only or full control, then scan your LAN'**
+  String get onbHaveTruenasSubtitle;
+
+  /// No description provided for @onbTryDemoSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Explore the built-in TrueNAS sandbox — no server needed'**
+  String get onbTryDemoSubtitle;
+
+  /// No description provided for @onbNotInstalledTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Haven\'t installed TrueNAS yet'**
+  String get onbNotInstalledTitle;
+
+  /// No description provided for @onbNotInstalledSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Video tutorials, official ISO downloads, and docs'**
+  String get onbNotInstalledSubtitle;
+
+  /// No description provided for @onbStep2Question.
+  ///
+  /// In en, this message translates to:
+  /// **'How would you like to connect first?'**
+  String get onbStep2Question;
+
+  /// No description provided for @onbStep2Subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch between Read-Only and Full Control anytime after connecting.'**
+  String get onbStep2Subtitle;
+
+  /// No description provided for @onbAccessReadOnlyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Read-Only Inspection (Recommended)'**
+  String get onbAccessReadOnlyTitle;
+
+  /// No description provided for @onbAccessReadOnlySubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Inspect drives, pools, and apps safely with zero risk of changes. Uses session-only login by default; unlock or save credentials anytime.'**
+  String get onbAccessReadOnlySubtitle;
+
+  /// No description provided for @onbAccessAdminTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage Directly (Full Control)'**
+  String get onbAccessAdminTitle;
+
+  /// No description provided for @onbAccessAdminSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Create pools, shared folders, snapshots, and apps right away'**
+  String get onbAccessAdminSubtitle;
+
+  /// No description provided for @onbStep3Question.
+  ///
+  /// In en, this message translates to:
+  /// **'Which interface style fits you best?'**
+  String get onbStep3Question;
+
+  /// No description provided for @onbStep3Subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch freely between Simple and Pro modes anytime from the top bar or Settings.'**
+  String get onbStep3Subtitle;
+
+  /// No description provided for @onbModeSimpleTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Simple Mode (Recommended)'**
+  String get onbModeSimpleTitle;
+
+  /// No description provided for @onbModeSimpleSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Plain-language home NAS controls without ZFS jargon clutter'**
+  String get onbModeSimpleSubtitle;
+
+  /// No description provided for @onbModeProTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pro Admin Mode'**
+  String get onbModeProTitle;
+
+  /// No description provided for @onbModeProSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Surface full ZFS datasets, ZVOLs, VMs, networking, and diagnostics'**
+  String get onbModeProSubtitle;
+
+  /// No description provided for @onbStepProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'Step {current} of {total}'**
+  String onbStepProgress(String current, String total);
+
+  /// No description provided for @onbReopenQuickStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Reopen Quick Start'**
+  String get onbReopenQuickStart;
+
+  /// No description provided for @onbInstallResourcesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'TrueNAS Install & Tutorial Resources'**
+  String get onbInstallResourcesTitle;
+
+  /// No description provided for @onbInstallPrereqNote.
+  ///
+  /// In en, this message translates to:
+  /// **'PoolDeck connects to TrueNAS 25.10+ on any 64-bit PC or NAS (8 GB+ RAM, separate boot SSD & data drives). Follow an up-to-date video walkthrough or official docs below:'**
+  String get onbInstallPrereqNote;
+
+  /// No description provided for @onbTutorialSearchQuery.
+  ///
+  /// In en, this message translates to:
+  /// **'TrueNAS Community Edition 25.10 install tutorial'**
+  String get onbTutorialSearchQuery;
+
+  /// No description provided for @onbSearchVideoTutorials.
+  ///
+  /// In en, this message translates to:
+  /// **'Search YouTube Tutorials'**
+  String get onbSearchVideoTutorials;
+
+  /// No description provided for @onbSearchVideoTutorialsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'youtube.com — watch up-to-date setup walkthroughs'**
+  String get onbSearchVideoTutorialsSubtitle;
+
+  /// No description provided for @onbCopySearchQuery.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy search keyword'**
+  String get onbCopySearchQuery;
+
+  /// No description provided for @onbSearchQueryCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Search keyword copied — paste it into any video or search app.'**
+  String get onbSearchQueryCopied;
+
+  /// No description provided for @onbOfficialDownloadTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Official TrueNAS Download'**
+  String get onbOfficialDownloadTitle;
+
+  /// No description provided for @onbOfficialDownloadSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'www.truenas.com/download — free Community Edition ISO'**
+  String get onbOfficialDownloadSubtitle;
+
+  /// No description provided for @onbOfficialDocsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Official TrueNAS Documentation'**
+  String get onbOfficialDocsTitle;
+
+  /// No description provided for @onbOfficialDocsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'www.truenas.com/docs — hardware requirements & setup reference'**
+  String get onbOfficialDocsSubtitle;
+
+  /// No description provided for @onbLinkCopiedFallback.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open browser automatically — link copied to clipboard.'**
+  String get onbLinkCopiedFallback;
+
+  /// No description provided for @onbManualCopyFallback.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not open browser or copy automatically — select and copy below:'**
+  String get onbManualCopyFallback;
+
+  /// No description provided for @settingsInstallResourcesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'TrueNAS Install & Docs Resources'**
+  String get settingsInstallResourcesTitle;
+
+  /// No description provided for @settingsInstallResourcesSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Open official TrueNAS downloads, docs, and video tutorial search'**
+  String get settingsInstallResourcesSubtitle;
 
   /// No description provided for @onbServerCredentialsSavedProtectWith.
   ///
@@ -11932,12 +12064,6 @@ abstract class AppLocalizations {
   /// **'Auto-reconnect last server on launch'**
   String get deskAutoReconnectLastServerOn;
 
-  /// No description provided for @deskInstallGuide.
-  ///
-  /// In en, this message translates to:
-  /// **'Install Guide'**
-  String get deskInstallGuide;
-
   /// No description provided for @deskPoolsBays.
   ///
   /// In en, this message translates to:
@@ -12250,18 +12376,6 @@ abstract class AppLocalizations {
   /// **'All card fold states have been reset'**
   String get deskAllCardFoldStatesHave;
 
-  /// No description provided for @deskReopenQuickStartGuide.
-  ///
-  /// In en, this message translates to:
-  /// **'Reopen Quick Start Guide'**
-  String get deskReopenQuickStartGuide;
-
-  /// No description provided for @deskReviewThe3StepTruenas.
-  ///
-  /// In en, this message translates to:
-  /// **'Review the 3-step TrueNAS installation guide and basics'**
-  String get deskReviewThe3StepTruenas;
-
   /// No description provided for @deskProModeClickForSimple.
   ///
   /// In en, this message translates to:
@@ -12393,12 +12507,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No NAS yet? Try Built-in Demo Sandbox'**
   String get mobNoNasYetTryBuilt;
-
-  /// No description provided for @mob3StepTruenasInstallGuide.
-  ///
-  /// In en, this message translates to:
-  /// **'3-Step TrueNAS Install Guide'**
-  String get mob3StepTruenasInstallGuide;
 
   /// No description provided for @mobUnlock.
   ///

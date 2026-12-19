@@ -56,11 +56,13 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 1. Explicitly toggle Full Admin -> Read-Only on Onboarding before Demo!
+    // 1. Skip the first-launch wizard, toggle Full Admin -> Read-Only, then launch Demo!
+    await tester.tap(find.byKey(const Key('welcome_skip_btn')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Read-Only'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('welcome_branch_try_demo')));
+    await tester.tap(find.byKey(const Key('desktop_demo_connect_btn')));
     await pumpAcrossLoopback(
       tester,
       () =>

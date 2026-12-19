@@ -5,7 +5,7 @@ import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/apps/app_center_hub.dart';
 import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
-import 'package:pooldeck/ui/connection/first_launch_welcome_view.dart';
+import 'package:pooldeck/ui/connection/truenas_install_resources.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -473,9 +473,10 @@ class MobileDevicePage extends StatelessWidget {
         ListTile(
           key: const Key('settings_reopen_welcome_guide_btn'),
           leading: const Icon(Icons.menu_book_outlined),
-          title: Text(AppLocalizations.of(context).deskReopenQuickStartGuide),
+          title: Text(l10n.settingsInstallResourcesTitle),
+          subtitle: Text(l10n.settingsInstallResourcesSubtitle),
           trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: () => TrueNasInstallGuideSheet.show(context),
+          onTap: () => TrueNasInstallResourcesSheet.show(context),
         ),
       ];
 }

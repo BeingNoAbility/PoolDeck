@@ -20,6 +20,10 @@ extension DashboardViewModelActions on DashboardViewModel {
     return osBridge.openNativeWebUi(target);
   }
 
+  /// Opens a validated external HTTP/HTTPS link (e.g. official TrueNAS docs or
+  /// tutorial search) in the user's system browser via [osBridge].
+  Future<bool> openExternalUrl(Uri uri) => osBridge.openNativeWebUi(uri);
+
   /// Launches the OS SMB mounter using an authorized family SMB username
   /// (never `truenas_admin`, which TrueNAS disables for SMB logins by default).
   Future<bool> mountSmbShare(

@@ -140,6 +140,9 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
   List<DiscoveredNas> _discoveredDevices = const [];
   List<DiscoveredNas> get discoveredDevices => _discoveredDevices;
 
+  bool _isInitialized = false;
+  bool get isInitialized => _isInitialized;
+
   bool _isScanning = false;
   bool get isScanning => _isScanning;
 
@@ -174,8 +177,14 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
   CredentialPersistenceMode? _retryCredentialMode;
 
   Future<void> initialize() async {
-    await _reloadSavedProfiles();
-    notifyListeners();
+    try {
+      await _reloadSavedProfiles();
+    } catch (_) {
+      // Preserve onboarding usability if OS Keychain throws during startup.
+    } finally {
+      _isInitialized = true;
+      notifyListeners();
+    }
   }
 
   Future<void> _reloadSavedProfiles() async {
@@ -184,13 +193,9 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
     final withPwd = <String>{};
     for (final p in profiles) {
       final k = await vaultService.getApiKey(p.id);
-      if (k != null && k.isNotEmpty) {
-        withKey.add(p.id);
-      }
+      if (k != null && k.isNotEmpty) withKey.add(p.id);
       final pwd = await vaultService.getSavedPassword(p.id);
-      if (pwd != null && pwd.isNotEmpty) {
-        withPwd.add(p.id);
-      }
+      if (pwd != null && pwd.isNotEmpty) withPwd.add(p.id);
     }
     _savedProfiles = profiles;
     _profilesWithApiKey = withKey;
@@ -805,12 +810,8 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
 
   Future<void> syncPersistedProfileMeta(NasServerProfile updated) async {
     repository.syncActiveProfile(updated);
-    if (_lastAutoReconnectProfile?.id == updated.id) {
-      _lastAutoReconnectProfile = updated;
-    }
-    if (_retryProfile?.id == updated.id) {
-      _retryProfile = updated;
-    }
+    if (_lastAutoReconnectProfile?.id == updated.id) _lastAutoReconnectProfile = updated;
+    if (_retryProfile?.id == updated.id) _retryProfile = updated;
     await _reloadSavedProfiles();
     notifyListeners();
   }
@@ -848,6 +849,7 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
     String? versionString,
     String? displayName,
   }) async {
+    if (_isConnecting) return false;
     _launchAutoReconnectConsumed = true;
     _cancelAutoReconnect();
     _clearRetryCredentials();
@@ -884,9 +886,6 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
     _cancelAutoReconnect();
     _clearRetryCredentials();
     _clearVolatileCredentials();
-    _volatileSessionPassword = null;
-    _volatileSessionApiKey = null;
-    _volatileReconnectToken = null;
     _rpcStateSub?.cancel();
     _scanSub?.cancel();
     _demoSandbox.dispose();

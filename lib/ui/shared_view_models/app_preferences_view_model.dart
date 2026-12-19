@@ -195,6 +195,7 @@ class AppPreferencesViewModel extends ChangeNotifier with SafeChangeNotifier {
   void setCardExpanded(String scopedKey, bool expanded) {
     final trimmed = scopedKey.trim();
     if (trimmed.isEmpty) return;
+    _recordPreInitMutation(_prefCardExpansionStates);
     _cardExpansionStates.remove(trimmed);
     _cardExpansionStates[trimmed] = expanded;
     while (_cardExpansionStates.length > _maxPersistedCardStates) {
@@ -210,6 +211,7 @@ class AppPreferencesViewModel extends ChangeNotifier with SafeChangeNotifier {
 
   void clearCardExpansionStates() {
     if (_cardExpansionStates.isEmpty) return;
+    _recordPreInitMutation(_prefCardExpansionStates);
     _cardExpansionStates.clear();
     _cardExpansionEpoch++;
     unawaited(
@@ -224,6 +226,7 @@ class AppPreferencesViewModel extends ChangeNotifier with SafeChangeNotifier {
     final before = _cardExpansionStates.length;
     _cardExpansionStates.removeWhere((k, _) => k.startsWith(prefix));
     if (_cardExpansionStates.length != before) {
+      _recordPreInitMutation(_prefCardExpansionStates);
       _cardExpansionEpoch++;
       await prefsStore.setString(
         _prefCardExpansionStates,
@@ -237,6 +240,13 @@ class AppPreferencesViewModel extends ChangeNotifier with SafeChangeNotifier {
 
   bool _initialized = false;
   bool get isInitialized => _initialized;
+  final Set<String> _mutatedKeysBeforeInit = <String>{};
+
+  void _recordPreInitMutation(String key) {
+    if (!_initialized) {
+      _mutatedKeysBeforeInit.add(key);
+    }
+  }
 
   Future<void> initialize() async {
     final loaded = await Future.wait<dynamic>([
@@ -249,36 +259,50 @@ class AppPreferencesViewModel extends ChangeNotifier with SafeChangeNotifier {
     final bioResult = loaded[2] as VaultReadResult<bool>;
     final bioHint = map[_prefBiometricLockHint] == 'true';
 
-    switch (bioResult) {
-      case VaultFound<bool>(:final value):
-        _biometricLockEnabled = value;
-        _biometricLockUnavailable = false;
-        if (value != bioHint) {
-          unawaited(
-            prefsStore.setString(
-              _prefBiometricLockHint,
-              value ? 'true' : 'false',
-            ),
-          );
-        }
-      case VaultAbsent<bool>():
-        _biometricLockEnabled = false;
-        _biometricLockUnavailable = false;
-      case VaultUnavailable<bool>():
-        // Fail-Closed: if biometrics were ever enabled OR this hardware supports
-        // biometrics, stay locked when OS Keychain throws transiently.
-        final mustFailClosed = bioHint || _biometricSupported;
-        _biometricLockEnabled = mustFailClosed;
-        _biometricLockUnavailable = mustFailClosed;
+    if (!_mutatedKeysBeforeInit.contains(_prefBiometricLockHint)) {
+      switch (bioResult) {
+        case VaultFound<bool>(:final value):
+          _biometricLockEnabled = value;
+          _biometricLockUnavailable = false;
+          if (value != bioHint) {
+            unawaited(
+              prefsStore.setString(
+                _prefBiometricLockHint,
+                value ? 'true' : 'false',
+              ),
+            );
+          }
+        case VaultAbsent<bool>():
+          _biometricLockEnabled = false;
+          _biometricLockUnavailable = false;
+        case VaultUnavailable<bool>():
+          // Fail-Closed: if biometrics were ever enabled OR this hardware supports
+          // biometrics, stay locked when OS Keychain throws transiently.
+          final mustFailClosed = bioHint || _biometricSupported;
+          _biometricLockEnabled = mustFailClosed;
+          _biometricLockUnavailable = mustFailClosed;
+      }
     }
 
-    if (!_hasExplicitInitialLocale) {
+    _hydratePreferencesFromMap(map);
+    await AndroidPlatformSecurityBridge.setFlagSecure(
+      _screenCaptureProtectionEnabled,
+    );
+    _mutatedKeysBeforeInit.clear();
+    _initialized = true;
+    safeNotifyListeners();
+  }
+
+  void _hydratePreferencesFromMap(Map<String, String> map) {
+    if (!_hasExplicitInitialLocale &&
+        !_mutatedKeysBeforeInit.contains(_prefLocale)) {
       final savedLocale = map[_prefLocale];
       if (savedLocale == 'en' || savedLocale == 'zh') {
         _locale = Locale(savedLocale!);
       }
     }
-    if (!_hasExplicitInitialTheme) {
+    if (!_hasExplicitInitialTheme &&
+        !_mutatedKeysBeforeInit.contains(_prefTheme)) {
       final savedTheme = map[_prefTheme];
       if (savedTheme == 'light') {
         _themeMode = ThemeMode.light;
@@ -288,63 +312,81 @@ class AppPreferencesViewModel extends ChangeNotifier with SafeChangeNotifier {
         _themeMode = ThemeMode.system;
       }
     }
-    final savedMode = map[_prefWorkspaceMode];
-    if (savedMode == WorkspaceMode.pro.name) {
-      _workspaceMode = WorkspaceMode.pro;
-    } else if (savedMode == WorkspaceMode.simple.name) {
-      _workspaceMode = WorkspaceMode.simple;
-    }
-    final savedDismissed = map[_prefDismissedSignposts];
-    if (savedDismissed != null && savedDismissed.isNotEmpty) {
-      _dismissedSignposts
-        ..clear()
-        ..addAll(
-          savedDismissed
-              .split(',')
-              .map((s) => s.trim())
-              .where((s) => s.isNotEmpty),
-        );
-    }
-    final savedAutoReconnect = map[_prefAutoReconnect];
-    if (savedAutoReconnect == 'true' || savedAutoReconnect == 'false') {
-      _autoReconnectLastServer = savedAutoReconnect == 'true';
-    }
-    final savedScreenProt = map[_prefScreenCaptureProtection];
-    if (savedScreenProt == 'true' || savedScreenProt == 'false') {
-      _screenCaptureProtectionEnabled = savedScreenProt == 'true';
-    }
-    _refreshPreset = DashboardRefreshPreset.fromStorage(
-      map[_prefRefreshPreset],
-    );
-    _hasCompletedWelcomeGuide = map[_prefWelcomeGuideCompleted] == 'true';
-    _biometricPromptDismissed = map[_prefBiometricPromptDismissed] == 'true';
-    _onboardingChecklistDismissed =
-        map[_prefOnboardingChecklistDismissed] == 'true';
-    _alwaysPreviewLowRiskRpc = map[_prefAlwaysPreviewLowRiskRpc] == 'true';
-    _desktopSidebarCollapsed = map[_prefDesktopSidebarCollapsed] == 'true';
-    _remoteBannerDismissed = map[_prefRemoteBannerDismissed] == 'true';
-
-    final savedCardStates = map[_prefCardExpansionStates];
-    if (savedCardStates != null && savedCardStates.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(savedCardStates);
-        if (decoded is Map) {
-          _cardExpansionStates.clear();
-          for (final entry in decoded.entries) {
-            if (entry.value is bool) {
-              _cardExpansionStates[entry.key.toString()] = entry.value as bool;
-            }
-          }
-        }
-      } on FormatException {
-        _cardExpansionStates.clear();
+    if (!_mutatedKeysBeforeInit.contains(_prefWorkspaceMode)) {
+      final savedMode = map[_prefWorkspaceMode];
+      if (savedMode == WorkspaceMode.pro.name) {
+        _workspaceMode = WorkspaceMode.pro;
+      } else if (savedMode == WorkspaceMode.simple.name) {
+        _workspaceMode = WorkspaceMode.simple;
       }
     }
-    await AndroidPlatformSecurityBridge.setFlagSecure(
-      _screenCaptureProtectionEnabled,
-    );
-    _initialized = true;
-    safeNotifyListeners();
+    if (!_mutatedKeysBeforeInit.contains(_prefDismissedSignposts)) {
+      final savedDismissed = map[_prefDismissedSignposts];
+      if (savedDismissed != null && savedDismissed.isNotEmpty) {
+        _dismissedSignposts
+          ..clear()
+          ..addAll(
+            savedDismissed
+                .split(',')
+                .map((s) => s.trim())
+                .where((s) => s.isNotEmpty),
+          );
+      }
+    }
+    if (!_mutatedKeysBeforeInit.contains(_prefAutoReconnect)) {
+      final savedAutoReconnect = map[_prefAutoReconnect];
+      if (savedAutoReconnect == 'true' || savedAutoReconnect == 'false') {
+        _autoReconnectLastServer = savedAutoReconnect == 'true';
+      }
+    }
+    if (!_mutatedKeysBeforeInit.contains(_prefScreenCaptureProtection)) {
+      final savedScreenProt = map[_prefScreenCaptureProtection];
+      if (savedScreenProt == 'true' || savedScreenProt == 'false') {
+        _screenCaptureProtectionEnabled = savedScreenProt == 'true';
+      }
+    }
+    if (!_mutatedKeysBeforeInit.contains(_prefRefreshPreset)) {
+      _refreshPreset = DashboardRefreshPreset.fromStorage(
+        map[_prefRefreshPreset],
+      );
+    }
+    if (!_mutatedKeysBeforeInit.contains(_prefWelcomeGuideCompleted)) {
+      _hasCompletedWelcomeGuide = map[_prefWelcomeGuideCompleted] == 'true';
+    }
+    if (!_mutatedKeysBeforeInit.contains(_prefBiometricPromptDismissed)) {
+      _biometricPromptDismissed = map[_prefBiometricPromptDismissed] == 'true';
+    }
+    if (!_mutatedKeysBeforeInit.contains(_prefOnboardingChecklistDismissed)) {
+      _onboardingChecklistDismissed =
+          map[_prefOnboardingChecklistDismissed] == 'true';
+    }
+    if (!_mutatedKeysBeforeInit.contains(_prefAlwaysPreviewLowRiskRpc)) {
+      _alwaysPreviewLowRiskRpc = map[_prefAlwaysPreviewLowRiskRpc] == 'true';
+    }
+    if (!_mutatedKeysBeforeInit.contains(_prefDesktopSidebarCollapsed)) {
+      _desktopSidebarCollapsed = map[_prefDesktopSidebarCollapsed] == 'true';
+    }
+    if (!_mutatedKeysBeforeInit.contains(_prefRemoteBannerDismissed)) {
+      _remoteBannerDismissed = map[_prefRemoteBannerDismissed] == 'true';
+    }
+    if (!_mutatedKeysBeforeInit.contains(_prefCardExpansionStates)) {
+      final savedCardStates = map[_prefCardExpansionStates];
+      if (savedCardStates != null && savedCardStates.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(savedCardStates);
+          if (decoded is Map) {
+            _cardExpansionStates.clear();
+            for (final entry in decoded.entries) {
+              if (entry.value is bool) {
+                _cardExpansionStates[entry.key.toString()] = entry.value as bool;
+              }
+            }
+          }
+        } on FormatException {
+          _cardExpansionStates.clear();
+        }
+      }
+    }
   }
 
   /// Re-evaluates biometric lock state from OS Keychain after a transient
@@ -371,6 +413,7 @@ class AppPreferencesViewModel extends ChangeNotifier with SafeChangeNotifier {
 
   void setThemeMode(ThemeMode mode) {
     if (_themeMode == mode) return;
+    _recordPreInitMutation(_prefTheme);
     _themeMode = mode;
     unawaited(prefsStore.setString(_prefTheme, mode.name, immediate: true));
     safeNotifyListeners();
@@ -378,6 +421,7 @@ class AppPreferencesViewModel extends ChangeNotifier with SafeChangeNotifier {
 
   void setLocale(Locale? locale) {
     if (_locale == locale) return;
+    _recordPreInitMutation(_prefLocale);
     _locale = locale;
     unawaited(
       prefsStore.setString(_prefLocale, locale?.languageCode, immediate: true),
@@ -387,6 +431,7 @@ class AppPreferencesViewModel extends ChangeNotifier with SafeChangeNotifier {
 
   void setWorkspaceMode(WorkspaceMode mode) {
     if (_workspaceMode == mode) return;
+    _recordPreInitMutation(_prefWorkspaceMode);
     _workspaceMode = mode;
     unawaited(
       prefsStore.setString(_prefWorkspaceMode, mode.name, immediate: true),
@@ -404,6 +449,7 @@ class AppPreferencesViewModel extends ChangeNotifier with SafeChangeNotifier {
 
   void dismissSignpost(String id) {
     if (_dismissedSignposts.add(id)) {
+      _recordPreInitMutation(_prefDismissedSignposts);
       unawaited(
         prefsStore.setString(
           _prefDismissedSignposts,
@@ -416,12 +462,14 @@ class AppPreferencesViewModel extends ChangeNotifier with SafeChangeNotifier {
 
   void resetDismissedSignposts() {
     if (_dismissedSignposts.isEmpty) return;
+    _recordPreInitMutation(_prefDismissedSignposts);
     _dismissedSignposts.clear();
     unawaited(prefsStore.setString(_prefDismissedSignposts, '', immediate: true));
     safeNotifyListeners();
   }
 
   Future<void> setBiometricLockEnabled(bool value) async {
+    _recordPreInitMutation(_prefBiometricLockHint);
     await vaultService.setBiometricLockEnabled(value);
     _biometricLockEnabled = value;
     _biometricLockUnavailable = false;
@@ -435,6 +483,7 @@ class AppPreferencesViewModel extends ChangeNotifier with SafeChangeNotifier {
 
   void setAutoReconnectLastServer(bool value) {
     if (_autoReconnectLastServer == value) return;
+    _recordPreInitMutation(_prefAutoReconnect);
     _autoReconnectLastServer = value;
     unawaited(
       prefsStore.setString(
@@ -448,6 +497,7 @@ class AppPreferencesViewModel extends ChangeNotifier with SafeChangeNotifier {
 
   Future<void> setScreenCaptureProtectionEnabled(bool value) async {
     if (_screenCaptureProtectionEnabled == value) return;
+    _recordPreInitMutation(_prefScreenCaptureProtection);
     _screenCaptureProtectionEnabled = value;
     await prefsStore.setString(
       _prefScreenCaptureProtection,
@@ -460,6 +510,7 @@ class AppPreferencesViewModel extends ChangeNotifier with SafeChangeNotifier {
 
   void setRefreshPreset(DashboardRefreshPreset preset) {
     if (_refreshPreset == preset) return;
+    _recordPreInitMutation(_prefRefreshPreset);
     _refreshPreset = preset;
     unawaited(
       prefsStore.setString(_prefRefreshPreset, preset.name, immediate: true),
@@ -469,6 +520,7 @@ class AppPreferencesViewModel extends ChangeNotifier with SafeChangeNotifier {
 
   void completeWelcomeGuide() {
     if (_hasCompletedWelcomeGuide) return;
+    _recordPreInitMutation(_prefWelcomeGuideCompleted);
     _hasCompletedWelcomeGuide = true;
     unawaited(
       prefsStore.setString(_prefWelcomeGuideCompleted, 'true', immediate: true),
@@ -477,7 +529,8 @@ class AppPreferencesViewModel extends ChangeNotifier with SafeChangeNotifier {
   }
 
   void resetWelcomeGuide() {
-    if (!_hasCompletedWelcomeGuide) return;
+    if (_initialized && !_hasCompletedWelcomeGuide) return;
+    _recordPreInitMutation(_prefWelcomeGuideCompleted);
     _hasCompletedWelcomeGuide = false;
     unawaited(
       prefsStore.setString(_prefWelcomeGuideCompleted, 'false', immediate: true),
@@ -487,6 +540,7 @@ class AppPreferencesViewModel extends ChangeNotifier with SafeChangeNotifier {
 
   void dismissBiometricPrompt() {
     if (_biometricPromptDismissed) return;
+    _recordPreInitMutation(_prefBiometricPromptDismissed);
     _biometricPromptDismissed = true;
     unawaited(
       prefsStore.setString(
@@ -500,6 +554,7 @@ class AppPreferencesViewModel extends ChangeNotifier with SafeChangeNotifier {
 
   void dismissOnboardingChecklist() {
     if (_onboardingChecklistDismissed) return;
+    _recordPreInitMutation(_prefOnboardingChecklistDismissed);
     _onboardingChecklistDismissed = true;
     unawaited(
       prefsStore.setString(
@@ -513,6 +568,7 @@ class AppPreferencesViewModel extends ChangeNotifier with SafeChangeNotifier {
 
   void setAlwaysPreviewLowRiskRpc(bool value) {
     if (_alwaysPreviewLowRiskRpc == value) return;
+    _recordPreInitMutation(_prefAlwaysPreviewLowRiskRpc);
     _alwaysPreviewLowRiskRpc = value;
     unawaited(
       prefsStore.setString(
@@ -526,6 +582,7 @@ class AppPreferencesViewModel extends ChangeNotifier with SafeChangeNotifier {
 
   void setDesktopSidebarCollapsed(bool value) {
     if (_desktopSidebarCollapsed == value) return;
+    _recordPreInitMutation(_prefDesktopSidebarCollapsed);
     _desktopSidebarCollapsed = value;
     unawaited(
       prefsStore.setString(
@@ -538,6 +595,7 @@ class AppPreferencesViewModel extends ChangeNotifier with SafeChangeNotifier {
 
   void dismissRemoteBanner() {
     if (_remoteBannerDismissed) return;
+    _recordPreInitMutation(_prefRemoteBannerDismissed);
     _remoteBannerDismissed = true;
     unawaited(
       prefsStore.setString(_prefRemoteBannerDismissed, 'true', immediate: true),

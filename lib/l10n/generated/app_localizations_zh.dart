@@ -5949,57 +5949,124 @@ class AppLocalizationsZh extends AppLocalizations {
   String get onbSkip => '跳过';
 
   @override
-  String get onbPooldeckIsALocalFirst =>
-      'PoolDeck 是 TrueNAS 的本地优先客户端。选好适合你的界面风格，按当前状态直接起步：';
-
-  @override
-  String get onbMode => '界面模式：';
-
-  @override
-  String get onbSimple => '大白话 (推荐)';
-
-  @override
-  String get onbProAdmin => '专业全功能';
-
-  @override
   String get onbIHaveTruenas => '我已有 TrueNAS';
-
-  @override
-  String get onbNewToTruenas3Step => '还没装 TrueNAS？3 步安装指南';
 
   @override
   String get onbTryDemoNas => '先体验模拟机';
 
   @override
-  String get onbInstallTruenasIn3Simple => '零基础 3 步安装 TrueNAS';
-
-  @override
-  String get onbPooldeckConnectsToYourOwn =>
-      'PoolDeck 是手机与电脑端的 TrueNAS 控制客户端，需要先在你的 NAS 或闲置旧电脑上安装免费开源的 TrueNAS（支持 25.10 / 26.x / 27.0+）：';
-
-  @override
-  String get onbPrepareHardware => '准备硬件（旧电脑或成品 NAS 均可）';
-
-  @override
-  String get onbAny64BitPcOr =>
-      '建议 64 位处理器、8 GB 以上内存、1 块独立系统盘（如 32GB+ SSD）+ 至少 1 块数据盘，并接入路由器有线网口。';
-
-  @override
-  String get onbFlashOfficialIsoInstall => '官网下载镜像并写 U 盘安装';
-
-  @override
-  String get onbDownloadTruenasCommunityEditionIso =>
-      '前往官网 truenas.com 下载最新版 TrueNAS Community Edition ISO，用 Ventoy / Rufus / BalenaEtcher 写入 U 盘，插入主机从 U 盘启动按提示安装到系统盘。';
-
-  @override
-  String get onbFindLanIpConnect => '查看屏幕 IP 并回到 PoolDeck 连接';
-
-  @override
-  String get onbAfterRebootNoteTheLan =>
-      '安装重启后，显示器（或路由器后台）会给出局域网管理地址（如 192.168.1.x）。打开 PoolDeck 填入该地址与安装时设置的管理员账号即可管理。';
-
-  @override
   String get onbTryBuiltInDemoFirst => '先体验内置模拟 TrueNAS';
+
+  @override
+  String get onbStep1Question => '你现在处于哪一步？';
+
+  @override
+  String get onbStep1Subtitle => '回答 1–3 个小问题自动配好界面与连接模式，也可随时跳过。';
+
+  @override
+  String get onbHaveTruenasSubtitle => '选择先只读查看或直接管理，随后自动扫描局域网连接';
+
+  @override
+  String get onbTryDemoSubtitle => '无需真实服务器，一键进入内置模拟机体验完整功能';
+
+  @override
+  String get onbNotInstalledTitle => '还没安装 TrueNAS';
+
+  @override
+  String get onbNotInstalledSubtitle => '直达最新视频教程搜索、官网镜像下载与官方文档';
+
+  @override
+  String get onbStep2Question => '首次连接希望使用哪种权限？';
+
+  @override
+  String get onbStep2Subtitle => '连接后随时可在顶部切换只读观察与完整管理模式。';
+
+  @override
+  String get onbAccessReadOnlyTitle => '只读安全查看（新手推荐）';
+
+  @override
+  String get onbAccessReadOnlySubtitle =>
+      '仅查看硬盘、存储池与应用状态，杜绝误改；默认仅本次会话登录，随时可解锁管理或保存凭据。';
+
+  @override
+  String get onbAccessAdminTitle => '直接管理（完整控制）';
+
+  @override
+  String get onbAccessAdminSubtitle => '立即可创建存储池、共享空间、快照与应用';
+
+  @override
+  String get onbStep3Question => '更习惯哪种界面风格？';
+
+  @override
+  String get onbStep3Subtitle => '进入后随时可在顶部或设置中一键切换。';
+
+  @override
+  String get onbModeSimpleTitle => '大白话模式（新手推荐）';
+
+  @override
+  String get onbModeSimpleSubtitle => '聚焦日常盘位、相册、共享与常用应用，隐藏生僻专业参数';
+
+  @override
+  String get onbModeProTitle => '专业全功能模式（老手推荐）';
+
+  @override
+  String get onbModeProSubtitle => '直接展示全部 ZFS 数据集、ZVOL、虚拟机、网络与底层运维工具';
+
+  @override
+  String onbStepProgress(String current, String total) {
+    return '第 $current / $total 步';
+  }
+
+  @override
+  String get onbReopenQuickStart => '重新打开新手引导';
+
+  @override
+  String get onbInstallResourcesTitle => 'TrueNAS 安装教程与官方资源';
+
+  @override
+  String get onbInstallPrereqNote =>
+      'PoolDeck 适配 TrueNAS 25.10+（任意 64 位旧电脑或 NAS、8 GB+ 内存、独立系统盘与数据盘即可安装）。安装步骤较多，建议直接看最新视频教程或官方文档：';
+
+  @override
+  String get onbTutorialSearchQuery => 'TrueNAS SCALE 25.10 安装教程';
+
+  @override
+  String get onbSearchVideoTutorials => '去 B 站搜最新安装视频';
+
+  @override
+  String get onbSearchVideoTutorialsSubtitle =>
+      'search.bilibili.com — 按最新图文和视频教程一步步操作';
+
+  @override
+  String get onbCopySearchQuery => '复制搜索关键词';
+
+  @override
+  String get onbSearchQueryCopied => '已复制搜索关键词，可粘贴到任意视频或搜索平台查找教程。';
+
+  @override
+  String get onbOfficialDownloadTitle => 'TrueNAS 官方镜像下载';
+
+  @override
+  String get onbOfficialDownloadSubtitle =>
+      'www.truenas.com/download — 免费开源 Community Edition ISO';
+
+  @override
+  String get onbOfficialDocsTitle => 'TrueNAS 官方文档';
+
+  @override
+  String get onbOfficialDocsSubtitle => 'www.truenas.com/docs — 硬件要求与官方安装参考';
+
+  @override
+  String get onbLinkCopiedFallback => '未能自动拉起浏览器，已将链接复制到剪贴板，请手动粘贴打开。';
+
+  @override
+  String get onbManualCopyFallback => '未能自动打开浏览器或写入剪贴板，请手动选择复制下方内容：';
+
+  @override
+  String get settingsInstallResourcesTitle => 'TrueNAS 安装与文档资源';
+
+  @override
+  String get settingsInstallResourcesSubtitle => '打开 TrueNAS 官网镜像、官方文档与视频教程搜索';
 
   @override
   String get onbServerCredentialsSavedProtectWith => '已保存服务器凭据，建议开启指纹 / 面容应用锁';
@@ -7447,9 +7514,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get deskAutoReconnectLastServerOn => '启动时自动重连上次服务器';
 
   @override
-  String get deskInstallGuide => '安装指南';
-
-  @override
   String get deskPoolsBays => '存储池与盘位';
 
   @override
@@ -7635,12 +7699,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get deskAllCardFoldStatesHave => '已重置所有卡片折叠状态';
 
   @override
-  String get deskReopenQuickStartGuide => '重新查看新手入门指南';
-
-  @override
-  String get deskReviewThe3StepTruenas => '查看 TrueNAS 3 步安装指引与基础概念说明';
-
-  @override
   String get deskProModeClickForSimple => '当前：专业模式（点击切回简洁模式）';
 
   @override
@@ -7722,9 +7780,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get mobNoNasYetTryBuilt => '还没 TrueNAS？先体验内置模拟机';
-
-  @override
-  String get mob3StepTruenasInstallGuide => '3 步安装 TrueNAS 指南';
 
   @override
   String get mobUnlock => '解锁加密卷';

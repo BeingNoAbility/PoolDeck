@@ -44,12 +44,14 @@ class ConnectionFormSheet extends StatelessWidget {
     this.initialReadOnlyMode,
     this.reconnectNotice,
     this.autoFocusPassword = false,
+    this.autoExpandLanScan = false,
   });
 
   final NasServerProfile? initialProfile;
   final bool? initialReadOnlyMode;
   final String? reconnectNotice;
   final bool autoFocusPassword;
+  final bool autoExpandLanScan;
 
   static Future<bool?> show(
     BuildContext context, {
@@ -57,6 +59,7 @@ class ConnectionFormSheet extends StatelessWidget {
     bool? initialReadOnlyMode,
     String? reconnectNotice,
     bool autoFocusPassword = false,
+    bool autoExpandLanScan = false,
   }) {
     return showPoolDeckActionSheet<bool>(
       context: context,
@@ -66,6 +69,7 @@ class ConnectionFormSheet extends StatelessWidget {
         initialReadOnlyMode: initialReadOnlyMode,
         reconnectNotice: reconnectNotice,
         autoFocusPassword: autoFocusPassword,
+        autoExpandLanScan: autoExpandLanScan,
       ),
     );
   }
@@ -93,6 +97,7 @@ class ConnectionFormSheet extends StatelessWidget {
         autoFocusPassword: autoFocusPassword,
         isCompactMobile: true,
         showInlineLanScan: !isReconnect,
+        autoExpandLanScan: autoExpandLanScan,
         onConnected: () {
           Provider.of<AppPreferencesViewModel?>(context, listen: false)
               ?.completeWelcomeGuide();
@@ -117,6 +122,7 @@ class ConnectionFormBody extends StatefulWidget {
     this.autoFocusPassword = false,
     this.isCompactMobile = false,
     this.showInlineLanScan = false,
+    this.autoExpandLanScan = false,
     this.showAccessModeToggle = true,
     this.onReadOnlyChanged,
     this.onConnected,
@@ -129,6 +135,7 @@ class ConnectionFormBody extends StatefulWidget {
   final bool autoFocusPassword;
   final bool isCompactMobile;
   final bool showInlineLanScan;
+  final bool autoExpandLanScan;
   final bool showAccessModeToggle;
   final ValueChanged<bool>? onReadOnlyChanged;
   final VoidCallback? onConnected;

@@ -6155,57 +6155,140 @@ class AppLocalizationsEn extends AppLocalizations {
   String get onbSkip => 'Skip';
 
   @override
-  String get onbPooldeckIsALocalFirst =>
-      'PoolDeck is a local-first client for TrueNAS. Pick your workspace style and start from where you are:';
-
-  @override
-  String get onbMode => 'Mode:';
-
-  @override
-  String get onbSimple => 'Simple';
-
-  @override
-  String get onbProAdmin => 'Pro Admin';
-
-  @override
   String get onbIHaveTruenas => 'I Have TrueNAS';
-
-  @override
-  String get onbNewToTruenas3Step => 'New to TrueNAS? 3-Step Guide';
 
   @override
   String get onbTryDemoNas => 'Try Demo NAS';
 
   @override
-  String get onbInstallTruenasIn3Simple => 'Install TrueNAS in 3 Simple Steps';
-
-  @override
-  String get onbPooldeckConnectsToYourOwn =>
-      'PoolDeck connects to your own TrueNAS server (25.10 / 26.x / 27.0+). Here is how to get started:';
-
-  @override
-  String get onbPrepareHardware => 'Prepare Hardware';
-
-  @override
-  String get onbAny64BitPcOr =>
-      'Any 64-bit PC or NAS with 8 GB+ RAM, 1 small OS boot SSD (32 GB+), 1+ data drives, and wired Ethernet.';
-
-  @override
-  String get onbFlashOfficialIsoInstall => 'Flash Official ISO & Install';
-
-  @override
-  String get onbDownloadTruenasCommunityEditionIso =>
-      'Download TrueNAS Community Edition ISO from truenas.com, write it to a USB stick with Rufus / Ventoy / BalenaEtcher, boot from USB, and install onto the boot SSD.';
-
-  @override
-  String get onbFindLanIpConnect => 'Find LAN IP & Connect';
-
-  @override
-  String get onbAfterRebootNoteTheLan =>
-      'After reboot, note the LAN IP shown on the console (e.g. 192.168.1.x) and enter it in PoolDeck with your admin credentials.';
-
-  @override
   String get onbTryBuiltInDemoFirst => 'Try Built-in Demo First';
+
+  @override
+  String get onbStep1Question => 'Where would you like to start?';
+
+  @override
+  String get onbStep1Subtitle =>
+      'Answer 1–3 quick questions to tailor PoolDeck, or skip anytime.';
+
+  @override
+  String get onbHaveTruenasSubtitle =>
+      'Pick read-only or full control, then scan your LAN';
+
+  @override
+  String get onbTryDemoSubtitle =>
+      'Explore the built-in TrueNAS sandbox — no server needed';
+
+  @override
+  String get onbNotInstalledTitle => 'Haven\'t installed TrueNAS yet';
+
+  @override
+  String get onbNotInstalledSubtitle =>
+      'Video tutorials, official ISO downloads, and docs';
+
+  @override
+  String get onbStep2Question => 'How would you like to connect first?';
+
+  @override
+  String get onbStep2Subtitle =>
+      'Switch between Read-Only and Full Control anytime after connecting.';
+
+  @override
+  String get onbAccessReadOnlyTitle => 'Read-Only Inspection (Recommended)';
+
+  @override
+  String get onbAccessReadOnlySubtitle =>
+      'Inspect drives, pools, and apps safely with zero risk of changes. Uses session-only login by default; unlock or save credentials anytime.';
+
+  @override
+  String get onbAccessAdminTitle => 'Manage Directly (Full Control)';
+
+  @override
+  String get onbAccessAdminSubtitle =>
+      'Create pools, shared folders, snapshots, and apps right away';
+
+  @override
+  String get onbStep3Question => 'Which interface style fits you best?';
+
+  @override
+  String get onbStep3Subtitle =>
+      'Switch freely between Simple and Pro modes anytime from the top bar or Settings.';
+
+  @override
+  String get onbModeSimpleTitle => 'Simple Mode (Recommended)';
+
+  @override
+  String get onbModeSimpleSubtitle =>
+      'Plain-language home NAS controls without ZFS jargon clutter';
+
+  @override
+  String get onbModeProTitle => 'Pro Admin Mode';
+
+  @override
+  String get onbModeProSubtitle =>
+      'Surface full ZFS datasets, ZVOLs, VMs, networking, and diagnostics';
+
+  @override
+  String onbStepProgress(String current, String total) {
+    return 'Step $current of $total';
+  }
+
+  @override
+  String get onbReopenQuickStart => 'Reopen Quick Start';
+
+  @override
+  String get onbInstallResourcesTitle => 'TrueNAS Install & Tutorial Resources';
+
+  @override
+  String get onbInstallPrereqNote =>
+      'PoolDeck connects to TrueNAS 25.10+ on any 64-bit PC or NAS (8 GB+ RAM, separate boot SSD & data drives). Follow an up-to-date video walkthrough or official docs below:';
+
+  @override
+  String get onbTutorialSearchQuery =>
+      'TrueNAS Community Edition 25.10 install tutorial';
+
+  @override
+  String get onbSearchVideoTutorials => 'Search YouTube Tutorials';
+
+  @override
+  String get onbSearchVideoTutorialsSubtitle =>
+      'youtube.com — watch up-to-date setup walkthroughs';
+
+  @override
+  String get onbCopySearchQuery => 'Copy search keyword';
+
+  @override
+  String get onbSearchQueryCopied =>
+      'Search keyword copied — paste it into any video or search app.';
+
+  @override
+  String get onbOfficialDownloadTitle => 'Official TrueNAS Download';
+
+  @override
+  String get onbOfficialDownloadSubtitle =>
+      'www.truenas.com/download — free Community Edition ISO';
+
+  @override
+  String get onbOfficialDocsTitle => 'Official TrueNAS Documentation';
+
+  @override
+  String get onbOfficialDocsSubtitle =>
+      'www.truenas.com/docs — hardware requirements & setup reference';
+
+  @override
+  String get onbLinkCopiedFallback =>
+      'Could not open browser automatically — link copied to clipboard.';
+
+  @override
+  String get onbManualCopyFallback =>
+      'Could not open browser or copy automatically — select and copy below:';
+
+  @override
+  String get settingsInstallResourcesTitle =>
+      'TrueNAS Install & Docs Resources';
+
+  @override
+  String get settingsInstallResourcesSubtitle =>
+      'Open official TrueNAS downloads, docs, and video tutorial search';
 
   @override
   String get onbServerCredentialsSavedProtectWith =>
@@ -7689,9 +7772,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Auto-reconnect last server on launch';
 
   @override
-  String get deskInstallGuide => 'Install Guide';
-
-  @override
   String get deskPoolsBays => 'Pools & Bays';
 
   @override
@@ -7882,13 +7962,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'All card fold states have been reset';
 
   @override
-  String get deskReopenQuickStartGuide => 'Reopen Quick Start Guide';
-
-  @override
-  String get deskReviewThe3StepTruenas =>
-      'Review the 3-step TrueNAS installation guide and basics';
-
-  @override
   String get deskProModeClickForSimple => 'Pro Mode (click for Simple Mode)';
 
   @override
@@ -7970,9 +8043,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mobNoNasYetTryBuilt => 'No NAS yet? Try Built-in Demo Sandbox';
-
-  @override
-  String get mob3StepTruenasInstallGuide => '3-Step TrueNAS Install Guide';
 
   @override
   String get mobUnlock => 'Unlock';

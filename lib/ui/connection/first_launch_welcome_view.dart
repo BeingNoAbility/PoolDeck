@@ -1,37 +1,91 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/connection/truenas_install_resources.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
-import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:provider/provider.dart';
-import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
-/// Non-blocking, branching first-launch welcome card embedded on Onboarding
+enum _WelcomeStep {
+  situation,
+  accessMode,
+  workspaceMode,
+  installResources,
+}
+
+/// Skippable, stepped branching Q&A onboarding wizard embedded on Onboarding
 /// only for brand-new users (no saved servers yet & welcome not completed).
 ///
 /// Design invariants:
-/// - Zero friction for veterans: top-right 1-tap Skip AND existing connection
-///   controls stay directly reachable without modal trapping.
+/// - Zero friction for veterans: top-right 1-tap Skip on every step discards
+///   uncommitted wizard choices and reveals the standard connection screen.
+/// - Every choice maps directly to real app configuration (`WorkspaceMode`,
+///   pre-selected `readOnlyMode`, and automatic LAN discovery on handoff).
 /// - Zero premature security prompts: biometric lock is offered Just-in-Time
 ///   via [JustInTimeBiometricPromptBanner] after the first saved-credential login.
-class FirstLaunchWelcomeCard extends StatelessWidget {
-  const FirstLaunchWelcomeCard({
+class FirstLaunchWelcomeWizard extends StatefulWidget {
+  const FirstLaunchWelcomeWizard({
     super.key,
-    required this.onHaveTrueNas,
+    required this.onReadyToConnect,
     required this.onTryDemo,
+    this.onSkipped,
     this.compact = false,
+    this.isBusy = false,
   });
 
-  final VoidCallback onHaveTrueNas;
+  final void Function({required bool readOnlyMode}) onReadyToConnect;
   final VoidCallback onTryDemo;
+  final VoidCallback? onSkipped;
   final bool compact;
+  final bool isBusy;
+
+  @override
+  State<FirstLaunchWelcomeWizard> createState() =>
+      _FirstLaunchWelcomeWizardState();
+}
+
+class _FirstLaunchWelcomeWizardState extends State<FirstLaunchWelcomeWizard> {
+  _WelcomeStep _step = _WelcomeStep.situation;
+  bool _selectedReadOnly = true;
+
+  void _goBack() {
+    setState(() {
+      _step = switch (_step) {
+        _WelcomeStep.situation => _WelcomeStep.situation,
+        _WelcomeStep.accessMode => _WelcomeStep.situation,
+        _WelcomeStep.workspaceMode => _WelcomeStep.accessMode,
+        _WelcomeStep.installResources => _WelcomeStep.situation,
+      };
+    });
+  }
+
+  void _handleSkip() {
+    widget.onSkipped?.call();
+    Provider.of<AppPreferencesViewModel?>(context, listen: false)
+        ?.completeWelcomeGuide();
+  }
+
+  void _handleTryDemo() {
+    if (widget.isBusy) return;
+    widget.onTryDemo();
+  }
+
+  void _completeWithMode(WorkspaceMode mode) {
+    final prefs =
+        Provider.of<AppPreferencesViewModel?>(context, listen: false);
+    prefs?.setWorkspaceMode(mode);
+    widget.onReadyToConnect(readOnlyMode: _selectedReadOnly);
+    prefs?.completeWelcomeGuide();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final prefs = context.watch<AppPreferencesViewModel>();
+    final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final colors = context.semanticColors;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
 
     return Card(
       key: const Key('first_launch_welcome_card'),
@@ -43,276 +97,393 @@ class FirstLaunchWelcomeCard extends StatelessWidget {
         ),
       ),
       child: Padding(
-        padding: EdgeInsets.all(compact ? 14 : 18),
+        padding: EdgeInsets.all(widget.compact ? 12 : 20),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              children: [
-                Icon(
-                  Icons.waving_hand_rounded,
-                  size: 18,
-                  color: theme.colorScheme.primary,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    AppLocalizations.of(context).onbQuickStartGuide,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-                TextButton(
-                  key: const Key('welcome_skip_btn'),
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                  ),
-                  onPressed: prefs.completeWelcomeGuide,
-                  child: Text(AppLocalizations.of(context).onbSkip),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              AppLocalizations.of(context).onbPooldeckIsALocalFirst,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+            _buildHeaderRow(l10n, theme),
+            SizedBox(height: widget.compact ? 6 : 12),
+            AnimatedSize(
+              duration: disableAnimations
+                  ? Duration.zero
+                  : const Duration(milliseconds: 180),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              child: KeyedSubtree(
+                key: ValueKey<_WelcomeStep>(_step),
+                child: _buildStepBody(l10n, theme, colors),
               ),
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Text(
-                  AppLocalizations.of(context).onbMode,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: SegmentedButton<WorkspaceMode>(
-                    key: const Key('welcome_workspace_mode_toggle'),
-                    showSelectedIcon: false,
-                    style: const ButtonStyle(
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    segments: [
-                      ButtonSegment(
-                        value: WorkspaceMode.simple,
-                        label: Text(
-                          AppLocalizations.of(context).onbSimple,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      ButtonSegment(
-                        value: WorkspaceMode.pro,
-                        label: Text(
-                          AppLocalizations.of(context).onbProAdmin,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                    selected: {prefs.workspaceMode},
-                    onSelectionChanged: (sel) =>
-                        prefs.setWorkspaceMode(sel.first),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                FilledButton.tonalIcon(
-                  key: const Key('welcome_branch_have_truenas'),
-                  onPressed: () {
-                    prefs.completeWelcomeGuide();
-                    onHaveTrueNas();
-                  },
-                  icon: const Icon(Icons.dns_rounded, size: 16),
-                  label: Text(AppLocalizations.of(context).onbIHaveTruenas),
-                ),
-                OutlinedButton.icon(
-                  key: const Key('welcome_branch_install_guide'),
-                  onPressed: () => TrueNasInstallGuideSheet.show(
-                    context,
-                    onTryDemo: () {
-                      prefs.completeWelcomeGuide();
-                      onTryDemo();
-                    },
-                  ),
-                  icon: Icon(
-                    Icons.menu_book_rounded,
-                    size: 16,
-                    color: colors.attention,
-                  ),
-                  label: Text(
-                    AppLocalizations.of(context).onbNewToTruenas3Step,
-                  ),
-                ),
-                OutlinedButton.icon(
-                  key: const Key('welcome_branch_try_demo'),
-                  onPressed: () {
-                    prefs.completeWelcomeGuide();
-                    onTryDemo();
-                  },
-                  icon: Icon(
-                    Icons.science_rounded,
-                    size: 16,
-                    color: colors.sandbox,
-                  ),
-                  label: Text(
-                    AppLocalizations.of(context).onbTryDemoNas,
-                  ),
-                ),
-              ],
             ),
           ],
         ),
       ),
     );
   }
-}
 
-/// Plain-language 3-step TrueNAS SCALE installation guide sheet for newcomers
-/// who installed PoolDeck before setting up a TrueNAS appliance.
-class TrueNasInstallGuideSheet extends StatelessWidget {
-  const TrueNasInstallGuideSheet({
-    super.key,
-    this.onTryDemo,
-  });
+  Widget _buildHeaderRow(AppLocalizations l10n, ThemeData theme) {
+    final isRoot = _step == _WelcomeStep.situation;
+    final stepNumber = switch (_step) {
+      _WelcomeStep.accessMode => '2',
+      _WelcomeStep.workspaceMode => '3',
+      _ => null,
+    };
 
-  final VoidCallback? onTryDemo;
-
-  static Future<void> show(
-    BuildContext context, {
-    VoidCallback? onTryDemo,
-  }) {
-    return showPoolDeckActionSheet<void>(
-      context: context,
-      desktopWidth: 560,
-      builder: (_) => TrueNasInstallGuideSheet(onTryDemo: onTryDemo),
+    return Row(
+      children: [
+        if (isRoot) ...[
+          Icon(
+            Icons.waving_hand_rounded,
+            size: 18,
+            color: theme.colorScheme.primary,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              l10n.onbQuickStartGuide,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ] else ...[
+          IconButton(
+            key: const Key('welcome_back_btn'),
+            tooltip: l10n.appWizBack,
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            icon: const Icon(Icons.arrow_back_rounded, size: 18),
+            onPressed: widget.isBusy ? null : _goBack,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: stepNumber != null
+                ? Align(
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        l10n.onbStepProgress(stepNumber, '3'),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: theme.colorScheme.onPrimaryContainer,
+                        ),
+                      ),
+                    ),
+                  )
+                : Text(
+                    l10n.onbInstallResourcesTitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+          ),
+        ],
+        TextButton(
+          key: const Key('welcome_skip_btn'),
+          style: TextButton.styleFrom(
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+          ),
+          onPressed: widget.isBusy ? null : _handleSkip,
+          child: Text(l10n.onbSkip),
+        ),
+      ],
     );
   }
+
+  Widget _buildStepBody(
+    AppLocalizations l10n,
+    ThemeData theme,
+    PoolDeckSemanticColors colors,
+  ) =>
+      switch (_step) {
+        _WelcomeStep.situation => _buildStep1Situation(l10n, theme, colors),
+        _WelcomeStep.accessMode => _buildStep2AccessMode(l10n, theme, colors),
+        _WelcomeStep.workspaceMode =>
+          _buildStep3WorkspaceMode(l10n, theme, colors),
+        _WelcomeStep.installResources => TrueNasInstallResourcesBody(
+            compact: widget.compact,
+            isDemoBusy: widget.isBusy,
+            onTryDemo: _handleTryDemo,
+          ),
+      };
+
+  Widget _buildStepPrompt(
+    ThemeData theme, {
+    required String question,
+    required String subtitle,
+  }) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            question,
+            style: (widget.compact
+                    ? theme.textTheme.titleSmall
+                    : theme.textTheme.titleMedium)
+                ?.copyWith(fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 3),
+          Text(
+            subtitle,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              height: 1.35,
+            ),
+          ),
+        ],
+      );
+
+  Widget _buildStep1Situation(
+    AppLocalizations l10n,
+    ThemeData theme,
+    PoolDeckSemanticColors colors,
+  ) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildStepPrompt(
+            theme,
+            question: l10n.onbStep1Question,
+            subtitle: l10n.onbStep1Subtitle,
+          ),
+          SizedBox(height: widget.compact ? 8 : 14),
+          _WelcomeChoiceTile(
+            key: const Key('welcome_branch_have_truenas'),
+            compact: widget.compact,
+            icon: Icons.dns_rounded,
+            accentColor: theme.colorScheme.primary,
+            badgeBackgroundColor: theme.colorScheme.primaryContainer,
+            title: l10n.onbIHaveTruenas,
+            subtitle: l10n.onbHaveTruenasSubtitle,
+            highlighted: true,
+            onTap: widget.isBusy
+                ? null
+                : () => setState(() => _step = _WelcomeStep.accessMode),
+          ),
+          SizedBox(height: widget.compact ? 6 : 8),
+          _WelcomeChoiceTile(
+            key: const Key('welcome_branch_try_demo'),
+            compact: widget.compact,
+            icon: Icons.science_rounded,
+            accentColor: colors.sandbox,
+            badgeBackgroundColor: colors.sandboxContainer,
+            title: l10n.onbTryDemoNas,
+            subtitle: l10n.onbTryDemoSubtitle,
+            onTap: widget.isBusy ? null : _handleTryDemo,
+          ),
+          SizedBox(height: widget.compact ? 6 : 8),
+          _WelcomeChoiceTile(
+            key: const Key('welcome_branch_install_guide'),
+            compact: widget.compact,
+            icon: Icons.menu_book_rounded,
+            accentColor: colors.attention,
+            badgeBackgroundColor: colors.attentionContainer,
+            title: l10n.onbNotInstalledTitle,
+            subtitle: l10n.onbNotInstalledSubtitle,
+            onTap: widget.isBusy
+                ? null
+                : () => setState(() => _step = _WelcomeStep.installResources),
+          ),
+        ],
+      );
+
+  Widget _buildStep2AccessMode(
+    AppLocalizations l10n,
+    ThemeData theme,
+    PoolDeckSemanticColors colors,
+  ) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildStepPrompt(
+            theme,
+            question: l10n.onbStep2Question,
+            subtitle: l10n.onbStep2Subtitle,
+          ),
+          SizedBox(height: widget.compact ? 10 : 14),
+          _WelcomeChoiceTile(
+            key: const Key('welcome_access_readonly'),
+            compact: widget.compact,
+            icon: Icons.visibility_rounded,
+            accentColor: colors.guardrail,
+            badgeBackgroundColor: colors.guardrailContainer,
+            title: l10n.onbAccessReadOnlyTitle,
+            subtitle: l10n.onbAccessReadOnlySubtitle,
+            highlighted: true,
+            onTap: () => setState(() {
+              _selectedReadOnly = true;
+              _step = _WelcomeStep.workspaceMode;
+            }),
+          ),
+          const SizedBox(height: 8),
+          _WelcomeChoiceTile(
+            key: const Key('welcome_access_admin'),
+            compact: widget.compact,
+            icon: Icons.admin_panel_settings_rounded,
+            accentColor: theme.colorScheme.primary,
+            badgeBackgroundColor: theme.colorScheme.primaryContainer,
+            title: l10n.onbAccessAdminTitle,
+            subtitle: l10n.onbAccessAdminSubtitle,
+            onTap: () => setState(() {
+              _selectedReadOnly = false;
+              _step = _WelcomeStep.workspaceMode;
+            }),
+          ),
+        ],
+      );
+
+  Widget _buildStep3WorkspaceMode(
+    AppLocalizations l10n,
+    ThemeData theme,
+    PoolDeckSemanticColors colors,
+  ) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _buildStepPrompt(
+            theme,
+            question: l10n.onbStep3Question,
+            subtitle: l10n.onbStep3Subtitle,
+          ),
+          SizedBox(height: widget.compact ? 10 : 14),
+          _WelcomeChoiceTile(
+            key: const Key('welcome_mode_simple'),
+            compact: widget.compact,
+            icon: Icons.spa_rounded,
+            accentColor: colors.healthy,
+            badgeBackgroundColor: colors.healthyContainer,
+            title: l10n.onbModeSimpleTitle,
+            subtitle: l10n.onbModeSimpleSubtitle,
+            highlighted: true,
+            onTap: () => _completeWithMode(WorkspaceMode.simple),
+          ),
+          const SizedBox(height: 8),
+          _WelcomeChoiceTile(
+            key: const Key('welcome_mode_pro'),
+            compact: widget.compact,
+            icon: Icons.tune_rounded,
+            accentColor: colors.proBadge,
+            badgeBackgroundColor: colors.proBadgeContainer,
+            title: l10n.onbModeProTitle,
+            subtitle: l10n.onbModeProSubtitle,
+            onTap: () => _completeWithMode(WorkspaceMode.pro),
+          ),
+        ],
+      );
+}
+
+class _WelcomeChoiceTile extends StatelessWidget {
+  const _WelcomeChoiceTile({
+    super.key,
+    required this.icon,
+    required this.accentColor,
+    required this.badgeBackgroundColor,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.compact = false,
+    this.highlighted = false,
+  });
+
+  final IconData icon;
+  final Color accentColor;
+  final Color badgeBackgroundColor;
+  final String title;
+  final String subtitle;
+  final VoidCallback? onTap;
+  final bool compact;
+  final bool highlighted;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
+    final radius = BorderRadius.circular(12);
+    final disabled = onTap == null;
 
-    Widget stepCard(int num, String title, String body, IconData icon) {
-      return Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerLowest,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: colors.cardBorder),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            CircleAvatar(
-              radius: 14,
-              backgroundColor: theme.colorScheme.primaryContainer,
-              child: Text(
-                '$num',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: theme.colorScheme.onPrimaryContainer,
-                ),
+    return Opacity(
+      opacity: disabled ? 0.6 : 1.0,
+      child: Material(
+        color: theme.colorScheme.surfaceContainerLowest,
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? 10 : 14,
+              vertical: compact ? 8 : 12,
+            ),
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              border: Border.all(
+                color: highlighted
+                    ? accentColor.withValues(alpha: 0.36)
+                    : colors.cardBorder,
               ),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+            child: Row(
+              children: [
+                SquircleIconBadge(
+                  icon: icon,
+                  color: accentColor,
+                  backgroundColor: badgeBackgroundColor,
+                  size: compact ? 34 : 38,
+                  iconSize: compact ? 17 : 19,
+                ),
+                SizedBox(width: compact ? 10 : 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(icon, size: 15, color: theme.colorScheme.primary),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          title,
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
+                      Text(
+                        title,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                          height: 1.35,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    body,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                      height: 1.4,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+                const SizedBox(width: 6),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ],
             ),
-          ],
+          ),
         ),
-      );
-    }
-
-    return PoolDeckSheetScaffold(
-      key: const Key('truenas_install_guide_sheet'),
-      title: AppLocalizations.of(context).onbInstallTruenasIn3Simple,
-      icon: Icons.rocket_launch_rounded,
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            AppLocalizations.of(context).onbPooldeckConnectsToYourOwn,
-            style: theme.textTheme.bodySmall,
-          ),
-          const SizedBox(height: 12),
-          stepCard(
-            1,
-            AppLocalizations.of(context).onbPrepareHardware,
-            AppLocalizations.of(context).onbAny64BitPcOr,
-            Icons.memory_rounded,
-          ),
-          stepCard(
-            2,
-            AppLocalizations.of(context).onbFlashOfficialIsoInstall,
-            AppLocalizations.of(context).onbDownloadTruenasCommunityEditionIso,
-            Icons.usb_rounded,
-          ),
-          stepCard(
-            3,
-            AppLocalizations.of(context).onbFindLanIpConnect,
-            AppLocalizations.of(context).onbAfterRebootNoteTheLan,
-            Icons.lan_rounded,
-          ),
-        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(AppLocalizations.of(context).uiClose),
-        ),
-        if (onTryDemo != null)
-          FilledButton.icon(
-            key: const Key('install_guide_try_demo_btn'),
-            onPressed: () {
-              Navigator.of(context).pop();
-              onTryDemo?.call();
-            },
-            icon: const Icon(Icons.science_rounded, size: 16),
-            label: Text(
-              AppLocalizations.of(context).onbTryBuiltInDemoFirst,
-            ),
-          ),
-      ],
     );
   }
 }

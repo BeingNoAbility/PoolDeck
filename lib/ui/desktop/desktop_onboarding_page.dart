@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/controllers/onboarding_flow_coordinator.dart';
+import 'package:pooldeck/ui/core/l10n/wire_status_l10n_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/connection/connection_form_sheet.dart';
 import 'package:pooldeck/ui/connection/first_launch_welcome_view.dart';
@@ -85,6 +86,23 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
         readOnlyMode: _userToggledAccessMode ? _readOnlyMode : false,
       );
 
+  bool _isAwaitingOnboardingInit(
+    ConnectionViewModel vm,
+    AppPreferencesViewModel prefs,
+  ) =>
+      (!prefs.isInitialized || !vm.isInitialized) &&
+      !prefs.hasCompletedWelcomeGuide &&
+      vm.savedProfiles.isEmpty;
+
+  bool _shouldShowWelcomeWizard(
+    ConnectionViewModel vm,
+    AppPreferencesViewModel prefs,
+  ) =>
+      prefs.isInitialized &&
+      vm.isInitialized &&
+      !prefs.hasCompletedWelcomeGuide &&
+      vm.savedProfiles.isEmpty;
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -127,9 +145,8 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
           children: [
             _buildBrandHeroCard(l10n, theme, colors),
             const SizedBox(height: 22),
-            if (!(prefs.isInitialized &&
-                !prefs.hasCompletedWelcomeGuide &&
-                vm.savedProfiles.isEmpty))
+            if (!_shouldShowWelcomeWizard(vm, prefs) &&
+                !_isAwaitingOnboardingInit(vm, prefs))
               _buildDemoSandboxCard(context, l10n, vm, theme, colors),
             if (vm.savedProfiles.isNotEmpty) ...[
               const SizedBox(height: 24),
@@ -364,34 +381,50 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
     ConnectionViewModel vm,
     AppPreferencesViewModel prefs,
     ThemeData theme,
-  ) =>
-      SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 20),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 580),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildStudioTopBar(context, vm, prefs),
-                if (prefs.isInitialized &&
-                    !prefs.hasCompletedWelcomeGuide &&
-                    vm.savedProfiles.isEmpty) ...[
-                  FirstLaunchWelcomeCard(
-                    onHaveTrueNas: () {
-                      final ctx = _manualFormKey.currentContext;
-                      if (ctx != null) {
-                        Scrollable.ensureVisible(
-                          ctx,
-                          duration: const Duration(milliseconds: 240),
-                          curve: Curves.easeOutCubic,
-                        );
-                      }
-                    },
-                    onTryDemo: () => _connectDemo(vm),
+  ) {
+    final showWelcomeWizard = _shouldShowWelcomeWizard(vm, prefs);
+    final awaitingOnboardingInit = _isAwaitingOnboardingInit(vm, prefs);
+    return SingleChildScrollView(
+      padding: const EdgeInsets.symmetric(horizontal: 36, vertical: 20),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 580),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildStudioTopBar(context, vm, prefs),
+              if (awaitingOnboardingInit)
+                const SizedBox.shrink()
+              else if (showWelcomeWizard) ...[
+                const SizedBox(height: 8),
+                FirstLaunchWelcomeWizard(
+                  isBusy: vm.isConnecting,
+                  onReadyToConnect: ({required bool readOnlyMode}) {
+                    setState(() {
+                      _readOnlyMode = readOnlyMode;
+                      _userToggledAccessMode = true;
+                    });
+                    if (!vm.isScanning) vm.startLanScan();
+                  },
+                  onTryDemo: () => _flow.connectDemo(
+                    context,
+                    vm,
+                    readOnlyMode: false,
                   ),
-                  const SizedBox(height: 18),
+                  onSkipped: () => setState(() {
+                    _readOnlyMode = false;
+                    _userToggledAccessMode = false;
+                  }),
+                ),
+                if (vm.errorMessage != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    l10n.localizeConnectionError(vm.errorMessage!),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: theme.colorScheme.error, fontSize: 13),
+                  ),
                 ],
+              ] else ...[
                 _buildLanDiscoveryCard(l10n, vm, theme),
                 const SizedBox(height: 12),
                 Card(
@@ -426,10 +459,12 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                   ),
                 ),
               ],
-            ),
+            ],
           ),
         ),
-      );
+      ),
+    );
+  }
 
   Widget _buildStudioTopBar(
     BuildContext context,
@@ -445,16 +480,16 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
             runSpacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (prefs.hasCompletedWelcomeGuide || vm.savedProfiles.isNotEmpty)
+              if (prefs.isInitialized &&
+                  vm.isInitialized &&
+                  vm.savedProfiles.isEmpty &&
+                  prefs.hasCompletedWelcomeGuide)
                 TextButton.icon(
                   key: const Key('onboarding_reopen_welcome_btn'),
                   style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
-                  onPressed: () => TrueNasInstallGuideSheet.show(
-                    context,
-                    onTryDemo: () => _connectDemo(vm),
-                  ),
-                  icon: const Icon(Icons.help_outline_rounded, size: 16),
-                  label: Text(AppLocalizations.of(context).deskInstallGuide),
+                  onPressed: prefs.resetWelcomeGuide,
+                  icon: const Icon(Icons.explore_outlined, size: 16),
+                  label: Text(AppLocalizations.of(context).onbReopenQuickStart),
                 ),
               SegmentedButton<String>(
                 key: const Key('onboarding_lang_switcher'),

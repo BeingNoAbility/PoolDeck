@@ -153,6 +153,7 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
     return PoolDeckCollapsibleCard(
       headerKey: const Key('connection_sheet_mdns_collapsible'),
       embedded: true,
+      rememberExpansion: false,
       title: l10n.onboardingDiscoveredServers,
       summaryText: vm.discoveredDevices.isEmpty
           ? (vm.isScanning
@@ -160,7 +161,11 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
               : l10n.connTapToScanLocalLan)
           : l10n.connFoundDeviceS(vm.discoveredDevices.length.toString()),
       leadingIcon: Icons.radar_rounded,
-      initiallyExpanded: vm.discoveredDevices.isNotEmpty,
+      initiallyExpanded: widget.autoExpandLanScan ||
+          vm.isScanning ||
+          vm.discoveredDevices.isNotEmpty,
+      forceExpandWhenAlerting:
+          vm.isScanning || vm.discoveredDevices.isNotEmpty,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

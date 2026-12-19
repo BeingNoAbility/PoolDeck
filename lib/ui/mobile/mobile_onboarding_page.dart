@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/controllers/onboarding_flow_coordinator.dart';
+import 'package:pooldeck/ui/core/l10n/wire_status_l10n_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/connection/connection_form_sheet.dart';
 import 'package:pooldeck/ui/connection/first_launch_welcome_view.dart';
@@ -27,6 +28,7 @@ class MobileOnboardingPage extends StatefulWidget {
 
 class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
   final _flow = OnboardingFlowCoordinator();
+  bool? _preferredReadOnlyMode;
 
   @override
   void initState() {
@@ -82,60 +84,86 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final hasSaved = vm.savedProfiles.isNotEmpty;
+    final awaitingOnboardingInit =
+        (!prefs.isInitialized || !vm.isInitialized) &&
+        !prefs.hasCompletedWelcomeGuide &&
+        !hasSaved;
+    final showWelcomeWizard = !hasSaved &&
+        prefs.isInitialized &&
+        vm.isInitialized &&
+        !prefs.hasCompletedWelcomeGuide;
 
     return Scaffold(
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(18, 12, 18, 28),
+          padding: EdgeInsets.fromLTRB(
+            18,
+            showWelcomeWizard ? 10 : 12,
+            18,
+            24,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _buildTopHeaderRow(context, l10n, vm, prefs, theme, colors, hasSaved),
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
               Text(
                 l10n.appTagline,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
               ),
-              const SizedBox(height: 16),
+              SizedBox(height: showWelcomeWizard ? 10 : 16),
               if (hasSaved) ...[
                 _buildSavedServersCard(context, l10n, vm, prefs, theme, colors),
                 const SizedBox(height: 16),
-              ] else ...[
-                _buildFirstLaunchHeroBanner(l10n, theme, colors),
-                const SizedBox(height: 18),
+              ] else if (!awaitingOnboardingInit) ...[
+                _buildFirstLaunchHeroBanner(
+                  l10n,
+                  theme,
+                  colors,
+                  compact: showWelcomeWizard,
+                ),
+                SizedBox(height: showWelcomeWizard ? 10 : 18),
               ],
-              if (!hasSaved &&
-                  prefs.isInitialized &&
-                  !prefs.hasCompletedWelcomeGuide)
-                FirstLaunchWelcomeCard(
+              if (awaitingOnboardingInit)
+                const SizedBox.shrink()
+              else if (showWelcomeWizard)
+                FirstLaunchWelcomeWizard(
                   compact: true,
-                  onHaveTrueNas: () => ConnectionFormSheet.show(context),
+                  isBusy: vm.isConnecting,
+                  onReadyToConnect: ({required bool readOnlyMode}) {
+                    setState(() => _preferredReadOnlyMode = readOnlyMode);
+                    if (!vm.isScanning) vm.startLanScan();
+                    ConnectionFormSheet.show(
+                      context,
+                      initialReadOnlyMode: readOnlyMode,
+                      autoExpandLanScan: true,
+                    );
+                  },
                   onTryDemo: () => _connectDemo(vm),
+                  onSkipped: () => setState(() => _preferredReadOnlyMode = null),
                 )
               else
                 _buildPrimaryCtas(context, vm, colors, hasSaved),
-              if (hasSaved || prefs.hasCompletedWelcomeGuide) ...[
+              if (prefs.isInitialized &&
+                  vm.isInitialized &&
+                  !hasSaved &&
+                  prefs.hasCompletedWelcomeGuide) ...[
                 const SizedBox(height: 8),
                 Center(
                   child: TextButton.icon(
-                    key: const Key('mobile_reopen_install_guide_btn'),
-                    onPressed: () => TrueNasInstallGuideSheet.show(
-                      context,
-                      onTryDemo: () => _connectDemo(vm),
-                    ),
-                    icon: const Icon(Icons.menu_book_outlined, size: 15),
-                    label: Text(
-                      AppLocalizations.of(context).mob3StepTruenasInstallGuide,
-                    ),
+                    key: const Key('mobile_reopen_welcome_btn'),
+                    onPressed: prefs.resetWelcomeGuide,
+                    icon: const Icon(Icons.explore_outlined, size: 15),
+                    label: Text(l10n.onbReopenQuickStart),
                   ),
                 ),
               ],
               if (vm.errorMessage != null) ...[
                 const SizedBox(height: 12),
                 Text(
-                  vm.errorMessage!,
+                  l10n.localizeConnectionError(vm.errorMessage!),
                   textAlign: TextAlign.center,
                   style: TextStyle(color: theme.colorScheme.error, fontSize: 13),
                 ),
@@ -352,17 +380,20 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
   Widget _buildFirstLaunchHeroBanner(
     AppLocalizations l10n,
     ThemeData theme,
-    PoolDeckSemanticColors colors,
-  ) =>
+    PoolDeckSemanticColors colors, {
+    bool compact = false,
+  }) =>
       Container(
-        padding: const EdgeInsets.all(20),
+        padding: compact
+            ? const EdgeInsets.symmetric(horizontal: 14, vertical: 12)
+            : const EdgeInsets.all(20),
         decoration: BoxDecoration(
           gradient: LinearGradient(
             colors: [colors.heroGradientStart, colors.heroGradientEnd],
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(compact ? 16 : 22),
           boxShadow: [
             BoxShadow(
               color: colors.heroGradientStart.withValues(alpha: 0.22),
@@ -376,20 +407,25 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
           children: [
             Text(
               l10n.onboardingWelcomeTitle,
-              style: theme.textTheme.titleLarge?.copyWith(
+              style: (compact
+                      ? theme.textTheme.titleMedium
+                      : theme.textTheme.titleLarge)
+                  ?.copyWith(
                 fontWeight: FontWeight.w800,
                 color: Colors.white,
               ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              l10n.onboardingWelcomeSubtitle,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: Colors.white.withValues(alpha: 0.92),
-                height: 1.45,
+            if (!compact) ...[
+              const SizedBox(height: 6),
+              Text(
+                l10n.onboardingWelcomeSubtitle,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: Colors.white.withValues(alpha: 0.92),
+                  height: 1.45,
+                ),
               ),
-            ),
-            const SizedBox(height: 12),
+            ],
+            SizedBox(height: compact ? 8 : 12),
             Wrap(
               spacing: 6,
               runSpacing: 6,
@@ -426,8 +462,12 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
             style: FilledButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 14),
             ),
-            onPressed:
-                vm.isConnecting ? null : () => ConnectionFormSheet.show(context),
+            onPressed: vm.isConnecting
+                ? null
+                : () => ConnectionFormSheet.show(
+                      context,
+                      initialReadOnlyMode: _preferredReadOnlyMode,
+                    ),
             icon: const Icon(Icons.add_rounded, size: 20),
             label: Text(
               AppLocalizations.of(context).connAddTruenasServer,

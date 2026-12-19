@@ -13,6 +13,7 @@ import 'package:provider/provider.dart';
 /// activation into one canonical path (AG-16).
 class OnboardingFlowCoordinator {
   bool _showingTofuDialog = false;
+  bool _connectingDemo = false;
 
   Future<void> handlePendingTwoFactor(
     BuildContext context,
@@ -116,14 +117,26 @@ class OnboardingFlowCoordinator {
     ConnectionViewModel vm, {
     bool readOnlyMode = false,
   }) async {
-    context.read<AppPreferencesViewModel>().completeWelcomeGuide();
-    final ok = await vm.connectDemoSandbox(
-      readOnlyMode: readOnlyMode,
-      displayName: AppLocalizations.of(context).demoServerDefaultName,
-    );
-    if (ok && context.mounted) {
-      await context.read<DashboardViewModel>().refresh();
-      if (context.mounted) context.go('/overview');
+    if (_connectingDemo || vm.isConnecting) return;
+    _connectingDemo = true;
+    final prefs = context.read<AppPreferencesViewModel>();
+    final displayName = AppLocalizations.of(context).demoServerDefaultName;
+    try {
+      final ok = await vm.connectDemoSandbox(
+        readOnlyMode: readOnlyMode,
+        displayName: displayName,
+      );
+      if (ok) {
+        // Persist welcome completion only after Demo succeeds (even if
+        // GoRouter's refreshListenable already redirected /onboarding away).
+        prefs.completeWelcomeGuide();
+        if (context.mounted) {
+          await context.read<DashboardViewModel>().refresh();
+          if (context.mounted) context.go('/overview');
+        }
+      }
+    } finally {
+      _connectingDemo = false;
     }
   }
 }
