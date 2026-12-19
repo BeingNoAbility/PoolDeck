@@ -94,8 +94,13 @@ class _VmEditSheetState extends State<VmEditSheet> {
         ? const {'UEFI': 'UEFI', 'UEFI_CSM': 'UEFI-CSM'}
         : virtVm.capabilities.bootloaders;
 
+    final canUpdateVm =
+        SessionAccessPolicy.of(context).canWrite(const ['vm.update']);
+
     return PoolDeckSheetScaffold(
       title: AppLocalizations.of(context).virtEditVirtualMachine,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: const ['vm.update'],
       subtitle: widget.vm.name,
       icon: Icons.tune_rounded,
       body: Form(
@@ -228,7 +233,7 @@ class _VmEditSheetState extends State<VmEditSheet> {
         ),
         FilledButton(
           key: const Key('vm_edit_save_btn'),
-          onPressed: (virtVm.isReadOnlySession || virtVm.isBusy) ? null : _submit,
+          onPressed: (!canUpdateVm || virtVm.isBusy) ? null : _submit,
           child: Text(AppLocalizations.of(context).bayPreviewSave),
         ),
       ],
@@ -397,9 +402,15 @@ class _VmDevicesSheetState extends State<VmDevicesSheet> {
     final l10n = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final virtVm = context.watch<VirtualizationViewModel>();
+    final policy = SessionAccessPolicy.of(context);
+    final canMutateDevice =
+        policy.canWrite(const ['vm.device.create', 'vm.device.update']);
+    final canDeleteDevice = policy.canWrite(const ['vm.device.delete']);
 
     return PoolDeckSheetScaffold(
       title: l10n.virtVmHardwareDevices,
+      accessScope: SheetAccessScope.inspectableWithWrites,
+      requiredRpcMethods: const ['vm.device.create', 'vm.device.update'],
       subtitle: '${widget.vm.name} · ${_devices.length} ${l10n.virtDevicesUnit}',
       icon: Icons.memory_rounded,
       body: Column(
@@ -421,14 +432,22 @@ class _VmDevicesSheetState extends State<VmDevicesSheet> {
               ),
             )
           else
-            ..._devices.map((dev) => _buildDeviceRow(context, l10n, virtVm, dev)),
+            ..._devices.map(
+              (dev) => _buildDeviceRow(
+                context,
+                l10n,
+                dev,
+                canEdit: canMutateDevice,
+                canDelete: canDeleteDevice,
+              ),
+            ),
           const SizedBox(height: 8),
           if (!_showAddForm)
             Align(
               alignment: Alignment.centerLeft,
               child: OutlinedButton.icon(
                 key: const Key('vm_device_add_toggle_btn'),
-                onPressed: virtVm.isReadOnlySession
+                onPressed: !canMutateDevice
                     ? null
                     : () => setState(() {
                           _showAddForm = true;
@@ -441,7 +460,12 @@ class _VmDevicesSheetState extends State<VmDevicesSheet> {
               ),
             )
           else
-            ..._buildDeviceEditorForm(context, l10n, virtVm),
+            ..._buildDeviceEditorForm(
+              context,
+              l10n,
+              virtVm,
+              canSave: canMutateDevice,
+            ),
         ],
       ),
       actions: [
@@ -456,9 +480,10 @@ class _VmDevicesSheetState extends State<VmDevicesSheet> {
   Widget _buildDeviceRow(
     BuildContext context,
     AppLocalizations l10n,
-    VirtualizationViewModel virtVm,
-    VmDeviceDto dev,
-  ) {
+    VmDeviceDto dev, {
+    required bool canEdit,
+    required bool canDelete,
+  }) {
     final theme = Theme.of(context);
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -482,13 +507,12 @@ class _VmDevicesSheetState extends State<VmDevicesSheet> {
           ),
           IconButton(
             tooltip: l10n.acctEdit,
-            onPressed: virtVm.isReadOnlySession ? null : () => _startEdit(dev),
+            onPressed: !canEdit ? null : () => _startEdit(dev),
             icon: const Icon(Icons.edit_outlined, size: 18),
           ),
           IconButton(
             tooltip: l10n.virtRemoveDevice,
-            onPressed:
-                virtVm.isReadOnlySession ? null : () => _deleteDevice(dev),
+            onPressed: !canDelete ? null : () => _deleteDevice(dev),
             icon: Icon(
               Icons.delete_outline_rounded,
               size: 18,
@@ -503,8 +527,9 @@ class _VmDevicesSheetState extends State<VmDevicesSheet> {
   List<Widget> _buildDeviceEditorForm(
     BuildContext context,
     AppLocalizations l10n,
-    VirtualizationViewModel virtVm,
-  ) {
+    VirtualizationViewModel virtVm, {
+    required bool canSave,
+  }) {
     final theme = Theme.of(context);
     return [
       const Divider(height: 20),
@@ -515,29 +540,38 @@ class _VmDevicesSheetState extends State<VmDevicesSheet> {
         style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
       ),
       const SizedBox(height: 10),
-      DropdownButtonFormField<String>(
-        initialValue: _dtype,
-        isExpanded: true,
-        decoration: InputDecoration(labelText: l10n.virtDeviceType),
-        items: const ['DISK', 'CDROM', 'NIC', 'DISPLAY', 'RAW']
-            .map(
-              (d) => DropdownMenuItem<String>(
-                value: d,
-                child: Text(d, overflow: TextOverflow.ellipsis),
-              ),
-            )
-            .toList(growable: false),
-        onChanged: (v) {
-          if (v != null) {
-            setState(() {
-              _dtype = v;
-              _deviceSubtype = v == 'DISPLAY' ? 'VNC' : 'VIRTIO';
-            });
-          }
-        },
+      PoolDeckWriteScope(
+        locked: !canSave,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DropdownButtonFormField<String>(
+              initialValue: _dtype,
+              isExpanded: true,
+              decoration: InputDecoration(labelText: l10n.virtDeviceType),
+              items: const ['DISK', 'CDROM', 'NIC', 'DISPLAY', 'RAW']
+                  .map(
+                    (d) => DropdownMenuItem<String>(
+                      value: d,
+                      child: Text(d, overflow: TextOverflow.ellipsis),
+                    ),
+                  )
+                  .toList(growable: false),
+              onChanged: (v) {
+                if (v != null) {
+                  setState(() {
+                    _dtype = v;
+                    _deviceSubtype = v == 'DISPLAY' ? 'VNC' : 'VIRTIO';
+                  });
+                }
+              },
+            ),
+            const SizedBox(height: 10),
+            ..._buildDeviceSpecificFields(l10n, virtVm.capabilities),
+          ],
+        ),
       ),
-      const SizedBox(height: 10),
-      ..._buildDeviceSpecificFields(l10n, virtVm.capabilities),
       const SizedBox(height: 12),
       Wrap(
         spacing: 8,
@@ -552,7 +586,7 @@ class _VmDevicesSheetState extends State<VmDevicesSheet> {
           ),
           FilledButton(
             key: const Key('vm_device_save_btn'),
-            onPressed: virtVm.isBusy ? null : _saveDevice,
+            onPressed: (virtVm.isBusy || !canSave) ? null : _saveDevice,
             child: Text(l10n.virtPreviewSaveDevice),
           ),
         ],

@@ -44,27 +44,49 @@ class _NativeS3SectionState extends State<NativeS3Section> {
       });
     }
 
-    final ro = vm.isReadOnlySession;
+    final policy = SessionAccessPolicy.of(context);
     return Column(
       key: const Key('native_s3_section'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 14),
-        _buildBucketsCard(context, vm, ro),
+        _buildBucketsCard(context, vm, policy),
         const SizedBox(height: 12),
-        _buildAccessKeysCard(context, vm, ro),
+        _buildAccessKeysCard(context, vm, policy),
       ],
     );
+  }
+
+  AccessDecision? _partialS3LockBanner(SessionAccessPolicy policy) {
+    final decision = policy.evaluateWrite(
+      requiredMethods: const [
+        'sharing.s3.create',
+        'sharing.s3.update',
+        'sharing.s3.delete',
+        's3.update',
+        's3.accesskey.create',
+        's3.accesskey.delete',
+      ],
+    );
+    final isRbacOrDrift = decision.lockReason == AccessLockReason.serverRbacDenied ||
+        decision.lockReason == AccessLockReason.apiIncompatible;
+    final nfsAllowed = policy.canWrite(
+      const ['sharing.nfs.create', 'sharing.nfs.update', 'sharing.nfs.delete'],
+    );
+    return (decision.isLocked && isRbacOrDrift && nfsAllowed) ? decision : null;
   }
 
   Widget _buildBucketsCard(
     BuildContext context,
     SharingAndPoolViewModel vm,
-    bool ro,
+    SessionAccessPolicy policy,
   ) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final l10n = AppLocalizations.of(context);
+    final canCreateBucket = policy.canWrite(const ['sharing.s3.create']);
+    final canUpdateS3Cfg = policy.canWrite(const ['s3.update']);
+    final partialS3Lock = _partialS3LockBanner(policy);
     final cfg = vm.s3Config;
     final buckets = vm.s3Buckets;
     final listenerSummary = (cfg != null && cfg.listeners.isNotEmpty)
@@ -96,6 +118,8 @@ class _NativeS3SectionState extends State<NativeS3Section> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (partialS3Lock != null)
+            OpsReadOnlyNoticeBanner(decision: partialS3Lock),
           Row(
             children: [
               Expanded(
@@ -133,20 +157,22 @@ class _NativeS3SectionState extends State<NativeS3Section> {
             )
           else
             for (final bucket in buckets)
-              _buildBucketRow(context, vm, bucket, ro),
+              _buildBucketRow(context, vm, bucket, policy),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
               FilledButton.tonalIcon(
                 key: const Key('s3_add_bucket_btn'),
-                onPressed: ro ? null : () => S3BucketEditorSheet.show(context),
+                onPressed: canCreateBucket
+                    ? () => S3BucketEditorSheet.show(context)
+                    : null,
                 icon: const Icon(Icons.add_rounded, size: 17),
                 label: Text(l10n.shrCreateS3Bucket),
               ),
               OutlinedButton.icon(
                 key: const Key('s3_global_config_btn'),
-                onPressed: (ro || cfg == null)
+                onPressed: (!canUpdateS3Cfg || cfg == null)
                     ? null
                     : () => S3GlobalConfigSheet.show(context, initial: cfg),
                 icon: const Icon(Icons.tune_rounded, size: 16),
@@ -163,11 +189,13 @@ class _NativeS3SectionState extends State<NativeS3Section> {
     BuildContext context,
     SharingAndPoolViewModel vm,
     S3BucketDto bucket,
-    bool ro,
+    SessionAccessPolicy policy,
   ) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final l10n = AppLocalizations.of(context);
+    final canEdit = policy.canWrite(const ['sharing.s3.update']);
+    final canDelete = policy.canWrite(const ['sharing.s3.delete']);
     return Container(
       key: Key('s3_bucket_row_${bucket.id}'),
       margin: const EdgeInsets.only(bottom: 8),
@@ -220,7 +248,7 @@ class _NativeS3SectionState extends State<NativeS3Section> {
               ],
             ),
           ),
-          if (!ro) ...[
+          if (canEdit)
             IconButton(
               key: Key('s3_bucket_edit_btn_${bucket.id}'),
               tooltip: l10n.acctEdit,
@@ -228,6 +256,7 @@ class _NativeS3SectionState extends State<NativeS3Section> {
                   S3BucketEditorSheet.show(context, existing: bucket),
               icon: const Icon(Icons.edit_outlined, size: 18),
             ),
+          if (canDelete)
             IconButton(
               key: Key('s3_bucket_delete_btn_${bucket.id}'),
               tooltip: l10n.shrDeregisterBucket,
@@ -238,7 +267,6 @@ class _NativeS3SectionState extends State<NativeS3Section> {
                 color: colors.critical,
               ),
             ),
-          ],
         ],
       ),
     );
@@ -247,10 +275,11 @@ class _NativeS3SectionState extends State<NativeS3Section> {
   Widget _buildAccessKeysCard(
     BuildContext context,
     SharingAndPoolViewModel vm,
-    bool ro,
+    SessionAccessPolicy policy,
   ) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
+    final canCreateKey = policy.canWrite(const ['s3.accesskey.create']);
     final keys = vm.s3AccessKeys;
     return PoolDeckCollapsibleCard(
       key: const Key('s3_accesskeys_card'),
@@ -279,13 +308,14 @@ class _NativeS3SectionState extends State<NativeS3Section> {
             )
           else
             for (final keyItem in keys)
-              _buildAccessKeyRow(context, vm, keyItem, ro),
+              _buildAccessKeyRow(context, vm, keyItem, policy),
           Align(
             alignment: Alignment.centerLeft,
             child: FilledButton.tonalIcon(
               key: const Key('s3_create_key_btn'),
-              onPressed:
-                  ro ? null : () => S3AccessKeyCreateDialog.show(context),
+              onPressed: canCreateKey
+                  ? () => S3AccessKeyCreateDialog.show(context)
+                  : null,
               icon: const Icon(Icons.key_rounded, size: 17),
               label: Text(l10n.shrIssueS3AccessKey),
             ),
@@ -299,11 +329,12 @@ class _NativeS3SectionState extends State<NativeS3Section> {
     BuildContext context,
     SharingAndPoolViewModel vm,
     S3AccessKeyDto keyItem,
-    bool ro,
+    SessionAccessPolicy policy,
   ) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final l10n = AppLocalizations.of(context);
+    final canDeleteKey = policy.canWrite(const ['s3.accesskey.delete']);
     return Container(
       key: Key('s3_key_row_${keyItem.id}'),
       margin: const EdgeInsets.only(bottom: 8),
@@ -352,7 +383,7 @@ class _NativeS3SectionState extends State<NativeS3Section> {
               ],
             ),
           ),
-          if (!ro)
+          if (canDeleteKey)
             IconButton(
               key: Key('s3_key_delete_btn_${keyItem.id}'),
               tooltip: l10n.shrRevokeKey,

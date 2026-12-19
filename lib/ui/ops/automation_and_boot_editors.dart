@@ -114,10 +114,17 @@ class _CronJobEditorSheetState extends State<CronJobEditorSheet> {
   Widget build(BuildContext context) {
     final vm = context.watch<NetworkAndAutomationViewModel>();
 
+    final cronMethods = [
+      widget.existing == null ? 'cronjob.create' : 'cronjob.update',
+    ];
+    final canSaveCron = SessionAccessPolicy.of(context).canWrite(cronMethods);
+
     return PoolDeckSheetScaffold(
       title: widget.existing == null
           ? (AppLocalizations.of(context).opsAddCronJob)
           : (AppLocalizations.of(context).opsEditCronJob),
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: cronMethods,
       icon: Icons.schedule_rounded,
       body: Form(
         key: _formKey,
@@ -258,7 +265,7 @@ class _CronJobEditorSheetState extends State<CronJobEditorSheet> {
         ),
         FilledButton(
           key: const Key('cron_save_btn'),
-          onPressed: (vm.isReadOnlySession || vm.isBusy) ? null : _submit,
+          onPressed: (!canSaveCron || vm.isBusy) ? null : _submit,
           child: Text(AppLocalizations.of(context).bayPreviewSave),
         ),
       ],
@@ -348,10 +355,20 @@ class _InitScriptEditorSheetState extends State<InitScriptEditorSheet> {
     final l10n = AppLocalizations.of(context);
     final vm = context.watch<NetworkAndAutomationViewModel>();
 
+    final scriptMethods = [
+      widget.existing == null
+          ? 'initshutdownscript.create'
+          : 'initshutdownscript.update',
+    ];
+    final canSaveScript =
+        SessionAccessPolicy.of(context).canWrite(scriptMethods);
+
     return PoolDeckSheetScaffold(
       title: widget.existing == null
           ? l10n.opsAddInitShutdownScriptAction
           : l10n.opsEditInitShutdownScript,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: scriptMethods,
       icon: Icons.bolt_rounded,
       body: Form(
         key: _formKey,
@@ -425,7 +442,7 @@ class _InitScriptEditorSheetState extends State<InitScriptEditorSheet> {
         ),
         FilledButton(
           key: const Key('init_save_btn'),
-          onPressed: (vm.isReadOnlySession || vm.isBusy) ? null : _submit,
+          onPressed: (!canSaveScript || vm.isBusy) ? null : _submit,
           child: Text(l10n.bayPreviewSave),
         ),
       ],

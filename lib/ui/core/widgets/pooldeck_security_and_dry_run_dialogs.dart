@@ -4,10 +4,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/domain/models/transport_models.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/widgets/jq_json_preview.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_status_banners.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 
@@ -467,8 +469,13 @@ class _DryRunPreviewDialogState extends State<DryRunPreviewDialog> {
     final needsCheckboxConfirm =
         isDestructive && !needsTextConfirm && widget.requireDestructiveAck;
 
-    final canConfirm = (!needsTextConfirm ||
-            _confirmTextCtrl.text.trim() == target) &&
+    final accessDecision = widget.readOnlyPreview
+        ? const AccessDecision.allowed()
+        : SessionAccessPolicy.of(context).evaluateWrite(
+            requiredMethods: widget.plan.steps.map((s) => s.rpcMethod),
+          );
+    final canConfirm = accessDecision.isAllowed &&
+        (!needsTextConfirm || _confirmTextCtrl.text.trim() == target) &&
         (!needsCheckboxConfirm || _destructiveAcked);
 
     return AlertDialog(
@@ -502,6 +509,8 @@ class _DryRunPreviewDialogState extends State<DryRunPreviewDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (accessDecision.isLocked)
+                OpsReadOnlyNoticeBanner(decision: accessDecision),
               Text(localizedPlan.summary),
               const SizedBox(height: 12),
               if (localizedPlan.warnings.isNotEmpty || isDestructive) ...[

@@ -145,7 +145,9 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
   Widget build(BuildContext context) {
     final vm = context.watch<SharingAndPoolViewModel>();
     final colors = context.semanticColors;
-    final ro = vm.isReadOnlySession;
+    final policy = SessionAccessPolicy.of(context);
+    final ro = !policy.canWrite(const ['sharing.smb.update']);
+    final aclRo = !policy.canWrite(const ['sharing.smb.setacl']);
     final l10n = AppLocalizations.of(context);
     final presets = _resolvedPresets(vm, l10n);
     final effectivePurpose = presets.any((p) => p.key == _purpose)
@@ -155,6 +157,8 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
     return PoolDeckSheetScaffold(
       icon: Icons.folder_shared_rounded,
       title: l10n.shrEditSmbShare(widget.share.name),
+      accessScope: SheetAccessScope.inspectableWithWrites,
+      requiredRpcMethods: const ['sharing.smb.update'],
       body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -243,7 +247,7 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
           const SizedBox(height: 8),
           ..._buildShareOptionSwitches(l10n, ro),
           const SizedBox(height: 10),
-          _buildShareAclCard(l10n, ro),
+          _buildShareAclCard(l10n, aclRo),
         ],
       ),
       actions: [
@@ -323,7 +327,9 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
                     style: const TextStyle(fontSize: 12),
                   ),
                 ),
-                if (!ro) ...[
+                if (!ro &&
+                    SessionAccessPolicy.of(ctx)
+                        .canWrite(const ['smb.update'])) ...[
                   const SizedBox(width: 8),
                   FilledButton.tonal(
                     key: const Key('smb_enable_aapl_btn'),

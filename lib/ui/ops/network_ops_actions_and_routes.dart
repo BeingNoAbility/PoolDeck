@@ -146,10 +146,16 @@ class _StaticRouteEditorSheetState extends State<_StaticRouteEditorSheet> {
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<NetworkAndAutomationViewModel>();
+    final routeMethods = [
+      widget.existing == null ? 'staticroute.create' : 'staticroute.update',
+    ];
+    final canSaveRoute = SessionAccessPolicy.of(context).canWrite(routeMethods);
     return PoolDeckSheetScaffold(
       title: widget.existing == null
           ? (AppLocalizations.of(context).opsAddStaticRoute)
           : (AppLocalizations.of(context).opsEditStaticRoute),
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: routeMethods,
       icon: Icons.alt_route_rounded,
       body: Form(
         key: _formKey,
@@ -196,7 +202,7 @@ class _StaticRouteEditorSheetState extends State<_StaticRouteEditorSheet> {
         ),
         FilledButton(
           key: const Key('route_save_btn'),
-          onPressed: (vm.isReadOnlySession || vm.isBusy) ? null : _submit,
+          onPressed: (!canSaveRoute || vm.isBusy) ? null : _submit,
           child: Text(AppLocalizations.of(context).bayPreviewSave),
         ),
       ],

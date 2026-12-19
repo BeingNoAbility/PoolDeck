@@ -185,6 +185,9 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
     final vm = context.watch<SystemOpsViewModel>();
     final isPro = context.watch<AppPreferencesViewModel>().isProMode;
     final theme = Theme.of(context);
+    final writeDecision = SessionAccessPolicy.of(context)
+        .evaluateWrite(requiredMethods: const ['ups.update']);
+    final isLocked = writeDecision.isLocked;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
@@ -212,30 +215,50 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
             ],
           ),
           const SizedBox(height: 10),
-          if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
-          SegmentedButton<String>(
-            segments: [
-              ButtonSegment(value: 'MASTER', label: Text(l10n.opsLocalUsbMaster)),
-              ButtonSegment(value: 'SLAVE', label: Text(l10n.opsRemoteNutSlave)),
-            ],
-            selected: {_mode},
-            onSelectionChanged: vm.isReadOnlySession
-                ? null
-                : (s) => setState(() => _mode = s.first),
+          if (isLocked) OpsReadOnlyNoticeBanner(decision: writeDecision),
+          PoolDeckWriteScope(
+            locked: isLocked,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SegmentedButton<String>(
+                  segments: [
+                    ButtonSegment(
+                      value: 'MASTER',
+                      label: Text(l10n.opsLocalUsbMaster),
+                    ),
+                    ButtonSegment(
+                      value: 'SLAVE',
+                      label: Text(l10n.opsRemoteNutSlave),
+                    ),
+                  ],
+                  selected: {_mode},
+                  onSelectionChanged: isLocked
+                      ? null
+                      : (s) => setState(() => _mode = s.first),
+                ),
+                const SizedBox(height: 12),
+                if (_mode == 'MASTER')
+                  ..._buildMasterModeFields(context, l10n, vm, isLocked: isLocked)
+                else
+                  ..._buildSlaveModeFields(l10n, isLocked: isLocked),
+                const SizedBox(height: 10),
+                ..._buildShutdownAndProFields(
+                  context,
+                  l10n,
+                  isPro: isPro,
+                  isLocked: isLocked,
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
-          if (_mode == 'MASTER')
-            ..._buildMasterModeFields(context, l10n, vm)
-          else
-            ..._buildSlaveModeFields(l10n, vm),
-          const SizedBox(height: 10),
-          ..._buildShutdownAndProFields(context, l10n, vm, isPro: isPro),
           const SizedBox(height: 12),
           Align(
             alignment: Alignment.centerRight,
             child: FilledButton.icon(
               key: const Key('ups_config_save_btn'),
-              onPressed: (vm.isReadOnlySession || vm.isBusy)
+              onPressed: (isLocked || vm.isBusy)
                   ? null
                   : () => _save(context, vm),
               icon: const Icon(Icons.save_rounded, size: 18),
@@ -250,8 +273,9 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
   List<Widget> _buildMasterModeFields(
     BuildContext context,
     AppLocalizations l10n,
-    SystemOpsViewModel vm,
-  ) {
+    SystemOpsViewModel vm, {
+    required bool isLocked,
+  }) {
     final rawDrivers = vm.upsDrivers.isNotEmpty
         ? vm.upsDrivers
         : const {
@@ -300,7 +324,7 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
         children: [
           ActionChip(
             label: const Text('APC / CyberPower (USB HID)'),
-            onPressed: vm.isReadOnlySession
+            onPressed: isLocked
                 ? null
                 : () => setState(() {
                       _driverFilterCtrl.text = 'usbhid-ups';
@@ -310,7 +334,7 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
           ),
           ActionChip(
             label: Text(l10n.opsSantakNutdrvQx),
-            onPressed: vm.isReadOnlySession
+            onPressed: isLocked
                 ? null
                 : () => setState(() {
                       _driverFilterCtrl.text = 'nutdrv_qx';
@@ -323,7 +347,7 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
       const SizedBox(height: 10),
       TextField(
         controller: _driverFilterCtrl,
-        enabled: !vm.isReadOnlySession,
+        enabled: !isLocked,
         decoration: InputDecoration(
           labelText: l10n.opsSearchUpsDriver,
           prefixIcon: const Icon(Icons.search_rounded, size: 18),
@@ -344,7 +368,7 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
               child: Text(e.value, overflow: TextOverflow.ellipsis),
             ),
         ],
-        onChanged: vm.isReadOnlySession
+        onChanged: isLocked
             ? null
             : (v) {
                 if (v != null) setState(() => _driver = v);
@@ -359,7 +383,7 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
         items: [
           for (final p in ports) DropdownMenuItem(value: p, child: Text(p)),
         ],
-        onChanged: vm.isReadOnlySession
+        onChanged: isLocked
             ? null
             : (v) {
                 if (v != null) setState(() => _port = v);
@@ -369,14 +393,14 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
   }
 
   List<Widget> _buildSlaveModeFields(
-    AppLocalizations l10n,
-    SystemOpsViewModel vm,
-  ) {
+    AppLocalizations l10n, {
+    required bool isLocked,
+  }) {
     return [
       TextField(
         key: const Key('ups_remote_host_input'),
         controller: _remoteHostCtrl,
-        enabled: !vm.isReadOnlySession,
+        enabled: !isLocked,
         decoration: InputDecoration(
           labelText: l10n.opsRemoteNutServerHostIp,
           hintText: '192.168.1.10',
@@ -385,7 +409,7 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
       const SizedBox(height: 10),
       TextField(
         controller: _remotePortCtrl,
-        enabled: !vm.isReadOnlySession,
+        enabled: !isLocked,
         keyboardType: TextInputType.number,
         decoration: InputDecoration(labelText: l10n.opsRemotePort),
       ),
@@ -394,9 +418,9 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
 
   List<Widget> _buildShutdownAndProFields(
     BuildContext context,
-    AppLocalizations l10n,
-    SystemOpsViewModel vm, {
+    AppLocalizations l10n, {
     required bool isPro,
+    required bool isLocked,
   }) {
     final theme = Theme.of(context);
     return [
@@ -415,7 +439,7 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
             child: Text(l10n.opsAfterNSecondsOnBattery),
           ),
         ],
-        onChanged: vm.isReadOnlySession
+        onChanged: isLocked
             ? null
             : (v) {
                 if (v != null) setState(() => _shutdown = v);
@@ -426,7 +450,7 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
         TextField(
           key: const Key('ups_shutdown_timer_input'),
           controller: _timerCtrl,
-          enabled: !vm.isReadOnlySession,
+          enabled: !isLocked,
           keyboardType: TextInputType.number,
           decoration: InputDecoration(
             labelText: l10n.opsShutdownTimerSeconds,
@@ -441,7 +465,7 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
             Expanded(
               child: TextField(
                 controller: _identifierCtrl,
-                enabled: !vm.isReadOnlySession,
+                enabled: !isLocked,
                 decoration: InputDecoration(labelText: l10n.opsIdentifier),
               ),
             ),
@@ -449,7 +473,7 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
             Expanded(
               child: TextField(
                 controller: _monUserCtrl,
-                enabled: !vm.isReadOnlySession,
+                enabled: !isLocked,
                 decoration: InputDecoration(labelText: l10n.opsMonitorUser),
               ),
             ),
@@ -458,7 +482,7 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
         const SizedBox(height: 10),
         TextField(
           controller: _monPwdCtrl,
-          enabled: !vm.isReadOnlySession,
+          enabled: !isLocked,
           obscureText: true,
           decoration:
               InputDecoration(labelText: l10n.opsMonitorPasswordBlankToKeep),
@@ -471,7 +495,7 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
           contentPadding: EdgeInsets.zero,
           title: Text(l10n.opsPowerOffUpsAfterShutdown),
           value: _powerdown,
-          onChanged: vm.isReadOnlySession
+          onChanged: isLocked
               ? null
               : (v) => setState(() => _powerdown = v),
         ),
@@ -482,7 +506,7 @@ class _UpsConfigSheetState extends State<UpsConfigSheet> {
           contentPadding: EdgeInsets.zero,
           dense: true,
           value: _enableAndStart,
-          onChanged: vm.isReadOnlySession
+          onChanged: isLocked
               ? null
               : (v) => setState(() => _enableAndStart = v ?? true),
           title: Text(
@@ -563,6 +587,9 @@ class _SshConfigSheetState extends State<SshConfigSheet> {
     final theme = Theme.of(context);
     final adminHasKey = vm.currentAdminUser?.hasSshPubKey ?? false;
     final lockoutRisk = !_passwordAuth && !adminHasKey;
+    final writeDecision = SessionAccessPolicy.of(context)
+        .evaluateWrite(requiredMethods: const ['ssh.update']);
+    final isLocked = writeDecision.isLocked;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
@@ -588,109 +615,73 @@ class _SshConfigSheetState extends State<SshConfigSheet> {
             ],
           ),
           const SizedBox(height: 10),
-          if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
-          TextField(
-            key: const Key('ssh_port_input'),
-            controller: _portCtrl,
-            enabled: !vm.isReadOnlySession,
-            keyboardType: TextInputType.number,
-            decoration: InputDecoration(
-              labelText: AppLocalizations.of(context).opsSshTcpPort,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Material(
-            type: MaterialType.transparency,
-            child: SwitchListTile(
-              key: const Key('ssh_password_auth_switch'),
-              contentPadding: EdgeInsets.zero,
-              title: Text(AppLocalizations.of(context).opsAllowPasswordAuthentication),
-              subtitle: Text(
-                AppLocalizations.of(context).opsDisableForKeyOnlySsh,
-              ),
-              value: _passwordAuth,
-              onChanged: vm.isReadOnlySession
-                  ? null
-                  : (v) => setState(() {
-                        _passwordAuth = v;
-                        if (v) _ackLockoutRisk = false;
-                      }),
-            ),
-          ),
-          if (lockoutRisk) ...[
-            Material(
-              key: const Key('ssh_lockout_guard_box'),
-              color: colors.critical.withValues(alpha: 0.10),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(color: colors.critical.withValues(alpha: 0.45)),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(Icons.shield_outlined, color: colors.critical, size: 18),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            AppLocalizations.of(context).opsAntiLockoutGuardNoSsh,
-                            style: theme.textTheme.labelLarge?.copyWith(
-                              color: colors.critical,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      AppLocalizations.of(context).opsAccountHasNoSshPublic((vm.currentAdminUser?.username ?? 'admin').toString()),
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    CheckboxListTile(
-                      key: const Key('ssh_lockout_ack_checkbox'),
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      value: _ackLockoutRisk,
-                      onChanged: vm.isReadOnlySession
-                          ? null
-                          : (v) => setState(() => _ackLockoutRisk = v ?? false),
-                      title: Text(
-                        AppLocalizations.of(context).opsIUnderstandTheLockoutRisk,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: colors.critical,
-                        ),
-                      ),
-                    ),
-                  ],
+          if (isLocked) OpsReadOnlyNoticeBanner(decision: writeDecision),
+          PoolDeckWriteScope(
+            locked: isLocked,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  key: const Key('ssh_port_input'),
+                  controller: _portCtrl,
+                  enabled: !isLocked,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: AppLocalizations.of(context).opsSshTcpPort,
+                  ),
                 ),
-              ),
-            ),
-            const SizedBox(height: 8),
-          ],
-          Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: Text(
-              AppLocalizations.of(context).opsSshAccessIsGovernedPer,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-          Material(
-            type: MaterialType.transparency,
-            child: SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(AppLocalizations.of(context).opsAllowTcpPortForwarding),
-              value: _tcpFwd,
-              onChanged: vm.isReadOnlySession
-                  ? null
-                  : (v) => setState(() => _tcpFwd = v),
+                const SizedBox(height: 8),
+                Material(
+                  type: MaterialType.transparency,
+                  child: SwitchListTile(
+                    key: const Key('ssh_password_auth_switch'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(AppLocalizations.of(context).opsAllowPasswordAuthentication),
+                    subtitle: Text(
+                      AppLocalizations.of(context).opsDisableForKeyOnlySsh,
+                    ),
+                    value: _passwordAuth,
+                    onChanged: isLocked
+                        ? null
+                        : (v) => setState(() {
+                              _passwordAuth = v;
+                              if (v) _ackLockoutRisk = false;
+                            }),
+                  ),
+                ),
+                if (lockoutRisk) ...[
+                  _buildLockoutGuardBox(
+                    context,
+                    theme: theme,
+                    colors: colors,
+                    username: (vm.currentAdminUser?.username ?? 'admin')
+                        .toString(),
+                    isLocked: isLocked,
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text(
+                    AppLocalizations.of(context).opsSshAccessIsGovernedPer,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                Material(
+                  type: MaterialType.transparency,
+                  child: SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(AppLocalizations.of(context).opsAllowTcpPortForwarding),
+                    value: _tcpFwd,
+                    onChanged: isLocked
+                        ? null
+                        : (v) => setState(() => _tcpFwd = v),
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 12),
@@ -698,7 +689,7 @@ class _SshConfigSheetState extends State<SshConfigSheet> {
             alignment: Alignment.centerRight,
             child: FilledButton.icon(
               key: const Key('ssh_config_save_btn'),
-              onPressed: (vm.isReadOnlySession ||
+              onPressed: (isLocked ||
                       vm.isBusy ||
                       (lockoutRisk && !_ackLockoutRisk))
                   ? null
@@ -711,5 +702,66 @@ class _SshConfigSheetState extends State<SshConfigSheet> {
       ),
     );
   }
+
+  Widget _buildLockoutGuardBox(
+    BuildContext context, {
+    required ThemeData theme,
+    required PoolDeckSemanticColors colors,
+    required String username,
+    required bool isLocked,
+  }) =>
+      Material(
+        key: const Key('ssh_lockout_guard_box'),
+        color: colors.critical.withValues(alpha: 0.10),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: colors.critical.withValues(alpha: 0.45)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.shield_outlined, color: colors.critical, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      AppLocalizations.of(context).opsAntiLockoutGuardNoSsh,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: colors.critical,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                AppLocalizations.of(context).opsAccountHasNoSshPublic(username),
+                style: theme.textTheme.bodySmall,
+              ),
+              CheckboxListTile(
+                key: const Key('ssh_lockout_ack_checkbox'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                value: _ackLockoutRisk,
+                onChanged: isLocked
+                    ? null
+                    : (v) => setState(() => _ackLockoutRisk = v ?? false),
+                title: Text(
+                  AppLocalizations.of(context).opsIUnderstandTheLockoutRisk,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: colors.critical,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
 }
 

@@ -108,6 +108,10 @@ extension _MobileSpacesContent on _MobileSpacesPageState {
     required Set<String> allExpandableIds,
     required bool anyExpanded,
   }) {
+    final policy = SessionAccessPolicy.of(context);
+    final canCreateSpace = (vm.snapshot?.pools.isNotEmpty ?? false) &&
+        policy.canWrite(const ['pool.dataset.create', 'sharing.smb.create']);
+    final canAddMember = policy.canWrite(const ['user.create']);
     return [
       Wrap(
         spacing: 10,
@@ -115,7 +119,7 @@ extension _MobileSpacesContent on _MobileSpacesPageState {
         children: [
           FilledButton.icon(
             key: const Key('mobile_create_space_btn'),
-            onPressed: vm.canCreateSharedSpace
+            onPressed: canCreateSpace
                 ? () async {
                     final createdName =
                         await CreateSpaceWizardDialog.show(context);
@@ -130,7 +134,7 @@ extension _MobileSpacesContent on _MobileSpacesPageState {
           if (!hasSharingPoolVm)
             OutlinedButton.icon(
               key: const Key('mobile_add_family_btn'),
-              onPressed: vm.canManageFamilyMembers
+              onPressed: canAddMember
                   ? () => AddFamilyMemberDialog.show(context)
                   : null,
               icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
@@ -448,24 +452,28 @@ extension _MobileSpacesContent on _MobileSpacesPageState {
                   space.dataset.isEncryptionRoot)
                 FilledButton.icon(
                   key: Key('mobile_dataset_unlock_btn_${space.dataset.id}'),
-                  onPressed: () => DatasetEditAndUnlockSheet.show(
-                    context,
-                    dataset: space.dataset,
-                    initialFocusUnlock: true,
-                  ),
+                  onPressed: SessionAccessPolicy.of(context)
+                          .canWrite(const ['pool.dataset.unlock'])
+                      ? () => DatasetEditAndUnlockSheet.show(
+                            context,
+                            dataset: space.dataset,
+                            initialFocusUnlock: true,
+                          )
+                      : null,
                   icon: const Icon(Icons.lock_open_rounded, size: 16),
                   label: Text(AppLocalizations.of(context).mobUnlock),
                 )
               else if (!isSubdir && !space.guardrail.isReadOnly)
                 FilledButton.tonalIcon(
-                  onPressed: vm.isReadOnlySession
-                      ? null
-                      : () => _openMobilePermissionsSheet(
+                  onPressed: SessionAccessPolicy.of(context)
+                          .canWrite(const ['filesystem.setacl'])
+                      ? () => _openMobilePermissionsSheet(
                             context,
                             vm,
                             space,
                             prefs.isProMode,
-                          ),
+                          )
+                      : null,
                   icon: const Icon(Icons.tune_rounded, size: 16),
                   label: Text(l10n.editPermissionsAction),
                 ),

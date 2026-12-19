@@ -4,6 +4,7 @@ import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/domain/models/config_backup_models.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_dialog_primitives.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
@@ -197,30 +198,18 @@ class ConfigVaultPageState extends State<ConfigVaultPage> {
     final isVolatileOrNoKeychain =
         vm.sessionRepository.vaultService.isUsingVolatileFallback ||
             vm.configVaultErrorKind == ConfigVaultErrorKind.keychainUnavailable;
+    final saveDecision = SessionAccessPolicy.of(context)
+        .evaluateWrite(requiredMethods: const ['config.save']);
+    final canSaveConfig =
+        vm.canDownloadOfficialConfigBackup && saveDecision.isAllowed;
+    final canRestoreConfig = vm.canDownloadOfficialConfigBackup &&
+        SessionAccessPolicy.of(context).canWrite(const ['config.upload']);
     return PoolDeckHoverCard(
       padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              SquircleIconBadge(
-                icon: Icons.archive_outlined,
-                color: Theme.of(context).colorScheme.primary,
-                size: 40,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  l10n.configVaultBackupCardTitle,
-                  style: Theme.of(context)
-                      .textTheme
-                      .titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w700),
-                ),
-              ),
-            ],
-          ),
+          _buildBackupCardHeader(context, l10n),
           const SizedBox(height: 6),
           Text(
             showTech
@@ -240,19 +229,36 @@ class ConfigVaultPageState extends State<ConfigVaultPage> {
                   : l10n.vaultAlsoBackUpSavedCredentials,
             ),
             value: includeSecrets,
-            onChanged: (downloading || !vm.canDownloadOfficialConfigBackup)
+            onChanged: (downloading || !canSaveConfig)
                 ? null
                 : (v) => setState(() => includeSecrets = v),
           ),
           if (isVolatileOrNoKeychain)
-            _buildVolatileKeychainBanner(context, l10n, vm, snap)
+            _buildVolatileKeychainBanner(
+              context,
+              l10n,
+              vm,
+              snap,
+              canSaveConfig: canSaveConfig,
+            )
           else if (vm.configVaultErrorKind ==
               ConfigVaultErrorKind.integrityMismatch)
-            _buildIntegrityMismatchBanner(context, l10n, vm, snap)
+            _buildIntegrityMismatchBanner(
+              context,
+              l10n,
+              vm,
+              snap,
+              canRestoreConfig: canRestoreConfig,
+            )
           else if (includeSecrets)
             _buildSecretsWarningBanner(context, l10n, showTech),
-          if (!vm.canDownloadOfficialConfigBackup)
-            _buildReadOnlyNoticeBanner(context, l10n, vm),
+          if (!canSaveConfig)
+            _buildReadOnlyNoticeBanner(
+              context,
+              l10n,
+              vm,
+              decision: saveDecision,
+            ),
           const SizedBox(height: 4),
           _buildBackupCardActions(
             context,
@@ -260,6 +266,8 @@ class ConfigVaultPageState extends State<ConfigVaultPage> {
             vm: vm,
             snap: snap,
             isVolatileOrNoKeychain: isVolatileOrNoKeychain,
+            canSaveConfig: canSaveConfig,
+            canRestoreConfig: canRestoreConfig,
           ),
           const SizedBox(height: 14),
           Text(
@@ -292,12 +300,35 @@ class ConfigVaultPageState extends State<ConfigVaultPage> {
     );
   }
 
+  Widget _buildBackupCardHeader(BuildContext context, AppLocalizations l10n) {
+    return Row(
+      children: [
+        SquircleIconBadge(
+          icon: Icons.archive_outlined,
+          color: Theme.of(context).colorScheme.primary,
+          size: 40,
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            l10n.configVaultBackupCardTitle,
+            style: Theme.of(context)
+                .textTheme
+                .titleMedium
+                ?.copyWith(fontWeight: FontWeight.w700),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildVolatileKeychainBanner(
     BuildContext context,
     AppLocalizations l10n,
     DashboardViewModel vm,
-    DashboardSnapshot? snap,
-  ) {
+    DashboardSnapshot? snap, {
+    required bool canSaveConfig,
+  }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Container(
@@ -339,9 +370,7 @@ class ConfigVaultPageState extends State<ConfigVaultPage> {
                 ),
                 OutlinedButton.icon(
                   key: const Key('config_vault_direct_save_btn'),
-                  onPressed: (downloading ||
-                          snap == null ||
-                          !vm.canDownloadOfficialConfigBackup)
+                  onPressed: (downloading || snap == null || !canSaveConfig)
                       ? null
                       : () => downloadDirectToFile(vm),
                   icon: const Icon(Icons.save_alt_rounded, size: 16),
@@ -359,8 +388,9 @@ class ConfigVaultPageState extends State<ConfigVaultPage> {
     BuildContext context,
     AppLocalizations l10n,
     DashboardViewModel vm,
-    DashboardSnapshot? snap,
-  ) {
+    DashboardSnapshot? snap, {
+    required bool canRestoreConfig,
+  }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Container(
@@ -392,9 +422,7 @@ class ConfigVaultPageState extends State<ConfigVaultPage> {
               children: [
                 FilledButton.icon(
                   key: const Key('config_vault_integrity_restore_btn'),
-                  onPressed: (downloading ||
-                          snap == null ||
-                          !vm.canDownloadOfficialConfigBackup)
+                  onPressed: (downloading || snap == null || !canRestoreConfig)
                       ? null
                       : () => restoreFromLocalFile(vm),
                   icon: const Icon(
@@ -455,8 +483,15 @@ class ConfigVaultPageState extends State<ConfigVaultPage> {
   Widget _buildReadOnlyNoticeBanner(
     BuildContext context,
     AppLocalizations l10n,
-    DashboardViewModel vm,
-  ) {
+    DashboardViewModel vm, {
+    required AccessDecision decision,
+  }) {
+    final text = decision.lockReason == AccessLockReason.serverRbacDenied ||
+            decision.lockReason == AccessLockReason.apiIncompatible
+        ? decision.localizedBannerMessage(l10n)
+        : (vm.accessMode == SessionAccessMode.clientReadOnly
+            ? l10n.vaultClientReadOnlyInspectionMode
+            : l10n.configVaultServerRoDisabledHint);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Container(
@@ -468,9 +503,7 @@ class ConfigVaultPageState extends State<ConfigVaultPage> {
           borderRadius: BorderRadius.circular(10),
         ),
         child: Text(
-          vm.accessMode == SessionAccessMode.clientReadOnly
-              ? l10n.vaultClientReadOnlyInspectionMode
-              : l10n.configVaultServerRoDisabledHint,
+          text,
           style: Theme.of(context)
               .textTheme
               .bodySmall
@@ -486,16 +519,18 @@ class ConfigVaultPageState extends State<ConfigVaultPage> {
     required DashboardViewModel vm,
     required DashboardSnapshot? snap,
     required bool isVolatileOrNoKeychain,
+    required bool canSaveConfig,
+    required bool canRestoreConfig,
   }) {
-    final disabled =
-        downloading || snap == null || !vm.canDownloadOfficialConfigBackup;
+    final saveDisabled = downloading || snap == null || !canSaveConfig;
+    final restoreDisabled = downloading || snap == null || !canRestoreConfig;
     return Wrap(
       spacing: 10,
       runSpacing: 8,
       children: [
         FilledButton.icon(
           key: const Key('config_download_backup_btn'),
-          onPressed: disabled
+          onPressed: saveDisabled
               ? null
               : () => isVolatileOrNoKeychain
                   ? downloadDirectToFile(vm)
@@ -515,7 +550,7 @@ class ConfigVaultPageState extends State<ConfigVaultPage> {
         ),
         OutlinedButton.icon(
           key: const Key('config_restore_from_file_btn'),
-          onPressed: disabled ? null : () => restoreFromLocalFile(vm),
+          onPressed: restoreDisabled ? null : () => restoreFromLocalFile(vm),
           icon: const Icon(Icons.settings_backup_restore_rounded, size: 18),
           label: Text(l10n.vaultRestoreFromLocalFileDb),
         ),

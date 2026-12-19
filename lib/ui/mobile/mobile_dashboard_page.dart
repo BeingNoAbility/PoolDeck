@@ -14,9 +14,10 @@ import 'package:pooldeck/ui/core/widgets/global_jobs_and_alerts_sheets.dart';
 import 'package:pooldeck/ui/storage/pool_capacity_bays_card.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/system_pulse_card.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/ops/recommended_care_pack_sheet.dart';
+import 'package:pooldeck/ui/ops/system_update_status_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
-import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/pulse_metrics_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
@@ -226,26 +227,13 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
     DashboardViewModel vm,
     DashboardSnapshot snapshot,
   ) async {
-    ConnectionViewModel? conn;
-    try {
-      conn = context.read<ConnectionViewModel>();
-    } catch (_) {
-      conn = null;
-    }
-    final unlockReason = AppLocalizations.of(context)
-        .deskAuthenticateToUnlockFullManagement;
-    final vault = vm.sessionRepository.vaultService;
-    if (await vault.isBiometricLockEnabled()) {
-      final ok = await vault.authenticateBiometric(unlockReason);
-      if (!ok) return;
-    }
-    if (conn != null) {
-      await conn.setClientReadOnly(false);
-    } else {
-      vm.sessionRepository.setClientReadOnly(false);
-      vm.notifySessionChanged();
-    }
-    if (context.mounted &&
+    final unlocked = await UnlockFullAdminCoordinator
+        .unlockWithConfirmationAndBiometrics(
+      context,
+      skipConfirmDialog: true,
+    );
+    if (unlocked &&
+        context.mounted &&
         snapshot.pools.isEmpty &&
         snapshot.unusedDisks.isNotEmpty) {
       _openCreatePoolSheet(context);
@@ -311,6 +299,8 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
   }) {
     final hasUpdate = snapshot.officialUpdate?.isAvailable == true;
     final updateVer = snapshot.officialUpdate?.newVersion ?? '';
+    final canInstallUpdate = SessionAccessPolicy.of(context)
+        .canWrite(const ['update.run']);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -359,9 +349,9 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
             accent: colors.attention,
             label: AppLocalizations.of(context).mobOfficialUpdateSafeRollback,
             value: AppLocalizations.of(context).mobPreviewUpdate((updateVer).toString()),
-            onTap: vm.isReadOnlySession
-                ? null
-                : () => _previewAndRunUpdate(context, vm, prefs.isProMode),
+            onTap: canInstallUpdate
+                ? () => _previewAndRunUpdate(context, vm, prefs.isProMode)
+                : () => SystemUpdateStatusSheet.show(context),
           ),
         ],
       ],
@@ -397,9 +387,10 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
             else if (!showChecklist && snapshot.unusedDisks.isNotEmpty)
               TextButton.icon(
                 key: const Key('mobile_create_pool_btn'),
-                onPressed: vm.isReadOnlySession
-                    ? null
-                    : () => _openCreatePoolSheet(context),
+                onPressed: SessionAccessPolicy.of(context)
+                        .canWrite(const ['pool.create'])
+                    ? () => _openCreatePoolSheet(context)
+                    : null,
                 icon: const Icon(Icons.add_rounded, size: 18),
                 label: Text(l10n.poolCreateAction),
               ),
@@ -424,9 +415,10 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
                 if (!showChecklist && snapshot.unusedDisks.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   FilledButton.icon(
-                    onPressed: vm.isReadOnlySession
-                        ? null
-                        : () => _openCreatePoolSheet(context),
+                    onPressed: SessionAccessPolicy.of(context)
+                            .canWrite(const ['pool.create'])
+                        ? () => _openCreatePoolSheet(context)
+                        : null,
                     icon: const Icon(Icons.add_rounded),
                     label: Text(l10n.poolCreateAction),
                   ),
@@ -668,9 +660,10 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
           ),
           TextButton(
             key: Key('mobile_alert_dismiss_btn_${alert.uuid}'),
-            onPressed: vm.isReadOnlySession
-                ? null
-                : () => vm.dismissAlert(alert.uuid),
+            onPressed: SessionAccessPolicy.of(context)
+                    .canWrite(const ['alert.dismiss'])
+                ? () => vm.dismissAlert(alert.uuid)
+                : null,
             child: Text(l10n.alertDismiss),
           ),
         ],

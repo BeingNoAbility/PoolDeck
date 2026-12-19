@@ -9,6 +9,7 @@ import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 export 'pooldeck_security_and_dry_run_dialogs.dart';
 export 'pooldeck_job_progress_dialog.dart';
 export 'pooldeck_onboarding_and_session_widgets.dart';
+export 'pooldeck_write_scope.dart';
 
 
 /// Confirmation dialog required before removing any saved TrueNAS server

@@ -4,6 +4,8 @@ import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/use_cases/app_fingerprint_detector.dart';
 import 'package:pooldeck/domain/use_cases/curated_apps_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_status_banners.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/apps/compose_import_and_adapt_sheet.dart';
 import 'package:pooldeck/ui/apps/external_store_manager_sheet.dart';
@@ -172,6 +174,11 @@ class AppCenterHubState extends State<AppCenterHub> {
   }
 
   Future<void> syncOfficialCatalog(DashboardViewModel vm) async {
+    if (!SessionAccessPolicy.of(context, listen: false)
+        .canWrite(const ['catalog.sync'])) {
+      await vm.loadOfficialCatalog(forceRefresh: true);
+      return;
+    }
     await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -379,9 +386,10 @@ class AppCenterHubState extends State<AppCenterHub> {
                       visualDensity: VisualDensity.compact,
                       padding: const EdgeInsets.symmetric(horizontal: 10),
                     ),
-                    onPressed: vm.isReadOnlySession
-                        ? null
-                        : () => ComposeImportAndAdaptSheet.show(context),
+                    onPressed: SessionAccessPolicy.of(context)
+                            .canWrite(const ['app.create'])
+                        ? () => ComposeImportAndAdaptSheet.show(context)
+                        : null,
                     icon: const Icon(Icons.integration_instructions_outlined, size: 15),
                     label: Text(
                       AppLocalizations.of(context).appHubImportCompose,
@@ -505,9 +513,10 @@ class AppCenterHubState extends State<AppCenterHub> {
                 if (isPro && dockerReady) ...[
                   OutlinedButton.icon(
                     key: const Key('app_center_import_compose_btn'),
-                    onPressed: vm.isReadOnlySession
-                        ? null
-                        : () => ComposeImportAndAdaptSheet.show(context),
+                    onPressed: SessionAccessPolicy.of(context)
+                            .canWrite(const ['app.create'])
+                        ? () => ComposeImportAndAdaptSheet.show(context)
+                        : null,
                     icon: const Icon(Icons.integration_instructions_outlined, size: 16),
                     label: Text(AppLocalizations.of(context).appHubImportCompose),
                   ),
@@ -539,6 +548,16 @@ class AppCenterHubState extends State<AppCenterHub> {
     required EdgeInsets bodyPad,
     required ScrollController? controller,
   }) {
+    final appWriteDecision = tab != AppCenterTab.vms
+        ? SessionAccessPolicy.of(context).evaluateWrite(
+            requiredMethods: const [
+              'app.create',
+              'app.start',
+              'app.stop',
+              'app.update',
+            ],
+          )
+        : const AccessDecision.allowed();
     return CustomScrollView(
       controller: controller,
       slivers: [
@@ -553,6 +572,8 @@ class AppCenterHubState extends State<AppCenterHub> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (tab != AppCenterTab.vms && appWriteDecision.isLocked)
+                  OpsReadOnlyNoticeBanner(decision: appWriteDecision),
                 // 0. Post-Install Connection & Credentials Card (scoped off Marketplace & VMs)
                 if (tab != AppCenterTab.marketplace && tab != AppCenterTab.vms)
                   const AppInstallSuccessBanner(),

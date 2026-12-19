@@ -5134,7 +5134,6 @@
   "vaultAuthenticateToUnlockFullManagement": "Authenticate to unlock Full Management for TrueNAS",
   "vaultBiometricAuthenticationFailedStayingIn": "Biometric authentication failed. Staying in Read-Only Mode.",
   "vaultServerEnforcedReadOnlySession": "Server-enforced Read-Only session requires re-authenticating to unlock Full Management.",
-  "vaultServerReadOnly": "Server Read-Only",
   "vaultSavedOfficialBackupSha256": "Saved official backup \"{p0}\" ({p1}{p2}, SHA-256: {p3}…)",
   "@vaultSavedOfficialBackupSha256": {
     "placeholders": {
@@ -5823,7 +5822,6 @@
   "appEdReadOnlyView": "Read-Only (View)",
   "appEdPreviewUpdate": "Preview & Update",
   "appEdLoadingLiveConfiguration": "Loading live configuration…",
-  "appEdReadOnlyInspectionModeYou": "Read-Only Inspection Mode: you can inspect or copy the live Compose YAML; unlock Full Management to apply changes.",
   "appEdReLint": "Re-Lint",
   "appEdCopiedComposeYaml": "Copied Compose YAML",
   "appEdDetectedDockerComposeIncludeExternal": "Detected Docker Compose include ({p0} external file(s)): PoolDeck preserves include directives verbatim; services inside external files are not linted inline.",
@@ -6250,7 +6248,6 @@
   },
   "bayAdvancedPowerManagementApm": "Advanced Power Management (APM)",
   "bayDisabledDefault": "Disabled (Default)",
-  "bayLockedInReadOnlyMode": "Locked in Read-Only Mode.",
   "bayPreviewSave": "Preview & Save",
   "uiScrollDownForMoreOptions": "Scroll down for more options",
   "pdUiDelete": "Delete \"{p0}\"?",
@@ -6585,7 +6582,6 @@
     }
   },
   "modeEnableProMode": "Enable Pro Mode",
-  "deskAuthenticateToUnlockFullManagement": "Authenticate to unlock Full Management",
   "deskAutoCare": "Auto-Care",
   "deskChecking": "Checking…",
   "deskAllReady": "All Ready",
@@ -7039,7 +7035,6 @@
   "mobGeneralKeysApi": "General, Keys & API",
   "mobTimezoneNtpApiKeysCompat": "Timezone, NTP, API keys & compat",
   "mobReadOnlySafetyLock": "Read-Only Safety Lock",
-  "mobAuthenticateToUnlockFullManagement": "Authenticate to unlock Full Management",
   "mobAlwaysPreviewLowRiskRpc": "Always Preview Low-Risk RPC",
   "mobWhenOffReversibleActionsRun": "When off, quick reversible actions run directly with a details link.",
   "mobPausesInBackgroundToSave": "Pauses in background to save battery; alert push stays active",
@@ -7757,7 +7752,6 @@
       }
     }
   },
-  "opsReadOnlyModeActiveYou": "Read-Only Mode active: you can inspect all TrueNAS settings safely; write & test actions are locked.",
   "opsScrubScheduleForSaved": "Scrub schedule for \"{p0}\" saved.",
   "@opsScrubScheduleForSaved": {
     "placeholders": {
@@ -10701,6 +10695,52 @@
     "placeholders": {
       "p0": {
         "type": "Object"
+      }
+    }
+  },
+  "accessLockBannerClientReadOnly": "Read-Only Inspection Mode is active: you can inspect settings safely, and write actions stay locked until you unlock Full Management from the top bar.",
+  "accessLockBannerServerReadOnly": "Connected with a TrueNAS server read-only account: all write and modification actions are disabled by server permissions. Sign in with an administrator account to make changes.",
+  "accessLockBannerServerRbacDenied": "Your TrueNAS account role does not permit this write operation. Sign in with an administrator account or grant the required role in TrueNAS.",
+  "accessLockBannerApiIncompatible": "This write operation is locked because the connected TrueNAS API schema differs from PoolDeck's expected contract. Use the native TrueNAS WebUI instead.",
+  "accessLockBadgeClientReadOnly": "Read-Only",
+  "accessLockBadgeServerReadOnly": "Server Read-Only",
+  "accessLockBadgeServerRbacDenied": "Role Restricted",
+  "accessLockBadgeApiIncompatible": "API Guard Locked",
+  "readOnlyDowngradedUnlockTooltip": "Server-enforced Read-Only session — click to re-authenticate and unlock Full Management.",
+  "opsRbacScopedOk": "Role Scope OK",
+  "opsConnectedWithDelegatedRole": "Connected with a delegated TrueNAS role: core.get_methods exposes only methods granted to your account. Items marked \"RBAC\" are restricted by role policy rather than incompatible with {p0}.",
+  "@opsConnectedWithDelegatedRole": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "sysUpdateSheetTitle": "System Update Status",
+  "sysUpdateCurrentVersionLabel": "Current Version",
+  "sysUpdateTargetVersionLabel": "Available Update",
+  "sysUpdateReleaseNotesTitle": "Official Release Notes",
+  "sysUpdateReleaseNotesEmpty": "No release notes were returned by TrueNAS for this version.",
+  "sysUpdateUpToDateDetail": "Your TrueNAS appliance is already running the latest official release on its configured update train.",
+  "sysUpdateRecheckAction": "Re-check Updates",
+  "sysUpdatePreviewInstallAction": "Preview & Install Update",
+  "appEdInspectComposeTitle": "Inspect Compose: {p0}",
+  "@appEdInspectComposeTitle": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "tmSafeCloneReadOnlyHint": "Safe Clone is unavailable while write actions are locked; switch to Full Management with an authorized account to clone snapshots.",
+  "appUpgradeChangelogTitle": "Upgrade Changelog",
+  "fbrMarkdownRendered": "Rendered",
+  "fbrMarkdownSource": "Raw Source",
+  "mdPreviewTruncatedNotice": "Content exceeds safe preview limits (up to {p0} KB) — showing the first section only.",
+  "@mdPreviewTruncatedNotice": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
       }
     }
   }

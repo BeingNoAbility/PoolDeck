@@ -177,13 +177,22 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
 
     _hydrateIfNeeded(vm);
 
+    final policy = SessionAccessPolicy.of(context);
+    final pageDecision = policy.evaluateWrite(
+      requiredMethods: const [
+        'user.renew_2fa_secret',
+        'auth.twofactor.update',
+      ],
+    );
+    final canUpdateGlobal2fa =
+        policy.canWrite(const ['auth.twofactor.update']);
     final globalEnabled = vm.twoFactorConfig.enabled;
     final adminUser = vm.currentAdminUser;
     final username =
         adminUser?.username ?? vm.repository.currentUsername ?? 'truenas_admin';
     final userConfigured =
         (adminUser?.twoFactorConfigured ?? false) || _pendingSecret != null;
-    final canEnableGlobal = !vm.isReadOnlySession &&
+    final canEnableGlobal = canUpdateGlobal2fa &&
         !vm.isBusy &&
         ((_pendingSecret != null && _totpVerified) ||
             (_pendingSecret == null &&
@@ -195,7 +204,8 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
+            if (pageDecision.isLocked)
+              OpsReadOnlyNoticeBanner(decision: pageDecision),
             if (vm.loadingSecurity && !vm.securityLoaded)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
@@ -320,7 +330,9 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                     key: const Key('twofa_disable_global_btn'),
                     style:
                         OutlinedButton.styleFrom(foregroundColor: colors.critical),
-                    onPressed: (vm.isReadOnlySession || vm.isBusy)
+                    onPressed: (!SessionAccessPolicy.of(context)
+                                .canWrite(const ['auth.twofactor.update']) ||
+                            vm.isBusy)
                         ? null
                         : () => _setGlobal2fa(context, vm, enabled: false),
                     icon: const Icon(Icons.lock_open_rounded, size: 16),
@@ -370,7 +382,9 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
             children: [
               FilledButton.tonalIcon(
                 key: const Key('twofa_generate_secret_btn'),
-                onPressed: (vm.isReadOnlySession || vm.isBusy)
+                onPressed: (!SessionAccessPolicy.of(context)
+                            .canWrite(const ['user.renew_2fa_secret']) ||
+                        vm.isBusy)
                     ? null
                     : () => _generateSecret(context, vm, username),
                 icon: const Icon(Icons.qr_code_rounded, size: 18),
@@ -383,7 +397,9 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
               if (userConfigured && !globalEnabled)
                 OutlinedButton.icon(
                   key: const Key('twofa_unset_secret_btn'),
-                  onPressed: (vm.isReadOnlySession || vm.isBusy)
+                  onPressed: (!SessionAccessPolicy.of(context)
+                              .canWrite(const ['user.unset_2fa_secret']) ||
+                          vm.isBusy)
                       ? null
                       : () => _unsetPersonalSecret(context, vm, username),
                   icon: const Icon(Icons.delete_outline_rounded, size: 16),
@@ -531,6 +547,8 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
   }) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
+    final canUpdateGlobal2fa = SessionAccessPolicy.of(context)
+        .canWrite(const ['auth.twofactor.update']);
     return [
       Text(
         l10n.opsStep3ActivateGlobalTruenas,
@@ -538,40 +556,51 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
       ),
       if (isPro) ...[
         const SizedBox(height: 8),
-        DropdownButtonFormField<int>(
-          isExpanded: true,
-          initialValue: _window,
-          decoration: InputDecoration(
-            labelText: l10n.opsClockToleranceWindowRecommended1,
-          ),
-          items: [
-            DropdownMenuItem(value: 0, child: Text(l10n.opsTotpWindowStrict)),
-            DropdownMenuItem(
-              value: 1,
-              child: Text(l10n.opsTotpWindowRecommended),
-            ),
-            const DropdownMenuItem(value: 2, child: Text('2 (±60s)')),
-          ],
-          onChanged: vm.isReadOnlySession
-              ? null
-              : (v) {
-                  if (v != null) setState(() => _window = v);
-                },
-        ),
-        Material(
-          type: MaterialType.transparency,
-          child: SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(l10n.opsAlsoRequire2faForSsh),
-            value: _ssh2fa,
-            onChanged: vm.isReadOnlySession
-                ? null
-                : (v) => setState(() => _ssh2fa = v),
+        PoolDeckWriteScope(
+          locked: !canUpdateGlobal2fa,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              DropdownButtonFormField<int>(
+                isExpanded: true,
+                initialValue: _window,
+                decoration: InputDecoration(
+                  labelText: l10n.opsClockToleranceWindowRecommended1,
+                ),
+                items: [
+                  DropdownMenuItem(
+                    value: 0,
+                    child: Text(l10n.opsTotpWindowStrict),
+                  ),
+                  DropdownMenuItem(
+                    value: 1,
+                    child: Text(l10n.opsTotpWindowRecommended),
+                  ),
+                  const DropdownMenuItem(value: 2, child: Text('2 (±60s)')),
+                ],
+                onChanged: !canUpdateGlobal2fa
+                    ? null
+                    : (v) {
+                        if (v != null) setState(() => _window = v);
+                      },
+              ),
+              Material(
+                type: MaterialType.transparency,
+                child: SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(l10n.opsAlsoRequire2faForSsh),
+                  value: _ssh2fa,
+                  onChanged: !canUpdateGlobal2fa
+                      ? null
+                      : (v) => setState(() => _ssh2fa = v),
+                ),
+              ),
+            ],
           ),
         ),
       ],
       const SizedBox(height: 10),
-      if (!canEnableGlobal && !globalEnabled && !vm.isReadOnlySession)
+      if (!canEnableGlobal && !globalEnabled && canUpdateGlobal2fa)
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Text(

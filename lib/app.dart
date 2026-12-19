@@ -109,6 +109,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   bool _wasReadOnly = false;
   bool _wasServerReadOnly = false;
   String? _lastConnectedServerId;
+  String? _lastConnectedPrivilegeFp;
   bool _prefsReady = false;
   bool _biometricLocked = false;
   bool _hasUnlockedSessionOnce = false;
@@ -251,6 +252,17 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     }
   }
 
+  String _currentPrivilegeFingerprint() {
+    final user = _sessionRepository.currentUser;
+    final roles = (user?.roles ?? const <String>[])
+        .map((r) => r.trim().toUpperCase())
+        .where((r) => r.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
+    return '${user?.username ?? ''}|${roles.join(',')}|${_connectionVm.isServerDowngradedReadOnly}|${_connectionVm.accessMode == SessionAccessMode.serverReadOnly}';
+  }
+
   void _onConnectionChanged() {
     final nowConnected = _connectionVm.isConnected;
     final nowActiveSession = _connectionVm.hasActiveSession;
@@ -259,6 +271,11 @@ class _PoolDeckAppState extends State<PoolDeckApp>
         _connectionVm.accessMode == SessionAccessMode.serverReadOnly ||
         _connectionVm.isServerDowngradedReadOnly;
     final nowServerId = _connectionVm.activeProfile?.id;
+    final nowPrivilegeFp =
+        nowConnected ? _currentPrivilegeFingerprint() : null;
+    final privilegeChanged = nowConnected &&
+        _lastConnectedPrivilegeFp != null &&
+        nowPrivilegeFp != _lastConnectedPrivilegeFp;
     final switchedServer = nowConnected &&
         nowServerId != null &&
         _lastConnectedServerId != null &&
@@ -272,21 +289,41 @@ class _PoolDeckAppState extends State<PoolDeckApp>
       _dashboardVm.refresh();
       _apiCompatVm.inspectConnectedServer();
     } else if (nowConnected && !_wasConnected) {
-      if (_wasActiveSession && nowServerId == _lastConnectedServerId) {
-        // Reconnected to the SAME server after transient drop: re-register
-        // core.subscribe without wiping UI.
+      if (_wasActiveSession &&
+          nowServerId == _lastConnectedServerId &&
+          !privilegeChanged) {
+        // Reconnected to the SAME server with the SAME privileges after a
+        // transient drop: re-register core.subscribe without wiping UI.
         _dashboardVm.onSessionReconnected();
+        _apiCompatVm.inspectConnectedServer();
+      } else if (_wasActiveSession &&
+          nowServerId == _lastConnectedServerId &&
+          privilegeChanged) {
+        // Same server reconnected with changed server-side privileges (e.g.
+        // unlocking TrueNAS 27.0+ privilege.become_readonly or switching role):
+        // clear domain caches and force live RBAC method re-inspection.
+        _dashboardVm.onSessionReconnected();
+        _dashboardVm.notifySessionChanged();
+        for (final vm in _domainResetViewModels) {
+          vm.clear();
+        }
+        _apiCompatVm.inspectConnectedServer(force: true);
       } else {
         _clearAllDomainViewModels();
         _dashboardVm.refresh();
+        _apiCompatVm.inspectConnectedServer();
       }
-      _apiCompatVm.inspectConnectedServer();
     } else if (!nowActiveSession && _wasActiveSession) {
       // Explicit logout / return to onboarding: clear cached dashboard & ops state.
       _clearAllDomainViewModels();
       _lastConnectedServerId = null;
-    } else if (nowConnected && nowReadOnly != _wasReadOnly) {
-      if (nowServerReadOnly != _wasServerReadOnly) {
+      _lastConnectedPrivilegeFp = null;
+      _wasServerReadOnly = false;
+    } else if (nowConnected &&
+        (nowReadOnly != _wasReadOnly ||
+            nowServerReadOnly != _wasServerReadOnly ||
+            privilegeChanged)) {
+      if (nowServerReadOnly != _wasServerReadOnly || privilegeChanged) {
         // True server-side privilege change: clear & re-inspect RBAC methods.
         _dashboardVm.notifySessionChanged();
         for (final vm in _domainResetViewModels) {
@@ -303,9 +340,12 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     _wasConnected = nowConnected;
     _wasActiveSession = nowActiveSession;
     _wasReadOnly = nowReadOnly;
-    _wasServerReadOnly = nowServerReadOnly;
-    if (nowConnected && nowServerId != null) {
-      _lastConnectedServerId = nowServerId;
+    if (nowConnected) {
+      _wasServerReadOnly = nowServerReadOnly;
+      _lastConnectedPrivilegeFp = nowPrivilegeFp;
+      if (nowServerId != null) {
+        _lastConnectedServerId = nowServerId;
+      }
     }
   }
 

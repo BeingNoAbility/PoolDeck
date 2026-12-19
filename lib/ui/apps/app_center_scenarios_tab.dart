@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/domain/use_cases/app_fingerprint_detector.dart';
 import 'package:pooldeck/domain/use_cases/curated_apps_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/apps/app_deployment_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
@@ -330,6 +331,9 @@ extension AppCenterScenariosTabExtension on AppCenterHubState {
     required DetectedAppMatch? existing,
     required bool dockerReady,
   }) {
+    final policy = SessionAccessPolicy.of(context);
+    final canInstallApp = policy.canWrite(const ['app.create']);
+    final canPairSyncthing = policy.canWrite();
     final existingPortal =
         existing != null ? vm.effectivePortalUrlFor(existing.app) : null;
     final installBtnKey = Key(
@@ -372,7 +376,7 @@ extension AppCenterScenariosTabExtension on AppCenterHubState {
               PopupMenuItem<String>(
                 key: installBtnKey,
                 value: 'install_another',
-                enabled: dockerReady && !vm.isReadOnlySession,
+                enabled: dockerReady && canInstallApp,
                 child: ListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
@@ -399,7 +403,7 @@ extension AppCenterScenariosTabExtension on AppCenterHubState {
         ] else
           FilledButton.tonalIcon(
             key: installBtnKey,
-            onPressed: (!dockerReady || vm.isReadOnlySession)
+            onPressed: (!dockerReady || !canInstallApp)
                 ? null
                 : () => openScenarioInstall(context, template),
             icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
@@ -408,8 +412,9 @@ extension AppCenterScenariosTabExtension on AppCenterHubState {
         if (template.supportsSyncthingPairing)
           FilledButton.icon(
             key: syncthingPairKey,
-            onPressed: (existing == null &&
-                    !(vm.snapshot?.serverProfile.isDemo ?? false))
+            onPressed: (!canPairSyncthing ||
+                    (existing == null &&
+                        !(vm.snapshot?.serverProfile.isDemo ?? false)))
                 ? null
                 : () => showPoolDeckActionSheet<void>(
                       context: context,

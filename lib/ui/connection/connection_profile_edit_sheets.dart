@@ -369,6 +369,7 @@ class _EditServerProfileSheetState extends State<EditServerProfileSheet> {
 
     return PoolDeckSheetScaffold(
       title: l10n.connEditTruenasServer,
+      accessScope: SheetAccessScope.localClientOnly,
       subtitle: '${widget.profile.name} • ${widget.profile.lanDisplayAddress}',
       icon: Icons.edit_outlined,
       actions: [

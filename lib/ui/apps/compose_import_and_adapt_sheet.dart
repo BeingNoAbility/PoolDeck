@@ -298,10 +298,15 @@ class _ComposeImportAndAdaptSheetState
     var sectionIndex = 0;
     String nextSectionHeading(String title) => '${++sectionIndex}. $title';
 
+    final canCreateApp =
+        SessionAccessPolicy.of(context).canWrite(const ['app.create']);
+
     return PoolDeckSheetScaffold(
       title: widget.initialTitle != null && widget.initialTitle!.isNotEmpty
           ? l10n.cmpAdaptInstall(widget.initialTitle.toString())
           : l10n.cmpImportDockerCompose,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: const ['app.create'],
       icon: Icons.integration_instructions_rounded,
       body: Column(
         mainAxisSize: MainAxisSize.min,
@@ -373,7 +378,7 @@ class _ComposeImportAndAdaptSheetState
         ),
         FilledButton.icon(
           key: const Key('compose_deploy_submit_btn'),
-          onPressed: (vm.isReadOnlySession ||
+          onPressed: (!canCreateApp ||
                   analysis == null ||
                   !analysis.isValidYaml ||
                   (analysis.hasHighRisk && !_highRiskAcknowledged))

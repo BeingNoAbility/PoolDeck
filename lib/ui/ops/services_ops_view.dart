@@ -164,6 +164,19 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
     ServiceStatusDto svc,
     bool enable,
   ) async {
+    final decision = SessionAccessPolicy.of(context, listen: false)
+        .evaluateWrite(requiredMethods: const ['service.update']);
+    if (decision.isLocked) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            decision.localizedBannerMessage(AppLocalizations.of(context)),
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     final theme = Theme.of(context);
     try {
       await vm.setServiceAutostart(
@@ -217,6 +230,8 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
     final l10n = AppLocalizations.of(context);
     final meta = _metaFor(svc.service, l10n);
     final brief = _configBrief(vm, svc.service);
+    final policy = SessionAccessPolicy.of(context);
+    final canUpdateService = policy.canWrite(const ['service.update']);
     final title = showTech ? '${meta.title} (${svc.service})' : meta.title;
 
     return Padding(
@@ -231,7 +246,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
             : l10n.auditCheckStopped,
         summaryHint: svc.enabled ? l10n.opsAutostart : l10n.opsManual,
         inlineTrailingActions: showTech
-            ? _buildServiceInlineActions(context, l10n, vm, svc)
+            ? _buildServiceInlineActions(context, l10n, vm, svc, policy)
             : const [],
         expandedBody: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -259,13 +274,13 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
                 contentPadding: EdgeInsets.zero,
                 title: Text(l10n.opsStartAutomaticallyAtBoot),
                 value: svc.enabled,
-                onChanged: (vm.isReadOnlySession || vm.isBusy)
+                onChanged: (!canUpdateService || vm.isBusy)
                     ? null
                     : (v) => _setAutostart(context, vm, svc, v),
               ),
             ),
             const SizedBox(height: 6),
-            _buildServiceExpandedActions(context, l10n, vm, svc),
+            _buildServiceExpandedActions(context, l10n, vm, svc, policy),
           ],
         ),
       ),
@@ -277,16 +292,19 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
     AppLocalizations l10n,
     SystemOpsViewModel vm,
     ServiceStatusDto svc,
+    SessionAccessPolicy policy,
   ) {
     final colors = context.semanticColors;
     final theme = Theme.of(context);
+    final canControl = policy.canWrite(const ['service.control']);
+    final canUpdate = policy.canWrite(const ['service.update']);
     return [
       Tooltip(
         message: svc.isRunning ? l10n.opsStopService : l10n.opsStartService,
         child: Switch(
           key: Key('service_inline_run_${svc.service}'),
           value: svc.isRunning,
-          onChanged: (vm.isReadOnlySession || vm.isBusy)
+          onChanged: (!canControl || vm.isBusy)
               ? null
               : (v) => _toggleService(context, vm, svc, v),
         ),
@@ -299,7 +317,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
         padding: EdgeInsets.zero,
         constraints: const BoxConstraints.tightFor(width: 28, height: 28),
         visualDensity: VisualDensity.compact,
-        onPressed: (vm.isReadOnlySession || vm.isBusy)
+        onPressed: (!canUpdate || vm.isBusy)
             ? null
             : () => _setAutostart(context, vm, svc, !svc.enabled),
         icon: Icon(
@@ -317,7 +335,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints.tightFor(width: 28, height: 28),
           visualDensity: VisualDensity.compact,
-          onPressed: (vm.isReadOnlySession || vm.isBusy)
+          onPressed: (!canControl || vm.isBusy)
               ? null
               : () => _restartService(context, vm, svc),
           icon: const Icon(Icons.restart_alt_rounded, size: 16),
@@ -340,7 +358,9 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
     AppLocalizations l10n,
     SystemOpsViewModel vm,
     ServiceStatusDto svc,
+    SessionAccessPolicy policy,
   ) {
+    final canControl = policy.canWrite(const ['service.control']);
     return Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -348,7 +368,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
         if (svc.isRunning)
           OutlinedButton.icon(
             key: Key('service_stop_${svc.service}'),
-            onPressed: (vm.isReadOnlySession || vm.isBusy)
+            onPressed: (!canControl || vm.isBusy)
                 ? null
                 : () => _toggleService(context, vm, svc, false),
             icon: const Icon(Icons.stop_circle_outlined, size: 16),
@@ -357,7 +377,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
         else
           FilledButton.tonalIcon(
             key: Key('service_start_${svc.service}'),
-            onPressed: (vm.isReadOnlySession || vm.isBusy)
+            onPressed: (!canControl || vm.isBusy)
                 ? null
                 : () => _toggleService(context, vm, svc, true),
             icon: const Icon(Icons.play_arrow_rounded, size: 16),
@@ -366,7 +386,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
         if (svc.isRunning)
           OutlinedButton.icon(
             key: Key('service_restart_${svc.service}'),
-            onPressed: (vm.isReadOnlySession || vm.isBusy)
+            onPressed: (!canControl || vm.isBusy)
                 ? null
                 : () => _restartService(context, vm, svc),
             icon: const Icon(Icons.restart_alt_rounded, size: 16),
@@ -409,10 +429,18 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
     final runningCount = vm.services.where((s) => s.isRunning).length;
     final autostartCount = vm.services.where((s) => s.enabled).length;
 
+    final serviceDecision = SessionAccessPolicy.of(context).evaluateWrite(
+      requiredMethods: const [
+        'service.control',
+        'service.update',
+      ],
+    );
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 20, 20, 80),
       children: [
-        if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
+        if (serviceDecision.isLocked)
+          OpsReadOnlyNoticeBanner(decision: serviceDecision),
         if (vm.loadingServices && !vm.servicesLoaded)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),

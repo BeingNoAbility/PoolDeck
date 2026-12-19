@@ -142,8 +142,13 @@ class _VmBridgeWizardSheetState extends State<VmBridgeWizardSheet> {
     final vm = context.watch<NetworkAndAutomationViewModel>();
     final physicals = vm.interfaces.where((i) => i.isPhysical).toList();
 
+    final canCreateBridge = SessionAccessPolicy.of(context)
+        .canWrite(const ['interface.create', 'interface.update']);
+
     return PoolDeckSheetScaffold(
       title: AppLocalizations.of(context).opsVmBridgeBr0OneClick,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: const ['interface.create', 'interface.update'],
       subtitle: AppLocalizations.of(context).opsMigratesYourPhysicalNicIp,
       icon: Icons.device_hub_rounded,
       body: physicals.isEmpty
@@ -266,7 +271,7 @@ class _VmBridgeWizardSheetState extends State<VmBridgeWizardSheet> {
         ),
         FilledButton.icon(
           key: const Key('bridge_wizard_submit_btn'),
-          onPressed: (physicals.isEmpty || vm.isReadOnlySession || vm.isBusy)
+          onPressed: (physicals.isEmpty || !canCreateBridge || vm.isBusy)
               ? null
               : _submit,
           icon: const Icon(Icons.playlist_add_check_rounded, size: 18),
@@ -430,10 +435,15 @@ class _NetworkInterfaceEditorSheetState
               i.name: i.name,
           };
 
+    final ifaceMethods = [_isEdit ? 'interface.update' : 'interface.create'];
+    final canSaveIface = SessionAccessPolicy.of(context).canWrite(ifaceMethods);
+
     return PoolDeckSheetScaffold(
       title: _isEdit
           ? l10n.opsEdit(widget.existing!.name)
           : l10n.opsCreateVirtualInterface,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: ifaceMethods,
       subtitle: l10n.opsChangesAreStagedSafelyBefore,
       icon: Icons.settings_ethernet_rounded,
       body: Form(
@@ -498,7 +508,7 @@ class _NetworkInterfaceEditorSheetState
         ),
         FilledButton(
           key: const Key('iface_editor_save_btn'),
-          onPressed: (vm.isReadOnlySession || vm.isBusy) ? null : _submit,
+          onPressed: (!canSaveIface || vm.isBusy) ? null : _submit,
           child: Text(l10n.opsPreviewStage),
         ),
       ],

@@ -133,6 +133,7 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
 
     return PoolDeckSheetScaffold(
       title: AppLocalizations.of(context).extStManageExternalAppStores,
+      accessScope: SheetAccessScope.localClientOnly,
       icon: Icons.storefront_rounded,
       body: Column(
         mainAxisSize: MainAxisSize.min,

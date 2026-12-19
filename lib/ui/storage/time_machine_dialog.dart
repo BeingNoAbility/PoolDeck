@@ -7,7 +7,6 @@ import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
-import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
@@ -86,31 +85,34 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
       existingTasks: state.tasks,
     );
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (_) => DryRunPreviewDialog(
-        plan: plan,
-        initiallyExpanded: false,
-      ),
+    await PoolDeckActionRunner.of(context).runAction(
+      context,
+      plan: plan,
+      initiallyExpanded: false,
+      action: () async {
+        if (mounted) {
+          setState(() {
+            _busy = true;
+            _error = null;
+          });
+        }
+        try {
+          await vm.applyTimeMachinePreset(
+            dataset: widget.space.dataset.name,
+            preset: preset,
+            existingTasks: state.tasks,
+          );
+          await _load();
+        } finally {
+          if (mounted) setState(() => _busy = false);
+        }
+      },
+      onError: (e) {
+        if (mounted) {
+          setState(() => _error = AppLocalizations.of(context).formatUserError(e));
+        }
+      },
     );
-    if (confirmed != true || !mounted) return;
-
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await vm.applyTimeMachinePreset(
-        dataset: widget.space.dataset.name,
-        preset: preset,
-        existingTasks: state.tasks,
-      );
-      await _load();
-    } catch (e) {
-      if (mounted) setState(() => _error = AppLocalizations.of(context).formatUserError(e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
   }
 
   Future<void> _takeManualSnapshot() async {
@@ -158,66 +160,67 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
         vm.timeMachineUseCase.generateSafeCloneDatasetName(snapshot);
     var shareOverSmb = _shareRecoveryOverSmb;
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (_) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final shareName = shareOverSmb
-              ? vm.timeMachineUseCase.generateRecoveryShareName(targetDataset)
-              : null;
-          final plan = vm.timeMachineUseCase.buildSafeCloneRecoveryPlan(
+    await PoolDeckActionRunner.of(context).runStateful<bool>(
+      context,
+      initiallyExpanded: false,
+      planBuilder: (_, _) {
+        final shareName = shareOverSmb
+            ? vm.timeMachineUseCase.generateRecoveryShareName(targetDataset)
+            : null;
+        return vm.timeMachineUseCase.buildSafeCloneRecoveryPlan(
+          snapshot: snapshot,
+          targetDataset: targetDataset,
+          recoveryShareName: shareName,
+        );
+      },
+      extraOptionsBuilder: (ctx, setDialogState) => Material(
+        type: MaterialType.transparency,
+        child: SwitchListTile(
+          key: const Key('tm_share_recovery_smb_switch'),
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          title: Text(l10n.timeMachineShareRecoveryToggle),
+          subtitle: Text(
+            AppLocalizations.of(ctx).tmWizExposeTheClonedRecoveryFolder,
+            style: Theme.of(ctx).textTheme.bodySmall,
+          ),
+          value: shareOverSmb,
+          onChanged: (v) => setDialogState(() => shareOverSmb = v),
+        ),
+      ),
+      action: () async {
+        _shareRecoveryOverSmb = shareOverSmb;
+        final shareName = shareOverSmb
+            ? vm.timeMachineUseCase.generateRecoveryShareName(targetDataset)
+            : null;
+        if (mounted) {
+          setState(() {
+            _busy = true;
+            _error = null;
+          });
+        }
+        try {
+          await vm.cloneSnapshotToRecoverySpace(
             snapshot: snapshot,
             targetDataset: targetDataset,
             recoveryShareName: shareName,
           );
-          return DryRunPreviewDialog(
-            plan: plan,
-            initiallyExpanded: false,
-            extraOptions: Material(
-              type: MaterialType.transparency,
-              child: SwitchListTile(
-                key: const Key('tm_share_recovery_smb_switch'),
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                title: Text(l10n.timeMachineShareRecoveryToggle),
-                subtitle: Text(
-                  AppLocalizations.of(ctx).tmWizExposeTheClonedRecoveryFolder,
-                  style: Theme.of(ctx).textTheme.bodySmall,
-                ),
-                value: shareOverSmb,
-                onChanged: (v) => setDialogState(() => shareOverSmb = v),
-              ),
-            ),
-          );
-        },
-      ),
+          if (mounted) {
+            setState(() {
+              _bannerMessage = l10n.timeMachineSafeCloneSuccess(targetDataset);
+            });
+          }
+          return true;
+        } finally {
+          if (mounted) setState(() => _busy = false);
+        }
+      },
+      onError: (e) {
+        if (mounted) {
+          setState(() => _error = AppLocalizations.of(context).formatUserError(e));
+        }
+      },
     );
-    if (confirmed != true || !mounted) return;
-    _shareRecoveryOverSmb = shareOverSmb;
-    final shareName = shareOverSmb
-        ? vm.timeMachineUseCase.generateRecoveryShareName(targetDataset)
-        : null;
-
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await vm.cloneSnapshotToRecoverySpace(
-        snapshot: snapshot,
-        targetDataset: targetDataset,
-        recoveryShareName: shareName,
-      );
-      if (mounted) {
-        setState(() {
-          _bannerMessage = l10n.timeMachineSafeCloneSuccess(targetDataset);
-        });
-      }
-    } catch (e) {
-      if (mounted) setState(() => _error = AppLocalizations.of(context).formatUserError(e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
   }
 
   Future<void> _rollback(SnapshotDto snapshot) async {
@@ -228,33 +231,37 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
         context.read<AppPreferencesViewModel>().isProMode;
     final plan = vm.timeMachineUseCase.buildRollbackPlan(snapshot: snapshot);
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (_) => DryRunPreviewDialog(
-        plan: plan,
-        initiallyExpanded: showTech,
-        confirmationTextTarget: snapshot.dataset,
-      ),
+    await PoolDeckActionRunner.of(context).runAction(
+      context,
+      plan: plan,
+      initiallyExpanded: showTech,
+      confirmationTextTarget: snapshot.dataset,
+      action: () async {
+        if (mounted) {
+          setState(() {
+            _busy = true;
+            _error = null;
+          });
+        }
+        try {
+          await vm.rollbackSnapshot(snapshotId: snapshot.id, force: true);
+          await _load();
+          if (mounted) {
+            setState(() {
+              _bannerMessage =
+                  l10n.timeMachineRollbackSuccess(snapshot.dataset);
+            });
+          }
+        } finally {
+          if (mounted) setState(() => _busy = false);
+        }
+      },
+      onError: (e) {
+        if (mounted) {
+          setState(() => _error = AppLocalizations.of(context).formatUserError(e));
+        }
+      },
     );
-    if (confirmed != true || !mounted) return;
-
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await vm.rollbackSnapshot(snapshotId: snapshot.id, force: true);
-      await _load();
-      if (mounted) {
-        setState(() {
-          _bannerMessage = l10n.timeMachineRollbackSuccess(snapshot.dataset);
-        });
-      }
-    } catch (e) {
-      if (mounted) setState(() => _error = AppLocalizations.of(context).formatUserError(e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
   }
 
   Future<void> _deleteSnapshot(SnapshotDto snapshot) async {
@@ -264,32 +271,38 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
         context.read<AppPreferencesViewModel>().isProMode;
     final plan = vm.timeMachineUseCase.buildDeleteSnapshotPlan(snapshot);
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (_) => DryRunPreviewDialog(
-        plan: plan,
-        initiallyExpanded: showTech,
-      ),
+    await PoolDeckActionRunner.of(context).runAction(
+      context,
+      plan: plan,
+      initiallyExpanded: showTech,
+      action: () async {
+        if (mounted) {
+          setState(() {
+            _busy = true;
+            _error = null;
+          });
+        }
+        try {
+          await vm.deleteSnapshot(snapshot.id);
+          await _load();
+          if (mounted) {
+            setState(() {
+              _bannerMessage = AppLocalizations.of(context)
+                  .tmWizDeletedHistoricalSnapshotLiveFiles(
+                snapshot.snapshotName.toString(),
+              );
+            });
+          }
+        } finally {
+          if (mounted) setState(() => _busy = false);
+        }
+      },
+      onError: (e) {
+        if (mounted) {
+          setState(() => _error = AppLocalizations.of(context).formatUserError(e));
+        }
+      },
     );
-    if (confirmed != true || !mounted) return;
-
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await vm.deleteSnapshot(snapshot.id);
-      await _load();
-      if (mounted) {
-        setState(() {
-          _bannerMessage = AppLocalizations.of(context).tmWizDeletedHistoricalSnapshotLiveFiles((snapshot.snapshotName).toString());
-        });
-      }
-    } catch (e) {
-      if (mounted) setState(() => _error = AppLocalizations.of(context).formatUserError(e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
   }
 
   String _formatCreatedAt(DateTime? dt) {
@@ -304,6 +317,7 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
     BuildContext context,
     AppLocalizations l10n,
     bool datasetProtected,
+    bool sessionLocked,
     SnapshotTimeMachineState? state,
   ) =>
       [
@@ -319,7 +333,9 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
               borderRadius: BorderRadius.circular(10),
             ),
             child: Text(
-              l10n.tmWizThisDatasetIsReadOnly,
+              sessionLocked
+                  ? l10n.tmSafeCloneReadOnlyHint
+                  : l10n.tmWizThisDatasetIsReadOnly,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: context.semanticColors.guardrail,
                     fontWeight: FontWeight.w600,
@@ -491,7 +507,8 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
     AppLocalizations l10n,
     SnapshotDto snap, {
     required bool canSafeClone,
-    required bool canMutatePolicyOrRollback,
+    required bool canRollback,
+    required bool canDeleteSnapshot,
   }) =>
       Card(
         margin: const EdgeInsets.only(bottom: 10),
@@ -547,9 +564,8 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
                     style: OutlinedButton.styleFrom(
                       foregroundColor: context.semanticColors.critical,
                     ),
-                    onPressed: (_busy || !canMutatePolicyOrRollback)
-                        ? null
-                        : () => _rollback(snap),
+                    onPressed:
+                        (_busy || !canRollback) ? null : () => _rollback(snap),
                     icon: const Icon(Icons.restore_rounded, size: 16),
                     label: Text(l10n.timeMachineRollbackAction),
                   ),
@@ -558,7 +574,7 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
                     style: OutlinedButton.styleFrom(
                       foregroundColor: context.semanticColors.critical,
                     ),
-                    onPressed: (_busy || !canMutatePolicyOrRollback)
+                    onPressed: (_busy || !canDeleteSnapshot)
                         ? null
                         : () => _deleteSnapshot(snap),
                     icon: const Icon(Icons.delete_outline_rounded, size: 16),
@@ -574,17 +590,31 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final vm = context.watch<DashboardViewModel>();
     final displayTitle =
         widget.space.smbShare?.name ?? widget.space.dataset.name;
     final state = _state;
-    final sessionReadOnly = vm.isReadOnlySession;
+    final policy = SessionAccessPolicy.of(context);
     final datasetProtected = widget.space.guardrail.isReadOnly;
-    final canMutatePolicyOrRollback = !sessionReadOnly && !datasetProtected;
-    final canSafeClone = !sessionReadOnly;
+    final canCreateSnapshot = policy.canWrite(const ['pool.snapshot.create']);
+    final canEditPolicy = !datasetProtected &&
+        policy.canWrite(
+          const ['pool.snapshottask.create', 'pool.snapshottask.delete'],
+        );
+    final canRollback =
+        !datasetProtected && policy.canWrite(const ['pool.snapshot.rollback']);
+    final canDeleteSnapshot =
+        !datasetProtected && policy.canWrite(const ['pool.snapshot.delete']);
+    final canSafeClone = policy.canWrite(const ['pool.snapshot.clone']);
 
     return PoolDeckSheetScaffold(
       title: l10n.timeMachineTitle(displayTitle),
+      accessScope: SheetAccessScope.inspectableWithWrites,
+      requiredRpcMethods: const [
+        'pool.snapshot.create',
+        'pool.snapshot.rollback',
+        'pool.snapshot.delete',
+        'pool.snapshottask.create',
+      ],
       icon: Icons.history_rounded,
       onClose: _busy ? null : () => Navigator.of(context).pop(),
       bodySlivers: _loading
@@ -606,6 +636,7 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
                       context,
                       l10n,
                       datasetProtected,
+                      !canSafeClone,
                       state,
                     ),
                     Text(
@@ -616,7 +647,7 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
                           ?.copyWith(fontWeight: FontWeight.w700),
                     ),
                     const SizedBox(height: 8),
-                    _buildPresetChips(l10n, state, canMutatePolicyOrRollback),
+                    _buildPresetChips(l10n, state, canEditPolicy),
                     const SizedBox(height: 16),
                     Row(
                       children: [
@@ -624,7 +655,7 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
                           child: TextField(
                             key: const Key('tm_label_input'),
                             controller: _labelCtrl,
-                            enabled: !_busy && !sessionReadOnly,
+                            enabled: !_busy && canCreateSnapshot,
                             decoration: InputDecoration(
                               isDense: true,
                               hintText: l10n.timeMachineLabelHint,
@@ -635,7 +666,7 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
                         const SizedBox(width: 10),
                         FilledButton.icon(
                           key: const Key('tm_take_snapshot_btn'),
-                          onPressed: (_busy || sessionReadOnly)
+                          onPressed: (_busy || !canCreateSnapshot)
                               ? null
                               : _takeManualSnapshot,
                           icon: const Icon(Icons.add_a_photo_outlined, size: 18),
@@ -673,7 +704,8 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
                     l10n,
                     state.snapshots[index],
                     canSafeClone: canSafeClone,
-                    canMutatePolicyOrRollback: canMutatePolicyOrRollback,
+                    canRollback: canRollback,
+                    canDeleteSnapshot: canDeleteSnapshot,
                   ),
                 ),
             ],

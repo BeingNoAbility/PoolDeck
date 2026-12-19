@@ -5,6 +5,7 @@ import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/domain/use_cases/recommended_care_pack_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/apps/app_center_hub.dart';
+import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
 import 'package:pooldeck/ui/connection/truenas_install_resources.dart';
 import 'package:pooldeck/ui/storage/pool_and_space_wizards.dart';
@@ -147,7 +148,10 @@ class _DesktopStoragePageState extends State<DesktopStoragePage> {
                       if (hasSharingPoolVm)
                         OutlinedButton.icon(
                           key: const Key('desktop_storage_import_pool_btn'),
-                          onPressed: () => PoolImportWizardSheet.show(context),
+                          onPressed: SessionAccessPolicy.of(context)
+                                  .canWrite(const ['pool.import_pool'])
+                              ? () => PoolImportWizardSheet.show(context)
+                              : null,
                           icon: const Icon(
                             Icons.drive_folder_upload_rounded,
                             size: 18,
@@ -157,9 +161,10 @@ class _DesktopStoragePageState extends State<DesktopStoragePage> {
                       if (snapshot.unusedDisks.isNotEmpty)
                         FilledButton.icon(
                           key: const Key('desktop_storage_create_pool_btn'),
-                          onPressed: vm.isReadOnlySession
-                              ? null
-                              : () => _openCreatePoolSheet(context),
+                          onPressed: SessionAccessPolicy.of(context)
+                                  .canWrite(const ['pool.create'])
+                              ? () => _openCreatePoolSheet(context)
+                              : null,
                           icon: const Icon(Icons.add_rounded, size: 18),
                           label: Text(l10n.poolCreateAction),
                         ),
@@ -192,6 +197,51 @@ class _DesktopStoragePageState extends State<DesktopStoragePage> {
     );
   }
 
+  Widget _buildExportedZpoolBanner(
+    BuildContext context,
+    ThemeData theme,
+    int count,
+  ) =>
+      Container(
+        key: const Key('desktop_exported_zpool_smart_banner'),
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.primaryContainer.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: theme.colorScheme.primary.withValues(alpha: 0.35),
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.drive_folder_upload_rounded,
+              color: theme.colorScheme.primary,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                AppLocalizations.of(context)
+                    .deskDriveSCarryAnExisting(count.toString()),
+                style: theme.textTheme.bodyMedium
+                    ?.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ),
+            const SizedBox(width: 10),
+            FilledButton.tonalIcon(
+              key: const Key('desktop_exported_banner_import_btn'),
+              onPressed: SessionAccessPolicy.of(context)
+                      .canWrite(const ['pool.import_pool'])
+                  ? () => PoolImportWizardSheet.show(context)
+                  : null,
+              icon: const Icon(Icons.drive_folder_upload_rounded, size: 17),
+              label: Text(AppLocalizations.of(context).deskImportPool),
+            ),
+          ],
+        ),
+      );
+
   Widget _buildPoolsTabBody(
     BuildContext context, {
     required AppLocalizations l10n,
@@ -210,43 +260,7 @@ class _DesktopStoragePageState extends State<DesktopStoragePage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (hasSharingPoolVm && exportedZpoolDisks.isNotEmpty)
-              Container(
-                key: const Key('desktop_exported_zpool_smart_banner'),
-                margin: const EdgeInsets.only(bottom: 14),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.primaryContainer.withValues(alpha: 0.45),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: theme.colorScheme.primary.withValues(alpha: 0.35),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.drive_folder_upload_rounded,
-                      color: theme.colorScheme.primary,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        AppLocalizations.of(context).deskDriveSCarryAnExisting(
-                          (exportedZpoolDisks.length).toString(),
-                        ),
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    FilledButton.tonalIcon(
-                      onPressed: () => PoolImportWizardSheet.show(context),
-                      icon: const Icon(Icons.drive_folder_upload_rounded, size: 17),
-                      label: Text(AppLocalizations.of(context).deskImportPool),
-                    ),
-                  ],
-                ),
-              ),
+              _buildExportedZpoolBanner(context, theme, exportedZpoolDisks.length),
             Text(
               l10n.dashboardPoolsTitle,
               style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
@@ -263,14 +277,15 @@ class _DesktopStoragePageState extends State<DesktopStoragePage> {
                 expandBaysByDefault: widget.focusPool != null
                     ? snapshot.pools[i].dto.name == widget.focusPool
                     : (i == 0 ? null : false),
-                onRunScrub: vm.isReadOnlySession
-                    ? null
-                    : () => runPoolScrubFlow(
+                onRunScrub: SessionAccessPolicy.of(context)
+                        .canWrite(const ['pool.scrub'])
+                    ? () => runPoolScrubFlow(
                           context,
                           vm,
                           snapshot.pools[i].dto,
                           prefs.isProMode,
-                        ),
+                        )
+                    : null,
                 onOpenNativeWebUi: snapshot.pools[i].guardrail.isReadOnly
                     ? () => vm.openNativeWebUi(
                           snapshot.pools[i].guardrail.nativeWebUiUri,
@@ -282,9 +297,12 @@ class _DesktopStoragePageState extends State<DesktopStoragePage> {
             if (snapshot.unusedDisks.isNotEmpty) ...[
               UnusedDriveBaysTray(
                 unusedDisks: snapshot.unusedDisks,
-                onCreatePool:
-                    vm.canCreatePool ? () => _openCreatePoolSheet(context) : null,
-                onWipeDisk: vm.canWipeUnusedDisks
+                onCreatePool: SessionAccessPolicy.of(context)
+                        .canWrite(const ['pool.create'])
+                    ? () => _openCreatePoolSheet(context)
+                    : null,
+                onWipeDisk: SessionAccessPolicy.of(context)
+                        .canWrite(const ['disk.wipe'])
                     ? (disk) => runWipeUnusedDiskFlow(
                           context,
                           vm,

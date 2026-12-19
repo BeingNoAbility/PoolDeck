@@ -167,11 +167,14 @@ class _InstallCuratedAppDialogState extends State<InstallCuratedAppDialog> {
     final isPro =
         Provider.of<AppPreferencesViewModel?>(context)?.isProMode ?? false;
     final datasets = vm.snapshot?.datasets ?? const <DatasetSpaceSummary>[];
+    final canCreateApp =
+        SessionAccessPolicy.of(context).canWrite(const ['app.create']);
 
     return PoolDeckSheetScaffold(
       title: l10n.appWizardTitle(widget.template.displayName),
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: const ['app.create'],
       icon: iconForCuratedApp(widget.template.id),
-      requiresWriteAccess: true,
       isBusy: _submitting,
       body: Column(
         mainAxisSize: MainAxisSize.min,
@@ -295,12 +298,11 @@ class _InstallCuratedAppDialogState extends State<InstallCuratedAppDialog> {
         ),
         FilledButton.icon(
           key: const Key('app_deploy_submit_btn'),
-          onPressed:
-              (vm.isReadOnlySession ||
-                      _submitting ||
-                      (widget.template.needsMediaFolder && datasets.isEmpty))
-                  ? null
-                  : _submit,
+          onPressed: (!canCreateApp ||
+                  _submitting ||
+                  (widget.template.needsMediaFolder && datasets.isEmpty))
+              ? null
+              : _submit,
           icon: const Icon(Icons.download_done_rounded, size: 18),
           label: Text(l10n.appWizardDeployAction),
         ),

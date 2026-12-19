@@ -4,6 +4,7 @@ import 'package:pooldeck/domain/models/external_store_models.dart';
 import 'package:pooldeck/domain/use_cases/catalog_search_ranker.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/catalog_category_presenter.dart';
+import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/apps/compose_import_and_adapt_sheet.dart';
 import 'package:pooldeck/ui/apps/external_store_manager_sheet.dart';
@@ -227,7 +228,9 @@ extension AppCenterMarketplaceTabExtension on AppCenterHubState {
                       ? 'market_install_official_${item.official!.name}'
                       : 'market_install_ext_${item.external!.sourceId}_${item.external!.appKey}',
                 ),
-                onPressed: (!dockerReady || vm.isReadOnlySession)
+                onPressed: (!dockerReady ||
+                        !SessionAccessPolicy.of(context)
+                            .canWrite(const ['app.create']))
                     ? null
                     : () => _openMarketItemInstall(context, item),
                 icon: const Icon(Icons.download_rounded, size: 16),
@@ -317,7 +320,8 @@ extension AppCenterMarketplaceTabExtension on AppCenterHubState {
         IconButton.outlined(
           key: const Key('marketplace_sync_official_btn'),
           tooltip: AppLocalizations.of(context).appHubSyncOfficialCatalog,
-          onPressed: vm.isReadOnlySession
+          onPressed: !SessionAccessPolicy.of(context)
+                  .canWrite(const ['catalog.sync'])
               ? () => vm.loadOfficialCatalog(forceRefresh: true)
               : () => syncOfficialCatalog(vm),
           icon: const Icon(Icons.sync_rounded, size: 20),
@@ -419,10 +423,12 @@ extension AppCenterMarketplaceTabExtension on AppCenterHubState {
     required EdgeInsets bodyPad,
   }) {
     final l10n = AppLocalizations.of(context);
+    final canSyncCatalog =
+        SessionAccessPolicy.of(context).canWrite(const ['catalog.sync']);
     final message = vm.catalogError != null
         ? l10n.appHubFailedToLoadCatalog(vm.catalogError.toString())
         : (vm.catalogApps.isEmpty && vm.externalStoreApps.isEmpty
-            ? (vm.isReadOnlySession
+            ? (!canSyncCatalog
                 ? l10n.appHubTruenasOfficialCatalogIsEmpty
                 : l10n.appHubOfficialCatalogIsCurrentlyEmpty)
             : l10n.appHubNoMatchingAppsFoundTry);
@@ -441,7 +447,7 @@ extension AppCenterMarketplaceTabExtension on AppCenterHubState {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    if (!vm.isReadOnlySession)
+                    if (canSyncCatalog)
                       FilledButton.tonalIcon(
                         onPressed: () => syncOfficialCatalog(vm),
                         icon: const Icon(Icons.sync_rounded, size: 16),

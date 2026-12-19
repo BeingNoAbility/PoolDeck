@@ -3,13 +3,13 @@ import 'package:pooldeck/data/repositories/nas_operation.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/domain/models/transport_models.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
-import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
-import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
 
+export 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 export 'package:pooldeck/ui/core/widgets/pooldeck_status_banners.dart';
 
 /// Risk-graded execution policy for TrueNAS JSON-RPC operations:
@@ -30,15 +30,8 @@ enum OperationRiskTier {
 /// lock OR server `READONLY_ADMIN` downgrade).
 ///
 /// Set [listen] to `false` when invoking from button callbacks outside `build()`.
-bool isPoolDeckReadOnly(BuildContext context, {bool listen = true}) {
-  final connRo = Provider.of<ConnectionViewModel?>(context, listen: listen)
-          ?.isReadOnlySession ??
-      false;
-  final dashRo = Provider.of<DashboardViewModel?>(context, listen: listen)
-          ?.isReadOnlySession ??
-      false;
-  return connRo || dashRo;
-}
+bool isPoolDeckReadOnly(BuildContext context, {bool listen = true}) =>
+    SessionAccessPolicy.of(context, listen: listen).isReadOnlySession;
 
 /// Single strongly-typed interactive operation execution pipeline for PoolDeck.
 ///
@@ -81,17 +74,25 @@ class PoolDeckActionRunner {
     return '$titleSig|$stepsSig|${confirmationTextTarget ?? ''}';
   }
 
-  bool _blockIfReadOnly(BuildContext context, {bool allowInReadOnly = false}) {
-    if (allowInReadOnly || !isPoolDeckReadOnly(context, listen: false)) {
-      return false;
-    }
+  bool _blockIfUnauthorized(
+    BuildContext context,
+    ExecutionPlan plan, {
+    bool allowInReadOnly = false,
+  }) {
+    if (allowInReadOnly) return false;
+    final decision = SessionAccessPolicy.of(context, listen: false)
+        .evaluateWrite(requiredMethods: plan.steps.map((s) => s.rpcMethod));
+    if (decision.isAllowed) return false;
     final l10n = AppLocalizations.of(context);
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(
-        content: Text(l10n.opsReadOnlyModeActiveYou),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(decision.localizedBannerMessage(l10n)),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     return true;
   }
 
@@ -197,8 +198,10 @@ class PoolDeckActionRunner {
     String? dedupeKey,
     bool? initiallyExpanded,
     bool allowInReadOnly = false,
+    Future<bool> Function()? beforeExecute,
+    void Function(Object error)? onError,
   }) async {
-    if (_blockIfReadOnly(context, allowInReadOnly: allowInReadOnly)) {
+    if (_blockIfUnauthorized(context, plan, allowInReadOnly: allowInReadOnly)) {
       return null;
     }
     final opKey = _resolveDedupeKey(plan, dedupeKey, confirmationTextTarget);
@@ -213,7 +216,18 @@ class PoolDeckActionRunner {
         extraOptions: extraOptions,
         initiallyExpanded: initiallyExpanded,
       );
-      if (!gate.confirmed) return null;
+      if (!gate.confirmed || !context.mounted) return null;
+      if (beforeExecute != null) {
+        final okToProceed = await beforeExecute();
+        if (!okToProceed || !context.mounted) return null;
+      }
+      if (_blockIfUnauthorized(
+        context,
+        plan,
+        allowInReadOnly: allowInReadOnly,
+      )) {
+        return null;
+      }
 
       try {
         final result = await action();
@@ -230,7 +244,104 @@ class PoolDeckActionRunner {
         }
         return result;
       } catch (e) {
-        if (context.mounted) _showErrorSnackBar(context, e);
+        if (onError != null) {
+          onError(e);
+        } else if (context.mounted) {
+          _showErrorSnackBar(context, e);
+        }
+        return null;
+      }
+    } finally {
+      _inFlight.remove(opKey);
+    }
+  }
+
+  /// Executes a write operation whose [ExecutionPlan] and [extraOptions] react
+  /// to stateful checkboxes/inputs toggled inside the Dry-Run confirmation.
+  Future<T?> runStateful<T>(
+    BuildContext context, {
+    required ExecutionPlan Function(
+      BuildContext dialogCtx,
+      StateSetter setDialogState,
+    ) planBuilder,
+    required Widget Function(
+      BuildContext dialogCtx,
+      StateSetter setDialogState,
+    ) extraOptionsBuilder,
+    required Future<T> Function() action,
+    String Function(T result)? successMessageBuilder,
+    String? successMessage,
+    String? confirmationTextTarget,
+    bool requireDestructiveAck = true,
+    String? dedupeKey,
+    bool? initiallyExpanded,
+    bool allowInReadOnly = false,
+    Future<bool> Function()? beforeExecute,
+    void Function(Object error)? onError,
+  }) async {
+    final initialPlan = planBuilder(context, (_) {});
+    if (_blockIfUnauthorized(
+      context,
+      initialPlan,
+      allowInReadOnly: allowInReadOnly,
+    )) {
+      return null;
+    }
+    final opKey =
+        _resolveDedupeKey(initialPlan, dedupeKey, confirmationTextTarget);
+    if (!_inFlight.add(opKey)) return null;
+    try {
+      final prefs =
+          Provider.of<AppPreferencesViewModel?>(context, listen: false);
+      final expanded = initiallyExpanded ?? (prefs?.isProMode ?? false);
+      var latestPlan = initialPlan;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (_) => StatefulBuilder(
+          builder: (dialogCtx, setDialogState) {
+            latestPlan = planBuilder(dialogCtx, setDialogState);
+            return DryRunPreviewDialog(
+              plan: latestPlan,
+              initiallyExpanded: expanded,
+              confirmationTextTarget: confirmationTextTarget,
+              requireDestructiveAck: requireDestructiveAck,
+              extraOptions: extraOptionsBuilder(dialogCtx, setDialogState),
+            );
+          },
+        ),
+      );
+      if (confirmed != true || !context.mounted) return null;
+      if (_blockIfUnauthorized(
+        context,
+        latestPlan,
+        allowInReadOnly: allowInReadOnly,
+      )) {
+        return null;
+      }
+      if (beforeExecute != null) {
+        final okToProceed = await beforeExecute();
+        if (!okToProceed || !context.mounted) return null;
+      }
+      try {
+        final result = await action();
+        if (context.mounted) {
+          final msg = successMessageBuilder != null
+              ? successMessageBuilder(result)
+              : successMessage;
+          _showSuccessSnackBar(
+            context,
+            plan: latestPlan,
+            message: msg,
+            showAuditAction: false,
+          );
+        }
+        return result;
+      } catch (e) {
+        if (onError != null) {
+          onError(e);
+        } else if (context.mounted) {
+          _showErrorSnackBar(context, e);
+        }
         return null;
       }
     } finally {
@@ -312,6 +423,8 @@ class PoolDeckActionRunner {
     String? dedupeKey,
     bool? initiallyExpanded,
     bool allowInReadOnly = false,
+    Future<bool> Function()? beforeExecute,
+    void Function(Object error)? onError,
   }) async {
     final result = await run<bool>(
       context,
@@ -328,6 +441,8 @@ class PoolDeckActionRunner {
       dedupeKey: dedupeKey,
       initiallyExpanded: initiallyExpanded,
       allowInReadOnly: allowInReadOnly,
+      beforeExecute: beforeExecute,
+      onError: onError,
     );
     return result == true;
   }
@@ -347,8 +462,9 @@ class PoolDeckActionRunner {
     String? dedupeKey,
     bool? initiallyExpanded,
     bool allowInReadOnly = false,
+    Future<bool> Function()? beforeExecute,
   }) async {
-    if (_blockIfReadOnly(context, allowInReadOnly: allowInReadOnly)) {
+    if (_blockIfUnauthorized(context, plan, allowInReadOnly: allowInReadOnly)) {
       return false;
     }
     final opKey = _resolveDedupeKey(plan, dedupeKey, confirmationTextTarget);
@@ -364,6 +480,17 @@ class PoolDeckActionRunner {
         initiallyExpanded: initiallyExpanded,
       );
       if (!gate.confirmed || !context.mounted) return false;
+      if (beforeExecute != null) {
+        final okToProceed = await beforeExecute();
+        if (!okToProceed || !context.mounted) return false;
+      }
+      if (_blockIfUnauthorized(
+        context,
+        plan,
+        allowInReadOnly: allowInReadOnly,
+      )) {
+        return false;
+      }
 
       final ok = await showDialog<bool>(
         context: context,

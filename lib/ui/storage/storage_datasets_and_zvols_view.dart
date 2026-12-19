@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/storage/pool_and_space_wizards.dart';
@@ -51,6 +52,11 @@ class _StorageDatasetsAndZvolsViewState
     required bool isEncrypted,
   }) {
     final l10n = AppLocalizations.of(context);
+    final policy = SessionAccessPolicy.of(context);
+    final canCrypto = policy.canWrite(
+      isLocked ? const ['pool.dataset.unlock'] : const ['pool.dataset.lock'],
+    );
+    final canEditProps = policy.canWrite(const ['pool.dataset.update']);
     return Wrap(
       spacing: 8,
       runSpacing: 6,
@@ -58,7 +64,7 @@ class _StorageDatasetsAndZvolsViewState
         if (isEncrypted)
           FilledButton.tonalIcon(
             key: Key('storage_dataset_crypto_btn_$id'),
-            onPressed: vm.isReadOnlySession
+            onPressed: !canCrypto
                 ? null
                 : () => DatasetEditAndUnlockSheet.show(
                       context,
@@ -93,7 +99,7 @@ class _StorageDatasetsAndZvolsViewState
         ),
         if (!space.guardrail.isReadOnly)
           OutlinedButton.icon(
-            onPressed: vm.isReadOnlySession
+            onPressed: !canEditProps
                 ? null
                 : () => DatasetEditAndUnlockSheet.show(context, dataset: space.dataset),
             icon: const Icon(Icons.tune_rounded, size: 16),
@@ -329,10 +335,14 @@ class _StorageDatasetsAndZvolsViewState
                       ),
                       label: Text(anyExpanded ? l10n.vaultCollapseAll : l10n.vaultExpandAll),
                     ),
-                  if (vm.canCreateSharedSpace)
+                  if (snapshot.pools.isNotEmpty)
                     FilledButton.tonalIcon(
                       key: const Key('storage_create_dataset_space_btn'),
-                      onPressed: () => CreateSpaceWizardDialog.show(context),
+                      onPressed: SessionAccessPolicy.of(context).canWrite(
+                        const ['pool.dataset.create', 'sharing.smb.create'],
+                      )
+                          ? () => CreateSpaceWizardDialog.show(context)
+                          : null,
                       icon: const Icon(Icons.create_new_folder_outlined, size: 17),
                       label: Text(l10n.stgNewSpaceDataset),
                     ),

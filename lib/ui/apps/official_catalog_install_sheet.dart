@@ -175,10 +175,14 @@ class _OfficialCatalogInstallSheetState
         widget.initialDisplayTitle ??
         widget.catalogAppName;
 
+    final canInstall =
+        SessionAccessPolicy.of(context).canWrite(const ['app.create']);
+
     return PoolDeckSheetScaffold(
       title: l10n.catInInstallOfficialApp(titleText),
+      accessScope: SheetAccessScope.inspectableWithWrites,
+      requiredRpcMethods: const ['app.create'],
       icon: Icons.verified_rounded,
-      requiresWriteAccess: true,
       isBusy: _submitting,
       body: Column(
         mainAxisSize: MainAxisSize.min,
@@ -197,7 +201,14 @@ class _OfficialCatalogInstallSheetState
             if (_plan!.requiresNativeWebUi)
               _buildNativeWebUiRedirectCard(context, vm, _plan!)
             else
-              ..._buildPlanFormBody(context, l10n, _plan!, datasets),
+              PoolDeckWriteScope(
+                locked: !canInstall,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: _buildPlanFormBody(context, l10n, _plan!, datasets),
+                ),
+              ),
           ],
         ],
       ),
@@ -209,7 +220,7 @@ class _OfficialCatalogInstallSheetState
         if (_plan != null && !_plan!.requiresNativeWebUi)
           FilledButton.icon(
             key: const Key('official_app_install_submit_btn'),
-            onPressed: (vm.isReadOnlySession || _submitting) ? null : _submit,
+            onPressed: (!canInstall || _submitting) ? null : _submit,
             icon: const Icon(Icons.download_done_rounded, size: 18),
             label: Text(l10n.appsInstallAction),
           ),

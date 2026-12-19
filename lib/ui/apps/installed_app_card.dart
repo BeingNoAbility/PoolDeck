@@ -10,6 +10,7 @@ import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/apps/container_live_logs_sheet.dart';
 import 'package:pooldeck/ui/apps/installed_app_edit_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_markdown_view.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
 
@@ -26,20 +27,23 @@ class InstalledAppCard extends StatelessWidget {
   final bool? expanded;
   final ValueChanged<bool>? onExpansionChanged;
 
-  /// Appends upgrade target version and changelog details to [basePlan] while
-  /// preserving its typed [LocalizedMessage] title, summary, and warning keys.
+  /// Appends upgrade target version and optional changelog details to [basePlan]
+  /// while preserving its typed [LocalizedMessage] title, summary, and warning keys.
   static ExecutionPlan buildUpgradePlanWithSummary({
     required ExecutionPlan basePlan,
     required AppUpgradeSummaryDto? summary,
     required AppLocalizations l10n,
+    bool includeChangelogInWarnings = true,
   }) {
-    if (summary == null || summary.changelog.trim().isEmpty) {
-      return basePlan;
-    }
-    final targetNotice = summary.upgradeHumanVersion.isNotEmpty
-        ? l10n.appUpgradeTargetVersion(summary.upgradeHumanVersion)
+    if (summary == null) return basePlan;
+    final targetNotice = summary.upgradeHumanVersion.trim().isNotEmpty
+        ? l10n.appUpgradeTargetVersion(summary.upgradeHumanVersion.trim())
         : null;
     final changelog = summary.changelog.trim();
+    final includeChangelog = includeChangelogInWarnings && changelog.isNotEmpty;
+    if (targetNotice == null && !includeChangelog) {
+      return basePlan;
+    }
     return ExecutionPlan(
       titleMessage: basePlan.titleMessage,
       summaryMessage: basePlan.summaryMessage,
@@ -47,7 +51,7 @@ class InstalledAppCard extends StatelessWidget {
       warningMessages: [
         ...basePlan.warningMessages,
         if (targetNotice != null) LocalizedMessage.literal(targetNotice),
-        LocalizedMessage.literal(changelog),
+        if (includeChangelog) LocalizedMessage.literal(changelog),
       ],
     );
   }
@@ -58,11 +62,13 @@ class InstalledAppCard extends StatelessWidget {
     required ExecutionPlan plan,
     required Stream<TrueNasJobProgress> Function() startJob,
     bool pollDeployingSettling = false,
+    Widget? extraOptions,
   }) async {
     final ok = await PoolDeckActionRunner.of(context).runJob(
       context,
       plan: plan,
       startJob: startJob,
+      extraOptions: extraOptions,
     );
     if (!ok || !context.mounted) return;
     await vm.refresh();
@@ -116,11 +122,19 @@ class InstalledAppCard extends StatelessWidget {
       basePlan: vm.curatedAppsUseCase.buildUpgradeAppPlan(app),
       summary: summary,
       l10n: AppLocalizations.of(context),
+      includeChangelogInWarnings: false,
     );
+    final changelog = summary?.changelog.trim() ?? '';
     await _runAppJob(
       context,
       vm,
       plan: plan,
+      extraOptions: changelog.isNotEmpty
+          ? _AppUpgradeChangelogCard(
+              changelog: changelog,
+              onOpenUrl: vm.openExternalUrl,
+            )
+          : null,
       startJob: () => vm.upgradeApp(app.name),
     );
   }
@@ -237,7 +251,7 @@ class InstalledAppCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final vm = context.watch<DashboardViewModel>();
-    final readOnly = vm.isReadOnlySession;
+    final policy = SessionAccessPolicy.of(context);
     final stateColor = switch (app.state) {
       'RUNNING' => context.semanticColors.healthy,
       'DEPLOYING' || 'STOPPING' => context.semanticColors.attention,
@@ -289,7 +303,7 @@ class InstalledAppCard extends StatelessWidget {
         context,
         l10n: l10n,
         vm: vm,
-        readOnly: readOnly,
+        policy: policy,
         portalUrl: portalUrl,
       ),
       child: Column(
@@ -303,7 +317,7 @@ class InstalledAppCard extends StatelessWidget {
             context,
             l10n: l10n,
             vm: vm,
-            readOnly: readOnly,
+            policy: policy,
             hasCustomUrl: (vm.customAppUrls[app.name] ?? '').isNotEmpty,
           ),
         ],
@@ -315,10 +329,12 @@ class InstalledAppCard extends StatelessWidget {
     BuildContext context, {
     required AppLocalizations l10n,
     required DashboardViewModel vm,
-    required bool readOnly,
+    required SessionAccessPolicy policy,
     required String? portalUrl,
   }) {
     final isNarrow = MediaQuery.sizeOf(context).width < 600;
+    final canToggle =
+        policy.canWrite([app.isRunning ? 'app.stop' : 'app.start']);
     return [
       if (app.isRunning && portalUrl != null)
         IconButton(
@@ -347,7 +363,7 @@ class InstalledAppCard extends StatelessWidget {
           visualDensity: VisualDensity.compact,
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-          onPressed: (app.isDeploying || readOnly)
+          onPressed: (app.isDeploying || !canToggle)
               ? null
               : () => _toggle(context, vm, !app.isRunning),
           icon: Icon(
@@ -355,7 +371,7 @@ class InstalledAppCard extends StatelessWidget {
                 ? Icons.stop_circle_outlined
                 : Icons.play_arrow_rounded,
             size: 18,
-            color: (app.isDeploying || readOnly)
+            color: (app.isDeploying || !canToggle)
                 ? Theme.of(context).disabledColor
                 : (app.isRunning
                     ? context.semanticColors.attention
@@ -408,9 +424,23 @@ class InstalledAppCard extends StatelessWidget {
     BuildContext context, {
     required AppLocalizations l10n,
     required DashboardViewModel vm,
-    required bool readOnly,
+    required SessionAccessPolicy policy,
     required bool hasCustomUrl,
   }) {
+    final canStop = !app.isDeploying && policy.canWrite(const ['app.stop']);
+    final canRedeploy =
+        !app.isDeploying && policy.canWrite(const ['app.redeploy']);
+    final canUpgrade =
+        !app.isDeploying && policy.canWrite(const ['app.upgrade']);
+    final canUpdate = policy.canWrite(const ['app.update']);
+    final canRollback =
+        !app.isDeploying && policy.canWrite(const ['app.rollback']);
+    final canConvert =
+        !app.isDeploying && policy.canWrite(const ['app.convert_to_custom']);
+    final canPullImages =
+        !app.isDeploying && policy.canWrite(const ['app.pull_images']);
+    final canDelete =
+        !app.isDeploying && policy.canWrite(const ['app.delete']);
     return Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -418,13 +448,11 @@ class InstalledAppCard extends StatelessWidget {
         if (MediaQuery.sizeOf(context).width < 600 && app.isRunning)
           OutlinedButton.icon(
             key: Key('app_toggle_${app.name}'),
-            onPressed: (app.isDeploying || readOnly)
-                ? null
-                : () => _toggle(context, vm, false),
+            onPressed: !canStop ? null : () => _toggle(context, vm, false),
             icon: Icon(
               Icons.stop_circle_outlined,
               size: 16,
-              color: (app.isDeploying || readOnly)
+              color: !canStop
                   ? Theme.of(context).disabledColor
                   : context.semanticColors.attention,
             ),
@@ -441,18 +469,14 @@ class InstalledAppCard extends StatelessWidget {
         ),
         OutlinedButton.icon(
           key: Key('app_restart_${app.name}'),
-          onPressed: (app.isDeploying || readOnly)
-              ? null
-              : () => _redeploy(context, vm),
+          onPressed: canRedeploy ? () => _redeploy(context, vm) : null,
           icon: const Icon(Icons.restart_alt_rounded, size: 16),
           label: Text(l10n.appWizRestart),
         ),
         if (app.upgradeAvailable)
           FilledButton.icon(
             key: Key('app_upgrade_${app.name}'),
-            onPressed: (app.isDeploying || readOnly)
-                ? null
-                : () => _upgrade(context, vm),
+            onPressed: canUpgrade ? () => _upgrade(context, vm) : null,
             icon: const Icon(Icons.system_update_alt_rounded, size: 16),
             label: Text(l10n.appWizUpgrade),
           ),
@@ -470,32 +494,27 @@ class InstalledAppCard extends StatelessWidget {
             size: 16,
           ),
           label: Text(
-            (readOnly || !app.customApp) ? l10n.appWizConfig : l10n.appWizEditYaml,
+            (!canUpdate || !app.customApp) ? l10n.appWizConfig : l10n.appWizEditYaml,
           ),
         ),
         if (!app.customApp) ...[
           TextButton.icon(
             key: Key('app_rollback_${app.name}'),
-            onPressed: (app.isDeploying || readOnly)
-                ? null
-                : () => _rollback(context, vm),
+            onPressed: canRollback ? () => _rollback(context, vm) : null,
             icon: const Icon(Icons.history_rounded, size: 16),
             label: Text(l10n.appWizRollback),
           ),
           TextButton.icon(
             key: Key('app_convert_custom_${app.name}'),
-            onPressed: (app.isDeploying || readOnly)
-                ? null
-                : () => _convertToCustom(context, vm),
+            onPressed: canConvert ? () => _convertToCustom(context, vm) : null,
             icon: const Icon(Icons.code_rounded, size: 16),
             label: Text(l10n.appWizToCustom),
           ),
         ] else
           TextButton.icon(
             key: Key('app_pull_images_${app.name}'),
-            onPressed: (app.isDeploying || readOnly)
-                ? null
-                : () => _checkOrPullImages(context, vm),
+            onPressed:
+                canPullImages ? () => _checkOrPullImages(context, vm) : null,
             icon: const Icon(Icons.cloud_download_outlined, size: 16),
             label: Text(l10n.appWizCheckImages),
           ),
@@ -504,9 +523,7 @@ class InstalledAppCard extends StatelessWidget {
           style: TextButton.styleFrom(
             foregroundColor: context.semanticColors.critical,
           ),
-          onPressed: (app.isDeploying || readOnly)
-              ? null
-              : () => _delete(context, vm),
+          onPressed: canDelete ? () => _delete(context, vm) : null,
           icon: const Icon(Icons.delete_outline_rounded, size: 16),
           label: Text(l10n.appsRemoveAction),
         ),
@@ -594,6 +611,93 @@ class _EditCustomAppUrlDialogState extends State<_EditCustomAppUrlDialog> {
           child: Text(AppLocalizations.of(context).appWizSaveUrl),
         ),
       ],
+    );
+  }
+}
+
+class _AppUpgradeChangelogCard extends StatefulWidget {
+  const _AppUpgradeChangelogCard({
+    required this.changelog,
+    required this.onOpenUrl,
+  });
+
+  final String changelog;
+  final Future<bool> Function(Uri uri) onOpenUrl;
+
+  @override
+  State<_AppUpgradeChangelogCard> createState() =>
+      _AppUpgradeChangelogCardState();
+}
+
+class _AppUpgradeChangelogCardState extends State<_AppUpgradeChangelogCard> {
+  final _scrollCtrl = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    final l10n = AppLocalizations.of(context);
+    final maxHeight =
+        (MediaQuery.sizeOf(context).height * 0.30).clamp(140.0, 220.0);
+
+    return Container(
+      key: const Key('app_upgrade_changelog_card'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: colors.cardBorder),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.article_outlined,
+                size: 16,
+                color: theme.colorScheme.primary,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  l10n.appUpgradeChangelogTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxHeight),
+            child: Scrollbar(
+              controller: _scrollCtrl,
+              child: SingleChildScrollView(
+                controller: _scrollCtrl,
+                primary: false,
+                child: PoolDeckMarkdownView(
+                  key: const Key('app_upgrade_changelog_md'),
+                  data: widget.changelog,
+                  compact: true,
+                  onOpenUrl: widget.onOpenUrl,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

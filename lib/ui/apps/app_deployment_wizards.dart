@@ -136,36 +136,53 @@ class _AppsPoolSetupBannerState extends State<AppsPoolSetupBanner> {
               runSpacing: 10,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                SizedBox(
-                  width: 220,
-                  child: DropdownButtonFormField<String>(
-                    isExpanded: true,
-                    initialValue: effectivePool,
-                    decoration: InputDecoration(
-                      isDense: true,
-                      labelText: l10n.appsPoolSelectLabel,
-                      border: const OutlineInputBorder(),
-                    ),
-                    items: pools
-                        .map(
-                          (p) => DropdownMenuItem(
-                            value: p.dto.name,
-                            child: Text(p.dto.name),
+                Builder(
+                  builder: (ctx) {
+                    final canEnableApps = SessionAccessPolicy.of(ctx)
+                        .canWrite(const ['docker.update']);
+                    return Wrap(
+                      spacing: 12,
+                      runSpacing: 10,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        SizedBox(
+                          width: 220,
+                          child: DropdownButtonFormField<String>(
+                            isExpanded: true,
+                            initialValue: effectivePool,
+                            decoration: InputDecoration(
+                              isDense: true,
+                              labelText: l10n.appsPoolSelectLabel,
+                              border: const OutlineInputBorder(),
+                            ),
+                            items: pools
+                                .map(
+                                  (p) => DropdownMenuItem(
+                                    value: p.dto.name,
+                                    child: Text(p.dto.name),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: !canEnableApps
+                                ? null
+                                : (v) {
+                                    if (v != null) {
+                                      setState(() => _selectedPool = v);
+                                    }
+                                  },
                           ),
-                        )
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) setState(() => _selectedPool = v);
-                    },
-                  ),
-                ),
-                FilledButton.icon(
-                  key: const Key('apps_init_pool_btn'),
-                  onPressed: vm.isReadOnlySession
-                      ? null
-                      : () => _initializePool(context, vm, effectivePool),
-                  icon: const Icon(Icons.rocket_launch_rounded, size: 18),
-                  label: Text(l10n.appsPoolEnableAction),
+                        ),
+                        FilledButton.icon(
+                          key: const Key('apps_init_pool_btn'),
+                          onPressed: !canEnableApps
+                              ? null
+                              : () => _initializePool(ctx, vm, effectivePool),
+                          icon: const Icon(Icons.rocket_launch_rounded, size: 18),
+                          label: Text(l10n.appsPoolEnableAction),
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ],
             ),
@@ -360,6 +377,7 @@ class _RemoteEndpointBindingSheetState
   Widget build(BuildContext context) {
     return PoolDeckSheetScaffold(
       title: AppLocalizations.of(context).appWizBindRemoteAccessEndpoint,
+      accessScope: SheetAccessScope.localClientOnly,
       subtitle: AppLocalizations.of(context).appWizWorksWithTailscaleZerotierWireguard,
       icon: Icons.vpn_lock_rounded,
       actions: [

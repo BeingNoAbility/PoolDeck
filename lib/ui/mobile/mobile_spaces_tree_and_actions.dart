@@ -43,16 +43,18 @@ extension _MobileSpacesTreeAndActions on _MobileSpacesPageState {
         final l10n = AppLocalizations.of(sheetCtx);
         return StatefulBuilder(
           builder: (sheetCtx, setSheetState) {
-            final readOnly =
-                sheetCtx.watch<DashboardViewModel>().isReadOnlySession;
+            final writeDecision = SessionAccessPolicy.of(sheetCtx)
+                .evaluateWrite(requiredMethods: const ['filesystem.setacl']);
             return PoolDeckSheetScaffold(
               title:
                   '${space.smbShare?.name ?? space.dataset.name} — ${l10n.familyMembersTitle}',
+              accessScope: SheetAccessScope.writeForm,
+              requiredRpcMethods: const ['filesystem.setacl'],
               icon: Icons.group_outlined,
-              requiresWriteAccess: true,
               body: FamilyPermissionMatrixEditor(
                 familyMembers: familyMembers,
                 accessByUid: draft,
+                readOnly: writeDecision.isLocked,
                 onChanged: (uid, level) =>
                     setSheetState(() => draft[uid] = level),
               ),
@@ -62,7 +64,7 @@ extension _MobileSpacesTreeAndActions on _MobileSpacesPageState {
                   child: Text(l10n.tofuCancel),
                 ),
                 FilledButton(
-                  onPressed: (familyMembers.isEmpty || readOnly)
+                  onPressed: (familyMembers.isEmpty || writeDecision.isLocked)
                       ? null
                       : () => Navigator.of(sheetCtx).pop(true),
                   child: Text(l10n.spaceSavePermissions),
@@ -238,11 +240,14 @@ extension _MobileSpacesTreeAndActions on _MobileSpacesPageState {
             if (space.dataset.locked && space.dataset.isEncryptionRoot)
               FilledButton.icon(
                 key: Key('dataset_unlock_btn_${space.dataset.id}'),
-                onPressed: () => DatasetEditAndUnlockSheet.show(
-                  context,
-                  dataset: space.dataset,
-                  initialFocusUnlock: true,
-                ),
+                onPressed: SessionAccessPolicy.of(context)
+                        .canWrite(const ['pool.dataset.unlock'])
+                    ? () => DatasetEditAndUnlockSheet.show(
+                          context,
+                          dataset: space.dataset,
+                          initialFocusUnlock: true,
+                        )
+                    : null,
                 icon: const Icon(Icons.lock_open_rounded, size: 16),
                 label: Text(AppLocalizations.of(context).mobUnlock),
               )
@@ -265,14 +270,15 @@ extension _MobileSpacesTreeAndActions on _MobileSpacesPageState {
             ),
           if (!space.guardrail.isReadOnly)
             FilledButton.tonalIcon(
-              onPressed: vm.isReadOnlySession
-                  ? null
-                  : () => _openMobilePermissionsSheet(
+              onPressed: SessionAccessPolicy.of(context)
+                      .canWrite(const ['filesystem.setacl'])
+                  ? () => _openMobilePermissionsSheet(
                         context,
                         vm,
                         space,
                         prefs.isProMode,
-                      ),
+                      )
+                  : null,
               icon: const Icon(Icons.tune_rounded, size: 16),
               label: Text(l10n.editPermissionsAction),
             ),

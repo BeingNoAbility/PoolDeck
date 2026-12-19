@@ -5,6 +5,7 @@ import 'package:pooldeck/domain/models/syncthing_models.dart';
 import 'package:pooldeck/domain/models/transport_models.dart';
 import 'package:pooldeck/domain/use_cases/syncthing_peer_backup_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
@@ -229,39 +230,42 @@ class _SyncthingPeerBackupDialogState extends State<SyncthingPeerBackupDialog> {
     });
 
     final plan = vm.syncthingPeerBackupUseCase.buildPairPlan(req);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (_) => DryRunPreviewDialog(
-        plan: plan,
-        initiallyExpanded: showTech,
-      ),
+    await PoolDeckActionRunner.of(context).runAction(
+      context,
+      plan: plan,
+      initiallyExpanded: showTech,
+      action: () async {
+        if (mounted) setState(() => _submitting = true);
+        try {
+          final port =
+              int.tryParse(_portCtrl.text.trim()) ?? widget.initialPort;
+          final client =
+              await _createClient(vm, _apiKeyCtrl.text.trim(), port);
+          await vm.syncthingPeerBackupUseCase.applyEncryptedPair(
+            client: client,
+            request: req,
+          );
+          final refreshed = await client.fetchOverview();
+          if (mounted) {
+            setState(() {
+              _overview = refreshed;
+              _successBanner = l10n.syncthingPairSuccess;
+              _submitting = false;
+            });
+          }
+        } catch (_) {
+          rethrow;
+        }
+      },
+      onError: (e) {
+        if (mounted) {
+          setState(() {
+            _error = AppLocalizations.of(context).formatUserError(e);
+            _submitting = false;
+          });
+        }
+      },
     );
-    if (confirmed != true || !mounted) return;
-
-    setState(() => _submitting = true);
-    try {
-      final port = int.tryParse(_portCtrl.text.trim()) ?? widget.initialPort;
-      final client = await _createClient(vm, _apiKeyCtrl.text.trim(), port);
-      await vm.syncthingPeerBackupUseCase.applyEncryptedPair(
-        client: client,
-        request: req,
-      );
-      final refreshed = await client.fetchOverview();
-      if (mounted) {
-        setState(() {
-          _overview = refreshed;
-          _successBanner = l10n.syncthingPairSuccess;
-          _submitting = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _error = AppLocalizations.of(context).formatUserError(e);
-          _submitting = false;
-        });
-      }
-    }
   }
 
   @override
@@ -269,9 +273,11 @@ class _SyncthingPeerBackupDialogState extends State<SyncthingPeerBackupDialog> {
     final l10n = AppLocalizations.of(context);
     final vm = context.watch<DashboardViewModel>();
     final overview = _overview;
+    final writeDecision = SessionAccessPolicy.of(context).evaluateWrite();
 
     return PoolDeckSheetScaffold(
       title: l10n.syncthingDialogTitle,
+      accessScope: SheetAccessScope.inspectableWithWrites,
       icon: Icons.enhanced_encryption_rounded,
       body: Column(
         mainAxisSize: MainAxisSize.min,
@@ -289,7 +295,14 @@ class _SyncthingPeerBackupDialogState extends State<SyncthingPeerBackupDialog> {
             _buildDeviceIdCard(context, l10n, overview),
             const SizedBox(height: 14),
             ..._buildActiveVaultsList(context, l10n, overview),
-            ..._buildPeerPairingForm(context, l10n, vm),
+            PoolDeckWriteScope(
+              locked: writeDecision.isLocked,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: _buildPeerPairingForm(context, l10n, vm),
+              ),
+            ),
           ],
         ],
       ),
@@ -300,9 +313,10 @@ class _SyncthingPeerBackupDialogState extends State<SyncthingPeerBackupDialog> {
         ),
         FilledButton.icon(
           key: const Key('syncthing_pair_submit_btn'),
-          onPressed: (_overview == null || _submitting || vm.isReadOnlySession)
-              ? null
-              : _submitPair,
+          onPressed:
+              (_overview == null || _submitting || writeDecision.isLocked)
+                  ? null
+                  : _submitPair,
           icon: const Icon(Icons.verified_user_outlined, size: 18),
           label: Text(l10n.syncthingPairSubmitBtn),
         ),

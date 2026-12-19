@@ -164,9 +164,13 @@ class _TailscaleRemoteWizardDialogState
     final l10n = AppLocalizations.of(context);
     final vm = context.watch<DashboardViewModel>();
     final dockerReady = vm.snapshot?.dockerStatus?.isConfigured ?? false;
+    final canDeploy =
+        SessionAccessPolicy.of(context).canWrite(const ['app.create']);
 
     return PoolDeckSheetScaffold(
       title: l10n.tailscaleWizardTitle,
+      accessScope: SheetAccessScope.inspectableWithWrites,
+      requiredRpcMethods: const ['app.create'],
       icon: Icons.vpn_lock_rounded,
       body: Column(
         mainAxisSize: MainAxisSize.min,
@@ -227,12 +231,19 @@ class _TailscaleRemoteWizardDialogState
             const SizedBox(height: 12),
           ],
           if (_step == 0)
-            ..._buildStep1Deploy(context, l10n, vm)
+            PoolDeckWriteScope(
+              locked: !canDeploy,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: _buildStep1Deploy(context, l10n, vm),
+              ),
+            )
           else
             ..._buildStep2BindRemote(context, l10n),
         ],
       ),
-      actions: _buildActions(context, l10n, vm, dockerReady),
+      actions: _buildActions(context, l10n, vm, dockerReady, canDeploy),
     );
   }
 
@@ -385,6 +396,7 @@ class _TailscaleRemoteWizardDialogState
     AppLocalizations l10n,
     DashboardViewModel vm,
     bool dockerReady,
+    bool canDeploy,
   ) {
     if (_step == 0) {
       return [
@@ -398,7 +410,7 @@ class _TailscaleRemoteWizardDialogState
         ),
         FilledButton.icon(
           key: const Key('tailscale_deploy_btn'),
-          onPressed: (dockerReady && !vm.isReadOnlySession)
+          onPressed: (dockerReady && canDeploy)
               ? () async {
                   await _deployTailscale();
                   if (mounted && _error == null) {

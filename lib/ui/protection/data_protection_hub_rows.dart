@@ -17,7 +17,8 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
   List<Widget> _buildProInlineControls({
     required BuildContext context,
     required bool isPro,
-    required bool ro,
+    required bool canToggle,
+    required bool canRun,
     required bool enabled,
     required String toggleKey,
     required String runKey,
@@ -33,7 +34,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
         child: Switch(
           key: Key(toggleKey),
           value: enabled,
-          onChanged: ro ? null : onToggle,
+          onChanged: canToggle ? onToggle : null,
         ),
       ),
       IconButton(
@@ -42,7 +43,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
         padding: EdgeInsets.zero,
         constraints: const BoxConstraints.tightFor(width: 28, height: 28),
         visualDensity: VisualDensity.compact,
-        onPressed: ro ? null : onRun,
+        onPressed: canRun ? onRun : null,
         icon: const Icon(Icons.play_arrow_rounded, size: 17),
       ),
     ];
@@ -52,7 +53,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
     BuildContext context,
     DataProtectionViewModel vm,
     SnapshotTaskDto task,
-    bool ro,
+    SessionAccessPolicy policy,
     bool isPro,
   ) {
     final l10n = AppLocalizations.of(context);
@@ -98,7 +99,8 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
       inlineTrailingActions: _buildProInlineControls(
         context: context,
         isPro: isPro,
-        ro: ro,
+        canToggle: policy.canWrite(const ['pool.snapshottask.update']),
+        canRun: policy.canWrite(const ['pool.snapshottask.run']),
         enabled: task.enabled,
         toggleKey: 'snap_inline_toggle_${task.id}',
         runKey: 'snap_inline_run_${task.id}',
@@ -106,7 +108,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
         onToggle: toggleEnabled,
         onRun: runNow,
       ),
-      expandedBody: _buildSnapshotExpandedBody(context, vm, task, ro, runNow),
+      expandedBody: _buildSnapshotExpandedBody(context, vm, task, policy, runNow),
     );
   }
 
@@ -114,7 +116,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
     BuildContext context,
     DataProtectionViewModel vm,
     SnapshotTaskDto task,
-    bool ro,
+    SessionAccessPolicy policy,
     VoidCallback runNow,
   ) {
     final l10n = AppLocalizations.of(context);
@@ -136,13 +138,13 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
           children: [
             FilledButton.tonalIcon(
               key: Key('snap_task_run_btn_${task.id}'),
-              onPressed: ro ? null : runNow,
+              onPressed: policy.canWrite(const ['pool.snapshottask.run']) ? runNow : null,
               icon: const Icon(Icons.play_arrow_rounded, size: 16),
               label: Text(l10n.protRunNow),
             ),
             OutlinedButton.icon(
               key: Key('snap_task_edit_btn_${task.id}'),
-              onPressed: ro
+              onPressed: !policy.canWrite(const ['pool.snapshottask.update'])
                   ? null
                   : () => showPoolDeckActionSheet<bool>(
                         context: context,
@@ -153,7 +155,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
               label: Text(l10n.acctEdit),
             ),
             TextButton.icon(
-              onPressed: ro
+              onPressed: !policy.canWrite(const ['pool.snapshottask.delete'])
                   ? null
                   : () => PoolDeckActionRunner.of(context).runOperationAction(
                         context,
@@ -174,7 +176,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
     BuildContext context,
     DataProtectionViewModel vm,
     CloudSyncTaskDto task,
-    bool ro,
+    SessionAccessPolicy policy,
     bool isPro,
   ) {
     final l10n = AppLocalizations.of(context);
@@ -211,7 +213,8 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
       inlineTrailingActions: _buildProInlineControls(
         context: context,
         isPro: isPro,
-        ro: ro,
+        canToggle: policy.canWrite(const ['cloudsync.update']),
+        canRun: policy.canWrite(const ['cloudsync.sync']),
         enabled: task.enabled,
         toggleKey: 'cloudsync_inline_toggle_${task.id}',
         runKey: 'cloudsync_inline_run_${task.id}',
@@ -219,7 +222,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
         onToggle: toggleEnabled,
         onRun: runNow,
       ),
-      expandedBody: _buildCloudSyncExpandedBody(context, vm, task, ro, runNow),
+      expandedBody: _buildCloudSyncExpandedBody(context, vm, task, policy, runNow),
     );
   }
 
@@ -227,7 +230,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
     BuildContext context,
     DataProtectionViewModel vm,
     CloudSyncTaskDto task,
-    bool ro,
+    SessionAccessPolicy policy,
     VoidCallback runNow,
   ) {
     final l10n = AppLocalizations.of(context);
@@ -250,13 +253,13 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
           children: [
             FilledButton.tonalIcon(
               key: Key('cloudsync_run_btn_${task.id}'),
-              onPressed: ro ? null : runNow,
+              onPressed: policy.canWrite(const ['cloudsync.sync']) ? runNow : null,
               icon: const Icon(Icons.play_arrow_rounded, size: 16),
               label: Text(l10n.protSyncNow),
             ),
             if (task.isRunning)
               OutlinedButton.icon(
-                onPressed: ro
+                onPressed: !policy.canWrite(const ['cloudsync.abort'])
                     ? null
                     : () => PoolDeckActionRunner.of(context).runOperationAction(
                           context,
@@ -268,7 +271,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
                 label: Text(l10n.actAbort),
               ),
             OutlinedButton.icon(
-              onPressed: ro
+              onPressed: !policy.canWrite(const ['cloudsync.update'])
                   ? null
                   : () => showPoolDeckActionSheet<bool>(
                         context: context,
@@ -279,7 +282,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
               label: Text(l10n.acctEdit),
             ),
             TextButton.icon(
-              onPressed: ro
+              onPressed: !policy.canWrite(const ['cloudsync.delete'])
                   ? null
                   : () => PoolDeckActionRunner.of(context).runOperationAction(
                         context,
@@ -300,7 +303,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
     BuildContext context,
     DataProtectionViewModel vm,
     CloudBackupTaskDto task,
-    bool ro,
+    SessionAccessPolicy policy,
   ) {
     final colors = context.semanticColors;
     final stColor = _stateColor(context, task.state, task.enabled);
@@ -328,7 +331,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
             children: [
               FilledButton.tonalIcon(
                 key: Key('cloudbackup_run_btn_${task.id}'),
-                onPressed: ro
+                onPressed: !policy.canWrite(const ['cloud_backup.sync'])
                     ? null
                     : () => PoolDeckActionRunner.of(context).runOperationAction(
                           context,
@@ -340,7 +343,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
                 label: Text(AppLocalizations.of(context).protBackupNow),
               ),
               OutlinedButton.icon(
-                onPressed: ro
+                onPressed: !policy.canWrite(const ['cloud_backup.update'])
                     ? null
                     : () => showPoolDeckActionSheet<bool>(
                           context: context,
@@ -351,7 +354,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
                 label: Text(AppLocalizations.of(context).acctEdit),
               ),
               TextButton.icon(
-                onPressed: ro
+                onPressed: !policy.canWrite(const ['cloud_backup.delete'])
                     ? null
                     : () => PoolDeckActionRunner.of(context).runOperationAction(
                           context,
@@ -373,7 +376,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
     BuildContext context,
     DataProtectionViewModel vm,
     ReplicationTaskDto task,
-    bool ro,
+    SessionAccessPolicy policy,
   ) {
     final colors = context.semanticColors;
     final stColor = _stateColor(context, task.state, task.enabled);
@@ -401,7 +404,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
             children: [
               FilledButton.tonalIcon(
                 key: Key('repl_run_btn_${task.id}'),
-                onPressed: ro
+                onPressed: !policy.canWrite(const ['replication.run'])
                     ? null
                     : () => PoolDeckActionRunner.of(context).runOperationAction(
                           context,
@@ -413,7 +416,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
                 label: Text(AppLocalizations.of(context).protRunNowReplicate),
               ),
               OutlinedButton.icon(
-                onPressed: ro
+                onPressed: !policy.canWrite(const ['replication.update'])
                     ? null
                     : () => showPoolDeckActionSheet<bool>(
                           context: context,
@@ -424,7 +427,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
                 label: Text(AppLocalizations.of(context).acctEdit),
               ),
               TextButton.icon(
-                onPressed: ro
+                onPressed: !policy.canWrite(const ['replication.delete'])
                     ? null
                     : () => PoolDeckActionRunner.of(context).runOperationAction(
                           context,
@@ -446,7 +449,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
     BuildContext context,
     DataProtectionViewModel vm,
     RsyncTaskDto task,
-    bool ro,
+    SessionAccessPolicy policy,
   ) {
     final colors = context.semanticColors;
     final stColor = _stateColor(context, task.state, task.enabled);
@@ -474,7 +477,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
             children: [
               FilledButton.tonalIcon(
                 key: Key('rsync_run_btn_${task.id}'),
-                onPressed: ro
+                onPressed: !policy.canWrite(const ['rsynctask.run'])
                     ? null
                     : () => PoolDeckActionRunner.of(context).runOperationAction(
                           context,
@@ -486,7 +489,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
                 label: Text(AppLocalizations.of(context).protRunNowSync),
               ),
               OutlinedButton.icon(
-                onPressed: ro
+                onPressed: !policy.canWrite(const ['rsynctask.update'])
                     ? null
                     : () => showPoolDeckActionSheet<bool>(
                           context: context,
@@ -497,7 +500,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
                 label: Text(AppLocalizations.of(context).acctEdit),
               ),
               TextButton.icon(
-                onPressed: ro
+                onPressed: !policy.canWrite(const ['rsynctask.delete'])
                     ? null
                     : () => PoolDeckActionRunner.of(context).runOperationAction(
                           context,

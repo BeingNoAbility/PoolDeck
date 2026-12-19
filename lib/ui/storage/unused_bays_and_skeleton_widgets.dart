@@ -422,6 +422,9 @@ class _DrivePowerAndLabelEditorCardState
   Widget build(BuildContext context) {
     final vm = context.watch<SystemOpsViewModel>();
     final theme = Theme.of(context);
+    final writeDecision = SessionAccessPolicy.of(context)
+        .evaluateWrite(requiredMethods: const ['disk.update']);
+    final isLocked = writeDecision.isLocked;
     return PoolDeckCollapsibleCard(
       key: Key('drive_power_edit_card_${widget.deviceName}'),
       headerKey: Key('drive_power_edit_header_${widget.deviceName}'),
@@ -436,7 +439,7 @@ class _DrivePowerAndLabelEditorCardState
           TextField(
             key: Key('drive_desc_input_${widget.deviceName}'),
             controller: _descCtrl,
-            enabled: !vm.isReadOnlySession,
+            enabled: !isLocked,
             decoration: InputDecoration(
               labelText: AppLocalizations.of(context).bayDriveDescriptionBayLabel,
               isDense: true,
@@ -462,7 +465,7 @@ class _DrivePowerAndLabelEditorCardState
                   ),
                 ),
             ],
-            onChanged: vm.isReadOnlySession
+            onChanged: isLocked
                 ? null
                 : (v) {
                     if (v != null) setState(() => _standby = v);
@@ -488,16 +491,16 @@ class _DrivePowerAndLabelEditorCardState
                   ),
                 ),
             ],
-            onChanged: vm.isReadOnlySession
+            onChanged: isLocked
                 ? null
                 : (v) {
                     if (v != null) setState(() => _apm = v);
                   },
           ),
           const SizedBox(height: 10),
-          if (vm.isReadOnlySession)
+          if (isLocked)
             Text(
-              AppLocalizations.of(context).bayLockedInReadOnlyMode,
+              writeDecision.localizedBannerMessage(AppLocalizations.of(context)),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),

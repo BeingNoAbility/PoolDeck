@@ -241,12 +241,20 @@ class _SnapshotTaskEditorSheetState extends State<SnapshotTaskEditorSheet> {
       ...datasets.map((d) => d.dataset.name),
     }.where((s) => s.isNotEmpty).toList();
 
+    final snapMethods = [
+      widget.existing != null
+          ? 'pool.snapshottask.update'
+          : 'pool.snapshottask.create',
+    ];
+    final canSaveSnap = SessionAccessPolicy.of(context).canWrite(snapMethods);
+
     return PoolDeckSheetScaffold(
       icon: Icons.history_rounded,
       title: widget.existing != null
           ? (AppLocalizations.of(context).protEditPeriodicSnapshotTask)
           : (AppLocalizations.of(context).protNewPeriodicSnapshotTask),
-      requiresWriteAccess: true,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: snapMethods,
       body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -358,9 +366,7 @@ class _SnapshotTaskEditorSheetState extends State<SnapshotTaskEditorSheet> {
         ),
         FilledButton(
           key: const Key('snap_task_save_btn'),
-          onPressed: (dsOptions.isEmpty || isPoolDeckReadOnly(context))
-              ? null
-              : _submit,
+          onPressed: (dsOptions.isEmpty || !canSaveSnap) ? null : _submit,
           child: Text(AppLocalizations.of(context).acctReviewSave),
         ),
       ],
@@ -474,6 +480,10 @@ class _CloudCredentialEditorSheetState extends State<CloudCredentialEditorSheet>
   }
 
   Future<void> _verify() async {
+    if (!SessionAccessPolicy.of(context, listen: false)
+        .canWrite(const ['cloudsync.credentials.verify'])) {
+      return;
+    }
     final vm = context.read<DataProtectionViewModel>();
     setState(() {
       _verifying = true;
@@ -521,10 +531,18 @@ class _CloudCredentialEditorSheetState extends State<CloudCredentialEditorSheet>
     final l10n = AppLocalizations.of(context);
     final colors = context.semanticColors;
 
+    final credMethods = [
+      widget.existing != null
+          ? 'cloudsync.credentials.update'
+          : 'cloudsync.credentials.create',
+    ];
+    final canSaveCred = SessionAccessPolicy.of(context).canWrite(credMethods);
+
     return PoolDeckSheetScaffold(
       icon: Icons.key_rounded,
       title: widget.existing != null ? l10n.protEditCloudCredential : l10n.protAddCloudCredential,
-      requiresWriteAccess: true,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: credMethods,
       body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -566,7 +584,7 @@ class _CloudCredentialEditorSheetState extends State<CloudCredentialEditorSheet>
             children: [
               OutlinedButton.icon(
                 key: const Key('cloud_cred_verify_btn'),
-                onPressed: _verifying ? null : _verify,
+                onPressed: (_verifying || !canSaveCred) ? null : _verify,
                 icon: _verifying
                     ? const SizedBox(
                         width: 14,
@@ -598,7 +616,7 @@ class _CloudCredentialEditorSheetState extends State<CloudCredentialEditorSheet>
         ),
         FilledButton(
           key: const Key('cloud_cred_save_btn'),
-          onPressed: isPoolDeckReadOnly(context) ? null : _submit,
+          onPressed: !canSaveCred ? null : _submit,
           child: Text(l10n.acctReviewSave),
         ),
       ],

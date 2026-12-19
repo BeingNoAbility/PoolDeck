@@ -355,5 +355,74 @@ void main() {
       expect(unusedArbKeys, isEmpty,
           reason: 'Remove unused ARB localization keys so l10n stays clean: $unusedArbKeys');
     });
+
+    test(
+        'Invariant 8: 100% of SessionAccessPolicy / Sheet UI policy RPCs exist in TrueNAS schemas & manifest (zero typos or deprecated service.{start,stop,restart})',
+        () {
+      const forbiddenRpcs = {
+        'service.start',
+        'service.stop',
+        'service.restart',
+        'update.check_available',
+        'auth.login',
+      };
+      final policyBlockPattern = RegExp(
+        r'''(?:evaluateWrite|canWrite|requiredRpcMethods|requiredMethods)\s*[:(][^;{}]*?\]''',
+        dotAll: true,
+      );
+      final literalPattern = RegExp(r'''['"]([a-z][a-z0-9_]*\.[a-z0-9_.]+)['"]''');
+
+      final uiPolicyMethods = <String, List<String>>{};
+      final uiDir = Directory('lib/ui');
+      for (final entity in uiDir.listSync(recursive: true)) {
+        if (entity is! File || !entity.path.endsWith('.dart')) continue;
+        final rel = entity.path.replaceAll('\\', '/');
+        final text = entity.readAsStringSync();
+        for (final match in policyBlockPattern.allMatches(text)) {
+          final line = text.substring(0, match.start).split('\n').length;
+          for (final lit in literalPattern.allMatches(match.group(0)!)) {
+            final method = lit.group(1)!;
+            if (method.startsWith('syncthing.')) continue;
+            uiPolicyMethods.putIfAbsent(method, () => <String>[]).add('$rel:$line');
+          }
+        }
+      }
+
+      expect(uiPolicyMethods.length, greaterThanOrEqualTo(100));
+
+      final missingFromSchemas = <String>[];
+      final missingFromManifest = <String>[];
+      final deprecatedHits = <String>[];
+      for (final entry in uiPolicyMethods.entries) {
+        final m = entry.key;
+        if (!schema25.containsKey(m) && !schema27.containsKey(m)) {
+          missingFromSchemas.add('$m -> ${entry.value}');
+        }
+        if (!manifestByName.containsKey(m)) {
+          missingFromManifest.add('$m -> ${entry.value}');
+        }
+        if (forbiddenRpcs.contains(m)) {
+          deprecatedHits.add('$m -> ${entry.value}');
+        }
+      }
+
+      expect(
+        missingFromSchemas,
+        isEmpty,
+        reason: 'UI policy checks reference non-existent TrueNAS RPCs: $missingFromSchemas',
+      );
+      expect(
+        missingFromManifest,
+        isEmpty,
+        reason:
+            'UI policy checks must match actual RPCs in required_methods.json: $missingFromManifest',
+      );
+      expect(
+        deprecatedHits,
+        isEmpty,
+        reason:
+            'UI policy checks must not reference deprecated RPCs (use service.control, etc.): $deprecatedHits',
+      );
+    });
   });
 }

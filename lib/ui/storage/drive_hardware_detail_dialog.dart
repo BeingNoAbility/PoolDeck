@@ -645,6 +645,7 @@ class _DriveHardwareDetailDialogState
         iconColor:
             widget.needsReplacement ? colors.critical : theme.colorScheme.primary,
         title: l10n.bayDriveHardwareDetails(widget.deviceName),
+        accessScope: SheetAccessScope.readOnlyInspect,
         subtitle: widget.roleLabel,
         body: Column(
           mainAxisSize: MainAxisSize.min,

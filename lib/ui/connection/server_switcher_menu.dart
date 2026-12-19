@@ -1,10 +1,12 @@
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
+import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/connection/connection_form_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_status_banners.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
@@ -58,6 +60,7 @@ class ServerSwitcherSheet extends StatelessWidget {
 
     return PoolDeckSheetScaffold(
       title: l10n.uiSwitchOrDisconnectServer,
+      accessScope: SheetAccessScope.localClientOnly,
       subtitle: active != null
           ? '${active.name} • ${active.lanDisplayAddress}'
           : null,
@@ -123,7 +126,6 @@ class ServerSwitcherSheet extends StatelessWidget {
     required NasServerProfile active,
   }) {
     final theme = Theme.of(context);
-    final colors = context.semanticColors;
     return [
       Text(
         l10n.uiCurrentlyConnected,
@@ -188,50 +190,70 @@ class ServerSwitcherSheet extends StatelessWidget {
         ),
       ),
       const SizedBox(height: 16),
-      if (dash.snapshot != null) ...[
-        Text(
-          l10n.uiHostPowerControl,
-          style: theme.textTheme.labelMedium?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-            fontWeight: FontWeight.w700,
+      if (dash.snapshot != null)
+        ..._buildHostPowerControlSection(context, l10n: l10n, dash: dash, prefs: prefs),
+    ];
+  }
+
+  List<Widget> _buildHostPowerControlSection(
+    BuildContext context, {
+    required AppLocalizations l10n,
+    required DashboardViewModel dash,
+    required AppPreferencesViewModel? prefs,
+  }) {
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    final policy = SessionAccessPolicy.of(context);
+    final powerDecision = policy.evaluateWrite(
+      requiredMethods: const ['system.reboot', 'system.shutdown'],
+    );
+    final canReboot = policy.canWrite(const ['system.reboot']);
+    final canShutdown = policy.canWrite(const ['system.shutdown']);
+    return [
+      Text(
+        l10n.uiHostPowerControl,
+        style: theme.textTheme.labelMedium?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      const SizedBox(height: 6),
+      if (powerDecision.isLocked)
+        OpsReadOnlyNoticeBanner(decision: powerDecision),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          OutlinedButton.icon(
+            key: const Key('server_switcher_reboot_btn'),
+            onPressed: !canReboot
+                ? null
+                : () => runSystemPowerFlow(
+                      context,
+                      dash,
+                      isShutdown: false,
+                      showTech: prefs?.isProMode ?? false,
+                    ),
+            icon: const Icon(Icons.restart_alt_rounded, size: 17),
+            label: Text(l10n.uiRebootNas),
           ),
-        ),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            OutlinedButton.icon(
-              key: const Key('server_switcher_reboot_btn'),
-              onPressed: dash.isReadOnlySession
-                  ? null
-                  : () => runSystemPowerFlow(
-                        context,
-                        dash,
-                        isShutdown: false,
-                        showTech: prefs?.isProMode ?? false,
-                      ),
-              icon: const Icon(Icons.restart_alt_rounded, size: 17),
-              label: Text(l10n.uiRebootNas),
-            ),
-            OutlinedButton.icon(
-              key: const Key('server_switcher_shutdown_btn'),
-              style: OutlinedButton.styleFrom(foregroundColor: colors.critical),
-              onPressed: dash.isReadOnlySession
-                  ? null
-                  : () => runSystemPowerFlow(
-                        context,
-                        dash,
-                        isShutdown: true,
-                        showTech: prefs?.isProMode ?? false,
-                      ),
-              icon: const Icon(Icons.power_settings_new_rounded, size: 17),
-              label: Text(l10n.uiShutDownNas),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-      ],
+          OutlinedButton.icon(
+            key: const Key('server_switcher_shutdown_btn'),
+            style: OutlinedButton.styleFrom(foregroundColor: colors.critical),
+            onPressed: !canShutdown
+                ? null
+                : () => runSystemPowerFlow(
+                      context,
+                      dash,
+                      isShutdown: true,
+                      showTech: prefs?.isProMode ?? false,
+                    ),
+            icon: const Icon(Icons.power_settings_new_rounded, size: 17),
+            label: Text(l10n.uiShutDownNas),
+          ),
+        ],
+      ),
+      const SizedBox(height: 16),
     ];
   }
 

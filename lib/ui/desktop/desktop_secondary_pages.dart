@@ -359,15 +359,19 @@ class DesktopSpacesPageState extends State<DesktopSpacesPage> {
               const SizedBox(width: 8),
               OutlinedButton.icon(
                 key: const Key('spaces_service_settings_btn'),
-                onPressed: vm.isReadOnlySession
-                    ? null
-                    : () {
+                onPressed: SessionAccessPolicy.of(context).canWrite(
+                  _activeTab == 'smb'
+                      ? const ['smb.update']
+                      : const ['nfs.update'],
+                )
+                    ? () {
                         if (_activeTab == 'smb') {
                           SmbGlobalConfigSheet.show(context);
                         } else {
                           NfsGlobalConfigSheet.show(context);
                         }
-                      },
+                      }
+                    : null,
                 icon: const Icon(Icons.settings_outlined, size: 16),
                 label: Text(
                   _activeTab == 'smb'

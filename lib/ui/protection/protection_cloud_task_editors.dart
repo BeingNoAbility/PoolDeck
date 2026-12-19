@@ -136,6 +136,10 @@ class _CloudSyncTaskEditorSheetState extends State<CloudSyncTaskEditorSheet> {
   }
 
   Future<void> _addCloudCredentialInline(List<CloudSyncCredentialDto> creds) async {
+    if (!SessionAccessPolicy.of(context, listen: false)
+        .canWrite(const ['cloudsync.credentials.create'])) {
+      return;
+    }
     final dpVm = context.read<DataProtectionViewModel>();
     final beforeIds = creds.map((c) => c.id).toSet();
     final created = await showPoolDeckActionSheet<bool>(
@@ -159,10 +163,16 @@ class _CloudSyncTaskEditorSheetState extends State<CloudSyncTaskEditorSheet> {
     final creds = context.watch<DataProtectionViewModel>().cloudCredentials;
     final l10n = AppLocalizations.of(context);
 
+    final syncMethods = [
+      widget.existing != null ? 'cloudsync.update' : 'cloudsync.create',
+    ];
+    final canSaveSync = SessionAccessPolicy.of(context).canWrite(syncMethods);
+
     return PoolDeckSheetScaffold(
       icon: Icons.cloud_sync_outlined,
       title: widget.existing != null ? l10n.protEditCloudSyncTask : l10n.protNewCloudSyncTask,
-      requiresWriteAccess: true,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: syncMethods,
       body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -213,7 +223,7 @@ class _CloudSyncTaskEditorSheetState extends State<CloudSyncTaskEditorSheet> {
         ),
         FilledButton(
           key: const Key('cloudsync_save_btn'),
-          onPressed: (creds.isEmpty || isPoolDeckReadOnly(context)) ? null : _submit,
+          onPressed: (creds.isEmpty || !canSaveSync) ? null : _submit,
           child: Text(l10n.acctReviewSave),
         ),
       ],
@@ -487,12 +497,19 @@ class _CloudBackupTaskEditorSheetState extends State<CloudBackupTaskEditorSheet>
   Widget build(BuildContext context) {
     final creds = context.watch<DataProtectionViewModel>().cloudCredentials;
 
+    final backupMethods = [
+      widget.existing != null ? 'cloud_backup.update' : 'cloud_backup.create',
+    ];
+    final canSaveBackup =
+        SessionAccessPolicy.of(context).canWrite(backupMethods);
+
     return PoolDeckSheetScaffold(
       icon: Icons.enhanced_encryption_outlined,
       title: widget.existing != null
           ? (AppLocalizations.of(context).protEditEncryptedCloudBackup)
           : (AppLocalizations.of(context).protNewEncryptedCloudBackup),
-      requiresWriteAccess: true,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: backupMethods,
       body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -596,9 +613,7 @@ class _CloudBackupTaskEditorSheetState extends State<CloudBackupTaskEditorSheet>
         ),
         FilledButton(
           key: const Key('cloudbackup_save_btn'),
-          onPressed: (creds.isEmpty || isPoolDeckReadOnly(context))
-              ? null
-              : _submit,
+          onPressed: (creds.isEmpty || !canSaveBackup) ? null : _submit,
           child: Text(AppLocalizations.of(context).acctReviewSave),
         ),
       ],

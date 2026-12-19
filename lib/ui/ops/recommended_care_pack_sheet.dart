@@ -145,6 +145,21 @@ class _RecommendedCarePackSheetState extends State<RecommendedCarePackSheet> {
     }
   }
 
+  List<String> _requiredMethodsForItem(
+    CarePackAssessment assessment,
+    CarePackItemId id,
+  ) =>
+      switch (id) {
+        CarePackItemId.timezoneAndHttps => [
+            if (assessment.needsTimezoneUpdate || assessment.needsHttpsRedirect)
+              'system.general.update',
+            if (assessment.needsNtpServer) 'system.ntpserver.create',
+          ],
+        CarePackItemId.poolScrub => const ['pool.scrub.create'],
+        CarePackItemId.ssdAutoTrim => const ['pool.update'],
+        CarePackItemId.smartSelfTests => const ['cronjob.create'],
+      };
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -174,14 +189,30 @@ class _RecommendedCarePackSheetState extends State<RecommendedCarePackSheet> {
       }
     }
 
-    final canSubmit = !dash.isReadOnlySession &&
-        !_applying &&
-        _selected.any(
-          (id) => assessment.pendingItems.any((item) => item.id == id),
-        );
+    final policy = SessionAccessPolicy.of(context);
+    final pendingMethods = <String>{
+      for (final item in assessment.pendingItems)
+        ..._requiredMethodsForItem(assessment, item.id),
+    };
+    final sheetRequiredMethods = pendingMethods.isNotEmpty
+        ? pendingMethods.toList(growable: false)
+        : const ['system.general.update', 'pool.scrub.create'];
+    final selectedPending = assessment.pendingItems
+        .where((item) => _selected.contains(item.id))
+        .toList(growable: false);
+    final selectedMethods = <String>{
+      for (final item in selectedPending)
+        ..._requiredMethodsForItem(assessment, item.id),
+    };
+
+    final canSubmit = !_applying &&
+        selectedPending.isNotEmpty &&
+        policy.canWrite(selectedMethods);
 
     return PoolDeckSheetScaffold(
       title: AppLocalizations.of(context).opsOneClickRecommendedCarePack,
+      accessScope: SheetAccessScope.inspectableWithWrites,
+      requiredRpcMethods: sheetRequiredMethods,
       subtitle: AppLocalizations.of(context).opsApply4SetAndForget,
       icon: Icons.health_and_safety_rounded,
       actions: [
@@ -204,7 +235,6 @@ class _RecommendedCarePackSheetState extends State<RecommendedCarePackSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (dash.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
           if (assessment.isFullyCovered)
             Container(
               padding: const EdgeInsets.all(14),
@@ -229,70 +259,84 @@ class _RecommendedCarePackSheetState extends State<RecommendedCarePackSheet> {
                 ],
               ),
             ),
-          for (final item in assessment.items) ...[
-            Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              decoration: BoxDecoration(
-                color: item.alreadyConfigured
-                    ? colors.healthyContainer.withValues(alpha: 0.28)
-                    : theme.colorScheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(
-                  color: item.alreadyConfigured
-                      ? colors.healthy.withValues(alpha: 0.35)
-                      : colors.cardBorder,
-                ),
-              ),
-              child: Material(
-                type: MaterialType.transparency,
-                child: CheckboxListTile(
-                  key: Key('care_pack_item_${item.id.name}'),
-                  value: item.alreadyConfigured || _selected.contains(item.id),
-                  onChanged: (item.alreadyConfigured || dash.isReadOnlySession)
-                      ? null
-                      : (v) => setState(() {
-                            if (v == true) {
-                              _selected.add(item.id);
-                            } else {
-                              _selected.remove(item.id);
-                            }
-                          }),
-                  title: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          AppLocalizations.of(context)
-                              .resolveMessage(item.titleMessage),
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                      SoftBadgePill(
-                        label: item.alreadyConfigured
-                            ? (AppLocalizations.of(context).opsStatusActive)
-                            : (AppLocalizations.of(context).opsRecommended),
-                        color: item.alreadyConfigured
-                            ? colors.healthy
-                            : colors.attention,
-                      ),
-                    ],
-                  ),
-                  subtitle: Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      AppLocalizations.of(context)
-                          .resolveMessage(item.detailMessage),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                ),
+          for (final item in assessment.items)
+            _buildCarePackItemTile(
+              context,
+              theme: theme,
+              colors: colors,
+              assessment: assessment,
+              item: item,
+              canMutate: policy.canWrite(
+                _requiredMethodsForItem(assessment, item.id),
               ),
             ),
-          ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildCarePackItemTile(
+    BuildContext context, {
+    required ThemeData theme,
+    required PoolDeckSemanticColors colors,
+    required CarePackAssessment assessment,
+    required CarePackRecommendation item,
+    required bool canMutate,
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: item.alreadyConfigured
+            ? colors.healthyContainer.withValues(alpha: 0.28)
+            : theme.colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: item.alreadyConfigured
+              ? colors.healthy.withValues(alpha: 0.35)
+              : colors.cardBorder,
+        ),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: CheckboxListTile(
+          key: Key('care_pack_item_${item.id.name}'),
+          value: item.alreadyConfigured || _selected.contains(item.id),
+          onChanged: (item.alreadyConfigured || !canMutate)
+              ? null
+              : (v) => setState(() {
+                    if (v == true) {
+                      _selected.add(item.id);
+                    } else {
+                      _selected.remove(item.id);
+                    }
+                  }),
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  AppLocalizations.of(context).resolveMessage(item.titleMessage),
+                  style: theme.textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              SoftBadgePill(
+                label: item.alreadyConfigured
+                    ? (AppLocalizations.of(context).opsStatusActive)
+                    : (AppLocalizations.of(context).opsRecommended),
+                color: item.alreadyConfigured ? colors.healthy : colors.attention,
+              ),
+            ],
+          ),
+          subtitle: Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              AppLocalizations.of(context).resolveMessage(item.detailMessage),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

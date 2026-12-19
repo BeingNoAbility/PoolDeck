@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
@@ -86,6 +87,9 @@ class _GlobalNetworkAntiLockoutBanner extends StatelessWidget {
 
     final theme = Theme.of(context);
     final colors = context.semanticColors;
+    final policy = SessionAccessPolicy.of(context);
+    final canRollback = policy.canWrite(const ['interface.rollback']);
+    final canCheckin = policy.canWrite(const ['interface.checkin']);
     final secs = (countdown ?? 60).clamp(0, 60);
     final progress = (secs / 60.0).clamp(0.0, 1.0);
     final isUrgent = secs <= 15;
@@ -143,7 +147,7 @@ class _GlobalNetworkAntiLockoutBanner extends StatelessWidget {
                         foregroundColor: accent,
                         side: BorderSide(color: accent.withValues(alpha: 0.55)),
                       ),
-                      onPressed: netVm.isBusy || netVm.isReadOnlySession
+                      onPressed: netVm.isBusy || !canRollback
                           ? null
                           : () => _rollback(context, netVm),
                       child: Text(AppLocalizations.of(context).bnrRollback),
@@ -159,7 +163,7 @@ class _GlobalNetworkAntiLockoutBanner extends StatelessWidget {
                             ? colors.onCriticalFill
                             : colors.onAttentionFill,
                       ),
-                      onPressed: netVm.isBusy || netVm.isReadOnlySession
+                      onPressed: netVm.isBusy || !canCheckin
                           ? null
                           : () => _keepChanges(context, netVm),
                       child: Text(AppLocalizations.of(context).bnrKeepChanges),

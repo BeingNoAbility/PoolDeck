@@ -183,9 +183,9 @@ extension AppCenterInstalledTabExtension on AppCenterHubState {
                 ),
                 FilledButton.tonalIcon(
                   key: const Key('apps_upgrade_all_btn'),
-                  onPressed: vm.isReadOnlySession
-                      ? null
-                      : () async {
+                  onPressed: SessionAccessPolicy.of(context)
+                          .canWrite(const ['app.upgrade_bulk'])
+                      ? () async {
                           final names = upgradableApps
                               .map((a) => a.name)
                               .toList(growable: false);
@@ -199,7 +199,8 @@ extension AppCenterInstalledTabExtension on AppCenterHubState {
                           if (ok && context.mounted) {
                             await vm.refresh(forceRefresh: true);
                           }
-                        },
+                        }
+                      : null,
                   icon: const Icon(Icons.upgrade_rounded, size: 16),
                   label: Text(
                     AppLocalizations.of(context)

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:provider/provider.dart';
@@ -162,6 +163,15 @@ class BeginnerOnboardingChecklistCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final l10n = AppLocalizations.of(context);
+    final policy = SessionAccessPolicy.of(context);
+    final canCreatePool = !isReadOnly &&
+        hasUnusedDisks &&
+        policy.canWrite(const ['pool.create']);
+    final canAddMember =
+        !isReadOnly && policy.canWrite(const ['user.create']);
+    final canCreateSpace = !isReadOnly &&
+        hasPool &&
+        policy.canWrite(const ['pool.dataset.create', 'sharing.smb.create']);
     final doneCount =
         (hasPool ? 1 : 0) + (hasFamilyMember ? 1 : 0) + (hasSharedSpace ? 1 : 0);
 
@@ -219,7 +229,7 @@ class BeginnerOnboardingChecklistCard extends StatelessWidget {
             title: l10n.pdUiCreateAProtectedStoragePool,
             subtitle: l10n.pdUiGroupUnusedDrivesWithDrive,
             actionLabel: l10n.pdUiCreatePool,
-            onTap: (!isReadOnly && hasUnusedDisks) ? onCreatePool : null,
+            onTap: canCreatePool ? onCreatePool : null,
           ),
           const SizedBox(height: 8),
           _buildStepTile(
@@ -230,7 +240,7 @@ class BeginnerOnboardingChecklistCard extends StatelessWidget {
             title: l10n.pdUiAddAFamilySmbAccount,
             subtitle: l10n.pdUiTruenasDisablesSmbLoginFor,
             actionLabel: l10n.pdUiAddMember,
-            onTap: !isReadOnly ? onAddMember : null,
+            onTap: canAddMember ? onAddMember : null,
           ),
           const SizedBox(height: 8),
           _buildStepTile(
@@ -241,7 +251,7 @@ class BeginnerOnboardingChecklistCard extends StatelessWidget {
             title: l10n.pdUiCreateYourFirstSharedSpace,
             subtitle: l10n.pdUiCreateAFolderAssignPermissions,
             actionLabel: l10n.pdUiCreateSpace,
-            onTap: (!isReadOnly && hasPool) ? onCreateSpace : null,
+            onTap: canCreateSpace ? onCreateSpace : null,
           ),
         ],
       ),

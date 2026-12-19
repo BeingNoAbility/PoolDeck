@@ -37,6 +37,7 @@ class ApiCompatibilityDiffUseCase {
       inspectedAt: now ?? DateTime.now(),
       totalServerMethods: liveMethods.length,
       reports: List.unmodifiable(reports),
+      exposedMethods: Set<String>.unmodifiable(liveMethods.keys),
       isInspected: true,
       isRbacFiltered: !callerIsFullAdmin,
     );
@@ -49,18 +50,6 @@ class ApiCompatibilityDiffUseCase {
     required bool callerIsFullAdmin,
   }) {
     if (rawMeta == null) {
-      if (contract.optional) {
-        return ApiMethodCompatReport(
-          method: contract.method,
-          domain: contract.domain,
-          isWrite: contract.isWrite,
-          severity: ApiCompatSeverity.notice,
-          reasons: [
-            'Optional method "${contract.method}" is not exposed on $serverVersion (gracefully hidden).',
-          ],
-          nativeWebUiPath: contract.nativeWebUiPath,
-        );
-      }
       if (!callerIsFullAdmin && contract.isWrite) {
         return ApiMethodCompatReport(
           method: contract.method,
@@ -69,6 +58,18 @@ class ApiCompatibilityDiffUseCase {
           severity: ApiCompatSeverity.rbacRestricted,
           reasons: [
             'Hidden from core.get_methods by current account RBAC permissions (not a $serverVersion API incompatibility).',
+          ],
+          nativeWebUiPath: contract.nativeWebUiPath,
+        );
+      }
+      if (contract.optional) {
+        return ApiMethodCompatReport(
+          method: contract.method,
+          domain: contract.domain,
+          isWrite: contract.isWrite,
+          severity: ApiCompatSeverity.notice,
+          reasons: [
+            'Optional method "${contract.method}" is not exposed on $serverVersion (gracefully hidden).',
           ],
           nativeWebUiPath: contract.nativeWebUiPath,
         );

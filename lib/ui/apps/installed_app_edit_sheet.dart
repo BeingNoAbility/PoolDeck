@@ -222,8 +222,12 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
     final l10n = AppLocalizations.of(context);
     final colors = context.semanticColors;
     final vm = context.watch<DashboardViewModel>();
-    final readOnly = vm.isReadOnlySession;
     final isCustom = widget.app.customApp;
+    final writeDecision = isCustom
+        ? SessionAccessPolicy.of(context)
+            .evaluateWrite(requiredMethods: const ['app.update'])
+        : const AccessDecision.allowed();
+    final readOnly = writeDecision.isLocked;
 
     final canSaveCustom = isCustom &&
         !_loading &&
@@ -235,8 +239,14 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
 
     return PoolDeckSheetScaffold(
       title: isCustom
-          ? l10n.appEdEditCompose(widget.app.name)
+          ? (readOnly
+              ? l10n.appEdInspectComposeTitle(widget.app.name)
+              : l10n.appEdEditCompose(widget.app.name))
           : l10n.appEdAppConfiguration(widget.app.name),
+      accessScope: isCustom
+          ? SheetAccessScope.inspectableWithWrites
+          : SheetAccessScope.readOnlyInspect,
+      requiredRpcMethods: isCustom ? const ['app.update'] : const [],
       subtitle: isCustom
           ? l10n.appEdLoadedViaOfficialAppConfig
           : l10n.appEdLiveOfficialCatalogConfigurationSnapshot,
@@ -337,23 +347,6 @@ class _InstalledAppEditSheetState extends State<InstalledAppEditSheet> {
     final colors = context.semanticColors;
     final l10n = AppLocalizations.of(context);
     return [
-      if (readOnly) ...[
-        Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: colors.guardrailContainer.withValues(alpha: 0.6),
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Text(
-            l10n.appEdReadOnlyInspectionModeYou,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colors.guardrail,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
-      ],
       Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [

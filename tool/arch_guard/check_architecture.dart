@@ -1,6 +1,6 @@
 #!/usr/bin/env dart
 // Permanent zero-allowlist, zero-ratchet AST Architecture, Security, A11y,
-// Test-Honesty & Design-System Guardrail Gate (AG-01 .. AG-23) for PoolDeck v1.7.0+.
+// Test-Honesty & Design-System Guardrail Gate (AG-01 .. AG-24) for PoolDeck v1.7.0+.
 //
 // Powered by `package:analyzer` `parseString()` syntactic AST visitors.
 //
@@ -842,6 +842,38 @@ class _LibFileAstChecker extends RecursiveAstVisitor<void> {
       }
     }
 
+    // AG-24(a): Forbid direct write-mode DryRunPreviewDialog in lib/ui/ outside PoolDeckActionRunner
+    if (recv == null &&
+        name == 'DryRunPreviewDialog' &&
+        path != 'lib/ui/core/controllers/pooldeck_action_runner.dart') {
+      final roArg = _findNamedArg(args, 'readOnlyPreview');
+      final isReadOnlyPreview = roArg?.argumentExpression is BooleanLiteral &&
+          (roArg!.argumentExpression as BooleanLiteral).value == true;
+      if (!isReadOnlyPreview) {
+        _add(
+          'AG-24',
+          node.offset,
+          'Direct DryRunPreviewDialog(...) in lib/ui/ bypasses SessionAccessPolicy; route write confirmations through PoolDeckActionRunner (or pass readOnlyPreview: true for read-only RPC audit viewers).',
+        );
+      }
+    }
+
+    // AG-24(b): Forbid unlocking Read-Only mode via setClientReadOnly(...) outside UnlockFullAdminCoordinator
+    if (name == 'setClientReadOnly' &&
+        path != 'lib/ui/core/controllers/session_access_policy.dart' &&
+        path != 'lib/ui/shared_view_models/connection_view_model.dart') {
+      final firstArg = args.arguments.isNotEmpty ? args.arguments.first : null;
+      final isExplicitLockOnly =
+          firstArg is BooleanLiteral && firstArg.value == true;
+      if (!isExplicitLockOnly) {
+        _add(
+          'AG-24',
+          node.offset,
+          'Calling setClientReadOnly(...) to unlock or toggle in lib/ui/ bypasses Biometric Lock; use UnlockFullAdminCoordinator.unlockWithConfirmationAndBiometrics().',
+        );
+      }
+    }
+
     // AG-19: showDialog builder must use its builder parameter context, not outer `context`
     if (recv == null && name == 'showDialog') {
       final builderArg = _findNamedArg(args, 'builder');
@@ -1213,7 +1245,7 @@ void main() {
       .length;
   if (violations.isEmpty) {
     stdout.writeln(
-      'PASS: PoolDeck AST Architecture Guardrail Gate (AG-01..AG-23) — '
+      'PASS: PoolDeck AST Architecture Guardrail Gate (AG-01..AG-24) — '
       '$checkedCount hand-written lib/*.dart files + ${testFiles.length} test files verified, 0 violations, 0 allowlists.',
     );
     exit(0);

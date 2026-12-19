@@ -124,6 +124,7 @@ class ApiCompatibilitySummary {
     this.inspectedAt,
     this.totalServerMethods = 0,
     this.reports = const [],
+    this.exposedMethods = const {},
     this.isInspected = false,
     this.isRbacFiltered = false,
     this.fromCache = false,
@@ -134,6 +135,10 @@ class ApiCompatibilitySummary {
   final DateTime? inspectedAt;
   final int totalServerMethods;
   final List<ApiMethodCompatReport> reports;
+
+  /// Full set of live RPC method names returned by `core.get_methods` for the
+  /// active session (including methods outside [reports]).
+  final Set<String> exposedMethods;
   final bool isInspected;
 
   /// True when `core.get_methods` was queried under a non-`FULL_ADMIN` account
@@ -149,12 +154,20 @@ class ApiCompatibilitySummary {
         'isInspected': isInspected,
         'isRbacFiltered': isRbacFiltered,
         'reports': reports.map((r) => r.toJson()).toList(),
+        if (exposedMethods.isNotEmpty)
+          'exposedMethods': (exposedMethods.toList()..sort()),
       };
 
   factory ApiCompatibilitySummary.fromJson(
     Map<String, dynamic> json, {
     bool fromCache = true,
   }) {
+    final rawExposed = json['exposedMethods'];
+    final exposed = rawExposed is List
+        ? Set<String>.unmodifiable(
+            rawExposed.map((e) => e.toString()).where((e) => e.isNotEmpty),
+          )
+        : const <String>{};
     return ApiCompatibilitySummary(
       serverVersion: json['serverVersion']?.toString() ?? '',
       inspectedAt: json['inspectedAt'] != null
@@ -164,6 +177,7 @@ class ApiCompatibilitySummary {
       isInspected: json['isInspected'] == true,
       isRbacFiltered: json['isRbacFiltered'] == true,
       fromCache: fromCache,
+      exposedMethods: exposed,
       reports: (json['reports'] is List)
           ? (json['reports'] as List)
               .whereType<Map>()
@@ -205,6 +219,9 @@ class ApiCompatibilitySummary {
 
   bool isMethodLocked(String method) => reportFor(method)?.isLocked ?? false;
 
+  bool isMethodRbacRestricted(String method) =>
+      reportFor(method)?.severity == ApiCompatSeverity.rbacRestricted;
+
   List<ApiMethodCompatReport> lockedReportsForMethods(
     Iterable<String> methods,
   ) {
@@ -217,6 +234,29 @@ class ApiCompatibilitySummary {
   List<ApiMethodCompatReport> lockedReportsForDomain(String domain) => reports
       .where((r) => r.domain == domain && r.isLocked)
       .toList(growable: false);
+}
+
+/// Builds a deterministic RBAC cache scope tag incorporating the active
+/// account's sorted TrueNAS roles so switching between delegated accounts
+/// (e.g. `READONLY_ADMIN` vs `SHARING_ADMIN`) never collides in the local cache.
+String computeRbacScopeFingerprint({
+  required bool callerIsFullAdmin,
+  Iterable<String> roles = const [],
+}) {
+  if (callerIsFullAdmin) return 'full_admin';
+  final normalized = roles
+      .map((r) => r.trim().toUpperCase())
+      .where((r) => r.isNotEmpty)
+      .toSet()
+      .toList()
+    ..sort();
+  if (normalized.isEmpty) return 'rbac_restricted';
+  var hash = 0x811c9dc5;
+  for (final code in normalized.join(',').codeUnits) {
+    hash ^= code;
+    hash = (hash * 0x01000193) & 0xffffffff;
+  }
+  return 'rbac_restricted_${hash.toRadixString(16).padLeft(8, '0')}';
 }
 
 /// Deterministic contract registry signature used to auto-invalidate cached

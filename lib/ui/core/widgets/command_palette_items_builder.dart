@@ -458,6 +458,7 @@ extension _PoolDeckCommandPaletteItems on _PoolDeckCommandPaletteState {
     required DashboardSnapshot? snap,
     required AppLocalizations l10n,
   }) {
+    final policy = SessionAccessPolicy.of(context, listen: false);
     if (conn != null &&
         conn.isConnected &&
         (!conn.isReadOnlySession || conn.canUnlockFullAdmin)) {
@@ -471,13 +472,18 @@ extension _PoolDeckCommandPaletteItems on _PoolDeckCommandPaletteState {
           keywords: l10n.cmdActRoKw,
           icon: locking ? Icons.lock_outline_rounded : Icons.lock_open_rounded,
           route: '',
-          customExecute: (_) async {
-            await conn.setClientReadOnly(locking);
+          customExecute: (rootCtx) async {
+            if (locking) {
+              await conn.setClientReadOnly(true);
+            } else {
+              await UnlockFullAdminCoordinator
+                  .unlockWithConfirmationAndBiometrics(rootCtx);
+            }
           },
         ),
       );
     }
-    if (ops != null && !ops.isReadOnlySession) {
+    if (ops != null && policy.canWrite(const ['service.control'])) {
       final smbSvc = ops.services
           .where((s) => s.service == 'cifs' || s.service == 'smb')
           .firstOrNull;
@@ -503,7 +509,9 @@ extension _PoolDeckCommandPaletteItems on _PoolDeckCommandPaletteState {
         );
       }
     }
-    if (snap != null && snap.pools.isNotEmpty) {
+    if (snap != null &&
+        snap.pools.isNotEmpty &&
+        policy.canWrite(const ['pool.scrub'])) {
       final firstPool = snap.pools.first.dto.name;
       items.add(
         _CommandItem(

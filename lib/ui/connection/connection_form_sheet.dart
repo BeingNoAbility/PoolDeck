@@ -78,6 +78,7 @@ class ConnectionFormSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final isReconnect = initialProfile != null;
     return PoolDeckSheetScaffold(
+      accessScope: SheetAccessScope.localClientOnly,
       title: isReconnect
           ? (AppLocalizations.of(context).connConnectTo((initialProfile!.name).toString()))
           : (AppLocalizations.of(context).connAddTruenasServer),

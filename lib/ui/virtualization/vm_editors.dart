@@ -183,7 +183,11 @@ class _VmCreateWizardSheetState extends State<VmCreateWizardSheet> {
 
   Future<void> _generateMac() async {
     final vm = context.read<VirtualizationViewModel>();
-    if (vm.isReadOnlySession || _generatingMac) return;
+    if (!SessionAccessPolicy.of(context, listen: false)
+            .canWrite(const ['vm.create']) ||
+        _generatingMac) {
+      return;
+    }
     setState(() => _generatingMac = true);
     try {
       final mac = await vm.generateRandomMac();
@@ -247,7 +251,9 @@ class _VmCreateWizardSheetState extends State<VmCreateWizardSheet> {
     }
     if (_attachNic) {
       var mac = _macCtrl.text.trim();
-      if (mac.isEmpty && !vm.isReadOnlySession) {
+      if (mac.isEmpty &&
+          SessionAccessPolicy.of(context, listen: false)
+              .canWrite(const ['vm.create'])) {
         try {
           mac = await vm.generateRandomMac();
         } catch (_) {}
@@ -300,8 +306,13 @@ class _VmCreateWizardSheetState extends State<VmCreateWizardSheet> {
     final vm = context.watch<VirtualizationViewModel>();
     final caps = vm.capabilities;
 
+    final canCreateVm =
+        SessionAccessPolicy.of(context).canWrite(const ['vm.create']);
+
     return PoolDeckSheetScaffold(
       title: l10n.virtCreateKvmVirtualMachine,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: const ['vm.create'],
       subtitle: l10n.virtStartFromAPlainLanguage,
       icon: Icons.computer_rounded,
       iconColor: theme.colorScheme.primary,
@@ -325,7 +336,7 @@ class _VmCreateWizardSheetState extends State<VmCreateWizardSheet> {
         ),
         FilledButton.icon(
           key: const Key('vm_create_submit_btn'),
-          onPressed: (vm.isReadOnlySession || vm.isBusy) ? null : _submit,
+          onPressed: (!canCreateVm || vm.isBusy) ? null : _submit,
           icon: const Icon(Icons.add_circle_outline_rounded, size: 18),
           label: Text(l10n.virtPreviewCreateVm),
         ),
@@ -625,8 +636,11 @@ class _VmCreateWizardSheetState extends State<VmCreateWizardSheet> {
             padding: const EdgeInsets.only(top: 4),
             child: OutlinedButton.icon(
               key: const Key('vm_random_mac_btn'),
-              onPressed:
-                  (vm.isReadOnlySession || _generatingMac) ? null : _generateMac,
+              onPressed: (!SessionAccessPolicy.of(context)
+                          .canWrite(const ['vm.create']) ||
+                      _generatingMac)
+                  ? null
+                  : _generateMac,
               icon: const Icon(Icons.casino_outlined, size: 16),
               label: Text(l10n.virtRandom),
             ),

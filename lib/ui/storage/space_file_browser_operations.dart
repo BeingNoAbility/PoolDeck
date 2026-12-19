@@ -4,8 +4,10 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_markdown_view.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
@@ -55,7 +57,11 @@ extension SpaceFileBrowserOperationsExtension on SpaceFileBrowserSheetState {
       if (isImage) {
         await _showImagePreviewDialog(entry, bytes);
       } else {
-        await _showTextPreviewDialog(entry, bytes);
+        await _showTextPreviewDialog(
+          entry,
+          bytes,
+          onOpenUrl: vm.openExternalUrl,
+        );
       }
     } catch (e) {
       if (!mounted) return;
@@ -110,57 +116,20 @@ extension SpaceFileBrowserOperationsExtension on SpaceFileBrowserSheetState {
     );
   }
 
-  Future<void> _showTextPreviewDialog(FileEntryDto entry, Uint8List bytes) {
+  Future<void> _showTextPreviewDialog(
+    FileEntryDto entry,
+    Uint8List bytes, {
+    required Future<bool> Function(Uri uri) onOpenUrl,
+  }) {
     final text = utf8.decode(bytes, allowMalformed: true);
     return showDialog<void>(
       context: context,
-      builder: (dialogCtx) {
-        final l10n = AppLocalizations.of(dialogCtx);
-        final size = MediaQuery.sizeOf(dialogCtx);
-        return AlertDialog(
-          key: const Key('file_preview_text_dialog'),
-          title: Text(entry.name, overflow: TextOverflow.ellipsis),
-          content: SizedBox(
-            width: (size.width - 72).clamp(240.0, 580.0),
-            height: (size.height * 0.55).clamp(200.0, 400.0),
-            child: SingleChildScrollView(
-              child: SelectableText(
-                text,
-                style: const TextStyle(
-                  fontFamily: 'monospace',
-                  fontFamilyFallback: kPoolDeckMonoFontFallback,
-                  fontSize: 12.5,
-                  height: 1.45,
-                ),
-              ),
-            ),
-          ),
-          actions: [
-            TextButton.icon(
-              onPressed: () {
-                Clipboard.setData(ClipboardData(text: text));
-                ScaffoldMessenger.of(dialogCtx).showSnackBar(
-                  SnackBar(content: Text(l10n.fbrCopiedTextToClipboard)),
-                );
-              },
-              icon: const Icon(Icons.copy_rounded, size: 16),
-              label: Text(l10n.appWizCopy),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(dialogCtx).pop(),
-              child: Text(l10n.uiClose),
-            ),
-            FilledButton.icon(
-              onPressed: () {
-                Navigator.of(dialogCtx).pop();
-                _saveBytesToLocal(entry.name, bytes);
-              },
-              icon: const Icon(Icons.download_rounded, size: 16),
-              label: Text(l10n.fbrSaveLocally),
-            ),
-          ],
-        );
-      },
+      builder: (_) => _TextFilePreviewDialog(
+        entry: entry,
+        text: text,
+        onSaveLocally: () => _saveBytesToLocal(entry.name, bytes),
+        onOpenUrl: onOpenUrl,
+      ),
     );
   }
 
@@ -266,7 +235,11 @@ extension SpaceFileBrowserOperationsExtension on SpaceFileBrowserSheetState {
 
   Future<void> createSubfolder() async {
     final vm = context.read<DashboardViewModel>();
-    if (!vm.canWriteToSpaceFiles(widget.space)) return;
+    if (widget.space.guardrail.isReadOnly ||
+        !SessionAccessPolicy.of(context, listen: false)
+            .canWrite(const ['filesystem.mkdir'])) {
+      return;
+    }
 
     final folderName = await showDialog<String>(
       context: context,
@@ -375,7 +348,11 @@ extension SpaceFileBrowserOperationsExtension on SpaceFileBrowserSheetState {
 
   Future<void> uploadFile() async {
     final vm = context.read<DashboardViewModel>();
-    if (!vm.canWriteToSpaceFiles(widget.space)) return;
+    if (widget.space.guardrail.isReadOnly ||
+        !SessionAccessPolicy.of(context, listen: false)
+            .canWrite(const ['filesystem.put'])) {
+      return;
+    }
 
     final picked = await _pickUploadSource(vm);
     if (picked == null) return;
@@ -562,6 +539,147 @@ class _DesktopPathInputDialogState extends State<_DesktopPathInputDialog> {
           key: widget.confirmKey,
           onPressed: () => Navigator.of(context).pop(_ctrl.text.trim()),
           child: Text(widget.confirmLabel),
+        ),
+      ],
+    );
+  }
+}
+
+class _TextFilePreviewDialog extends StatefulWidget {
+  const _TextFilePreviewDialog({
+    required this.entry,
+    required this.text,
+    required this.onSaveLocally,
+    required this.onOpenUrl,
+  });
+
+  final FileEntryDto entry;
+  final String text;
+  final VoidCallback onSaveLocally;
+  final Future<bool> Function(Uri uri) onOpenUrl;
+
+  @override
+  State<_TextFilePreviewDialog> createState() => _TextFilePreviewDialogState();
+}
+
+class _TextFilePreviewDialogState extends State<_TextFilePreviewDialog> {
+  final _scrollCtrl = ScrollController();
+
+  bool get _isMarkdown {
+    final lower = widget.entry.name.toLowerCase();
+    return lower.endsWith('.md') || lower.endsWith('.markdown');
+  }
+
+  late bool _renderMarkdown = _isMarkdown;
+
+  @override
+  void dispose() {
+    _scrollCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final size = MediaQuery.sizeOf(context);
+
+    return AlertDialog(
+      key: const Key('file_preview_text_dialog'),
+      scrollable: true,
+      title: Text(widget.entry.name, overflow: TextOverflow.ellipsis),
+      content: SizedBox(
+        width: (size.width - 72).clamp(240.0, 580.0),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: (size.height * 0.55).clamp(160.0, 400.0),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_isMarkdown) ...[
+                SegmentedButton<bool>(
+                  key: const Key('file_preview_md_mode_toggle'),
+                  showSelectedIcon: false,
+                  style: const ButtonStyle(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  segments: [
+                    ButtonSegment<bool>(
+                      value: true,
+                      label: Text(
+                        l10n.fbrMarkdownRendered,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    ButtonSegment<bool>(
+                      value: false,
+                      label: Text(
+                        l10n.fbrMarkdownSource,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                  selected: {_renderMarkdown},
+                  onSelectionChanged: (sel) {
+                    setState(() => _renderMarkdown = sel.first);
+                    if (_scrollCtrl.hasClients) {
+                      _scrollCtrl.jumpTo(0);
+                    }
+                  },
+                ),
+                const SizedBox(height: 10),
+              ],
+              Flexible(
+                child: SingleChildScrollView(
+                  controller: _scrollCtrl,
+                  primary: false,
+                  child: _renderMarkdown
+                      ? PoolDeckMarkdownView(
+                          key: const Key('file_preview_markdown_view'),
+                          data: widget.text,
+                          onOpenUrl: widget.onOpenUrl,
+                        )
+                      : SelectableText(
+                          widget.text,
+                          key: const Key('file_preview_raw_source_text'),
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontFamilyFallback: kPoolDeckMonoFontFallback,
+                            fontSize: 12.5,
+                            height: 1.45,
+                          ),
+                        ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton.icon(
+          onPressed: () {
+            Clipboard.setData(ClipboardData(text: widget.text));
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(l10n.fbrCopiedTextToClipboard)),
+            );
+          },
+          icon: const Icon(Icons.copy_rounded, size: 16),
+          label: Text(l10n.appWizCopy),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.uiClose),
+        ),
+        FilledButton.icon(
+          onPressed: () {
+            Navigator.of(context).pop();
+            widget.onSaveLocally();
+          },
+          icon: const Icon(Icons.download_rounded, size: 16),
+          label: Text(l10n.fbrSaveLocally),
         ),
       ],
     );

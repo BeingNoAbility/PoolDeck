@@ -3,6 +3,24 @@ import 'dart:typed_data';
 
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 
+const String _kDemoPhotosReadmeMd = '''
+# Family Photos Archive
+
+Shared ZFS dataset (`tank/photos`) with automated daily snapshots.
+
+## Checklist
+
+- [x] Daily ZFS snapshots enabled (14-day retention)
+- [ ] Review `2026-Kyoto-Trip` RAW exports
+
+| Folder | Purpose | Quota |
+| :--- | :---: | ---: |
+| `2026-Kyoto-Trip` | Travel photos & 4K clips | 2 TB |
+| `Family-Portraits` | Edited portraits | 500 GB |
+
+Reference: [TrueNAS Storage Docs](https://www.truenas.com/docs/)
+''';
+
 extension DemoFixturesSharesAndHeavyExtension on EmbeddedDemoTrueNasServer {
   void seedSharesAppsAndOpsFixtures() {
     _seedSharesAndAclFixtures();
@@ -218,6 +236,9 @@ extension DemoFixturesSharesAndHeavyExtension on EmbeddedDemoTrueNasServer {
         '/mnt/tank/photos/cover.jpg': samplePng,
         '/mnt/tank/photos/README-Backup.pdf': Uint8List.fromList(
           utf8.encode('%PDF-1.4\nPoolDeck Demo Backup Guide\n'),
+        ),
+        '/mnt/tank/photos/README.md': Uint8List.fromList(
+          utf8.encode(_kDemoPhotosReadmeMd),
         ),
         '/mnt/tank/photos/notes.txt': Uint8List.fromList(
           utf8.encode('PoolDeck Demo Notes\nFamily photos verified & backed up.\n'),

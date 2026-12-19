@@ -85,6 +85,7 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
     final l10n = AppLocalizations.of(context);
 
     final tasks = _useCase.extractSmartTasks(netAuto.cronJobs);
+    final policy = SessionAccessPolicy.of(context);
     final lockedCreate = compat?.isMethodLocked('cronjob.create') ?? false;
     final lockedUpdate = compat?.isMethodLocked('cronjob.update') ?? false;
     final lockedDelete = compat?.isMethodLocked('cronjob.delete') ?? false;
@@ -107,7 +108,7 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildHeaderInfoBox(context, netAuto, lockedCreate),
+          _buildHeaderInfoBox(context, netAuto, policy, lockedCreate),
           if (hasAnyLock)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
@@ -137,9 +138,7 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
                 context,
                 netAuto,
                 task,
-                lockedUpdate: lockedUpdate,
-                lockedDelete: lockedDelete,
-                lockedRun: lockedRun,
+                policy: policy,
               ),
             ),
         ],
@@ -150,12 +149,14 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
   Widget _buildHeaderInfoBox(
     BuildContext context,
     NetworkAndAutomationViewModel netAuto,
+    SessionAccessPolicy policy,
     bool lockedCreate,
   ) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final l10n = AppLocalizations.of(context);
     final scrutinyVm = Provider.of<ScrutinyViewModel?>(context);
+    final canCreateCron = policy.canWrite(const ['cronjob.create']);
     return Container(
       padding: const EdgeInsets.all(12),
       margin: const EdgeInsets.only(bottom: 12),
@@ -180,7 +181,7 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
             children: [
               FilledButton.tonalIcon(
                 key: const Key('smart_test_add_btn'),
-                onPressed: (netAuto.isReadOnlySession || lockedCreate || netAuto.isBusy)
+                onPressed: (!canCreateCron || netAuto.isBusy)
                     ? null
                     : () => SmartSelfTestWizardSheet.show(context),
                 icon: Icon(
@@ -191,7 +192,9 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
               ),
               OutlinedButton.icon(
                 key: const Key('smart_install_scrutiny_btn'),
-                onPressed: () => context.go('/apps?tab=marketplace'),
+                onPressed: policy.canWrite(const ['app.create'])
+                    ? () => context.go('/apps?tab=marketplace')
+                    : null,
                 icon: const Icon(Icons.insights_rounded, size: 16),
                 label: Text(l10n.stgInstallScrutinyForHistory),
               ),
@@ -217,13 +220,14 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
     BuildContext context,
     NetworkAndAutomationViewModel netAuto,
     SmartTestTaskDto task, {
-    required bool lockedUpdate,
-    required bool lockedDelete,
-    required bool lockedRun,
+    required SessionAccessPolicy policy,
   }) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final l10n = AppLocalizations.of(context);
+    final canRun = policy.canWrite(const ['cronjob.run']);
+    final canUpdate = policy.canWrite(const ['cronjob.update']);
+    final canDelete = policy.canWrite(const ['cronjob.delete']);
     final modeColor = switch (task.mode) {
       SmartTestMode.short => colors.healthy,
       SmartTestMode.long => theme.colorScheme.primary,
@@ -272,7 +276,7 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
             children: [
               FilledButton.tonalIcon(
                 key: Key('smart_task_run_${task.id}'),
-                onPressed: (netAuto.isReadOnlySession || lockedRun || netAuto.isBusy)
+                onPressed: (!canRun || netAuto.isBusy)
                     ? null
                     : () => _runNow(netAuto, task),
                 icon: const Icon(Icons.play_arrow_rounded, size: 17),
@@ -280,7 +284,7 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
               ),
               OutlinedButton.icon(
                 key: Key('smart_task_edit_${task.id}'),
-                onPressed: (netAuto.isReadOnlySession || lockedUpdate)
+                onPressed: !canUpdate
                     ? null
                     : () => SmartSelfTestWizardSheet.show(context, existing: task),
                 icon: const Icon(Icons.edit_outlined, size: 16),
@@ -289,7 +293,7 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
               TextButton.icon(
                 key: Key('smart_task_delete_${task.id}'),
                 style: TextButton.styleFrom(foregroundColor: theme.colorScheme.error),
-                onPressed: (netAuto.isReadOnlySession || lockedDelete || netAuto.isBusy)
+                onPressed: (!canDelete || netAuto.isBusy)
                     ? null
                     : () => _deleteTask(netAuto, task),
                 icon: const Icon(Icons.delete_outline_rounded, size: 16),
@@ -464,8 +468,16 @@ class _SmartSelfTestWizardSheetState extends State<SmartSelfTestWizardSheet> {
     final disks =
         context.watch<DashboardViewModel>().snapshot?.physicalDisks ?? const <DiskDto>[];
 
+    final requiredMethods = [
+      widget.existing == null ? 'cronjob.create' : 'cronjob.update',
+    ];
+    final canSaveSmart =
+        SessionAccessPolicy.of(context).canWrite(requiredMethods);
+
     return PoolDeckSheetScaffold(
       title: widget.existing == null ? l10n.stgScheduleSMAR : l10n.stgEditSMAR,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: requiredMethods,
       subtitle: l10n.stgPoweredByOfficialTruenasCron,
       icon: Icons.monitor_heart_outlined,
       iconColor: colors.healthy,
@@ -521,7 +533,7 @@ class _SmartSelfTestWizardSheetState extends State<SmartSelfTestWizardSheet> {
         ),
         FilledButton.icon(
           key: const Key('smart_wizard_save_btn'),
-          onPressed: (vm.isReadOnlySession || vm.isBusy) ? null : _submit,
+          onPressed: (!canSaveSmart || vm.isBusy) ? null : _submit,
           icon: const Icon(Icons.check_rounded, size: 18),
           label: Text(l10n.stgPreviewSaveSchedule),
         ),

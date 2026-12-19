@@ -4,6 +4,7 @@ import 'package:pooldeck/data/models/system_ops_dtos.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_write_scope.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
 
@@ -224,6 +225,11 @@ class _AlertServiceEditorDialogState extends State<AlertServiceEditorDialog> {
     if (!supportedTypes.contains(_type)) {
       _type = 'Mail';
     }
+    final alertSvcMethods = [
+      widget.existing == null ? 'alertservice.create' : 'alertservice.update',
+    ];
+    final writeDecision = SessionAccessPolicy.of(context)
+        .evaluateWrite(requiredMethods: alertSvcMethods);
     return AlertDialog(
       title: Text(
         widget.existing == null
@@ -237,7 +243,15 @@ class _AlertServiceEditorDialogState extends State<AlertServiceEditorDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              TextField(
+              if (writeDecision.isLocked)
+                OpsReadOnlyNoticeBanner(decision: writeDecision),
+              PoolDeckWriteScope(
+                locked: writeDecision.isLocked,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
                 key: const Key('alert_svc_name_input'),
                 controller: _nameCtrl,
                 decoration: InputDecoration(
@@ -299,61 +313,10 @@ class _AlertServiceEditorDialogState extends State<AlertServiceEditorDialog> {
                 ),
               ),
               const Divider(height: 16),
-              if (_type == 'Mail') ...[
-                TextField(
-                  key: const Key('alert_svc_email_input'),
-                  controller: _emailCtrl,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: InputDecoration(
-                    labelText: AppLocalizations.of(context).opsOverrideRecipientEmailOptional,
-                  ),
+              ..._buildTypeSpecificFields(context),
+                  ],
                 ),
-              ] else if (_type == 'Telegram') ...[
-                TextField(
-                  key: const Key('alert_svc_bot_token_input'),
-                  controller: _botTokenCtrl,
-                  obscureText: true,
-                  decoration: InputDecoration(
-                    labelText: AppLocalizations.of(context).opsTelegramBotToken,
-                    hintText: '123456:ABC-DEF...',
-                  ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  key: const Key('alert_svc_chat_ids_input'),
-                  controller: _chatIdsCtrl,
-                  decoration: InputDecoration(
-                    labelText: AppLocalizations.of(context).opsChatIdsCommaSeparated,
-                    hintText: '123456789',
-                  ),
-                ),
-              ] else if (_type == 'Slack' || _type == 'Mattermost') ...[
-                TextField(
-                  key: const Key('alert_svc_webhook_input'),
-                  controller: _webhookUrlCtrl,
-                  decoration: InputDecoration(
-                    labelText: AppLocalizations.of(context).opsIncomingWebhookUrl,
-                    hintText: 'https://hooks.slack.com/services/...',
-                  ),
-                ),
-                if (_type == 'Mattermost') ...[
-                  const SizedBox(height: 10),
-                  TextField(
-                    controller: _channelCtrl,
-                    decoration: InputDecoration(
-                      labelText: AppLocalizations.of(context).opsAlertChannelName,
-                    ),
-                  ),
-                ],
-              ] else ...[
-                TextField(
-                  controller: _customJsonCtrl,
-                  maxLines: 5,
-                  decoration: InputDecoration(
-                    labelText: AppLocalizations.of(context).opsServiceAttributesJson,
-                  ),
-                ),
-              ],
+              ),
             ],
           ),
         ),
@@ -365,12 +328,80 @@ class _AlertServiceEditorDialogState extends State<AlertServiceEditorDialog> {
         ),
         FilledButton(
           key: const Key('alert_svc_save_btn'),
-          onPressed: (_submitting || isPoolDeckReadOnly(context))
+          onPressed: (_submitting || writeDecision.isLocked)
               ? null
               : _submit,
           child: Text(AppLocalizations.of(context).bayPreviewSave),
         ),
       ],
     );
+  }
+
+  List<Widget> _buildTypeSpecificFields(BuildContext context) {
+    if (_type == 'Mail') {
+      return [
+        TextField(
+          key: const Key('alert_svc_email_input'),
+          controller: _emailCtrl,
+          keyboardType: TextInputType.emailAddress,
+          decoration: InputDecoration(
+            labelText: AppLocalizations.of(context)
+                .opsOverrideRecipientEmailOptional,
+          ),
+        ),
+      ];
+    }
+    if (_type == 'Telegram') {
+      return [
+        TextField(
+          key: const Key('alert_svc_bot_token_input'),
+          controller: _botTokenCtrl,
+          obscureText: true,
+          decoration: InputDecoration(
+            labelText: AppLocalizations.of(context).opsTelegramBotToken,
+            hintText: '123456:ABC-DEF...',
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          key: const Key('alert_svc_chat_ids_input'),
+          controller: _chatIdsCtrl,
+          decoration: InputDecoration(
+            labelText: AppLocalizations.of(context).opsChatIdsCommaSeparated,
+            hintText: '123456789',
+          ),
+        ),
+      ];
+    }
+    if (_type == 'Slack' || _type == 'Mattermost') {
+      return [
+        TextField(
+          key: const Key('alert_svc_webhook_input'),
+          controller: _webhookUrlCtrl,
+          decoration: InputDecoration(
+            labelText: AppLocalizations.of(context).opsIncomingWebhookUrl,
+            hintText: 'https://hooks.slack.com/services/...',
+          ),
+        ),
+        if (_type == 'Mattermost') ...[
+          const SizedBox(height: 10),
+          TextField(
+            controller: _channelCtrl,
+            decoration: InputDecoration(
+              labelText: AppLocalizations.of(context).opsAlertChannelName,
+            ),
+          ),
+        ],
+      ];
+    }
+    return [
+      TextField(
+        controller: _customJsonCtrl,
+        maxLines: 5,
+        decoration: InputDecoration(
+          labelText: AppLocalizations.of(context).opsServiceAttributesJson,
+        ),
+      ),
+    ];
   }
 }

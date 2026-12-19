@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/apps/app_center_hub.dart';
+import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
 import 'package:pooldeck/ui/connection/truenas_install_resources.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
@@ -324,14 +325,11 @@ class MobileDevicePage extends StatelessWidget {
                 await conn.setClientReadOnly(true);
                 return;
               }
-              if (await conn.vaultService.isBiometricLockEnabled()) {
-                if (!context.mounted) return;
-                final ok = await conn.vaultService.authenticateBiometric(
-                  AppLocalizations.of(context).mobAuthenticateToUnlockFullManagement,
-                );
-                if (!ok) return;
-              }
-              await conn.setClientReadOnly(false);
+              await UnlockFullAdminCoordinator
+                  .unlockWithConfirmationAndBiometrics(
+                context,
+                skipConfirmDialog: true,
+              );
             },
           ),
           const Divider(height: 1),

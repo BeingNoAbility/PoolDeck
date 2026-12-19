@@ -4,6 +4,7 @@ import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/domain/models/domain_messages.dart';
 import 'package:pooldeck/domain/use_cases/share_space_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
@@ -184,6 +185,8 @@ class SpaceMoreActionsMenu extends StatelessWidget {
     final colors = context.semanticColors;
     final hasOpsVm =
         Provider.of<SystemOpsViewModel?>(context, listen: false) != null;
+    final canDeleteSpace = SessionAccessPolicy.of(context)
+        .canWrite(const ['pool.dataset.delete']);
     final canDelete = !isSubdirectoryShare &&
         (!requireNonReadOnlyToDelete || !space.guardrail.isReadOnly) &&
         vm.shareSpaceUseCase.canSafelyDeleteSpace(space);
@@ -222,7 +225,7 @@ class SpaceMoreActionsMenu extends StatelessWidget {
               vm.openNativeWebUi(space.guardrail.nativeWebUiUri);
             }
           case 'delete':
-            if (!vm.isReadOnlySession) onDeleteSpace();
+            if (canDeleteSpace) onDeleteSpace();
         }
       },
       itemBuilder: (_) => [
@@ -285,7 +288,7 @@ class SpaceMoreActionsMenu extends StatelessWidget {
           PopupMenuItem<String>(
             key: deleteItemKey,
             value: 'delete',
-            enabled: !vm.isReadOnlySession,
+            enabled: canDeleteSpace,
             child: ListTile(
               dense: true,
               contentPadding: EdgeInsets.zero,
@@ -453,8 +456,13 @@ class SpacePermissionsCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final colors = context.semanticColors;
+    final policy = SessionAccessPolicy.of(context);
+    final writeDecision = policy.evaluateWrite(
+      requiredMethods: const ['filesystem.setacl'],
+    );
+    final canAddMember = policy.canWrite(const ['user.create']);
     final canSave =
-        isDirty && familyMembers.isNotEmpty && !vm.isReadOnlySession;
+        isDirty && familyMembers.isNotEmpty && writeDecision.isAllowed;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(20),
@@ -474,7 +482,14 @@ class SpacePermissionsCard extends StatelessWidget {
                         ?.copyWith(fontWeight: FontWeight.w700),
                   ),
                 ),
-                if (canSave)
+                if (writeDecision.isLocked)
+                  SoftBadgePill(
+                    key: const Key('desktop_save_acl_btn'),
+                    icon: writeDecision.icon,
+                    label: writeDecision.localizedShortBadge(l10n),
+                    color: colors.guardrail,
+                  )
+                else if (canSave)
                   FilledButton.icon(
                     key: const Key('desktop_save_acl_btn'),
                     onPressed: onSave,
@@ -496,13 +511,18 @@ class SpacePermissionsCard extends StatelessWidget {
                   ),
               ],
             ),
-            const SizedBox(height: 14),
+            if (writeDecision.isLocked) ...[
+              const SizedBox(height: 12),
+              OpsReadOnlyNoticeBanner(decision: writeDecision),
+            ] else
+              const SizedBox(height: 14),
             FamilyPermissionMatrixEditor(
               familyMembers: familyMembers,
               accessByUid: accessByUid,
+              readOnly: writeDecision.isLocked,
               onChanged: onChanged,
             ),
-            if (familyMembers.isEmpty && vm.canManageFamilyMembers) ...[
+            if (familyMembers.isEmpty && canAddMember) ...[
               const SizedBox(height: 10),
               OutlinedButton.icon(
                 key: const Key('desktop_empty_member_quick_add_btn'),

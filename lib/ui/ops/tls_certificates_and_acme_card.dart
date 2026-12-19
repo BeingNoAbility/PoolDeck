@@ -85,14 +85,10 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
     final activeCert = vm.certificates
         .where((c) => c.id == activeId)
         .firstOrNull;
+    final policy = SessionAccessPolicy.of(context);
     final lockCertCreate = compat?.isMethodLocked('certificate.create') ?? false;
-    final lockCertDelete = compat?.isMethodLocked('certificate.delete') ?? false;
     final lockAcmeCreate =
         compat?.isMethodLocked('acme.dns.authenticator.create') ?? false;
-    final lockAcmeDelete =
-        compat?.isMethodLocked('acme.dns.authenticator.delete') ?? false;
-    final lockGeneralUpdate =
-        compat?.isMethodLocked('system.general.update') ?? false;
 
     final activeDays = activeCert?.daysRemaining;
     final headerColor = activeCert == null
@@ -153,6 +149,7 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
                 context,
                 l10n,
                 vm,
+                policy: policy,
                 lockCertCreate: lockCertCreate,
                 lockAcmeCreate: lockAcmeCreate,
                 showAcmeSection: showAcmeSection,
@@ -174,9 +171,8 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
                     colors,
                     vm,
                     cert,
+                    policy: policy,
                     isActive: cert.id == activeId,
-                    lockGeneralUpdate: lockGeneralUpdate,
-                    lockCertDelete: lockCertDelete,
                   ),
                 ),
               if (showAcmeSection)
@@ -186,7 +182,7 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
                   theme,
                   colors,
                   vm,
-                  lockAcmeDelete: lockAcmeDelete,
+                  policy: policy,
                 ),
             ],
           ),
@@ -199,6 +195,7 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
     BuildContext context,
     AppLocalizations l10n,
     SystemOpsViewModel vm, {
+    required SessionAccessPolicy policy,
     required bool lockCertCreate,
     required bool lockAcmeCreate,
     required bool showAcmeSection,
@@ -209,7 +206,8 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
         children: [
           FilledButton.tonalIcon(
             key: const Key('tls_create_self_signed_btn'),
-            onPressed: (vm.isReadOnlySession || lockCertCreate || vm.isBusy)
+            onPressed: (!policy.canWrite(const ['certificate.create']) ||
+                    vm.isBusy)
                 ? null
                 : () => _CreateSelfSignedCertSheet.show(context),
             icon: Icon(
@@ -223,7 +221,9 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
           if (showAcmeSection)
             OutlinedButton.icon(
               key: const Key('acme_add_auth_btn'),
-              onPressed: (vm.isReadOnlySession || lockAcmeCreate || vm.isBusy)
+              onPressed: (!policy.canWrite(
+                          const ['acme.dns.authenticator.create']) ||
+                      vm.isBusy)
                   ? null
                   : () => _AcmeAuthenticatorSheet.show(context),
               icon: Icon(
@@ -244,9 +244,8 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
     PoolDeckSemanticColors colors,
     SystemOpsViewModel vm,
     TlsCertificateDto cert, {
+    required SessionAccessPolicy policy,
     required bool isActive,
-    required bool lockGeneralUpdate,
-    required bool lockCertDelete,
   }) {
     final days = cert.daysRemaining;
     final cColor = cert.isExpired
@@ -303,10 +302,11 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
               if (!isActive)
                 FilledButton.tonalIcon(
                   key: Key('tls_switch_cert_${cert.id}'),
-                  onPressed:
-                      (vm.isReadOnlySession || lockGeneralUpdate || vm.isBusy)
-                          ? null
-                          : () => _switchActiveCert(context, vm, cert),
+                  onPressed: (!policy.canWrite(
+                              const ['system.general.update']) ||
+                          vm.isBusy)
+                      ? null
+                      : () => _switchActiveCert(context, vm, cert),
                   icon: const Icon(Icons.swap_horiz_rounded, size: 16),
                   label: Text(l10n.opsUseForWebui),
                 ),
@@ -320,8 +320,7 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
                     foregroundColor: theme.colorScheme.error,
                   ),
                   onPressed: (isActive ||
-                          vm.isReadOnlySession ||
-                          lockCertDelete ||
+                          !policy.canWrite(const ['certificate.delete']) ||
                           vm.isBusy)
                       ? null
                       : () => _deleteCert(context, vm, cert),
@@ -342,7 +341,7 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
     ThemeData theme,
     PoolDeckSemanticColors colors,
     SystemOpsViewModel vm, {
-    required bool lockAcmeDelete,
+    required SessionAccessPolicy policy,
   }) =>
       [
         const Divider(height: 20),
@@ -389,10 +388,11 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
                   IconButton(
                     key: Key('acme_delete_auth_${auth.id}'),
                     tooltip: l10n.opsDeleteAuthenticator,
-                    onPressed:
-                        (vm.isReadOnlySession || lockAcmeDelete || vm.isBusy)
-                            ? null
-                            : () => _deleteAcmeAuth(context, vm, auth),
+                    onPressed: (!policy.canWrite(
+                                const ['acme.dns.authenticator.delete']) ||
+                            vm.isBusy)
+                        ? null
+                        : () => _deleteAcmeAuth(context, vm, auth),
                     icon: Icon(
                       Icons.delete_outline_rounded,
                       size: 18,
@@ -485,8 +485,12 @@ class _CreateSelfSignedCertSheetState
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<SystemOpsViewModel>();
+    final canCreateCert =
+        SessionAccessPolicy.of(context).canWrite(const ['certificate.create']);
     return PoolDeckSheetScaffold(
       title: AppLocalizations.of(context).opsCreateSelfSignedTlsCertificate,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: const ['certificate.create'],
       subtitle: AppLocalizations.of(context).opsReplaceAnExpiredOrExpiring,
       icon: Icons.add_moderator_outlined,
       body: Form(
@@ -576,7 +580,7 @@ class _CreateSelfSignedCertSheetState
         ),
         FilledButton(
           key: const Key('tls_cert_submit_btn'),
-          onPressed: (vm.isReadOnlySession || vm.isBusy) ? null : _submit,
+          onPressed: (!canCreateCert || vm.isBusy) ? null : _submit,
           child: Text(AppLocalizations.of(context).opsPreviewCreate),
         ),
       ],
@@ -660,8 +664,12 @@ class _AcmeAuthenticatorSheetState extends State<_AcmeAuthenticatorSheet> {
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<SystemOpsViewModel>();
+    final canCreateAcme = SessionAccessPolicy.of(context)
+        .canWrite(const ['acme.dns.authenticator.create']);
     return PoolDeckSheetScaffold(
       title: AppLocalizations.of(context).opsAddAcmeDns01Authenticator,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: const ['acme.dns.authenticator.create'],
       subtitle: AppLocalizations.of(context).opsAutomatesLetSEncryptDns,
       icon: Icons.dns_outlined,
       body: Form(
@@ -776,7 +784,7 @@ class _AcmeAuthenticatorSheetState extends State<_AcmeAuthenticatorSheet> {
         ),
         FilledButton(
           key: const Key('acme_submit_btn'),
-          onPressed: (vm.isReadOnlySession || vm.isBusy) ? null : _submit,
+          onPressed: (!canCreateAcme || vm.isBusy) ? null : _submit,
           child: Text(AppLocalizations.of(context).opsPreviewSave),
         ),
       ],

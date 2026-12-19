@@ -3,6 +3,7 @@ import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/domain/models/domain_messages.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
@@ -269,11 +270,14 @@ extension DesktopSpacesDetailInspectorExtension on DesktopSpacesPageState {
               selected.dataset.isEncryptionRoot)
             FilledButton.icon(
               key: Key('dataset_unlock_btn_${selected.dataset.id}'),
-              onPressed: () => DatasetEditAndUnlockSheet.show(
-                context,
-                dataset: selected.dataset,
-                initialFocusUnlock: true,
-              ),
+              onPressed: SessionAccessPolicy.of(context)
+                      .canWrite(const ['pool.dataset.unlock'])
+                  ? () => DatasetEditAndUnlockSheet.show(
+                        context,
+                        dataset: selected.dataset,
+                        initialFocusUnlock: true,
+                      )
+                  : null,
               icon: const Icon(Icons.lock_open_rounded, size: 16),
               label: Text(AppLocalizations.of(context).deskUnlockDataset),
             )

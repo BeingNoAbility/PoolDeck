@@ -92,10 +92,16 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
   Widget build(BuildContext context) {
     final vm = context.watch<DataProtectionViewModel>();
     final isPro = context.watch<AppPreferencesViewModel>().isProMode;
-    final theme = Theme.of(context);
     final colors = context.semanticColors;
     final l10n = AppLocalizations.of(context);
-    final ro = vm.isReadOnlySession;
+    final policy = SessionAccessPolicy.of(context);
+    final pageDecision = policy.evaluateWrite(
+      requiredMethods: const [
+        'pool.snapshottask.create',
+        'cloudsync.create',
+        'cloudsync.credentials.create',
+      ],
+    );
     // Smart Presence Auto-Reveal: even in Simple Mode, never hide existing
     // Restic / ZFS Replication / Rsync tasks already configured on the server.
     final showRestic = isPro || vm.cloudBackupTasks.isNotEmpty;
@@ -110,7 +116,8 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
       key: const Key('data_protection_hub_list'),
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 80),
       children: [
-        if (ro) const OpsReadOnlyNoticeBanner(),
+        if (pageDecision.isLocked)
+          OpsReadOnlyNoticeBanner(decision: pageDecision),
         if (vm.loadError != null)
           Container(
             margin: const EdgeInsets.only(bottom: 12),
@@ -122,126 +129,18 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
             ),
             child: Text(vm.loadError!, style: TextStyle(color: colors.critical, fontSize: 12)),
           ),
-        _buildPostureStrip(context, vm, isPro, ro, showReplication, showRsync),
+        _buildPostureStrip(context, vm, isPro, policy, showReplication, showRsync),
         const SizedBox(height: 16),
-        _buildTaskSectionCard(
-          context: context,
-          cardKey: const Key('protection_card_snapshots'),
-          title: isPro ? l10n.protPeriodicSnapshotTasks : l10n.protLocalUndoSnapshots,
-          summaryText: l10n.protEnabled(vm.snapshotTasks.length, vm.activeLocalSnapshotCount),
-          leadingIcon: Icons.history_toggle_off_rounded,
-          accentColor: vm.activeLocalSnapshotCount > 0 ? colors.healthy : colors.attention,
-          badgeCount: vm.snapshotTasks.length,
-          badgeColor: vm.activeLocalSnapshotCount > 0 ? colors.healthy : colors.attention,
-          initiallyExpanded: true,
-          emptyText: l10n.protNoPeriodicSnapshotTasksYet,
-          rows: [for (final t in vm.snapshotTasks) _buildSnapshotRow(context, vm, t, ro, isPro)],
-          addButtonKey: const Key('protection_add_snapshot_btn'),
-          addLabel: l10n.protAddSnapshotTask,
-          onAdd: ro
-              ? null
-              : () => showPoolDeckActionSheet<bool>(
-                    context: context,
-                    desktopWidth: 520,
-                    builder: (_) => const SnapshotTaskEditorSheet(),
-                  ),
+        ..._buildProtectionSections(
+          context,
+          vm: vm,
+          isPro: isPro,
+          policy: policy,
+          showRestic: showRestic,
+          showReplication: showReplication,
+          showRsync: showRsync,
         ),
-        const SizedBox(height: 12),
-        _buildTaskSectionCard(
-          context: context,
-          cardKey: const Key('protection_card_cloudsync'),
-          title: isPro ? l10n.protCloudSyncTasks : l10n.protEncryptedCloudBackup,
-          summaryText: l10n.protS3B2WebdavSftp(vm.cloudSyncTasks.length),
-          leadingIcon: Icons.cloud_sync_rounded,
-          accentColor: theme.colorScheme.primary,
-          badgeCount: vm.cloudSyncTasks.length,
-          badgeColor: vm.cloudSyncTasks.isNotEmpty ? colors.healthy : theme.colorScheme.outline,
-          emptyText: l10n.protNoCloudSyncTasksConfigured,
-          rows: [for (final t in vm.cloudSyncTasks) _buildCloudSyncRow(context, vm, t, ro, isPro)],
-          addButtonKey: const Key('protection_add_cloudsync_btn'),
-          addLabel: l10n.protAddCloudSyncTask,
-          onAdd: ro
-              ? null
-              : () => showPoolDeckActionSheet<bool>(
-                    context: context,
-                    desktopWidth: 540,
-                    builder: (_) => const CloudSyncTaskEditorSheet(),
-                  ),
-        ),
-        const SizedBox(height: 12),
-        if (showRestic) ...[
-          _buildTaskSectionCard(
-            context: context,
-            cardKey: const Key('protection_card_cloudbackup'),
-            title: l10n.protEncryptedCloudBackupRestic,
-            summaryText: l10n.protDeduplicatedEncryptedBackups(vm.cloudBackupTasks.length),
-            leadingIcon: Icons.enhanced_encryption_rounded,
-            accentColor: colors.healthy,
-            badgeCount: vm.cloudBackupTasks.length,
-            badgeColor: vm.cloudBackupTasks.isNotEmpty ? colors.healthy : theme.colorScheme.outline,
-            emptyText: l10n.protNoEncryptedCloudBackupTasks,
-            rows: [for (final t in vm.cloudBackupTasks) _buildCloudBackupRow(context, vm, t, ro)],
-            addButtonKey: const Key('protection_add_cloudbackup_btn'),
-            addLabel: l10n.protAddEncryptedBackup,
-            onAdd: ro
-                ? null
-                : () => showPoolDeckActionSheet<bool>(
-                      context: context,
-                      desktopWidth: 540,
-                      builder: (_) => const CloudBackupTaskEditorSheet(),
-                    ),
-          ),
-          const SizedBox(height: 12),
-        ],
-        if (showReplication) ...[
-          _buildTaskSectionCard(
-            context: context,
-            cardKey: const Key('protection_card_replication'),
-            title: l10n.protZfsReplicationTasks,
-            summaryText: l10n.protLocalOrSshZfsReplication(vm.replicationTasks.length),
-            leadingIcon: Icons.compare_arrows_rounded,
-            accentColor: theme.colorScheme.tertiary,
-            badgeCount: vm.replicationTasks.length,
-            badgeColor: vm.replicationTasks.isNotEmpty ? colors.healthy : theme.colorScheme.outline,
-            emptyText: l10n.protNoZfsReplicationTasksConfigured,
-            rows: [for (final t in vm.replicationTasks) _buildReplicationRow(context, vm, t, ro)],
-            addButtonKey: const Key('protection_add_replication_btn'),
-            addLabel: l10n.protAddReplicationTask,
-            onAdd: ro
-                ? null
-                : () => showPoolDeckActionSheet<bool>(
-                      context: context,
-                      desktopWidth: 540,
-                      builder: (_) => const ReplicationTaskEditorSheet(),
-                    ),
-          ),
-          const SizedBox(height: 12),
-        ],
-        if (showRsync) ...[
-          _buildTaskSectionCard(
-            context: context,
-            cardKey: const Key('protection_card_rsync'),
-            title: l10n.protRsyncSynchronizationTasks,
-            summaryText: l10n.protCrossNasFileSynchronization(vm.rsyncTasks.length),
-            leadingIcon: Icons.sync_rounded,
-            accentColor: theme.colorScheme.secondary,
-            badgeCount: vm.rsyncTasks.length,
-            badgeColor: theme.colorScheme.secondary,
-            emptyText: l10n.protNoRsyncTasksConfigured,
-            rows: [for (final t in vm.rsyncTasks) _buildRsyncRow(context, vm, t, ro)],
-            addButtonKey: const Key('protection_add_rsync_btn'),
-            addLabel: l10n.protAddRsyncTask,
-            onAdd: ro
-                ? null
-                : () => showPoolDeckActionSheet<bool>(
-                      context: context,
-                      desktopWidth: 540,
-                      builder: (_) => const RsyncTaskEditorSheet(),
-                    ),
-          ),
-          const SizedBox(height: 12),
-        ],
-        _buildCredentialsCard(context, vm, isPro, ro),
+        _buildCredentialsCard(context, vm, isPro, policy),
         ProModeSignpostBanner(
           signpostId: 'protection_pro',
           message: l10n.signpostProtectionPro,
@@ -250,16 +149,135 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
     );
   }
 
+  List<Widget> _buildProtectionSections(
+    BuildContext context, {
+    required DataProtectionViewModel vm,
+    required bool isPro,
+    required SessionAccessPolicy policy,
+    required bool showRestic,
+    required bool showReplication,
+    required bool showRsync,
+  }) {
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    final l10n = AppLocalizations.of(context);
+    VoidCallback? sheetAction(
+      String method,
+      double width,
+      Widget Function() builder,
+    ) =>
+        policy.canWrite([method])
+            ? () => showPoolDeckActionSheet<bool>(
+                  context: context,
+                  desktopWidth: width,
+                  builder: (_) => builder(),
+                )
+            : null;
+    return [
+      _buildTaskSectionCard(
+        context: context,
+        cardKey: const Key('protection_card_snapshots'),
+        title: isPro ? l10n.protPeriodicSnapshotTasks : l10n.protLocalUndoSnapshots,
+        summaryText: l10n.protEnabled(vm.snapshotTasks.length, vm.activeLocalSnapshotCount),
+        leadingIcon: Icons.history_toggle_off_rounded,
+        accentColor: vm.activeLocalSnapshotCount > 0 ? colors.healthy : colors.attention,
+        badgeCount: vm.snapshotTasks.length,
+        badgeColor: vm.activeLocalSnapshotCount > 0 ? colors.healthy : colors.attention,
+        initiallyExpanded: true,
+        emptyText: l10n.protNoPeriodicSnapshotTasksYet,
+        rows: [for (final t in vm.snapshotTasks) _buildSnapshotRow(context, vm, t, policy, isPro)],
+        addButtonKey: const Key('protection_add_snapshot_btn'),
+        addLabel: l10n.protAddSnapshotTask,
+        onAdd: sheetAction('pool.snapshottask.create', 520, () => const SnapshotTaskEditorSheet()),
+      ),
+      const SizedBox(height: 12),
+      _buildTaskSectionCard(
+        context: context,
+        cardKey: const Key('protection_card_cloudsync'),
+        title: isPro ? l10n.protCloudSyncTasks : l10n.protEncryptedCloudBackup,
+        summaryText: l10n.protS3B2WebdavSftp(vm.cloudSyncTasks.length),
+        leadingIcon: Icons.cloud_sync_rounded,
+        accentColor: theme.colorScheme.primary,
+        badgeCount: vm.cloudSyncTasks.length,
+        badgeColor: vm.cloudSyncTasks.isNotEmpty ? colors.healthy : theme.colorScheme.outline,
+        emptyText: l10n.protNoCloudSyncTasksConfigured,
+        rows: [for (final t in vm.cloudSyncTasks) _buildCloudSyncRow(context, vm, t, policy, isPro)],
+        addButtonKey: const Key('protection_add_cloudsync_btn'),
+        addLabel: l10n.protAddCloudSyncTask,
+        onAdd: sheetAction('cloudsync.create', 540, () => const CloudSyncTaskEditorSheet()),
+      ),
+      const SizedBox(height: 12),
+      if (showRestic) ...[
+        _buildTaskSectionCard(
+          context: context,
+          cardKey: const Key('protection_card_cloudbackup'),
+          title: l10n.protEncryptedCloudBackupRestic,
+          summaryText: l10n.protDeduplicatedEncryptedBackups(vm.cloudBackupTasks.length),
+          leadingIcon: Icons.enhanced_encryption_rounded,
+          accentColor: colors.healthy,
+          badgeCount: vm.cloudBackupTasks.length,
+          badgeColor: vm.cloudBackupTasks.isNotEmpty ? colors.healthy : theme.colorScheme.outline,
+          emptyText: l10n.protNoEncryptedCloudBackupTasks,
+          rows: [for (final t in vm.cloudBackupTasks) _buildCloudBackupRow(context, vm, t, policy)],
+          addButtonKey: const Key('protection_add_cloudbackup_btn'),
+          addLabel: l10n.protAddEncryptedBackup,
+          onAdd: sheetAction('cloud_backup.create', 540, () => const CloudBackupTaskEditorSheet()),
+        ),
+        const SizedBox(height: 12),
+      ],
+      if (showReplication) ...[
+        _buildTaskSectionCard(
+          context: context,
+          cardKey: const Key('protection_card_replication'),
+          title: l10n.protZfsReplicationTasks,
+          summaryText: l10n.protLocalOrSshZfsReplication(vm.replicationTasks.length),
+          leadingIcon: Icons.compare_arrows_rounded,
+          accentColor: theme.colorScheme.tertiary,
+          badgeCount: vm.replicationTasks.length,
+          badgeColor: vm.replicationTasks.isNotEmpty ? colors.healthy : theme.colorScheme.outline,
+          emptyText: l10n.protNoZfsReplicationTasksConfigured,
+          rows: [for (final t in vm.replicationTasks) _buildReplicationRow(context, vm, t, policy)],
+          addButtonKey: const Key('protection_add_replication_btn'),
+          addLabel: l10n.protAddReplicationTask,
+          onAdd: sheetAction('replication.create', 540, () => const ReplicationTaskEditorSheet()),
+        ),
+        const SizedBox(height: 12),
+      ],
+      if (showRsync) ...[
+        _buildTaskSectionCard(
+          context: context,
+          cardKey: const Key('protection_card_rsync'),
+          title: l10n.protRsyncSynchronizationTasks,
+          summaryText: l10n.protCrossNasFileSynchronization(vm.rsyncTasks.length),
+          leadingIcon: Icons.sync_rounded,
+          accentColor: theme.colorScheme.secondary,
+          badgeCount: vm.rsyncTasks.length,
+          badgeColor: theme.colorScheme.secondary,
+          emptyText: l10n.protNoRsyncTasksConfigured,
+          rows: [for (final t in vm.rsyncTasks) _buildRsyncRow(context, vm, t, policy)],
+          addButtonKey: const Key('protection_add_rsync_btn'),
+          addLabel: l10n.protAddRsyncTask,
+          onAdd: sheetAction('rsynctask.create', 540, () => const RsyncTaskEditorSheet()),
+        ),
+        const SizedBox(height: 12),
+      ],
+    ];
+  }
+
   Widget _buildPostureStrip(
     BuildContext context,
     DataProtectionViewModel vm,
     bool isPro,
-    bool ro,
+    SessionAccessPolicy policy,
     bool showReplication,
     bool showRsync,
   ) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
+    final canOpenWizard = policy.canWrite(const ['pool.snapshottask.create']) ||
+        policy.canWrite(const ['cloudsync.create']) ||
+        policy.canWrite(const ['cloud_backup.create']) ||
+        policy.canWrite(const ['replication.create']);
     return Container(
       key: const Key('protection_321_posture_strip'),
       padding: const EdgeInsets.all(16),
@@ -296,7 +314,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                 ),
                 FilledButton.icon(
                   key: const Key('protection_321_wizard_btn'),
-                  onPressed: ro ? null : () => _openWizard(context),
+                  onPressed: canOpenWizard ? () => _openWizard(context) : null,
                   icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
                   label: Text(isPro ? l10n.prot321BackupWizard : l10n.protBackupWizard),
                 ),
@@ -382,7 +400,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
     BuildContext context,
     DataProtectionViewModel vm,
     bool isPro,
-    bool ro,
+    SessionAccessPolicy policy,
   ) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
@@ -410,19 +428,20 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
               ),
               TextButton.icon(
                 key: const Key('protection_add_cloud_cred_btn'),
-                onPressed: ro
-                    ? null
-                    : () => showPoolDeckActionSheet<bool>(
+                onPressed: policy.canWrite(const ['cloudsync.credentials.create'])
+                    ? () => showPoolDeckActionSheet<bool>(
                           context: context,
                           desktopWidth: 520,
                           builder: (_) => const CloudCredentialEditorSheet(),
-                        ),
+                        )
+                    : null,
                 icon: const Icon(Icons.add_rounded, size: 16),
                 label: Text(l10n.protAdd),
               ),
             ],
           ),
-          for (final cred in vm.cloudCredentials) _buildCloudCredentialTile(context, vm, cred, ro),
+          for (final cred in vm.cloudCredentials)
+            _buildCloudCredentialTile(context, vm, cred, policy),
           if (isPro) ...[
             const Divider(height: 20),
             Row(
@@ -435,19 +454,20 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                 ),
                 TextButton.icon(
                   key: const Key('protection_add_ssh_kc_btn'),
-                  onPressed: ro
-                      ? null
-                      : () => showPoolDeckActionSheet<bool>(
+                  onPressed: policy.canWrite(const ['keychaincredential.create'])
+                      ? () => showPoolDeckActionSheet<bool>(
                             context: context,
                             desktopWidth: 520,
                             builder: (_) => const SshKeychainEditorSheet(),
-                          ),
+                          )
+                      : null,
                   icon: const Icon(Icons.add_rounded, size: 16),
                   label: Text(l10n.protAddSshCredential),
                 ),
               ],
             ),
-            for (final kc in vm.keychainCredentials) _buildSshKeychainTile(context, vm, kc, ro),
+            for (final kc in vm.keychainCredentials)
+              _buildSshKeychainTile(context, vm, kc, policy),
           ],
         ],
       ),
@@ -458,40 +478,44 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
     BuildContext context,
     DataProtectionViewModel vm,
     CloudSyncCredentialDto cred,
-    bool ro,
+    SessionAccessPolicy policy,
   ) {
     final l10n = AppLocalizations.of(context);
     final colors = context.semanticColors;
+    final canEdit = policy.canWrite(const ['cloudsync.credentials.update']);
+    final canDelete = policy.canWrite(const ['cloudsync.credentials.delete']);
     return ListTile(
       dense: true,
       contentPadding: EdgeInsets.zero,
       leading: const Icon(Icons.cloud_done_outlined, size: 18),
       title: Text(cred.name),
       subtitle: Text(cred.providerType),
-      trailing: ro
+      trailing: (!canEdit && !canDelete)
           ? null
           : Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                IconButton(
-                  tooltip: l10n.acctEdit,
-                  icon: const Icon(Icons.edit_outlined, size: 18),
-                  onPressed: () => showPoolDeckActionSheet<bool>(
-                    context: context,
-                    desktopWidth: 520,
-                    builder: (_) => CloudCredentialEditorSheet(existing: cred),
+                if (canEdit)
+                  IconButton(
+                    tooltip: l10n.acctEdit,
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    onPressed: () => showPoolDeckActionSheet<bool>(
+                      context: context,
+                      desktopWidth: 520,
+                      builder: (_) => CloudCredentialEditorSheet(existing: cred),
+                    ),
                   ),
-                ),
-                IconButton(
-                  tooltip: l10n.acctDeleteAction,
-                  icon: Icon(Icons.delete_outline_rounded, size: 18, color: colors.critical),
-                  onPressed: () => PoolDeckActionRunner.of(context).runOperationAction(
-                    context,
-                    operation: vm.repository.deleteCloudCredentialOp(credential: cred),
-                    execute: (o) => vm.executeOperation(o, refreshDashboard: false),
-                    successMessage: l10n.protCredentialDeleted,
+                if (canDelete)
+                  IconButton(
+                    tooltip: l10n.acctDeleteAction,
+                    icon: Icon(Icons.delete_outline_rounded, size: 18, color: colors.critical),
+                    onPressed: () => PoolDeckActionRunner.of(context).runOperationAction(
+                      context,
+                      operation: vm.repository.deleteCloudCredentialOp(credential: cred),
+                      execute: (o) => vm.executeOperation(o, refreshDashboard: false),
+                      successMessage: l10n.protCredentialDeleted,
+                    ),
                   ),
-                ),
               ],
             ),
     );
@@ -501,10 +525,11 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
     BuildContext context,
     DataProtectionViewModel vm,
     KeychainCredentialDto kc,
-    bool ro,
+    SessionAccessPolicy policy,
   ) {
     final l10n = AppLocalizations.of(context);
     final colors = context.semanticColors;
+    final canDelete = policy.canWrite(const ['keychaincredential.delete']);
     return ListTile(
       dense: true,
       contentPadding: EdgeInsets.zero,
@@ -528,7 +553,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
                 );
               },
             ),
-          if (!ro)
+          if (canDelete)
             IconButton(
               tooltip: l10n.acctDeleteAction,
               icon: Icon(Icons.delete_outline_rounded, size: 18, color: colors.critical),

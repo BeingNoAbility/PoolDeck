@@ -430,6 +430,7 @@ class TrueNasInstallResourcesSheet extends StatelessWidget {
     return PoolDeckSheetScaffold(
       key: const Key('truenas_install_resources_sheet'),
       title: l10n.onbInstallResourcesTitle,
+      accessScope: SheetAccessScope.localClientOnly,
       icon: Icons.menu_book_rounded,
       body: TrueNasInstallResourcesBody(onOpenUrl: onOpenUrl),
       actions: [

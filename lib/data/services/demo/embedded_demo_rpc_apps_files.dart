@@ -3,6 +3,14 @@ import 'package:pooldeck/data/services/demo/embedded_demo_catalog_and_jobs.dart'
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
 
+const String _kDemoAppUpgradeChangelog = '''
+### v1.9.0 Upgrade Highlights
+
+- **Security**: Updated base container image and OpenSSL dependencies.
+- **Reliability**: Faster startup checks for `app.upgrade` deployments.
+- Review [TrueNAS Apps Docs](https://www.truenas.com/docs/) before applying.
+''';
+
 extension DemoRpcAppsFilesExtension on EmbeddedDemoTrueNasServer {
   bool tryHandleAppsAndFilesRpc(
     DemoPeerChannel socket,
@@ -148,8 +156,7 @@ extension DemoRpcAppsFilesExtension on EmbeddedDemoTrueNasServer {
           'latest_human_version': '$curVer -> 1.9.0',
           'upgrade_version': '1.9.0',
           'upgrade_human_version': '1.9.0',
-          'changelog':
-              'Upstream security updates, performance fixes, and dependency refreshes.',
+          'changelog': _kDemoAppUpgradeChangelog,
           'available_versions_for_upgrade': [
             {'version': '1.9.0', 'human_version': '1.9.0'},
           ],

@@ -209,85 +209,98 @@ class _AlertClassRuleDialogState extends State<_AlertClassRuleDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final writeDecision = SessionAccessPolicy.of(context)
+        .evaluateWrite(requiredMethods: const ['alertclasses.update']);
     return PoolDeckDialog(
       title: Text(l10n.opsAddAlertClassPolicyRule),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            l10n.opsChooseACommonTruenasAlert,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final cls in _commonClasses)
-                ActionChip(
-                  label: Text(cls, style: const TextStyle(fontSize: 12)),
-                  onPressed: () => setState(() => _classCtrl.text = cls),
+          if (writeDecision.isLocked)
+            OpsReadOnlyNoticeBanner(decision: writeDecision),
+          PoolDeckWriteScope(
+            locked: writeDecision.isLocked,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l10n.opsChooseACommonTruenasAlert,
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            key: const Key('alert_class_name_input'),
-            controller: _classCtrl,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => _submit(),
-            decoration: InputDecoration(
-              labelText: l10n.opsAlertClassName,
-              hintText: 'ScrubFinished',
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final cls in _commonClasses)
+                      ActionChip(
+                        label: Text(cls, style: const TextStyle(fontSize: 12)),
+                        onPressed: () => setState(() => _classCtrl.text = cls),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const Key('alert_class_name_input'),
+                  controller: _classCtrl,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: writeDecision.isLocked ? null : (_) => _submit(),
+                  decoration: InputDecoration(
+                    labelText: l10n.opsAlertClassName,
+                    hintText: 'ScrubFinished',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  initialValue: _selectedPolicy,
+                  decoration: InputDecoration(
+                    labelText: l10n.opsNotificationFrequency,
+                  ),
+                  items: [
+                    DropdownMenuItem(
+                      value: 'IMMEDIATELY',
+                      child: Text(l10n.opsImmediately),
+                    ),
+                    DropdownMenuItem(
+                      value: 'HOURLY',
+                      child: Text(l10n.opsHourlySummary),
+                    ),
+                    DropdownMenuItem(
+                      value: 'DAILY',
+                      child: Text(l10n.opsDaily),
+                    ),
+                    DropdownMenuItem(
+                      value: 'NEVER',
+                      child: Text(l10n.opsNeverMute),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _selectedPolicy = v);
+                  },
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  initialValue: _selectedLevel,
+                  decoration: InputDecoration(
+                    labelText: l10n.opsSeverityLevel,
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'INFO', child: Text('INFO')),
+                    DropdownMenuItem(value: 'NOTICE', child: Text('NOTICE')),
+                    DropdownMenuItem(value: 'WARNING', child: Text('WARNING')),
+                    DropdownMenuItem(value: 'ERROR', child: Text('ERROR')),
+                    DropdownMenuItem(value: 'CRITICAL', child: Text('CRITICAL')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _selectedLevel = v);
+                  },
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            isExpanded: true,
-            initialValue: _selectedPolicy,
-            decoration: InputDecoration(
-              labelText: l10n.opsNotificationFrequency,
-            ),
-            items: [
-              DropdownMenuItem(
-                value: 'IMMEDIATELY',
-                child: Text(l10n.opsImmediately),
-              ),
-              DropdownMenuItem(
-                value: 'HOURLY',
-                child: Text(l10n.opsHourlySummary),
-              ),
-              DropdownMenuItem(
-                value: 'DAILY',
-                child: Text(l10n.opsDaily),
-              ),
-              DropdownMenuItem(
-                value: 'NEVER',
-                child: Text(l10n.opsNeverMute),
-              ),
-            ],
-            onChanged: (v) {
-              if (v != null) setState(() => _selectedPolicy = v);
-            },
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            isExpanded: true,
-            initialValue: _selectedLevel,
-            decoration: InputDecoration(
-              labelText: l10n.opsSeverityLevel,
-            ),
-            items: const [
-              DropdownMenuItem(value: 'INFO', child: Text('INFO')),
-              DropdownMenuItem(value: 'NOTICE', child: Text('NOTICE')),
-              DropdownMenuItem(value: 'WARNING', child: Text('WARNING')),
-              DropdownMenuItem(value: 'ERROR', child: Text('ERROR')),
-              DropdownMenuItem(value: 'CRITICAL', child: Text('CRITICAL')),
-            ],
-            onChanged: (v) {
-              if (v != null) setState(() => _selectedLevel = v);
-            },
           ),
         ],
       ),
@@ -298,7 +311,7 @@ class _AlertClassRuleDialogState extends State<_AlertClassRuleDialog> {
         ),
         FilledButton(
           key: const Key('alert_class_rule_save_btn'),
-          onPressed: _submit,
+          onPressed: writeDecision.isLocked ? null : _submit,
           child: Text(l10n.bayPreviewSave),
         ),
       ],

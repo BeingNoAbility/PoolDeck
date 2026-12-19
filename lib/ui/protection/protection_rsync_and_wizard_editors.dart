@@ -129,10 +129,15 @@ class _RsyncTaskEditorSheetState extends State<RsyncTaskEditorSheet> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final rsyncMethods = [
+      widget.existing != null ? 'rsynctask.update' : 'rsynctask.create',
+    ];
+    final canSaveRsync = SessionAccessPolicy.of(context).canWrite(rsyncMethods);
     return PoolDeckSheetScaffold(
       icon: Icons.compare_arrows_rounded,
       title: widget.existing != null ? l10n.protEditRsyncTask : l10n.protNewRsyncTask,
-      requiresWriteAccess: true,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: rsyncMethods,
       body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -229,7 +234,7 @@ class _RsyncTaskEditorSheetState extends State<RsyncTaskEditorSheet> {
         ),
         FilledButton(
           key: const Key('rsync_save_btn'),
-          onPressed: isPoolDeckReadOnly(context) ? null : _submit,
+          onPressed: !canSaveRsync ? null : _submit,
           child: Text(l10n.acctReviewSave),
         ),
       ],
@@ -367,9 +372,20 @@ class _ThreeTwoOneBackupWizardSheetState
         ? 'snapshot'
         : _protectionKind;
 
+    final requiredMethods = switch (effectiveKind) {
+      'cloudsync' => const ['cloudsync.create'],
+      'cloudbackup' => const ['cloud_backup.create'],
+      'replication' => const ['replication.create'],
+      _ => const ['pool.snapshottask.create'],
+    };
+    final canConfigureBackup =
+        SessionAccessPolicy.of(context).canWrite(requiredMethods);
+
     return PoolDeckSheetScaffold(
       icon: Icons.shield_rounded,
       title: isPro ? l10n.prot321BackupWizardTitle : l10n.protBackupWizard,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: requiredMethods,
       body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -423,7 +439,7 @@ class _ThreeTwoOneBackupWizardSheetState
         ),
         FilledButton.icon(
           key: const Key('wizard_321_continue_btn'),
-          onPressed: datasets.isEmpty
+          onPressed: (datasets.isEmpty || !canConfigureBackup)
               ? null
               : () {
                   Navigator.of(context).pop((

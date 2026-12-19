@@ -32,6 +32,10 @@ class _PoolImportWizardSheetState extends State<PoolImportWizardSheet> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      if (!SessionAccessPolicy.of(context, listen: false)
+          .canWrite(const ['pool.import_pool'])) {
+        return;
+      }
       context.read<SharingAndPoolViewModel>().scanImportablePools();
     });
   }
@@ -55,11 +59,14 @@ class _PoolImportWizardSheetState extends State<PoolImportWizardSheet> {
   Widget build(BuildContext context) {
     final vm = context.watch<SharingAndPoolViewModel>();
     final colors = context.semanticColors;
-    final ro = vm.isReadOnlySession;
+    final canImport =
+        SessionAccessPolicy.of(context).canWrite(const ['pool.import_pool']);
 
     return PoolDeckSheetScaffold(
       icon: Icons.drive_folder_upload_rounded,
       title: AppLocalizations.of(context).stgImportExistingZfsPool,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: const ['pool.import_pool'],
       subtitle: AppLocalizations.of(context).stgScanAndImportUnmountedZfs,
       body: Column(
         mainAxisSize: MainAxisSize.min,
@@ -134,7 +141,8 @@ class _PoolImportWizardSheetState extends State<PoolImportWizardSheet> {
                           const SizedBox(width: 10),
                           FilledButton(
                             key: Key('pool_import_confirm_btn_${pool.name}'),
-                            onPressed: ro ? null : () => _importPool(pool),
+                            onPressed:
+                                !canImport ? null : () => _importPool(pool),
                             child: Text(AppLocalizations.of(context).stgImport),
                           ),
                         ],
@@ -145,7 +153,9 @@ class _PoolImportWizardSheetState extends State<PoolImportWizardSheet> {
       ),
       actions: [
         TextButton.icon(
-          onPressed: vm.loadingImportablePools ? null : () => vm.scanImportablePools(),
+          onPressed: (vm.loadingImportablePools || !canImport)
+              ? null
+              : () => vm.scanImportablePools(),
           icon: const Icon(Icons.refresh_rounded, size: 16),
           label: Text(AppLocalizations.of(context).stgRescan),
         ),
@@ -249,6 +259,9 @@ class _PoolAttachMirrorSheetState extends State<PoolAttachMirrorSheet> {
       _selectedDisk = eligibleDisks.isNotEmpty ? eligibleDisks.first : null;
     }
 
+    final attachDecision = SessionAccessPolicy.of(context)
+        .evaluateWrite(requiredMethods: const ['pool.attach']);
+
     return AlertDialog(
       title: Text(
         AppLocalizations.of(context).stgAttachMirrorDisk((widget.pool.name).toString()),
@@ -260,6 +273,14 @@ class _PoolAttachMirrorSheetState extends State<PoolAttachMirrorSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (attachDecision.isLocked)
+                OpsReadOnlyNoticeBanner(decision: attachDecision),
+              PoolDeckWriteScope(
+                locked: attachDecision.isLocked,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
               if (vdevs.isEmpty)
                 Text(
                   AppLocalizations.of(context).stgThisPoolUsesRaidzVdevs,
@@ -335,6 +356,9 @@ class _PoolAttachMirrorSheetState extends State<PoolAttachMirrorSheet> {
                   ),
                 ),
               ],
+                  ],
+                ),
+              ),
             ],
           ),
         ),
@@ -347,7 +371,7 @@ class _PoolAttachMirrorSheetState extends State<PoolAttachMirrorSheet> {
         FilledButton(
           key: const Key('pool_attach_confirm_btn'),
           onPressed: (!_submitting &&
-                  !isPoolDeckReadOnly(context) &&
+                  attachDecision.isAllowed &&
                   _selectedVdev != null &&
                   _selectedDisk != null)
               ? _submit
@@ -397,7 +421,8 @@ class _PoolUpgradeDialogState extends State<PoolUpgradeDialog> {
   @override
   Widget build(BuildContext context) {
     final colors = context.semanticColors;
-    final readOnly = isPoolDeckReadOnly(context);
+    final upgradeDecision = SessionAccessPolicy.of(context)
+        .evaluateWrite(requiredMethods: const ['pool.upgrade']);
 
     return AlertDialog(
       title: Text(
@@ -412,7 +437,8 @@ class _PoolUpgradeDialogState extends State<PoolUpgradeDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (readOnly) const OpsReadOnlyNoticeBanner(),
+              if (upgradeDecision.isLocked)
+                OpsReadOnlyNoticeBanner(decision: upgradeDecision),
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
@@ -430,18 +456,22 @@ class _PoolUpgradeDialogState extends State<PoolUpgradeDialog> {
                 ),
               ),
               const SizedBox(height: 12),
-              Material(
-                type: MaterialType.transparency,
-                child: CheckboxListTile(
-                  key: const Key('pool_upgrade_ack_checkbox'),
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: Text(
-                    AppLocalizations.of(context).stgIUnderstandThisUpgradeIs,
-                    style: const TextStyle(fontSize: 13),
+              PoolDeckWriteScope(
+                locked: upgradeDecision.isLocked,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: CheckboxListTile(
+                    key: const Key('pool_upgrade_ack_checkbox'),
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: Text(
+                      AppLocalizations.of(context).stgIUnderstandThisUpgradeIs,
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                    value: _ackIrreversible,
+                    onChanged: (v) =>
+                        setState(() => _ackIrreversible = v ?? false),
                   ),
-                  value: _ackIrreversible,
-                  onChanged: (v) => setState(() => _ackIrreversible = v ?? false),
                 ),
               ),
             ],
@@ -455,7 +485,7 @@ class _PoolUpgradeDialogState extends State<PoolUpgradeDialog> {
         ),
         FilledButton(
           key: const Key('pool_upgrade_proceed_btn'),
-          onPressed: (!_submitting && !readOnly && _ackIrreversible)
+          onPressed: (!_submitting && upgradeDecision.isAllowed && _ackIrreversible)
               ? _submit
               : null,
           child: Text(AppLocalizations.of(context).stgReviewUpgrade),
@@ -513,6 +543,8 @@ class _PoolExportDialogState extends State<PoolExportDialog> {
   @override
   Widget build(BuildContext context) {
     final colors = context.semanticColors;
+    final exportDecision = SessionAccessPolicy.of(context)
+        .evaluateWrite(requiredMethods: const ['pool.export']);
 
     return AlertDialog(
       title: Text(
@@ -525,48 +557,59 @@ class _PoolExportDialogState extends State<PoolExportDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                AppLocalizations.of(context).stgDefaultSafeModeDestroyFalse,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 12),
-              Material(
-                type: MaterialType.transparency,
-                child: SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(AppLocalizations.of(context).stgDeleteShareConfigsOnThis),
-                  value: _cascade,
-                  onChanged: (v) => setState(() => _cascade = v),
-                ),
-              ),
-              Material(
-                type: MaterialType.transparency,
-                child: SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(AppLocalizations.of(context).stgRestartServicesUsingThisPool),
-                  value: _restartServices,
-                  onChanged: (v) => setState(() => _restartServices = v),
-                ),
-              ),
-              const Divider(height: 18),
-              Material(
-                type: MaterialType.transparency,
-                child: SwitchListTile(
-                  key: const Key('pool_export_destroy_switch'),
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    AppLocalizations.of(context).stgDestroyAllDataOnDrives,
-                    style: TextStyle(
-                      color: colors.critical,
-                      fontWeight: FontWeight.w700,
+              if (exportDecision.isLocked)
+                OpsReadOnlyNoticeBanner(decision: exportDecision),
+              PoolDeckWriteScope(
+                locked: exportDecision.isLocked,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      AppLocalizations.of(context).stgDefaultSafeModeDestroyFalse,
+                      style: Theme.of(context).textTheme.bodySmall,
                     ),
-                  ),
-                  subtitle: Text(
-                    AppLocalizations.of(context).stgDangerKeepOffUnlessWiping,
-                    style: TextStyle(color: colors.critical, fontSize: 11.5),
-                  ),
-                  value: _destroy,
-                  onChanged: (v) => setState(() => _destroy = v),
+                    const SizedBox(height: 12),
+                    Material(
+                      type: MaterialType.transparency,
+                      child: SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(AppLocalizations.of(context).stgDeleteShareConfigsOnThis),
+                        value: _cascade,
+                        onChanged: (v) => setState(() => _cascade = v),
+                      ),
+                    ),
+                    Material(
+                      type: MaterialType.transparency,
+                      child: SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(AppLocalizations.of(context).stgRestartServicesUsingThisPool),
+                        value: _restartServices,
+                        onChanged: (v) => setState(() => _restartServices = v),
+                      ),
+                    ),
+                    const Divider(height: 18),
+                    Material(
+                      type: MaterialType.transparency,
+                      child: SwitchListTile(
+                        key: const Key('pool_export_destroy_switch'),
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(
+                          AppLocalizations.of(context).stgDestroyAllDataOnDrives,
+                          style: TextStyle(
+                            color: colors.critical,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        subtitle: Text(
+                          AppLocalizations.of(context).stgDangerKeepOffUnlessWiping,
+                          style: TextStyle(color: colors.critical, fontSize: 11.5),
+                        ),
+                        value: _destroy,
+                        onChanged: (v) => setState(() => _destroy = v),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -586,7 +629,7 @@ class _PoolExportDialogState extends State<PoolExportDialog> {
                   foregroundColor: colors.onCriticalFill,
                 )
               : null,
-          onPressed: (_submitting || isPoolDeckReadOnly(context))
+          onPressed: (_submitting || exportDecision.isLocked)
               ? null
               : _submit,
           child: Text(AppLocalizations.of(context).stgNextConfirmPoolName),
@@ -628,7 +671,11 @@ class _PoolLifecycleSectionCardState extends State<PoolLifecycleSectionCard> {
     final vm = Provider.of<SharingAndPoolViewModel?>(context);
     if (vm == null) return const SizedBox.shrink();
     final colors = context.semanticColors;
-    final ro = vm.isReadOnlySession;
+    final policy = SessionAccessPolicy.of(context);
+    final canExpand = policy.canWrite(const ['pool.expand']);
+    final canAttach = policy.canWrite(const ['pool.attach']);
+    final canUpgrade = policy.canWrite(const ['pool.upgrade']);
+    final canExport = policy.canWrite(const ['pool.export']);
     final upgraded = vm.isPoolUpgraded(widget.pool.id);
 
     return PoolDeckCollapsibleCard(
@@ -670,7 +717,7 @@ class _PoolLifecycleSectionCardState extends State<PoolLifecycleSectionCard> {
             children: [
               FilledButton.tonalIcon(
                 key: const Key('pool_lifecycle_expand_btn'),
-                onPressed: ro
+                onPressed: !canExpand
                     ? null
                     : () => PoolDeckActionRunner.of(context)
                             .runOperationAction<void>(
@@ -687,7 +734,7 @@ class _PoolLifecycleSectionCardState extends State<PoolLifecycleSectionCard> {
               ),
               OutlinedButton.icon(
                 key: const Key('pool_lifecycle_attach_btn'),
-                onPressed: ro
+                onPressed: !canAttach
                     ? null
                     : () => showDialog<bool>(
                           context: context,
@@ -702,7 +749,7 @@ class _PoolLifecycleSectionCardState extends State<PoolLifecycleSectionCard> {
               if (upgraded == false)
                 OutlinedButton.icon(
                   key: const Key('pool_lifecycle_upgrade_btn'),
-                  onPressed: ro
+                  onPressed: !canUpgrade
                       ? null
                       : () => showDialog<bool>(
                             context: context,
@@ -716,7 +763,7 @@ class _PoolLifecycleSectionCardState extends State<PoolLifecycleSectionCard> {
                 style: OutlinedButton.styleFrom(
                   foregroundColor: colors.critical,
                 ),
-                onPressed: ro
+                onPressed: !canExport
                     ? null
                     : () async {
                         final exported = await showDialog<bool>(

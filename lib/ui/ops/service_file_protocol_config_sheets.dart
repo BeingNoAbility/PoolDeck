@@ -73,6 +73,9 @@ class _SmbGlobalConfigSheetState extends State<SmbGlobalConfigSheet> {
   Widget build(BuildContext context) {
     final vm = context.watch<SystemOpsViewModel>();
     final theme = Theme.of(context);
+    final writeDecision = SessionAccessPolicy.of(context)
+        .evaluateWrite(requiredMethods: const ['smb.update']);
+    final isLocked = writeDecision.isLocked;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -97,104 +100,113 @@ class _SmbGlobalConfigSheetState extends State<SmbGlobalConfigSheet> {
             ],
           ),
           const SizedBox(height: 10),
-          if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
-          TextField(
-            controller: _netbiosCtrl,
-            enabled: !vm.isReadOnlySession,
-            decoration: InputDecoration(
-              labelText: AppLocalizations.of(context).opsNetbiosName,
-            ),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _workgroupCtrl,
-            enabled: !vm.isReadOnlySession,
-            decoration: InputDecoration(
-              labelText: AppLocalizations.of(context).opsWorkgroup,
-            ),
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            controller: _descCtrl,
-            enabled: !vm.isReadOnlySession,
-            decoration: InputDecoration(
-              labelText: AppLocalizations.of(context).opsDescriptionDetail,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Material(
-            type: MaterialType.transparency,
-            child: SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(AppLocalizations.of(context).opsEnableAppleSmb23Extensions),
-              value: _aapl,
-              onChanged: vm.isReadOnlySession ? null : (v) => setState(() => _aapl = v),
-            ),
-          ),
-          Material(
-            type: MaterialType.transparency,
-            child: SwitchListTile(
-              key: const Key('smb_multichannel_switch'),
-              contentPadding: EdgeInsets.zero,
-              title: Text(AppLocalizations.of(context).opsEnableSmbMultichannel),
-              subtitle: Text(
-                AppLocalizations.of(context).opsAggregatesMultipleNicPathsFor,
-              ),
-              value: _multichannel,
-              onChanged: vm.isReadOnlySession
-                  ? null
-                  : (v) => setState(() => _multichannel = v),
-            ),
-          ),
-          if (vm.supportsSmbMinimumProtocol) ...[
-            const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              isExpanded: true,
-              key: const Key('smb_minimum_protocol_dropdown'),
-              initialValue: _minimumProtocol,
-              decoration: InputDecoration(
-                labelText: AppLocalizations.of(context).opsMinimumSmbProtocol,
-                helperText: AppLocalizations.of(context).opsSmb2IsRecommendedSmb1Is,
-                border: const OutlineInputBorder(),
-              ),
-              items: [
-                DropdownMenuItem(
-                  value: 'SMB2',
-                  child: Text(AppLocalizations.of(context).opsSmb2Recommended),
+          if (isLocked) OpsReadOnlyNoticeBanner(decision: writeDecision),
+          PoolDeckWriteScope(
+            locked: isLocked,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: _netbiosCtrl,
+                  enabled: !isLocked,
+                  decoration: InputDecoration(
+                    labelText: AppLocalizations.of(context).opsNetbiosName,
+                  ),
                 ),
-                DropdownMenuItem(
-                  value: 'SMB3',
-                  child: Text(AppLocalizations.of(context).opsSmb3ModernClientsOnly),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _workgroupCtrl,
+                  enabled: !isLocked,
+                  decoration: InputDecoration(
+                    labelText: AppLocalizations.of(context).opsWorkgroup,
+                  ),
                 ),
-                DropdownMenuItem(
-                  value: 'SMB1',
-                  child: Text(AppLocalizations.of(context).opsSmb1LegacyUnsafe),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _descCtrl,
+                  enabled: !isLocked,
+                  decoration: InputDecoration(
+                    labelText: AppLocalizations.of(context).opsDescriptionDetail,
+                  ),
                 ),
+                const SizedBox(height: 8),
+                Material(
+                  type: MaterialType.transparency,
+                  child: SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(AppLocalizations.of(context).opsEnableAppleSmb23Extensions),
+                    value: _aapl,
+                    onChanged: isLocked ? null : (v) => setState(() => _aapl = v),
+                  ),
+                ),
+                Material(
+                  type: MaterialType.transparency,
+                  child: SwitchListTile(
+                    key: const Key('smb_multichannel_switch'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(AppLocalizations.of(context).opsEnableSmbMultichannel),
+                    subtitle: Text(
+                      AppLocalizations.of(context).opsAggregatesMultipleNicPathsFor,
+                    ),
+                    value: _multichannel,
+                    onChanged: isLocked
+                        ? null
+                        : (v) => setState(() => _multichannel = v),
+                  ),
+                ),
+                if (vm.supportsSmbMinimumProtocol) ...[
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    isExpanded: true,
+                    key: const Key('smb_minimum_protocol_dropdown'),
+                    initialValue: _minimumProtocol,
+                    decoration: InputDecoration(
+                      labelText: AppLocalizations.of(context).opsMinimumSmbProtocol,
+                      helperText: AppLocalizations.of(context).opsSmb2IsRecommendedSmb1Is,
+                      border: const OutlineInputBorder(),
+                    ),
+                    items: [
+                      DropdownMenuItem(
+                        value: 'SMB2',
+                        child: Text(AppLocalizations.of(context).opsSmb2Recommended),
+                      ),
+                      DropdownMenuItem(
+                        value: 'SMB3',
+                        child: Text(AppLocalizations.of(context).opsSmb3ModernClientsOnly),
+                      ),
+                      DropdownMenuItem(
+                        value: 'SMB1',
+                        child: Text(AppLocalizations.of(context).opsSmb1LegacyUnsafe),
+                      ),
+                    ],
+                    onChanged: isLocked
+                        ? null
+                        : (v) {
+                            if (v != null) setState(() => _minimumProtocol = v);
+                          },
+                  ),
+                ] else
+                  Material(
+                    type: MaterialType.transparency,
+                    child: SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(AppLocalizations.of(context).opsEnableLegacySmb1SupportUnsafe),
+                      value: _minimumProtocol == 'SMB1',
+                      onChanged: isLocked
+                          ? null
+                          : (v) => setState(() => _minimumProtocol = v ? 'SMB1' : 'SMB2'),
+                    ),
+                  ),
               ],
-              onChanged: vm.isReadOnlySession
-                  ? null
-                  : (v) {
-                      if (v != null) setState(() => _minimumProtocol = v);
-                    },
             ),
-          ] else
-            Material(
-              type: MaterialType.transparency,
-              child: SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(AppLocalizations.of(context).opsEnableLegacySmb1SupportUnsafe),
-                value: _minimumProtocol == 'SMB1',
-                onChanged: vm.isReadOnlySession
-                    ? null
-                    : (v) => setState(() => _minimumProtocol = v ? 'SMB1' : 'SMB2'),
-              ),
-            ),
+          ),
           const SizedBox(height: 12),
           Align(
             alignment: Alignment.centerRight,
             child: FilledButton.icon(
               key: const Key('smb_config_save_btn'),
-              onPressed: (vm.isReadOnlySession || vm.isBusy)
+              onPressed: (isLocked || vm.isBusy)
                   ? null
                   : () => _save(context, vm),
               icon: const Icon(Icons.save_rounded, size: 18),
@@ -256,6 +268,9 @@ class _NfsGlobalConfigSheetState extends State<NfsGlobalConfigSheet> {
   Widget build(BuildContext context) {
     final vm = context.watch<SystemOpsViewModel>();
     final theme = Theme.of(context);
+    final writeDecision = SessionAccessPolicy.of(context)
+        .evaluateWrite(requiredMethods: const ['nfs.update']);
+    final isLocked = writeDecision.isLocked;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -280,37 +295,46 @@ class _NfsGlobalConfigSheetState extends State<NfsGlobalConfigSheet> {
             ],
           ),
           const SizedBox(height: 10),
-          if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
-          Material(
-            type: MaterialType.transparency,
-            child: SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(AppLocalizations.of(context).opsEnableNfsv4Protocol),
-              value: _nfsV4,
-              onChanged: vm.isReadOnlySession ? null : (v) => setState(() => _nfsV4 = v),
-            ),
-          ),
-          Material(
-            type: MaterialType.transparency,
-            child: SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(AppLocalizations.of(context).opsAllowNonRootMount),
-              subtitle: Text(
-                AppLocalizations.of(context).opsHelpfulForMacosAndCertain,
-              ),
-              value: _allowNonRoot,
-              onChanged: vm.isReadOnlySession
-                  ? null
-                  : (v) => setState(() => _allowNonRoot = v),
-            ),
-          ),
-          Material(
-            type: MaterialType.transparency,
-            child: SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(AppLocalizations.of(context).opsRequireKerberosForNfsv4),
-              value: _v4Krb,
-              onChanged: vm.isReadOnlySession ? null : (v) => setState(() => _v4Krb = v),
+          if (isLocked) OpsReadOnlyNoticeBanner(decision: writeDecision),
+          PoolDeckWriteScope(
+            locked: isLocked,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Material(
+                  type: MaterialType.transparency,
+                  child: SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(AppLocalizations.of(context).opsEnableNfsv4Protocol),
+                    value: _nfsV4,
+                    onChanged: isLocked ? null : (v) => setState(() => _nfsV4 = v),
+                  ),
+                ),
+                Material(
+                  type: MaterialType.transparency,
+                  child: SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(AppLocalizations.of(context).opsAllowNonRootMount),
+                    subtitle: Text(
+                      AppLocalizations.of(context).opsHelpfulForMacosAndCertain,
+                    ),
+                    value: _allowNonRoot,
+                    onChanged: isLocked
+                        ? null
+                        : (v) => setState(() => _allowNonRoot = v),
+                  ),
+                ),
+                Material(
+                  type: MaterialType.transparency,
+                  child: SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(AppLocalizations.of(context).opsRequireKerberosForNfsv4),
+                    value: _v4Krb,
+                    onChanged: isLocked ? null : (v) => setState(() => _v4Krb = v),
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 12),
@@ -318,7 +342,7 @@ class _NfsGlobalConfigSheetState extends State<NfsGlobalConfigSheet> {
             alignment: Alignment.centerRight,
             child: FilledButton.icon(
               key: const Key('nfs_config_save_btn'),
-              onPressed: (vm.isReadOnlySession || vm.isBusy)
+              onPressed: (isLocked || vm.isBusy)
                   ? null
                   : () => _save(context, vm),
               icon: const Icon(Icons.save_rounded, size: 18),
@@ -417,6 +441,9 @@ class _FtpGlobalConfigSheetState extends State<FtpGlobalConfigSheet> {
   Widget build(BuildContext context) {
     final vm = context.watch<SystemOpsViewModel>();
     final theme = Theme.of(context);
+    final writeDecision = SessionAccessPolicy.of(context)
+        .evaluateWrite(requiredMethods: const ['ftp.update']);
+    final isLocked = writeDecision.isLocked;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: Column(
@@ -441,96 +468,105 @@ class _FtpGlobalConfigSheetState extends State<FtpGlobalConfigSheet> {
             ],
           ),
           const SizedBox(height: 10),
-          if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _portCtrl,
-                  enabled: !vm.isReadOnlySession,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(labelText: AppLocalizations.of(context).opsPort),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: TextField(
-                  controller: _clientsCtrl,
-                  enabled: !vm.isReadOnlySession,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(labelText: AppLocalizations.of(context).opsMaxClients),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: TextField(
-                  controller: _timeoutCtrl,
-                  enabled: !vm.isReadOnlySession,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(labelText: AppLocalizations.of(context).opsTimeoutSecondsShort),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Material(
-            type: MaterialType.transparency,
-            child: SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(AppLocalizations.of(context).opsAllowLocalUsersOnlyNo),
-              value: _onlyLocal,
-              onChanged: vm.isReadOnlySession ? null : (v) => setState(() => _onlyLocal = v),
-            ),
-          ),
-          Material(
-            type: MaterialType.transparency,
-            child: SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(AppLocalizations.of(context).opsEnableFtpsTlsEncryption),
-              value: _tls,
-              onChanged: vm.isReadOnlySession ? null : (v) => setState(() => _tls = v),
-            ),
-          ),
-          if (_tls) ...[
-            const SizedBox(height: 8),
-            if (vm.certificates.isNotEmpty)
-              DropdownButtonFormField<int>(
-                key: const Key('ftp_tls_cert_dropdown'),
-                isExpanded: true,
-                initialValue: vm.certificates.any((c) => c.id == _sslTlsCertificateId)
-                    ? _sslTlsCertificateId
-                    : (vm.certificates.any((c) => c.id == vm.generalConfig.uiCertificateId)
-                        ? vm.generalConfig.uiCertificateId
-                        : vm.certificates.first.id),
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context).opsTlsCertificateForFtps,
-                ),
-                items: [
-                  for (final cert in vm.certificates)
-                    DropdownMenuItem<int>(
-                      value: cert.id,
-                      child: Text(
-                        '${cert.name} (#${cert.id})',
-                        overflow: TextOverflow.ellipsis,
+          if (isLocked) OpsReadOnlyNoticeBanner(decision: writeDecision),
+          PoolDeckWriteScope(
+            locked: isLocked,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _portCtrl,
+                        enabled: !isLocked,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(labelText: AppLocalizations.of(context).opsPort),
                       ),
                     ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: _clientsCtrl,
+                        enabled: !isLocked,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(labelText: AppLocalizations.of(context).opsMaxClients),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: _timeoutCtrl,
+                        enabled: !isLocked,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(labelText: AppLocalizations.of(context).opsTimeoutSecondsShort),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Material(
+                  type: MaterialType.transparency,
+                  child: SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(AppLocalizations.of(context).opsAllowLocalUsersOnlyNo),
+                    value: _onlyLocal,
+                    onChanged: isLocked ? null : (v) => setState(() => _onlyLocal = v),
+                  ),
+                ),
+                Material(
+                  type: MaterialType.transparency,
+                  child: SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(AppLocalizations.of(context).opsEnableFtpsTlsEncryption),
+                    value: _tls,
+                    onChanged: isLocked ? null : (v) => setState(() => _tls = v),
+                  ),
+                ),
+                if (_tls) ...[
+                  const SizedBox(height: 8),
+                  if (vm.certificates.isNotEmpty)
+                    DropdownButtonFormField<int>(
+                      key: const Key('ftp_tls_cert_dropdown'),
+                      isExpanded: true,
+                      initialValue: vm.certificates.any((c) => c.id == _sslTlsCertificateId)
+                          ? _sslTlsCertificateId
+                          : (vm.certificates.any((c) => c.id == vm.generalConfig.uiCertificateId)
+                              ? vm.generalConfig.uiCertificateId
+                              : vm.certificates.first.id),
+                      decoration: InputDecoration(
+                        labelText: AppLocalizations.of(context).opsTlsCertificateForFtps,
+                      ),
+                      items: [
+                        for (final cert in vm.certificates)
+                          DropdownMenuItem<int>(
+                            value: cert.id,
+                            child: Text(
+                              '${cert.name} (#${cert.id})',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: isLocked
+                          ? null
+                          : (v) => setState(() => _sslTlsCertificateId = v),
+                    )
+                  else
+                    Text(
+                      AppLocalizations.of(context).opsNoTlsCertificatesFoundCreate,
+                      style: TextStyle(color: theme.colorScheme.error, fontSize: 12),
+                    ),
                 ],
-                onChanged: vm.isReadOnlySession
-                    ? null
-                    : (v) => setState(() => _sslTlsCertificateId = v),
-              )
-            else
-              Text(
-                AppLocalizations.of(context).opsNoTlsCertificatesFoundCreate,
-                style: TextStyle(color: theme.colorScheme.error, fontSize: 12),
-              ),
-          ],
+              ],
+            ),
+          ),
           const SizedBox(height: 12),
           Align(
             alignment: Alignment.centerRight,
             child: FilledButton.icon(
               key: const Key('ftp_config_save_btn'),
-              onPressed: (vm.isReadOnlySession ||
+              onPressed: (isLocked ||
                       vm.isBusy ||
                       (_tls && vm.certificates.isEmpty && _sslTlsCertificateId == null))
                   ? null

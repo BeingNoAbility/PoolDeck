@@ -523,6 +523,10 @@ class DashboardViewModel extends SessionScopedViewModel {
     return hydrated;
   }
 
+  /// Triggers a read-only official TrueNAS update check (`update.available_versions`).
+  Future<void> checkOfficialUpdate({bool forceRefresh = true}) =>
+      _refreshOfficialUpdateAsync(forceRefresh: forceRefresh);
+
   Future<void> _refreshOfficialUpdateAsync({bool forceRefresh = false}) async {
     final gen = sessionGeneration;
     _isCheckingUpdate = true;

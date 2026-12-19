@@ -6,7 +6,6 @@ import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
-import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
@@ -30,6 +29,8 @@ class FaultyDriveAlertStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final vm = context.read<DashboardViewModel>();
+    final canReplace =
+        SessionAccessPolicy.of(context).canWrite(const ['pool.replace']);
     final danger = context.semanticColors.critical;
 
     return Container(
@@ -78,23 +79,25 @@ class FaultyDriveAlertStrip extends StatelessWidget {
             FilledButton.icon(
               key: Key('replace_faulty_drive_btn_${candidate.poolName}'),
               style: FilledButton.styleFrom(backgroundColor: danger),
-              onPressed: () async {
-                final replaced = await showPoolDeckActionSheet<bool>(
-                  context: context,
-                  desktopWidth: 580,
-                  builder: (_) =>
-                      DiskReplacementWizardDialog(candidate: candidate),
-                );
-                if (replaced == true && context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        l10n.replaceSuccessBanner(candidate.poolName),
-                      ),
-                    ),
-                  );
-                }
-              },
+              onPressed: !canReplace
+                  ? null
+                  : () async {
+                      final replaced = await showPoolDeckActionSheet<bool>(
+                        context: context,
+                        desktopWidth: 580,
+                        builder: (_) =>
+                            DiskReplacementWizardDialog(candidate: candidate),
+                      );
+                      if (replaced == true && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              l10n.replaceSuccessBanner(candidate.poolName),
+                            ),
+                          ),
+                        );
+                      }
+                    },
               icon: const Icon(Icons.build_circle_outlined, size: 18),
               label: Text(l10n.faultyDriveReplaceAction),
             ),
@@ -137,30 +140,35 @@ class _DiskReplacementWizardDialogState
     final plan =
         vm.diskReplacementUseCase.buildOfflineDiskPlan(widget.candidate);
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (_) => DryRunPreviewDialog(
-        plan: plan,
-        initiallyExpanded: showTech,
-      ),
+    await PoolDeckActionRunner.of(context).runAction(
+      context,
+      plan: plan,
+      initiallyExpanded: showTech,
+      action: () async {
+        if (mounted) {
+          setState(() {
+            _busy = true;
+            _error = null;
+          });
+        }
+        try {
+          await vm.offlinePoolDisk(
+            poolId: widget.candidate.poolId,
+            label: widget.candidate.member.guid,
+          );
+          if (mounted) setState(() => _offlinedInWizard = true);
+        } finally {
+          if (mounted) setState(() => _busy = false);
+        }
+      },
+      onError: (e) {
+        if (mounted) {
+          setState(
+            () => _error = AppLocalizations.of(context).formatUserError(e),
+          );
+        }
+      },
     );
-    if (confirmed != true || !mounted) return;
-
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await vm.offlinePoolDisk(
-        poolId: widget.candidate.poolId,
-        label: widget.candidate.member.guid,
-      );
-      if (mounted) setState(() => _offlinedInWizard = true);
-    } catch (e) {
-      if (mounted) setState(() => _error = AppLocalizations.of(context).formatUserError(e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
   }
 
   Future<void> _startReplace(DiskDto replacement) async {
@@ -316,7 +324,11 @@ class _DiskReplacementWizardDialogState
         else
           OutlinedButton.icon(
             key: const Key('replace_offline_btn'),
-            onPressed: (_busy || vm.isReadOnlySession) ? null : _offlineDrive,
+            onPressed: (_busy ||
+                    !SessionAccessPolicy.of(context)
+                        .canWrite(const ['pool.offline']))
+                ? null
+                : _offlineDrive,
             icon: const Icon(Icons.power_settings_new_rounded, size: 18),
             label: Text(l10n.replaceOfflineNowAction),
           ),
@@ -398,8 +410,13 @@ class _DiskReplacementWizardDialogState
         ? PoolDeckFormatters.formatBytes(widget.candidate.requiredMinBytes)
         : 'Any';
 
+    final canReplace =
+        SessionAccessPolicy.of(context).canWrite(const ['pool.replace']);
+
     return PoolDeckSheetScaffold(
       title: l10n.replaceWizardTitle,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: const ['pool.replace'],
       icon: Icons.build_circle_outlined,
       iconColor: context.semanticColors.critical,
       iconBg: context.semanticColors.criticalContainer,
@@ -478,7 +495,7 @@ class _DiskReplacementWizardDialogState
           key: const Key('replace_start_rebuild_btn'),
           onPressed: (_busy ||
                   selectedOption == null ||
-                  vm.isReadOnlySession ||
+                  !canReplace ||
                   (needsOffline && !_directHotSpareReplace))
               ? null
               : () => _startReplace(selectedOption.disk),

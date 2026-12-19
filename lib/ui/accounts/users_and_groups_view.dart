@@ -47,7 +47,12 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
         Provider.of<AppPreferencesViewModel?>(context)?.isProMode ?? false;
     final theme = Theme.of(context);
     final colors = context.semanticColors;
-    final ro = vm.isReadOnlySession;
+    final policy = SessionAccessPolicy.of(context);
+    final pageDecision = policy.evaluateWrite(
+      requiredMethods: const ['user.create', 'user.update', 'group.create'],
+    );
+    final canCreateUser = policy.canWrite(const ['user.create']);
+    final canCreateGroup = policy.canWrite(const ['group.create']);
 
     if (!vm.accountsLoaded && vm.accountsError == null) {
       return const Center(child: CircularProgressIndicator());
@@ -66,7 +71,8 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
       key: const Key('users_and_groups_view_list'),
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 80),
       children: [
-        if (ro) const OpsReadOnlyNoticeBanner(),
+        if (pageDecision.isLocked)
+          OpsReadOnlyNoticeBanner(decision: pageDecision),
         if (vm.accountsError != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
@@ -77,62 +83,13 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
           ),
 
         // ── Top Filter & Quick Actions Bar ──
-        Wrap(
-          spacing: 10,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          alignment: WrapAlignment.spaceBetween,
-          children: [
-            if (isPro)
-              FilterChip(
-                key: const Key('accounts_show_builtin_chip'),
-                selected: _showBuiltin,
-                label: Text(AppLocalizations.of(context).acctShowBuiltInAccounts),
-                onSelected: (v) => setState(() => _showBuiltin = v),
-              )
-            else
-              Text(
-                AppLocalizations.of(context).acctManageFamilyMemberAccountsFor,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                IconButton(
-                  tooltip: AppLocalizations.of(context).acctRefresh,
-                  onPressed: vm.loadingAccounts
-                      ? null
-                      : () async {
-                          await vm.loadAccounts(force: true);
-                          await dashVm.refresh();
-                        },
-                  icon: const Icon(Icons.refresh_rounded, size: 18),
-                ),
-                FilledButton.tonalIcon(
-                  key: const Key('accounts_add_family_btn'),
-                  onPressed: ro ? null : () => AddFamilyMemberDialog.show(context),
-                  icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
-                  label: Text(AppLocalizations.of(context).acctAddFamilyMember),
-                ),
-                if (isPro)
-                  OutlinedButton.icon(
-                    key: const Key('group_add_btn'),
-                    onPressed: ro
-                        ? null
-                        : () => showPoolDeckActionSheet<bool>(
-                              context: context,
-                              desktopWidth: 520,
-                              builder: (_) => const GroupEditorSheet(),
-                            ),
-                    icon: const Icon(Icons.group_add_rounded, size: 18),
-                    label: Text(AppLocalizations.of(context).acctAddGroup),
-                  ),
-              ],
-            ),
-          ],
+        _buildTopActionsBar(
+          context,
+          dashVm: dashVm,
+          vm: vm,
+          isPro: isPro,
+          canCreateUser: canCreateUser,
+          canCreateGroup: canCreateGroup,
         ),
         const SizedBox(height: 14),
 
@@ -155,7 +112,7 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
           child: Column(
             children: [
               for (final user in users) ...[
-                _buildUserRow(context, user, dashVm, vm, ro, isPro),
+                _buildUserRow(context, user, dashVm, vm, policy, isPro),
                 const SizedBox(height: 8),
               ],
             ],
@@ -185,13 +142,83 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
                     style: theme.textTheme.bodySmall,
                   ),
                 for (final group in groups) ...[
-                  _buildGroupRow(context, group, allUsers, vm, ro),
+                  _buildGroupRow(context, group, allUsers, vm, policy),
                   const SizedBox(height: 8),
                 ],
               ],
             ),
           ),
         ],
+      ],
+    );
+  }
+
+  Widget _buildTopActionsBar(
+    BuildContext context, {
+    required DashboardViewModel dashVm,
+    required SharingAndPoolViewModel vm,
+    required bool isPro,
+    required bool canCreateUser,
+    required bool canCreateGroup,
+  }) {
+    final theme = Theme.of(context);
+    return Wrap(
+      spacing: 10,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      alignment: WrapAlignment.spaceBetween,
+      children: [
+        if (isPro)
+          FilterChip(
+            key: const Key('accounts_show_builtin_chip'),
+            selected: _showBuiltin,
+            label: Text(AppLocalizations.of(context).acctShowBuiltInAccounts),
+            onSelected: (v) => setState(() => _showBuiltin = v),
+          )
+        else
+          Text(
+            AppLocalizations.of(context).acctManageFamilyMemberAccountsFor,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            IconButton(
+              tooltip: AppLocalizations.of(context).acctRefresh,
+              onPressed: vm.loadingAccounts
+                  ? null
+                  : () async {
+                      await vm.loadAccounts(force: true);
+                      await dashVm.refresh();
+                    },
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+            ),
+            FilledButton.tonalIcon(
+              key: const Key('accounts_add_family_btn'),
+              onPressed: canCreateUser
+                  ? () => AddFamilyMemberDialog.show(context)
+                  : null,
+              icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+              label: Text(AppLocalizations.of(context).acctAddFamilyMember),
+            ),
+            if (isPro)
+              OutlinedButton.icon(
+                key: const Key('group_add_btn'),
+                onPressed: !canCreateGroup
+                    ? null
+                    : () => showPoolDeckActionSheet<bool>(
+                          context: context,
+                          desktopWidth: 520,
+                          builder: (_) => const GroupEditorSheet(),
+                        ),
+                icon: const Icon(Icons.group_add_rounded, size: 18),
+                label: Text(AppLocalizations.of(context).acctAddGroup),
+              ),
+          ],
+        ),
       ],
     );
   }
@@ -245,10 +272,12 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
     NasUserDto user,
     DashboardViewModel dashVm,
     SharingAndPoolViewModel vm,
-    bool ro,
+    SessionAccessPolicy policy,
     bool isPro,
   ) {
     final colors = context.semanticColors;
+    final canUpdateUser = policy.canWrite(const ['user.update']);
+    final canDeleteUser = policy.canWrite(const ['user.delete']);
     final roleLabel = isPro
         ? (user.roles.isNotEmpty
             ? user.roles.first
@@ -319,7 +348,7 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
             children: [
               FilledButton.tonalIcon(
                 key: Key('user_full_edit_btn_${user.id}'),
-                onPressed: ro
+                onPressed: !canUpdateUser
                     ? null
                     : () => showPoolDeckActionSheet<bool>(
                           context: context,
@@ -335,7 +364,7 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
               ),
               OutlinedButton.icon(
                 key: Key('account_reset_pw_btn_${user.id}'),
-                onPressed: ro
+                onPressed: !canUpdateUser
                     ? null
                     : () => _resetUserPassword(context, user, dashVm, vm),
                 icon: const Icon(Icons.key_rounded, size: 16),
@@ -344,7 +373,7 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
               if (canDelete)
                 TextButton.icon(
                   key: Key('account_delete_user_btn_${user.id}'),
-                  onPressed: ro
+                  onPressed: !canDeleteUser
                       ? null
                       : () => _deleteUserAccount(context, user, dashVm, vm),
                   icon: Icon(Icons.delete_outline_rounded, size: 16, color: colors.critical),
@@ -365,9 +394,11 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
     NasGroupDto group,
     List<NasUserDto> allUsers,
     SharingAndPoolViewModel vm,
-    bool ro,
+    SessionAccessPolicy policy,
   ) {
     final colors = context.semanticColors;
+    final canUpdateGroup = policy.canWrite(const ['group.update']);
+    final canDeleteGroup = policy.canWrite(const ['group.delete']);
     final memberNames = allUsers
         .where((u) => group.userIds.contains(u.id))
         .map((u) => u.username)
@@ -404,7 +435,7 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
             children: [
               OutlinedButton.icon(
                 key: Key('group_edit_btn_${group.id}'),
-                onPressed: ro || group.builtin
+                onPressed: (!canUpdateGroup || group.builtin)
                     ? null
                     : () => showPoolDeckActionSheet<bool>(
                           context: context,
@@ -417,7 +448,7 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
               if (!group.builtin)
                 TextButton.icon(
                   key: Key('group_delete_btn_${group.id}'),
-                  onPressed: ro
+                  onPressed: !canDeleteGroup
                       ? null
                       : () => PoolDeckActionRunner.of(context)
                               .runOperationAction<void>(

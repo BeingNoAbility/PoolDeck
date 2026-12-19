@@ -3,6 +3,7 @@ import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/domain/use_cases/recommended_care_pack_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
 import 'package:pooldeck/ui/storage/pool_and_space_wizards.dart';
@@ -242,14 +243,15 @@ class _MobileStoragePageState extends State<MobileStoragePage> {
                   expandBaysByDefault: widget.focusPool != null
                       ? snapshot.pools[i].dto.name == widget.focusPool
                       : (i == 0 ? null : false),
-                  onRunScrub: vm.isReadOnlySession
-                      ? null
-                      : () => runPoolScrubFlow(
+                  onRunScrub: SessionAccessPolicy.of(context)
+                          .canWrite(const ['pool.scrub'])
+                      ? () => runPoolScrubFlow(
                             context,
                             vm,
                             snapshot.pools[i].dto,
                             isPro,
-                          ),
+                          )
+                      : null,
                   onOpenNativeWebUi: snapshot.pools[i].guardrail.isReadOnly
                       ? () => vm.openNativeWebUi(
                             snapshot.pools[i].guardrail.nativeWebUiUri,
@@ -262,10 +264,12 @@ class _MobileStoragePageState extends State<MobileStoragePage> {
               UnusedDriveBaysTray(
                 unusedDisks: snapshot.unusedDisks,
                 compact: true,
-                onCreatePool: vm.canCreatePool
+                onCreatePool: SessionAccessPolicy.of(context)
+                        .canWrite(const ['pool.create'])
                     ? () => PoolCreationWizardDialog.show(context)
                     : null,
-                onWipeDisk: vm.canWipeUnusedDisks
+                onWipeDisk: SessionAccessPolicy.of(context)
+                        .canWrite(const ['disk.wipe'])
                     ? (disk) => runWipeUnusedDiskFlow(context, vm, disk, isPro)
                     : null,
               ),
@@ -317,16 +321,20 @@ class _MobileStoragePageState extends State<MobileStoragePage> {
               if (hasSharingPoolVm)
                 OutlinedButton.icon(
                   key: const Key('mobile_import_pool_btn'),
-                  onPressed: () => PoolImportWizardSheet.show(context),
+                  onPressed: SessionAccessPolicy.of(context)
+                          .canWrite(const ['pool.import_pool'])
+                      ? () => PoolImportWizardSheet.show(context)
+                      : null,
                   icon: const Icon(Icons.drive_folder_upload_rounded, size: 16),
                   label: Text(l10n.mobImportPoolAction),
                 ),
               if (snapshot.unusedDisks.isNotEmpty)
                 FilledButton.icon(
                   key: const Key('mobile_storage_create_pool_btn'),
-                  onPressed: vm.isReadOnlySession
-                      ? null
-                      : () => PoolCreationWizardDialog.show(context),
+                  onPressed: SessionAccessPolicy.of(context)
+                          .canWrite(const ['pool.create'])
+                      ? () => PoolCreationWizardDialog.show(context)
+                      : null,
                   icon: const Icon(Icons.add_rounded, size: 17),
                   label: Text(l10n.poolCreateAction),
                 ),
@@ -369,7 +377,11 @@ class _MobileStoragePageState extends State<MobileStoragePage> {
             ),
             const SizedBox(width: 8),
             FilledButton.tonal(
-              onPressed: () => PoolImportWizardSheet.show(context),
+              key: const Key('mobile_exported_banner_import_btn'),
+              onPressed: SessionAccessPolicy.of(context)
+                      .canWrite(const ['pool.import_pool'])
+                  ? () => PoolImportWizardSheet.show(context)
+                  : null,
               child: Text(AppLocalizations.of(context).mobImport),
             ),
           ],

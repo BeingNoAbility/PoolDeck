@@ -148,6 +148,7 @@ class _ContainerLiveLogsSheetState extends State<ContainerLiveLogsSheet> {
 
     return PoolDeckSheetScaffold(
       title: AppLocalizations.of(context).uiLiveLogs(widget.appName),
+      accessScope: SheetAccessScope.readOnlyInspect,
       icon: Icons.terminal_rounded,
       body: Column(
         mainAxisSize: MainAxisSize.min,

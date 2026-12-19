@@ -14,9 +14,10 @@ import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/system_pulse_card.dart';
 import 'package:pooldeck/ui/desktop/desktop_drive_health_matrix_card.dart';
 import 'package:pooldeck/ui/desktop/desktop_workloads_and_protection_card.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/ops/recommended_care_pack_sheet.dart';
+import 'package:pooldeck/ui/ops/system_update_status_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
-import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/pulse_metrics_view_model.dart';
@@ -197,26 +198,13 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
     DashboardViewModel vm,
     DashboardSnapshot snapshot,
   ) async {
-    ConnectionViewModel? conn;
-    try {
-      conn = context.read<ConnectionViewModel>();
-    } catch (_) {
-      conn = null;
-    }
-    final unlockReason = AppLocalizations.of(context)
-        .deskAuthenticateToUnlockFullManagement;
-    final vault = vm.sessionRepository.vaultService;
-    if (await vault.isBiometricLockEnabled()) {
-      final ok = await vault.authenticateBiometric(unlockReason);
-      if (!ok) return;
-    }
-    if (conn != null) {
-      await conn.setClientReadOnly(false);
-    } else {
-      vm.sessionRepository.setClientReadOnly(false);
-      vm.notifySessionChanged();
-    }
-    if (context.mounted &&
+    final unlocked = await UnlockFullAdminCoordinator
+        .unlockWithConfirmationAndBiometrics(
+      context,
+      skipConfirmDialog: true,
+    );
+    if (unlocked &&
+        context.mounted &&
         snapshot.pools.isEmpty &&
         snapshot.unusedDisks.isNotEmpty) {
       _openCreatePoolSheet(context);
@@ -298,6 +286,8 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
   ) {
     final hasUpdate = snapshot.officialUpdate?.isAvailable == true;
     final updateVer = snapshot.officialUpdate?.newVersion ?? '';
+    final canInstallUpdate = SessionAccessPolicy.of(context)
+        .canWrite(const ['update.run']);
     return LayoutBuilder(
       builder: (ctx, c) {
         final cards = <Widget>[
@@ -387,9 +377,9 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
             subtitle: hasUpdate
                 ? (AppLocalizations.of(context).deskSafeBootEnvRollback)
                 : snapshot.systemInfo.version,
-            onTap: hasUpdate && !vm.isReadOnlySession
+            onTap: hasUpdate && canInstallUpdate
                 ? () => _previewAndRunUpdate(context, vm, prefs.isProMode)
-                : () => context.go('/system?tab=automation'),
+                : () => SystemUpdateStatusSheet.show(context),
           ),
         ];
 
@@ -454,9 +444,10 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
                     if (snapshot.pools.isNotEmpty && snapshot.unusedDisks.isNotEmpty)
                       OutlinedButton.icon(
                         key: const Key('desktop_create_pool_btn'),
-                        onPressed: vm.isReadOnlySession
-                            ? null
-                            : () => _openCreatePoolSheet(context),
+                        onPressed: SessionAccessPolicy.of(context)
+                                .canWrite(const ['pool.create'])
+                            ? () => _openCreatePoolSheet(context)
+                            : null,
                         icon: const Icon(Icons.add_rounded, size: 16),
                         label: Text(l10n.poolCreateAction),
                       ),
@@ -575,9 +566,10 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
               const SizedBox(height: 12),
               FilledButton.icon(
                 key: const Key('desktop_create_pool_btn'),
-                onPressed: vm.isReadOnlySession
-                    ? null
-                    : () => _openCreatePoolSheet(context),
+                onPressed: SessionAccessPolicy.of(context)
+                        .canWrite(const ['pool.create'])
+                    ? () => _openCreatePoolSheet(context)
+                    : null,
                 icon: const Icon(Icons.add_rounded),
                 label: Text(l10n.poolCreateAction),
               ),
@@ -729,9 +721,10 @@ class _DesktopDashboardPageState extends State<DesktopDashboardPage> {
           const SizedBox(width: 6),
           TextButton(
             key: Key('alert_dismiss_btn_${alert.uuid}'),
-            onPressed: vm.isReadOnlySession
-                ? null
-                : () => vm.dismissAlert(alert.uuid),
+            onPressed: SessionAccessPolicy.of(context)
+                    .canWrite(const ['alert.dismiss'])
+                ? () => vm.dismissAlert(alert.uuid)
+                : null,
             child: Text(l10n.alertDismiss),
           ),
         ],

@@ -199,7 +199,7 @@ extension _GlobalActivityCenterTabs on _GlobalActivityCenterSheetState {
           ),
         ],
         const Spacer(),
-        if (!vm.isReadOnlySession)
+        if (SessionAccessPolicy.of(context).canWrite(const ['alert.dismiss']))
           TextButton.icon(
             key: Key('drawer_alert_dismiss_${alert.uuid}'),
             style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
@@ -423,7 +423,10 @@ extension _GlobalActivityCenterTabs on _GlobalActivityCenterSheetState {
               ),
             ),
           ),
-          if (job.isRunning && job.abortable && !vm.isReadOnlySession) ...[
+          if (job.isRunning &&
+              job.abortable &&
+              SessionAccessPolicy.of(context)
+                  .canWrite(const ['core.job_abort'])) ...[
             const SizedBox(width: 6),
             OutlinedButton(
               key: Key('global_job_abort_btn_${job.id}'),

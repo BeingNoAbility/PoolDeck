@@ -227,19 +227,42 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
     final colors = context.semanticColors;
     final theme = Theme.of(context);
     final media = _inspectPoolMedia();
+    final policy = SessionAccessPolicy.of(context);
+    final scrubSaveMethod =
+        widget.scrubTask == null ? 'pool.scrub.create' : 'pool.scrub.update';
+    final canSaveScrub = policy.canWrite([scrubSaveMethod]);
+    final canDeleteScrub = policy.canWrite(const ['pool.scrub.delete']);
+    final canAutoTrim = policy.canWrite(const ['pool.update']);
 
     return PoolDeckSheetScaffold(
       icon: Icons.build_circle_outlined,
       title: l10n.opsPoolMaintenance(widget.pool.dto.name),
+      accessScope: SheetAccessScope.inspectableWithWrites,
+      requiredRpcMethods: [scrubSaveMethod, 'pool.update'],
       subtitle: l10n.opsScheduledScrubChecksSsdAuto,
       body: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
-          _buildScrubScheduleCard(context, l10n, vm, prefs, colors),
+          _buildScrubScheduleCard(
+            context,
+            l10n,
+            vm,
+            prefs,
+            colors,
+            canSaveScrub: canSaveScrub,
+            canDeleteScrub: canDeleteScrub,
+          ),
           const SizedBox(height: 12),
-          _buildAutoTrimCard(context, l10n, vm, theme, colors, media),
+          _buildAutoTrimCard(
+            context,
+            l10n,
+            vm,
+            theme,
+            colors,
+            media,
+            canAutoTrim: canAutoTrim,
+          ),
           const SizedBox(height: 12),
           PoolLifecycleSectionCard(
             pool: widget.pool.dto,
@@ -261,8 +284,10 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
     AppLocalizations l10n,
     SystemOpsViewModel vm,
     AppPreferencesViewModel prefs,
-    PoolDeckSemanticColors colors,
-  ) {
+    PoolDeckSemanticColors colors, {
+    required bool canSaveScrub,
+    required bool canDeleteScrub,
+  }) {
     final enabled = widget.scrubTask?.enabled == true;
     return PoolDeckCollapsibleCard(
       key: const Key('pool_maint_scrub_card'),
@@ -288,15 +313,15 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
               title: Text(l10n.opsEnableScheduledScrub),
               subtitle: Text(l10n.opsAutomaticallyVerifiesChecksumsAndRepairs),
               value: _scrubEnabled,
-              onChanged: vm.isReadOnlySession
+              onChanged: !canSaveScrub
                   ? null
                   : (v) => setState(() => _scrubEnabled = v),
             ),
           ),
           const SizedBox(height: 8),
-          _buildScrubPresetChips(l10n, vm, prefs),
+          _buildScrubPresetChips(l10n, prefs, canSaveScrub: canSaveScrub),
           if (prefs.isProMode || _presetId == 'custom')
-            ..._buildScrubCronFields(l10n, vm),
+            ..._buildScrubCronFields(l10n, canSaveScrub: canSaveScrub),
           const SizedBox(height: 12),
           Wrap(
             spacing: 10,
@@ -304,7 +329,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
             children: [
               FilledButton.icon(
                 key: const Key('pool_maint_scrub_save_btn'),
-                onPressed: (vm.isReadOnlySession || vm.isBusy)
+                onPressed: (!canSaveScrub || vm.isBusy)
                     ? null
                     : () => _saveScrub(context, vm),
                 icon: const Icon(Icons.save_rounded, size: 18),
@@ -318,7 +343,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
                 OutlinedButton.icon(
                   key: const Key('pool_maint_scrub_delete_btn'),
                   style: OutlinedButton.styleFrom(foregroundColor: colors.critical),
-                  onPressed: (vm.isReadOnlySession || vm.isBusy)
+                  onPressed: (!canDeleteScrub || vm.isBusy)
                       ? null
                       : () => _deleteScrub(context, vm),
                   icon: const Icon(Icons.delete_outline_rounded, size: 18),
@@ -333,9 +358,9 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
 
   Widget _buildScrubPresetChips(
     AppLocalizations l10n,
-    SystemOpsViewModel vm,
-    AppPreferencesViewModel prefs,
-  ) =>
+    AppPreferencesViewModel prefs, {
+    required bool canSaveScrub,
+  }) =>
       Wrap(
         spacing: 8,
         runSpacing: 8,
@@ -344,7 +369,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
             key: const Key('scrub_preset_monthly'),
             label: Text(l10n.opsMonthly1st0300Rec),
             selected: _presetId == 'monthly',
-            onSelected: vm.isReadOnlySession
+            onSelected: !canSaveScrub
                 ? null
                 : (_) => _applyScrubPreset('monthly'),
           ),
@@ -352,7 +377,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
             key: const Key('scrub_preset_biweekly'),
             label: Text(l10n.opsBiWeeklySun0300),
             selected: _presetId == 'biweekly',
-            onSelected: vm.isReadOnlySession
+            onSelected: !canSaveScrub
                 ? null
                 : (_) => _applyScrubPreset('biweekly'),
           ),
@@ -360,7 +385,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
             key: const Key('scrub_preset_weekly'),
             label: Text(l10n.opsWeeklySun0300),
             selected: _presetId == 'weekly',
-            onSelected: vm.isReadOnlySession
+            onSelected: !canSaveScrub
                 ? null
                 : (_) => _applyScrubPreset('weekly'),
           ),
@@ -369,7 +394,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
               key: const Key('scrub_preset_custom'),
               label: Text(l10n.opsCustomCron),
               selected: _presetId == 'custom',
-              onSelected: vm.isReadOnlySession
+              onSelected: !canSaveScrub
                   ? null
                   : (_) => setState(() => _presetId = 'custom'),
             ),
@@ -377,9 +402,9 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
       );
 
   List<Widget> _buildScrubCronFields(
-    AppLocalizations l10n,
-    SystemOpsViewModel vm,
-  ) =>
+    AppLocalizations l10n, {
+    required bool canSaveScrub,
+  }) =>
       [
         const SizedBox(height: 12),
         Row(
@@ -387,7 +412,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
             Expanded(
               child: TextField(
                 controller: _thresholdCtrl,
-                enabled: !vm.isReadOnlySession,
+                enabled: canSaveScrub,
                 keyboardType: TextInputType.number,
                 decoration: InputDecoration(labelText: l10n.opsThresholdDays),
               ),
@@ -396,7 +421,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
             Expanded(
               child: TextField(
                 controller: _descCtrl,
-                enabled: !vm.isReadOnlySession,
+                enabled: canSaveScrub,
                 decoration: InputDecoration(labelText: l10n.opsDescriptionNote),
               ),
             ),
@@ -408,7 +433,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
             Expanded(
               child: TextField(
                 controller: _minuteCtrl,
-                enabled: !vm.isReadOnlySession,
+                enabled: canSaveScrub,
                 decoration: InputDecoration(labelText: l10n.opsMin),
               ),
             ),
@@ -416,7 +441,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
             Expanded(
               child: TextField(
                 controller: _hourCtrl,
-                enabled: !vm.isReadOnlySession,
+                enabled: canSaveScrub,
                 decoration: InputDecoration(labelText: l10n.opsHour),
               ),
             ),
@@ -424,7 +449,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
             Expanded(
               child: TextField(
                 controller: _domCtrl,
-                enabled: !vm.isReadOnlySession,
+                enabled: canSaveScrub,
                 decoration: InputDecoration(labelText: l10n.opsDomShort),
               ),
             ),
@@ -432,7 +457,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
             Expanded(
               child: TextField(
                 controller: _dowCtrl,
-                enabled: !vm.isReadOnlySession,
+                enabled: canSaveScrub,
                 decoration: InputDecoration(labelText: l10n.opsDowShort),
               ),
             ),
@@ -446,8 +471,9 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
     SystemOpsViewModel vm,
     ThemeData theme,
     PoolDeckSemanticColors colors,
-    ({bool allSsd, bool allHdd, int ssdCount, int hddCount}) media,
-  ) {
+    ({bool allSsd, bool allHdd, int ssdCount, int hddCount}) media, {
+    required bool canAutoTrim,
+  }) {
     return PoolDeckCollapsibleCard(
       key: const Key('pool_maint_autotrim_card'),
       leadingIcon: Icons.bolt_rounded,
@@ -482,7 +508,7 @@ class _PoolMaintenanceSheetState extends State<PoolMaintenanceSheet> {
               contentPadding: EdgeInsets.zero,
               title: Text(l10n.opsEnablePoolAutoTrimAutotrim),
               value: _autoTrimOn,
-              onChanged: (vm.isReadOnlySession || vm.isBusy)
+              onChanged: (!canAutoTrim || vm.isBusy)
                   ? null
                   : (v) => _applyAutoTrim(context, vm, v),
             ),

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 /// Zero-dependency sandboxed source-level mutation testing runner for PoolDeck's
-/// 22 highest-stakes security, protocol, concurrency & domain safety modules (82 curated mutants).
+/// 30 highest-stakes security, protocol, concurrency & domain safety modules (88 curated mutants).
 ///
 /// Never mutates the live workspace: stages an isolated temporary sandbox
 /// reusing `.dart_tool/package_config.json` (zero `pub get` overhead) and runs
@@ -833,6 +833,62 @@ const List<_Mutant> _curatedMutants = [
     replacement: '    // mutated: read-only /_upload guard removed',
     testFiles: ['test/security/v1_7_0_security_protocol_and_concurrency_regression_test.dart'],
   ),
+
+  // 23. PoolDeckMarkdownParser & PoolDeckBoundedTableSyntax (6 mutants)
+  _Mutant(
+    id: 'MD-01',
+    module: 'PoolDeckMarkdownParser',
+    filePath: 'lib/domain/models/pooldeck_markdown_parser.dart',
+    description: 'Allow non-HTTP schemes (e.g. smb:/file:/javascript:) in isSafeHttpUri',
+    target: "    if (scheme != 'http' && scheme != 'https') return false;",
+    replacement: '    if (scheme.isEmpty) return false;',
+    testFiles: ['test/ui/pooldeck_markdown_view_test.dart'],
+  ),
+  _Mutant(
+    id: 'MD-02',
+    module: 'PoolDeckMarkdownParser',
+    filePath: 'lib/domain/models/pooldeck_markdown_parser.dart',
+    description: 'Skip raw authority @ and backslash phishing check in isSafeHttpUri',
+    target: r"        if (rawAuthority.contains('@') || rawAuthority.contains(r'\')) {",
+    replacement: '        if (false) {',
+    testFiles: ['test/ui/pooldeck_markdown_view_test.dart'],
+  ),
+  _Mutant(
+    id: 'MD-03',
+    module: 'PoolDeckMarkdownParser',
+    filePath: 'lib/domain/models/pooldeck_markdown_parser.dart',
+    description: 'Allow percent-encoded ASCII (%40/%5C) in hostnames inside _isSafeHost',
+    target: '        if (hi < 8 || lo < 0) return false;',
+    replacement: '        if (hi < 0 || lo < 0) return false;',
+    testFiles: ['test/ui/pooldeck_markdown_view_test.dart'],
+  ),
+  _Mutant(
+    id: 'MD-04',
+    module: 'PoolDeckMarkdownParser',
+    filePath: 'lib/domain/models/pooldeck_markdown_parser.dart',
+    description: 'Disable UTF-16 high-surrogate boundary step-back in _sliceSafely',
+    target: '      if (prevUnit >= 0xD800 && prevUnit <= 0xDBFF) {',
+    replacement: '      if (false && prevUnit >= 0xD800 && prevUnit <= 0xDBFF) {',
+    testFiles: ['test/ui/pooldeck_markdown_view_test.dart'],
+  ),
+  _Mutant(
+    id: 'MD-05',
+    module: 'PoolDeckMarkdownParser',
+    filePath: 'lib/domain/models/pooldeck_markdown_parser.dart',
+    description: 'Allow empty task-list checkboxes to bypass kMaxBlocks budget in _mapList',
+    target: '        } else if (item.checked != null) {\n          if (!_tryConsumeBlock()) break;\n          items.add(item);',
+    replacement: '        } else if (item.checked != null) {\n          items.add(item);',
+    testFiles: ['test/ui/pooldeck_markdown_view_test.dart'],
+  ),
+  _Mutant(
+    id: 'MD-06',
+    module: 'PoolDeckBoundedTableSyntax',
+    filePath: 'lib/domain/models/pooldeck_markdown_table_syntax.dart',
+    description: 'Stop consuming remaining rows when table budget trips (leaks raw pipe paragraphs)',
+    target: '      if (rows.length >= maxRows || _totalCells + keptCols > maxCells) {\n        wasTruncated = true;\n        _consumeRemainingRows(parser);\n        break;',
+    replacement: '      if (rows.length >= maxRows || _totalCells + keptCols > maxCells) {\n        wasTruncated = true;\n        break;',
+    testFiles: ['test/ui/pooldeck_markdown_view_test.dart'],
+  ),
 ];
 
 void _copyDirSync(Directory src, Directory dst, {Set<String> skipNames = const {}}) {
@@ -942,15 +998,18 @@ Future<void> main(List<String> args) async {
     }
   }
 
+  final moduleCount = selected.map((m) => m.module).toSet().length;
+  final workerCount = jobs < selected.length ? jobs : selected.length;
+  final mutantWord = selected.length == 1 ? 'mutant' : 'mutants';
+  final moduleWord = moduleCount == 1 ? 'module' : 'modules';
   final sw = Stopwatch()..start();
   stdout.writeln(
-    'PoolDeck Sandboxed Mutation Audit: ${selected.length} curated security/domain mutants '
-    'across 22 modules (workers=$jobs, workspace untouched)...',
+    'PoolDeck Sandboxed Mutation Audit: ${selected.length} curated security/domain $mutantWord '
+    'across $moduleCount $moduleWord (workers=$workerCount, workspace untouched)...',
   );
 
   final sandboxes = <Directory>[];
   try {
-    final workerCount = jobs < selected.length ? jobs : selected.length;
     for (var w = 0; w < workerCount; w++) {
       sandboxes.add(_stageSandbox(repoRoot, w));
     }

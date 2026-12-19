@@ -10,7 +10,6 @@ import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
-import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
@@ -94,6 +93,8 @@ class _CreateSpaceWizardDialogState extends State<CreateSpaceWizardDialog> {
   Future<void> _submitInlineFamilyMember(DashboardViewModel vm) async {
     final l10n = AppLocalizations.of(context);
     final u = _inlineUserCtrl.text.trim();
+    final fullName =
+        _inlineFullNameCtrl.text.trim().isEmpty ? u : _inlineFullNameCtrl.text.trim();
     final p = _inlinePassCtrl.text;
     if (!RegExp(r'^[a-z_][a-z0-9_-]{1,31}$').hasMatch(u)) {
       setState(() => _inlineMemberError = l10n.psWizUse232LowercaseAscii);
@@ -103,32 +104,66 @@ class _CreateSpaceWizardDialogState extends State<CreateSpaceWizardDialog> {
       setState(() => _inlineMemberError = l10n.psWizPasswordMustBeAtLeast);
       return;
     }
+    final plan = ExecutionPlan(
+      titleMessage: LocalizedMessage.literal(
+        l10n.psWizCreateFamilyMember(fullName),
+      ),
+      summaryMessage: LocalizedMessage.literal(
+        l10n.psWizCreatesALocalSmbEnabled(u),
+      ),
+      steps: [
+        ExecutionStep(
+          plainTitleMessage: LocalizedMessage.literal(
+            l10n.psWizCreateLocalSmbUser(u, fullName),
+          ),
+          rpcMethod: 'user.create',
+          rpcParamsPreview: [
+            {
+              'username': u,
+              'full_name': fullName,
+              'password': '••••••',
+              'smb': true,
+              'group_create': true,
+            },
+          ],
+        ),
+      ],
+    );
+    final created = await PoolDeckActionRunner.of(context).run<NasUserDto>(
+      context,
+      plan: plan,
+      initiallyExpanded: false,
+      requireDestructiveAck: true,
+      action: () {
+        if (mounted) {
+          setState(() {
+            _creatingInlineMember = true;
+            _inlineMemberError = null;
+          });
+        }
+        return vm.createFamilyMember(
+          username: u,
+          fullName: fullName,
+          password: p,
+        );
+      },
+      onError: (e) {
+        if (!mounted) return;
+        setState(() {
+          _inlineMemberError = AppLocalizations.of(context).formatUserError(e);
+          _creatingInlineMember = false;
+        });
+      },
+    );
+    if (created == null || !mounted) return;
     setState(() {
-      _creatingInlineMember = true;
-      _inlineMemberError = null;
+      _accessByUid[created.uid] = FamilyAccessLevel.readWrite;
+      _inlineUserCtrl.clear();
+      _inlineFullNameCtrl.clear();
+      _inlinePassCtrl.clear();
+      _showInlineAddMember = false;
+      _creatingInlineMember = false;
     });
-    try {
-      final created = await vm.createFamilyMember(
-        username: u,
-        fullName: _inlineFullNameCtrl.text.trim().isEmpty ? u : _inlineFullNameCtrl.text.trim(),
-        password: p,
-      );
-      if (!mounted) return;
-      setState(() {
-        _accessByUid[created.uid] = FamilyAccessLevel.readWrite;
-        _inlineUserCtrl.clear();
-        _inlineFullNameCtrl.clear();
-        _inlinePassCtrl.clear();
-        _showInlineAddMember = false;
-        _creatingInlineMember = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _inlineMemberError = '$e';
-        _creatingInlineMember = false;
-      });
-    }
   }
 
   Widget _buildSpaceNameAndPresets(BuildContext context, String? validationError) {
@@ -196,7 +231,11 @@ class _CreateSpaceWizardDialogState extends State<CreateSpaceWizardDialog> {
     );
   }
 
-  Widget _buildNoFamilyMemberTipCard(BuildContext context, DashboardViewModel vm) {
+  Widget _buildNoFamilyMemberTipCard(
+    BuildContext context,
+    DashboardViewModel vm, {
+    required bool canAddMember,
+  }) {
     final l10n = AppLocalizations.of(context);
     return Container(
       key: const Key('space_wizard_no_family_tip'),
@@ -221,7 +260,11 @@ class _CreateSpaceWizardDialogState extends State<CreateSpaceWizardDialog> {
           const SizedBox(height: 8),
           FilledButton.tonalIcon(
             key: const Key('space_wizard_quick_add_family_btn'),
-            onPressed: () => setState(() => _showInlineAddMember = !_showInlineAddMember),
+            onPressed: !canAddMember
+                ? null
+                : () => setState(
+                      () => _showInlineAddMember = !_showInlineAddMember,
+                    ),
             icon: Icon(
               _showInlineAddMember ? Icons.expand_less_rounded : Icons.person_add_alt_1_rounded,
               size: 16,
@@ -230,7 +273,7 @@ class _CreateSpaceWizardDialogState extends State<CreateSpaceWizardDialog> {
               _showInlineAddMember ? l10n.spaceQuickCreateCollapse : l10n.spaceQuickCreateExpand,
             ),
           ),
-          if (_showInlineAddMember) ...[
+          if (_showInlineAddMember && canAddMember) ...[
             const SizedBox(height: 10),
             TextField(
               key: const Key('space_inline_member_user_field'),
@@ -256,7 +299,9 @@ class _CreateSpaceWizardDialogState extends State<CreateSpaceWizardDialog> {
             const SizedBox(height: 8),
             FilledButton(
               key: const Key('space_inline_member_submit_btn'),
-              onPressed: _creatingInlineMember ? null : () => _submitInlineFamilyMember(vm),
+              onPressed: (_creatingInlineMember || !canAddMember)
+                  ? null
+                  : () => _submitInlineFamilyMember(vm),
               child: Text(l10n.psWizCreateGrantReadWrite),
             ),
           ],
@@ -289,8 +334,16 @@ class _CreateSpaceWizardDialogState extends State<CreateSpaceWizardDialog> {
         ? l10n.spaceCreatePoolFirst
         : vm.shareSpaceUseCase.validate(req, existingShareNames: existingShares);
 
+    final policy = SessionAccessPolicy.of(context);
+    final canCreateSpace = policy.canWrite(
+      const ['pool.dataset.create', 'sharing.smb.create'],
+    );
+    final canAddMember = policy.canWrite(const ['user.create']);
+
     return PoolDeckSheetScaffold(
       title: l10n.spaceWizardTitle,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: const ['pool.dataset.create', 'sharing.smb.create'],
       icon: Icons.folder_shared_rounded,
       body: Column(
         mainAxisSize: MainAxisSize.min,
@@ -331,23 +384,33 @@ class _CreateSpaceWizardDialogState extends State<CreateSpaceWizardDialog> {
                 ),
               ),
               TextButton.icon(
-                onPressed: () async {
-                  final added = await showPoolDeckActionSheet<NasUserDto>(
-                    context: context,
-                    desktopWidth: 460,
-                    builder: (_) => const AddFamilyMemberDialog(),
-                  );
-                  if (added != null && mounted) {
-                    setState(() => _accessByUid[added.uid] = FamilyAccessLevel.readWrite);
-                  }
-                },
+                onPressed: canAddMember
+                    ? () async {
+                        final added = await showPoolDeckActionSheet<NasUserDto>(
+                          context: context,
+                          desktopWidth: 460,
+                          builder: (_) => const AddFamilyMemberDialog(),
+                        );
+                        if (added != null && mounted) {
+                          setState(
+                            () => _accessByUid[added.uid] =
+                                FamilyAccessLevel.readWrite,
+                          );
+                        }
+                      }
+                    : null,
                 icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
                 label: Text(l10n.familyAddMemberAction),
               ),
             ],
           ),
           const SizedBox(height: 8),
-          if (familyMembers.isEmpty) _buildNoFamilyMemberTipCard(context, vm),
+          if (familyMembers.isEmpty)
+            _buildNoFamilyMemberTipCard(
+              context,
+              vm,
+              canAddMember: canAddMember,
+            ),
           FamilyPermissionMatrixEditor(
             familyMembers: familyMembers,
             accessByUid: _accessByUid,
@@ -369,7 +432,7 @@ class _CreateSpaceWizardDialogState extends State<CreateSpaceWizardDialog> {
         ),
         FilledButton(
           key: const Key('space_wizard_submit_btn'),
-          onPressed: validationError == null
+          onPressed: (validationError == null && canCreateSpace)
               ? () => _previewAndCreate(vm, req, prefs.isProMode)
               : null,
           child: Text(l10n.spacePreviewAndCreate),
@@ -487,45 +550,49 @@ class _AddFamilyMemberDialogState extends State<AddFamilyMemberDialog> {
         ),
       ],
     );
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (_) => DryRunPreviewDialog(
-        plan: plan,
-        initiallyExpanded: false,
-        requireDestructiveAck: true,
-      ),
+    final created = await PoolDeckActionRunner.of(context).run<NasUserDto>(
+      context,
+      plan: plan,
+      initiallyExpanded: false,
+      requireDestructiveAck: true,
+      action: () {
+        if (mounted) {
+          setState(() {
+            _saving = true;
+            _error = null;
+            _usernameError = null;
+          });
+        }
+        return context.read<DashboardViewModel>().createFamilyMember(
+              username: username,
+              fullName: fullName,
+              password: pass,
+            );
+      },
+      onError: (e) {
+        if (mounted) {
+          setState(() {
+            _saving = false;
+            _error = AppLocalizations.of(context).formatUserError(e);
+          });
+        }
+      },
     );
-    if (confirmed != true || !mounted) return;
-
-    setState(() {
-      _saving = true;
-      _error = null;
-      _usernameError = null;
-    });
-    try {
-      final created = await context.read<DashboardViewModel>().createFamilyMember(
-            username: username,
-            fullName: fullName,
-            password: pass,
-          );
-      if (mounted) Navigator.of(context).pop(created);
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _saving = false;
-          _error = AppLocalizations.of(context).formatUserError(e);
-        });
-      }
+    if (created != null && mounted) {
+      Navigator.of(context).pop(created);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final canCreateUser =
+        SessionAccessPolicy.of(context).canWrite(const ['user.create']);
     return PoolDeckSheetScaffold(
       title: l10n.familyAddMemberTitle,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: const ['user.create'],
       icon: Icons.person_add_alt_1_rounded,
-      requiresWriteAccess: true,
       isBusy: _saving,
       onClose: _saving ? null : () => Navigator.of(context).pop(),
       body: Column(
@@ -585,7 +652,7 @@ class _AddFamilyMemberDialogState extends State<AddFamilyMemberDialog> {
             key: const Key('add_family_confirm_password_field'),
             controller: _confirmPassCtrl,
             textInputAction: TextInputAction.done,
-            onSubmitted: _saving ? null : (_) => _submit(),
+            onSubmitted: (_saving || !canCreateUser) ? null : (_) => _submit(),
             obscureText: _obscurePassword,
             decoration: InputDecoration(
               labelText: AppLocalizations.of(context).psWizConfirmPassword,
@@ -611,9 +678,7 @@ class _AddFamilyMemberDialogState extends State<AddFamilyMemberDialog> {
         ),
         FilledButton(
           key: const Key('add_family_submit_btn'),
-          onPressed: (_saving ||
-                  _usernameError != null ||
-                  context.watch<DashboardViewModel>().isReadOnlySession)
+          onPressed: (_saving || _usernameError != null || !canCreateUser)
               ? null
               : _submit,
           child: _saving

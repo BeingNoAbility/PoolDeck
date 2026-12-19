@@ -5444,9 +5444,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Server-enforced Read-Only session requires re-authenticating to unlock Full Management.';
 
   @override
-  String get vaultServerReadOnly => 'Server Read-Only';
-
-  @override
   String vaultSavedOfficialBackupSha256(
     String p0,
     String p1,
@@ -6539,10 +6536,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appEdLoadingLiveConfiguration => 'Loading live configuration…';
 
   @override
-  String get appEdReadOnlyInspectionModeYou =>
-      'Read-Only Inspection Mode: you can inspect or copy the live Compose YAML; unlock Full Management to apply changes.';
-
-  @override
   String get appEdReLint => 'Re-Lint';
 
   @override
@@ -7087,9 +7080,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bayDisabledDefault => 'Disabled (Default)';
 
   @override
-  String get bayLockedInReadOnlyMode => 'Locked in Read-Only Mode.';
-
-  @override
   String get bayPreviewSave => 'Preview & Save';
 
   @override
@@ -7582,10 +7572,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get modeEnableProMode => 'Enable Pro Mode';
-
-  @override
-  String get deskAuthenticateToUnlockFullManagement =>
-      'Authenticate to unlock Full Management';
 
   @override
   String get deskAutoCare => 'Auto-Care';
@@ -8132,10 +8118,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mobReadOnlySafetyLock => 'Read-Only Safety Lock';
-
-  @override
-  String get mobAuthenticateToUnlockFullManagement =>
-      'Authenticate to unlock Full Management';
 
   @override
   String get mobAlwaysPreviewLowRiskRpc => 'Always Preview Low-Risk RPC';
@@ -9223,10 +9205,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String opsOperationFailed(String p0) {
     return 'Operation failed: $p0';
   }
-
-  @override
-  String get opsReadOnlyModeActiveYou =>
-      'Read-Only Mode active: you can inspect all TrueNAS settings safely; write & test actions are locked.';
 
   @override
   String opsScrubScheduleForSaved(String p0) {
@@ -13783,5 +13761,94 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String vmPlanUpdateVmStep(Object p0) {
     return 'Update VM #$p0';
+  }
+
+  @override
+  String get accessLockBannerClientReadOnly =>
+      'Read-Only Inspection Mode is active: you can inspect settings safely, and write actions stay locked until you unlock Full Management from the top bar.';
+
+  @override
+  String get accessLockBannerServerReadOnly =>
+      'Connected with a TrueNAS server read-only account: all write and modification actions are disabled by server permissions. Sign in with an administrator account to make changes.';
+
+  @override
+  String get accessLockBannerServerRbacDenied =>
+      'Your TrueNAS account role does not permit this write operation. Sign in with an administrator account or grant the required role in TrueNAS.';
+
+  @override
+  String get accessLockBannerApiIncompatible =>
+      'This write operation is locked because the connected TrueNAS API schema differs from PoolDeck\'s expected contract. Use the native TrueNAS WebUI instead.';
+
+  @override
+  String get accessLockBadgeClientReadOnly => 'Read-Only';
+
+  @override
+  String get accessLockBadgeServerReadOnly => 'Server Read-Only';
+
+  @override
+  String get accessLockBadgeServerRbacDenied => 'Role Restricted';
+
+  @override
+  String get accessLockBadgeApiIncompatible => 'API Guard Locked';
+
+  @override
+  String get readOnlyDowngradedUnlockTooltip =>
+      'Server-enforced Read-Only session — click to re-authenticate and unlock Full Management.';
+
+  @override
+  String get opsRbacScopedOk => 'Role Scope OK';
+
+  @override
+  String opsConnectedWithDelegatedRole(String p0) {
+    return 'Connected with a delegated TrueNAS role: core.get_methods exposes only methods granted to your account. Items marked \"RBAC\" are restricted by role policy rather than incompatible with $p0.';
+  }
+
+  @override
+  String get sysUpdateSheetTitle => 'System Update Status';
+
+  @override
+  String get sysUpdateCurrentVersionLabel => 'Current Version';
+
+  @override
+  String get sysUpdateTargetVersionLabel => 'Available Update';
+
+  @override
+  String get sysUpdateReleaseNotesTitle => 'Official Release Notes';
+
+  @override
+  String get sysUpdateReleaseNotesEmpty =>
+      'No release notes were returned by TrueNAS for this version.';
+
+  @override
+  String get sysUpdateUpToDateDetail =>
+      'Your TrueNAS appliance is already running the latest official release on its configured update train.';
+
+  @override
+  String get sysUpdateRecheckAction => 'Re-check Updates';
+
+  @override
+  String get sysUpdatePreviewInstallAction => 'Preview & Install Update';
+
+  @override
+  String appEdInspectComposeTitle(String p0) {
+    return 'Inspect Compose: $p0';
+  }
+
+  @override
+  String get tmSafeCloneReadOnlyHint =>
+      'Safe Clone is unavailable while write actions are locked; switch to Full Management with an authorized account to clone snapshots.';
+
+  @override
+  String get appUpgradeChangelogTitle => 'Upgrade Changelog';
+
+  @override
+  String get fbrMarkdownRendered => 'Rendered';
+
+  @override
+  String get fbrMarkdownSource => 'Raw Source';
+
+  @override
+  String mdPreviewTruncatedNotice(String p0) {
+    return 'Content exceeds safe preview limits (up to $p0 KB) — showing the first section only.';
   }
 }

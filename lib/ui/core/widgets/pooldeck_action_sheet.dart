@@ -5,10 +5,27 @@ import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/router/app_router.dart';
-import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
-import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
-import 'package:provider/provider.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+
+export 'package:pooldeck/ui/core/widgets/pooldeck_write_scope.dart';
+
+/// Compile-time required permission classification for every
+/// [PoolDeckSheetScaffold].
+enum SheetAccessScope {
+  /// Local client-only settings/profiles/links (never write-locked by NAS session).
+  localClientOnly,
+
+  /// Pure read-only inspection sheet (logs, hardware details, update status).
+  readOnlyInspect,
+
+  /// Hybrid sheet with inspectable/copyable/local tabs or sections plus write
+  /// sub-forms wrapped individually in [PoolDeckWriteScope].
+  inspectableWithWrites,
+
+  /// Pure NAS write form/wizard: entire [body] is auto-wrapped in
+  /// [PoolDeckWriteScope] and bannered whenever [SessionAccessPolicy] denies write.
+  writeForm,
+}
 
 /// Displays an adaptive PoolDeck wizard container:
 /// - Desktop (`width >= 760`): slides a rounded right-hand Side Sheet (240ms)
@@ -146,6 +163,8 @@ class PoolDeckSheetScaffold extends StatefulWidget {
   const PoolDeckSheetScaffold({
     super.key,
     required this.title,
+    required this.accessScope,
+    this.requiredRpcMethods = const [],
     this.subtitle,
     this.icon,
     this.iconColor,
@@ -157,14 +176,19 @@ class PoolDeckSheetScaffold extends StatefulWidget {
     this.footerHint,
     this.showCloseButton = true,
     this.onClose,
-    this.requiresWriteAccess = false,
     this.isBusy = false,
-  }) : assert(
+  })  : assert(
           body != null || bodySlivers != null,
           'Either body or bodySlivers must be provided.',
+        ),
+        assert(
+          bodySlivers == null || accessScope != SheetAccessScope.writeForm,
+          'bodySlivers cannot be used with SheetAccessScope.writeForm; use inspectableWithWrites and wrap mutable sub-forms in PoolDeckWriteScope.',
         );
 
   final String title;
+  final SheetAccessScope accessScope;
+  final Iterable<String> requiredRpcMethods;
   final String? subtitle;
   final IconData? icon;
   final Color? iconColor;
@@ -176,7 +200,6 @@ class PoolDeckSheetScaffold extends StatefulWidget {
   final Widget? footerHint;
   final bool showCloseButton;
   final VoidCallback? onClose;
-  final bool requiresWriteAccess;
   final bool isBusy;
 
   @override
@@ -232,11 +255,13 @@ class _PoolDeckSheetScaffoldState extends State<PoolDeckSheetScaffold> {
         MediaQuery.sizeOf(context).width >= kPoolDeckWideLayoutBreakpoint;
     final horizontalPad = isDesktop ? 24.0 : 20.0;
 
-    final isReadOnly = widget.requiresWriteAccess &&
-        ((Provider.of<ConnectionViewModel?>(context)?.isReadOnlySession ??
-                false) ||
-            (Provider.of<DashboardViewModel?>(context)?.isReadOnlySession ??
-                false));
+    final needsPolicyCheck =
+        widget.accessScope == SheetAccessScope.writeForm ||
+        widget.accessScope == SheetAccessScope.inspectableWithWrites;
+    final accessDecision = needsPolicyCheck
+        ? SessionAccessPolicy.of(context)
+            .evaluateWrite(requiredMethods: widget.requiredRpcMethods)
+        : const AccessDecision.allowed();
 
     final hasSlivers = widget.bodySlivers != null;
     return PopScope(
@@ -252,7 +277,7 @@ class _PoolDeckSheetScaffoldState extends State<PoolDeckSheetScaffold> {
             fit: (isDesktop || hasSlivers) ? FlexFit.tight : FlexFit.loose,
             child: Stack(
               children: [
-                _buildScrollBody(hasSlivers, isReadOnly, horizontalPad),
+                _buildScrollBody(hasSlivers, accessDecision, horizontalPad),
                 if (_canScrollDown) _buildScrollDownHint(context, theme),
               ],
             ),
@@ -337,7 +362,10 @@ class _PoolDeckSheetScaffoldState extends State<PoolDeckSheetScaffold> {
           ),
           if (widget.headerTrailing != null) ...[
             const SizedBox(width: 8),
-            widget.headerTrailing!,
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: isDesktop ? 220 : 128),
+              child: widget.headerTrailing!,
+            ),
           ],
           if (widget.showCloseButton)
             IconButton(
@@ -355,9 +383,12 @@ class _PoolDeckSheetScaffoldState extends State<PoolDeckSheetScaffold> {
 
   Widget _buildScrollBody(
     bool hasSlivers,
-    bool isReadOnly,
+    AccessDecision accessDecision,
     double horizontalPad,
   ) {
+    final isLocked = accessDecision.isLocked;
+    final lockBody =
+        isLocked && widget.accessScope == SheetAccessScope.writeForm;
     return NotificationListener<ScrollMetricsNotification>(
       onNotification: (_) {
         _updateScrollHint();
@@ -370,7 +401,7 @@ class _PoolDeckSheetScaffoldState extends State<PoolDeckSheetScaffold> {
             ? CustomScrollView(
                 controller: _scrollCtrl,
                 slivers: [
-                  if (isReadOnly)
+                  if (isLocked)
                     SliverPadding(
                       padding: EdgeInsets.fromLTRB(
                         horizontalPad,
@@ -378,8 +409,8 @@ class _PoolDeckSheetScaffoldState extends State<PoolDeckSheetScaffold> {
                         horizontalPad,
                         0,
                       ),
-                      sliver: const SliverToBoxAdapter(
-                        child: OpsReadOnlyNoticeBanner(),
+                      sliver: SliverToBoxAdapter(
+                        child: OpsReadOnlyNoticeBanner(decision: accessDecision),
                       ),
                     ),
                   SliverPadding(
@@ -405,13 +436,19 @@ class _PoolDeckSheetScaffoldState extends State<PoolDeckSheetScaffold> {
                   horizontal: horizontalPad,
                   vertical: 18,
                 ),
-                child: isReadOnly
+                child: isLocked
                     ? Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const OpsReadOnlyNoticeBanner(),
-                          widget.body!,
+                          OpsReadOnlyNoticeBanner(decision: accessDecision),
+                          if (lockBody)
+                            PoolDeckWriteScope(
+                              locked: true,
+                              child: widget.body!,
+                            )
+                          else
+                            widget.body!,
                         ],
                       )
                     : widget.body,
@@ -422,8 +459,8 @@ class _PoolDeckSheetScaffoldState extends State<PoolDeckSheetScaffold> {
 
   Widget _buildScrollDownHint(BuildContext context, ThemeData theme) {
     return Positioned(
-      left: 0,
-      right: 0,
+      left: 12,
+      right: 12,
       bottom: 8,
       child: Center(
         child: Material(
@@ -445,11 +482,15 @@ class _PoolDeckSheetScaffoldState extends State<PoolDeckSheetScaffold> {
                     color: theme.colorScheme.onSecondaryContainer,
                   ),
                   const SizedBox(width: 4),
-                  Text(
-                    AppLocalizations.of(context).uiScrollDownForMoreOptions,
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.onSecondaryContainer,
-                      fontWeight: FontWeight.w700,
+                  Flexible(
+                    child: Text(
+                      AppLocalizations.of(context).uiScrollDownForMoreOptions,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSecondaryContainer,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ],

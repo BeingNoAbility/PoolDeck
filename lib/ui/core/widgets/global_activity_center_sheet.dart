@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
@@ -195,6 +196,10 @@ class _GlobalActivityCenterSheetState extends State<GlobalActivityCenterSheet> {
   bool _isWarning(AlertDto a) => a.level.toUpperCase() == 'WARNING';
 
   Future<void> _dismissAlert(DashboardViewModel vm, AlertDto alert) async {
+    if (!SessionAccessPolicy.of(context, listen: false)
+        .canWrite(const ['alert.dismiss'])) {
+      return;
+    }
     setState(() => _dismissingIds.add(alert.uuid));
     try {
       await vm.dismissAlert(alert.uuid);
@@ -217,6 +222,10 @@ class _GlobalActivityCenterSheetState extends State<GlobalActivityCenterSheet> {
   }
 
   Future<void> _dismissAll(DashboardViewModel vm) async {
+    if (!SessionAccessPolicy.of(context, listen: false)
+        .canWrite(const ['alert.dismiss'])) {
+      return;
+    }
     setState(() => _dismissingAll = true);
     try {
       await vm.dismissAllAlerts();
@@ -242,6 +251,19 @@ class _GlobalActivityCenterSheetState extends State<GlobalActivityCenterSheet> {
     DashboardViewModel vm,
     _ActivityJobRow job,
   ) async {
+    final abortDecision = SessionAccessPolicy.of(context, listen: false)
+        .evaluateWrite(requiredMethods: const ['core.job_abort']);
+    if (abortDecision.isLocked) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            abortDecision.localizedBannerMessage(AppLocalizations.of(context)),
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogCtx) {
@@ -337,17 +359,22 @@ class _GlobalActivityCenterSheetState extends State<GlobalActivityCenterSheet> {
     final vm = context.watch<DashboardViewModel>();
     final alerts = vm.snapshot?.activeAlerts ?? const <AlertDto>[];
     final runningJobsCount = _jobs.where((j) => j.isRunning).length;
+    final policy = SessionAccessPolicy.of(context);
+    final canDismissAlerts = policy.canWrite(const ['alert.dismiss']);
 
     return PoolDeckSheetScaffold(
       icon: _tab == 0
           ? Icons.notifications_active_outlined
           : Icons.playlist_play_rounded,
       title: AppLocalizations.of(context).actActivityCenter,
+      accessScope: SheetAccessScope.inspectableWithWrites,
+      requiredRpcMethods:
+          _tab == 0 ? const ['alert.dismiss'] : const ['core.job_abort'],
       subtitle: _tab == 0
           ? (AppLocalizations.of(context).actLiveTruenasSystemAlertsWith)
           : (AppLocalizations.of(context).actLiveProgressForScrubBackup),
       actions: [
-        if (_tab == 0 && alerts.length > 1 && !vm.isReadOnlySession)
+        if (_tab == 0 && alerts.length > 1 && canDismissAlerts)
           TextButton(
             key: const Key('activity_dismiss_all_alerts_btn'),
             onPressed: _dismissingAll ? null : () => _dismissAll(vm),

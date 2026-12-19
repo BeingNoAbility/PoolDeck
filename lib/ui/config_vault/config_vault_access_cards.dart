@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_toolbar_icon_button.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
@@ -22,64 +23,13 @@ class ReadOnlyModePill extends StatelessWidget {
     BuildContext context,
     ConnectionViewModel conn,
   ) async {
-    final l10n = AppLocalizations.of(context);
     if (!conn.isReadOnlySession) {
       await conn.setClientReadOnly(true);
       return;
     }
-    if (!conn.canUnlockFullAdmin) return;
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.readOnlyUnlockDialogTitle),
-        content: Text(l10n.readOnlyUnlockDialogBody),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(l10n.tofuCancel),
-          ),
-          FilledButton(
-            key: const Key('confirm_unlock_admin_btn'),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(l10n.readOnlyUnlockAction),
-          ),
-        ],
-      ),
+    await UnlockFullAdminCoordinator.unlockWithConfirmationAndBiometrics(
+      context,
     );
-    if (confirmed == true) {
-      // Security gate: when Biometric Lock is enabled, require real
-      // biometric / OS-credential authentication before elevating from
-      // Read-Only Inspection Mode to Full Management.
-      if (await conn.vaultService.isBiometricLockEnabled()) {
-        if (!context.mounted) return;
-        final authed = await conn.vaultService.authenticateBiometric(
-          AppLocalizations.of(context).vaultAuthenticateToUnlockFullManagement,
-        );
-        if (!authed) {
-          if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(
-                  AppLocalizations.of(context).vaultBiometricAuthenticationFailedStayingIn,
-                ),
-              ),
-            );
-          }
-          return;
-        }
-      }
-      final unlocked = await conn.setClientReadOnly(false);
-      if (!unlocked && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              AppLocalizations.of(context).vaultServerEnforcedReadOnlySession,
-            ),
-          ),
-        );
-      }
-    }
   }
 
   @override
@@ -129,15 +79,16 @@ class ReadOnlyModePill extends StatelessWidget {
 
     final isServerRo = mode == SessionAccessMode.serverReadOnly;
     final isServerDowngraded = conn.isServerDowngradedReadOnly;
+    final pillTooltip = isServerRo
+        ? l10n.readOnlyBadgeServer
+        : (isServerDowngraded
+            ? l10n.readOnlyDowngradedUnlockTooltip
+            : l10n.readOnlyBadgeClient);
     if (compact) {
       return PoolDeckToolbarIconButton(
         key: const Key('readonly_status_pill'),
         icon: Icons.lock_rounded,
-        tooltip: isServerRo
-            ? l10n.readOnlyBadgeServer
-            : (isServerDowngraded
-                ? (AppLocalizations.of(context).vaultServerReadOnly)
-                : l10n.readOnlyBadgeClient),
+        tooltip: pillTooltip,
         active: true,
         activeColor: guardrailColor,
         activeBackgroundColor: colors.guardrailContainer,
@@ -145,42 +96,42 @@ class ReadOnlyModePill extends StatelessWidget {
         onPressed: isServerRo ? null : () => _confirmToggle(context, conn),
       );
     }
-    final badgeText = isServerRo
-        ? l10n.readOnlyBadgeServer
-        : (isServerDowngraded
-            ? (AppLocalizations.of(context).vaultServerReadOnly)
-            : l10n.readOnlyBadgeClient);
+    final badgeText =
+        isServerRo ? l10n.readOnlyBadgeServer : l10n.readOnlyBadgeClient;
 
-    return SizedBox(
-      height: 34,
-      child: OutlinedButton.icon(
-        key: const Key('readonly_status_pill'),
-        onPressed: isServerRo ? null : () => _confirmToggle(context, conn),
-        style: OutlinedButton.styleFrom(
-          minimumSize: Size.zero,
-          padding: const EdgeInsets.symmetric(horizontal: 11),
-          visualDensity: VisualDensity.standard,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          backgroundColor: colors.guardrailContainer,
-          disabledBackgroundColor: colors.guardrailContainer,
-          foregroundColor: guardrailColor,
-          disabledForegroundColor: guardrailColor,
-          side: BorderSide(color: guardrailColor.withValues(alpha: 0.38)),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
+    return Tooltip(
+      message: pillTooltip,
+      child: SizedBox(
+        height: 34,
+        child: OutlinedButton.icon(
+          key: const Key('readonly_status_pill'),
+          onPressed: isServerRo ? null : () => _confirmToggle(context, conn),
+          style: OutlinedButton.styleFrom(
+            minimumSize: Size.zero,
+            padding: const EdgeInsets.symmetric(horizontal: 11),
+            visualDensity: VisualDensity.standard,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            backgroundColor: colors.guardrailContainer,
+            disabledBackgroundColor: colors.guardrailContainer,
+            foregroundColor: guardrailColor,
+            disabledForegroundColor: guardrailColor,
+            side: BorderSide(color: guardrailColor.withValues(alpha: 0.38)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+            ),
           ),
-        ),
-        icon: Icon(
-          Icons.lock_outline_rounded,
-          size: 15,
-          color: guardrailColor,
-        ),
-        label: Text(
-          badgeText,
-          style: TextStyle(
+          icon: Icon(
+            Icons.lock_outline_rounded,
+            size: 15,
             color: guardrailColor,
-            fontWeight: FontWeight.w700,
-            fontSize: 12,
+          ),
+          label: Text(
+            badgeText,
+            style: TextStyle(
+              color: guardrailColor,
+              fontWeight: FontWeight.w700,
+              fontSize: 12,
+            ),
           ),
         ),
       ),

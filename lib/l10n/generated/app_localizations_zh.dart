@@ -5271,9 +5271,6 @@ class AppLocalizationsZh extends AppLocalizations {
       '服务端只读隔离会话需要重新输入凭据以解锁完整管理权限。';
 
   @override
-  String get vaultServerReadOnly => '服务端只读隔离';
-
-  @override
   String vaultSavedOfficialBackupSha256(
     String p0,
     String p1,
@@ -6312,10 +6309,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appEdLoadingLiveConfiguration => '正在读取当前配置…';
 
   @override
-  String get appEdReadOnlyInspectionModeYou =>
-      '当前处于只读巡检模式：你可以自由查阅或复制当前 Compose YAML，解锁完整管理后即可在线保存更新。';
-
-  @override
   String get appEdReLint => '重新体检';
 
   @override
@@ -6846,9 +6839,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get bayDisabledDefault => '禁用 (默认)';
 
   @override
-  String get bayLockedInReadOnlyMode => '只读模式下已锁定修改。';
-
-  @override
   String get bayPreviewSave => '预览并保存';
 
   @override
@@ -7326,9 +7316,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get modeEnableProMode => '常驻专业模式';
-
-  @override
-  String get deskAuthenticateToUnlockFullManagement => '请验证身份以解锁完整管理模式';
 
   @override
   String get deskAutoCare => '系统自动养护';
@@ -7866,9 +7853,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get mobReadOnlySafetyLock => '只读安全保护锁';
-
-  @override
-  String get mobAuthenticateToUnlockFullManagement => '请验证身份以解锁 TrueNAS 完整管理权限';
 
   @override
   String get mobAlwaysPreviewLowRiskRpc => '低危操作也强制预览 RPC';
@@ -8920,10 +8904,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String opsOperationFailed(String p0) {
     return '操作未完成：$p0';
   }
-
-  @override
-  String get opsReadOnlyModeActiveYou =>
-      '当前处于只读模式：可完整巡检所有 TrueNAS 系统配置，保存与测试写入按钮已锁定保护。';
 
   @override
   String opsScrubScheduleForSaved(String p0) {
@@ -13299,5 +13279,92 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String vmPlanUpdateVmStep(Object p0) {
     return '更新虚拟机 #$p0';
+  }
+
+  @override
+  String get accessLockBannerClientReadOnly =>
+      '当前处于只读巡检模式：可安全查看所有配置，写入与变更按钮已锁定；如需修改请从顶部解锁完整管理。';
+
+  @override
+  String get accessLockBannerServerReadOnly =>
+      '当前为 TrueNAS 服务端只读账号：所有写入与修改操作均受服务端权限限制而禁用，请切换具备管理权限的账号重新登录。';
+
+  @override
+  String get accessLockBannerServerRbacDenied =>
+      '当前 TrueNAS 账号角色未授予此项写入权限，请使用管理员账号登录或在 TrueNAS 中授予对应角色。';
+
+  @override
+  String get accessLockBannerApiIncompatible =>
+      '检测到当前 TrueNAS 版本的接口结构存在不兼容变更，已自动锁定此写入操作，请前往原版 TrueNAS WebUI 执行。';
+
+  @override
+  String get accessLockBadgeClientReadOnly => '只读保护';
+
+  @override
+  String get accessLockBadgeServerReadOnly => '服务端只读';
+
+  @override
+  String get accessLockBadgeServerRbacDenied => '角色无写权限';
+
+  @override
+  String get accessLockBadgeApiIncompatible => '接口不兼容已锁';
+
+  @override
+  String get readOnlyDowngradedUnlockTooltip =>
+      '已启用服务端只读隔离，点击可重新验证身份并解锁完整管理权限。';
+
+  @override
+  String get opsRbacScopedOk => '当前角色接口兼容';
+
+  @override
+  String opsConnectedWithDelegatedRole(String p0) {
+    return '当前使用的是 TrueNAS 分权角色账号，core.get_methods 仅返回已授权的读写接口。下方标为「权限未开放」的接口受角色策略限制，并非与 $p0 不兼容。';
+  }
+
+  @override
+  String get sysUpdateSheetTitle => '系统更新状态';
+
+  @override
+  String get sysUpdateCurrentVersionLabel => '当前版本';
+
+  @override
+  String get sysUpdateTargetVersionLabel => '可用新版本';
+
+  @override
+  String get sysUpdateReleaseNotesTitle => '官方发行说明';
+
+  @override
+  String get sysUpdateReleaseNotesEmpty => 'TrueNAS 未返回该版本的发行说明。';
+
+  @override
+  String get sysUpdateUpToDateDetail => '当前 TrueNAS 设备已运行所选更新通道的最新官方版本。';
+
+  @override
+  String get sysUpdateRecheckAction => '重新检查更新';
+
+  @override
+  String get sysUpdatePreviewInstallAction => '预览并安装更新';
+
+  @override
+  String appEdInspectComposeTitle(String p0) {
+    return '查看应用编排：$p0';
+  }
+
+  @override
+  String get tmSafeCloneReadOnlyHint =>
+      '当前写入已锁定，暂不可执行安全克隆；如需恢复文件请切换至具备权限的管理会话。';
+
+  @override
+  String get appUpgradeChangelogTitle => '升级变更日志';
+
+  @override
+  String get fbrMarkdownRendered => '渲染预览';
+
+  @override
+  String get fbrMarkdownSource => '源码';
+
+  @override
+  String mdPreviewTruncatedNotice(String p0) {
+    return '内容超过安全预览上限（最多 $p0 KB），当前仅渲染前段内容。';
   }
 }

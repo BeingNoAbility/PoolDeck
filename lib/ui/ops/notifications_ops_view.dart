@@ -80,6 +80,14 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
 
     _hydrateIfNeeded(vm);
 
+    final policy = SessionAccessPolicy.of(context);
+    final pageDecision = policy.evaluateWrite(
+      requiredMethods: const [
+        'mail.update',
+        'alertservice.create',
+        'alertclasses.update',
+      ],
+    );
     final smtpReady = vm.mailConfig.isConfigured;
     final adminEmailReady = vm.currentAdminUser?.email.isNotEmpty ?? false;
     final enabledChannels = vm.alertServices.where((a) => a.enabled).length;
@@ -92,7 +100,8 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
+            if (pageDecision.isLocked)
+              OpsReadOnlyNoticeBanner(decision: pageDecision),
             if (vm.loadingNotifications && !vm.notificationsLoaded)
               Padding(
                 padding: const EdgeInsets.only(bottom: 12),
@@ -231,6 +240,8 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
       (p) => p.id == _selectedPresetId,
       orElse: () => MailProviderPreset.presets.last,
     );
+    final canEditMail =
+        SessionAccessPolicy.of(context).canWrite(const ['mail.update']);
     final showRawSmtpFields = isPro || _selectedPresetId == 'custom';
     return PoolDeckCollapsibleCard(
       key: const Key('notifications_mail_card'),
@@ -252,73 +263,88 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            l10n.opsQuickSmtpProviderPresets,
-            style: theme.textTheme.labelMedium
-                ?.copyWith(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final preset in MailProviderPreset.presets)
-                ChoiceChip(
-                  key: Key('mail_preset_${preset.id}'),
-                  label: Text(l10n.resolveMessage(preset.labelMessage)),
-                  selected: _selectedPresetId == preset.id,
-                  onSelected:
-                      vm.isReadOnlySession ? null : (_) => _applyPreset(preset),
+          PoolDeckWriteScope(
+            locked: !canEditMail,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l10n.opsQuickSmtpProviderPresets,
+                  style: theme.textTheme.labelMedium
+                      ?.copyWith(fontWeight: FontWeight.w700),
                 ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            l10n.resolveMessage(activePreset.hintMessage),
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final preset in MailProviderPreset.presets)
+                      ChoiceChip(
+                        key: Key('mail_preset_${preset.id}'),
+                        label: Text(l10n.resolveMessage(preset.labelMessage)),
+                        selected: _selectedPresetId == preset.id,
+                        onSelected:
+                            !canEditMail ? null : (_) => _applyPreset(preset),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  l10n.resolveMessage(activePreset.hintMessage),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  key: const Key('mail_from_email_input'),
+                  controller: _fromEmailCtrl,
+                  enabled: canEditMail,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: InputDecoration(
+                    labelText: l10n.opsFromEmailAddress,
+                    hintText: 'nas-alerts@example.com',
+                  ),
+                ),
+                if (showRawSmtpFields)
+                  ..._buildRawSmtpFields(l10n, canEditMail: canEditMail),
+                if (_smtpAuth)
+                  ..._buildSmtpAuthFields(
+                    l10n,
+                    vm,
+                    isPro: isPro,
+                    showRawSmtpFields: showRawSmtpFields,
+                    canEditMail: canEditMail,
+                  ),
+                if (isPro) ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _fromNameCtrl,
+                    enabled: canEditMail,
+                    decoration: InputDecoration(
+                      labelText: l10n.opsFromDisplayNameFromname,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
-          const SizedBox(height: 14),
-          TextField(
-            key: const Key('mail_from_email_input'),
-            controller: _fromEmailCtrl,
-            enabled: !vm.isReadOnlySession,
-            keyboardType: TextInputType.emailAddress,
-            decoration: InputDecoration(
-              labelText: l10n.opsFromEmailAddress,
-              hintText: 'nas-alerts@example.com',
-            ),
-          ),
-          if (showRawSmtpFields) ..._buildRawSmtpFields(l10n, vm),
-          if (_smtpAuth)
-            ..._buildSmtpAuthFields(
-              l10n,
-              vm,
-              isPro: isPro,
-              showRawSmtpFields: showRawSmtpFields,
-            ),
-          if (isPro) ...[
-            const SizedBox(height: 10),
-            TextField(
-              controller: _fromNameCtrl,
-              enabled: !vm.isReadOnlySession,
-              decoration: InputDecoration(
-                labelText: l10n.opsFromDisplayNameFromname,
-              ),
-            ),
-          ],
           const Divider(height: 22),
-          ..._buildAdminRecipientAndMailActions(context, l10n, vm),
+          ..._buildAdminRecipientAndMailActions(
+            context,
+            l10n,
+            vm,
+            canEditMail: canEditMail,
+          ),
         ],
       ),
     );
   }
 
   List<Widget> _buildRawSmtpFields(
-    AppLocalizations l10n,
-    SystemOpsViewModel vm,
-  ) {
+    AppLocalizations l10n, {
+    required bool canEditMail,
+  }) {
     return [
       const SizedBox(height: 10),
       Row(
@@ -328,7 +354,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
             child: TextField(
               key: const Key('mail_server_input'),
               controller: _serverCtrl,
-              enabled: !vm.isReadOnlySession,
+              enabled: canEditMail,
               decoration: InputDecoration(
                 labelText: l10n.opsOutgoingSmtpServer,
                 hintText: 'smtp.qq.com',
@@ -341,7 +367,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
             child: TextField(
               key: const Key('mail_port_input'),
               controller: _portCtrl,
-              enabled: !vm.isReadOnlySession,
+              enabled: canEditMail,
               keyboardType: TextInputType.number,
               decoration: InputDecoration(labelText: l10n.opsPort),
             ),
@@ -359,7 +385,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
           DropdownMenuItem(value: 'TLS', child: Text(l10n.opsSmtpTls587)),
           DropdownMenuItem(value: 'PLAIN', child: Text(l10n.opsSmtpPlain25)),
         ],
-        onChanged: vm.isReadOnlySession
+        onChanged: !canEditMail
             ? null
             : (v) {
                 if (v != null) setState(() => _security = v);
@@ -372,9 +398,8 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
           contentPadding: EdgeInsets.zero,
           title: Text(l10n.opsUseSmtpAuthentication),
           value: _smtpAuth,
-          onChanged: vm.isReadOnlySession
-              ? null
-              : (v) => setState(() => _smtpAuth = v),
+          onChanged:
+              !canEditMail ? null : (v) => setState(() => _smtpAuth = v),
         ),
       ),
     ];
@@ -385,13 +410,14 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
     SystemOpsViewModel vm, {
     required bool isPro,
     required bool showRawSmtpFields,
+    required bool canEditMail,
   }) {
     return [
       if (showRawSmtpFields) ...[
         TextField(
           key: const Key('mail_user_input'),
           controller: _userCtrl,
-          enabled: !vm.isReadOnlySession,
+          enabled: canEditMail,
           decoration: InputDecoration(labelText: l10n.opsSmtpUsername),
         ),
         const SizedBox(height: 10),
@@ -400,7 +426,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
       TextField(
         key: const Key('mail_pass_input'),
         controller: _passCtrl,
-        enabled: !vm.isReadOnlySession,
+        enabled: canEditMail,
         obscureText: _obscurePass,
         decoration: InputDecoration(
           labelText: isPro
@@ -428,52 +454,64 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
   List<Widget> _buildAdminRecipientAndMailActions(
     BuildContext context,
     AppLocalizations l10n,
-    SystemOpsViewModel vm,
-  ) {
+    SystemOpsViewModel vm, {
+    required bool canEditMail,
+  }) {
     final theme = Theme.of(context);
+    final canSendTest =
+        SessionAccessPolicy.of(context).canWrite(const ['mail.send']);
     return [
-      TextField(
-        key: const Key('mail_admin_recipient_input'),
-        controller: _adminEmailCtrl,
-        enabled: !vm.isReadOnlySession,
-        keyboardType: TextInputType.emailAddress,
-        decoration: InputDecoration(
-          labelText: l10n.opsAdminAlertRecipientEmail,
-          hintText: 'admin@example.com',
-        ),
-      ),
-      Material(
-        type: MaterialType.transparency,
-        child: CheckboxListTile(
-          contentPadding: EdgeInsets.zero,
-          dense: true,
-          value: _syncAdminEmail,
-          onChanged: vm.isReadOnlySession
-              ? null
-              : (v) => setState(() => _syncAdminEmail = v ?? true),
-          title: Text(
-            l10n.opsAlsoUpdateCurrentAdminAccount,
-            style: theme.textTheme.bodySmall,
-          ),
-        ),
-      ),
-      if (!vm.alertServices
-          .any((a) => a.type.toLowerCase() == 'mail' && a.enabled))
-        Material(
-          type: MaterialType.transparency,
-          child: CheckboxListTile(
-            contentPadding: EdgeInsets.zero,
-            dense: true,
-            value: _autoCreateEmailAlert,
-            onChanged: vm.isReadOnlySession
-                ? null
-                : (v) => setState(() => _autoCreateEmailAlert = v ?? true),
-            title: Text(
-              l10n.opsAutomaticallyCreateEnableAnEmail,
-              style: theme.textTheme.bodySmall,
+      PoolDeckWriteScope(
+        locked: !canEditMail,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              key: const Key('mail_admin_recipient_input'),
+              controller: _adminEmailCtrl,
+              enabled: canEditMail,
+              keyboardType: TextInputType.emailAddress,
+              decoration: InputDecoration(
+                labelText: l10n.opsAdminAlertRecipientEmail,
+                hintText: 'admin@example.com',
+              ),
             ),
-          ),
+            Material(
+              type: MaterialType.transparency,
+              child: CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                value: _syncAdminEmail,
+                onChanged: !canEditMail
+                    ? null
+                    : (v) => setState(() => _syncAdminEmail = v ?? true),
+                title: Text(
+                  l10n.opsAlsoUpdateCurrentAdminAccount,
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+            ),
+            if (!vm.alertServices
+                .any((a) => a.type.toLowerCase() == 'mail' && a.enabled))
+              Material(
+                type: MaterialType.transparency,
+                child: CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  value: _autoCreateEmailAlert,
+                  onChanged: !canEditMail
+                      ? null
+                      : (v) =>
+                          setState(() => _autoCreateEmailAlert = v ?? true),
+                  title: Text(
+                    l10n.opsAutomaticallyCreateEnableAnEmail,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+              ),
+          ],
         ),
+      ),
       const SizedBox(height: 12),
       Wrap(
         spacing: 10,
@@ -481,7 +519,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
         children: [
           FilledButton.icon(
             key: const Key('mail_save_btn'),
-            onPressed: (vm.isReadOnlySession || vm.isBusy)
+            onPressed: (!canEditMail || vm.isBusy)
                 ? null
                 : () => _saveMailConfig(context, vm),
             icon: const Icon(Icons.save_rounded, size: 18),
@@ -489,7 +527,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
           ),
           OutlinedButton.icon(
             key: const Key('mail_send_test_btn'),
-            onPressed: (vm.isReadOnlySession || vm.isBusy)
+            onPressed: (!canSendTest || vm.isBusy)
                 ? null
                 : () => _sendTestEmail(context, vm),
             icon: const Icon(Icons.send_rounded, size: 18),
@@ -544,8 +582,10 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
             const SizedBox(width: 10),
             FilledButton.tonalIcon(
               key: const Key('simple_ups_configure_btn'),
-              onPressed:
-                  vm.isReadOnlySession ? null : () => UpsConfigSheet.show(context),
+              onPressed: SessionAccessPolicy.of(context)
+                      .canWrite(const ['ups.update'])
+                  ? () => UpsConfigSheet.show(context)
+                  : null,
               icon: const Icon(Icons.settings_input_component_rounded, size: 17),
               label: Text(upsConfigured ? l10n.opsConfigure : l10n.opsSetUpUps),
             ),
@@ -594,9 +634,10 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
               const SizedBox(width: 8),
               FilledButton.tonalIcon(
                 key: const Key('add_alert_service_btn'),
-                onPressed: vm.isReadOnlySession
-                    ? null
-                    : () => _openAlertServiceEditor(context, vm),
+                onPressed: SessionAccessPolicy.of(context)
+                        .canWrite(const ['alertservice.create'])
+                    ? () => _openAlertServiceEditor(context, vm)
+                    : null,
                 icon: const Icon(Icons.add_rounded, size: 18),
                 label: Text(l10n.opsAddChannel),
               ),
@@ -629,6 +670,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
   ) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
+    final policy = SessionAccessPolicy.of(context);
     return PoolDeckCollapsibleRow(
       rowKey: Key('alert_service_row_${svc.id}'),
       title: svc.name,
@@ -653,7 +695,8 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
             children: [
               OutlinedButton.icon(
                 key: Key('alert_service_test_${svc.id}'),
-                onPressed: (vm.isReadOnlySession || vm.isBusy)
+                onPressed: (!policy.canWrite(const ['alertservice.test']) ||
+                        vm.isBusy)
                     ? null
                     : () => _testAlertService(context, vm, svc),
                 icon: const Icon(Icons.send_outlined, size: 16),
@@ -661,7 +704,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
               ),
               OutlinedButton.icon(
                 key: Key('alert_service_edit_${svc.id}'),
-                onPressed: vm.isReadOnlySession
+                onPressed: !policy.canWrite(const ['alertservice.update'])
                     ? null
                     : () => _openAlertServiceEditor(context, vm, existing: svc),
                 icon: const Icon(Icons.edit_outlined, size: 16),
@@ -670,7 +713,8 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
               OutlinedButton.icon(
                 key: Key('alert_service_delete_${svc.id}'),
                 style: OutlinedButton.styleFrom(foregroundColor: colors.critical),
-                onPressed: (vm.isReadOnlySession || vm.isBusy)
+                onPressed: (!policy.canWrite(const ['alertservice.delete']) ||
+                        vm.isBusy)
                     ? null
                     : () => _deleteAlertService(context, vm, svc),
                 icon: const Icon(Icons.delete_outline_rounded, size: 16),
@@ -733,6 +777,8 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
     SystemOpsViewModel vm,
   ) {
     final theme = Theme.of(context);
+    final canEditClasses = SessionAccessPolicy.of(context)
+        .canWrite(const ['alertclasses.update']);
     return PoolDeckCollapsibleCard(
       key: const Key('notifications_alert_classes_card'),
       leadingIcon: Icons.tune_rounded,
@@ -763,7 +809,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
               const SizedBox(width: 8),
               OutlinedButton.icon(
                 key: const Key('add_alert_class_rule_btn'),
-                onPressed: vm.isReadOnlySession
+                onPressed: !canEditClasses
                     ? null
                     : () => _openAlertClassRuleDialog(context, vm),
                 icon: const Icon(Icons.add_rounded, size: 16),
@@ -786,7 +832,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
                 ),
                 trailing: IconButton(
                   tooltip: l10n.opsResetToDefault,
-                  onPressed: vm.isReadOnlySession
+                  onPressed: !canEditClasses
                       ? null
                       : () async {
                           final next = <String, Map<String, dynamic>>{

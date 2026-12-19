@@ -10,7 +10,6 @@ import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/connection/connection_form_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_dialog_primitives.dart';
-import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
@@ -68,7 +67,8 @@ Future<void> runDisconnectFlow(
   final canRevokeKey = profile != null &&
       !profile.isDemo &&
       profile.apiKeyId != null &&
-      !conn.isReadOnlySession;
+      SessionAccessPolicy.of(context, listen: false)
+          .canWrite(const ['api_key.delete']);
 
   final result = await showDialog<_DisconnectDecision>(
     context: context,
@@ -178,51 +178,46 @@ Future<void> runSystemPowerFlow(
   final plan = isShutdown
       ? vm.buildShutdownSystemPlan(hostname)
       : vm.buildRebootSystemPlan(hostname);
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (_) => DryRunPreviewDialog(
-      plan: plan,
-      initiallyExpanded: showTech,
-      confirmationTextTarget: hostname,
-    ),
-  );
-  if (confirmed != true || !context.mounted) return;
   final l10n = AppLocalizations.of(context);
-  final vault = vm.sessionRepository.vaultService;
-  if (await vault.isBiometricLockEnabled()) {
-    final authed = await vault.authenticateBiometric(
-      isShutdown
-          ? l10n.devOpsAuthenticateToShutDownTruenas
-          : l10n.devOpsAuthenticateToRebootTruenas,
-    );
-    if (!authed) return;
-  }
-  if (!context.mounted) return;
-  try {
-    if (isShutdown) {
-      await vm.shutdownSystem();
-    } else {
-      await vm.rebootSystem();
-    }
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
+  await PoolDeckActionRunner.of(context).runAction(
+    context,
+    plan: plan,
+    initiallyExpanded: showTech,
+    confirmationTextTarget: hostname,
+    beforeExecute: () async {
+      final vault = vm.sessionRepository.vaultService;
+      if (await vault.isBiometricLockEnabled()) {
+        if (!context.mounted) return false;
+        final authL10n = AppLocalizations.of(context);
+        final authed = await vault.authenticateBiometric(
           isShutdown
-              ? (AppLocalizations.of(context).devOpsGracefulShutdownCommandSentTo((hostname).toString()))
-              : (AppLocalizations.of(context).devOpsGracefulRebootCommandSentTo((hostname).toString())),
+              ? authL10n.devOpsAuthenticateToShutDownTruenas
+              : authL10n.devOpsAuthenticateToRebootTruenas,
+        );
+        if (!authed) return false;
+      }
+      return true;
+    },
+    action: () async {
+      if (isShutdown) {
+        await vm.shutdownSystem();
+      } else {
+        await vm.rebootSystem();
+      }
+    },
+    successMessage: isShutdown
+        ? l10n.devOpsGracefulShutdownCommandSentTo(hostname)
+        : l10n.devOpsGracefulRebootCommandSentTo(hostname),
+    onError: (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(AppLocalizations.of(context).formatUserError(e)),
+          behavior: SnackBarBehavior.floating,
         ),
-      ),
-    );
-  } catch (e) {
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(AppLocalizations.of(context).formatUserError(e)),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-  }
+      );
+    },
+  );
 }
 
 /// Opens Saved Servers & TOFU Fingerprint Manager with optional biometric check
@@ -295,6 +290,7 @@ class _SavedServersAndTofuSheetState extends State<SavedServersAndTofuSheet> {
       title: showTech
           ? (AppLocalizations.of(context).devOpsSavedServersTrustedTlsCertificates)
           : (AppLocalizations.of(context).devOpsSavedServersTrustedCertificates),
+      accessScope: SheetAccessScope.localClientOnly,
       subtitle: AppLocalizations.of(context).devOpsManageLocallySavedNasProfiles,
       icon: Icons.verified_user_outlined,
       actions: [

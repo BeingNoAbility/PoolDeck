@@ -223,6 +223,20 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
     final colors = context.semanticColors;
     final theme = Theme.of(context);
     final ds = widget.dataset;
+    final policy = SessionAccessPolicy.of(context);
+    final unlockDecision =
+        policy.evaluateWrite(requiredMethods: const ['pool.dataset.unlock']);
+    final lockDecision =
+        policy.evaluateWrite(requiredMethods: const ['pool.dataset.lock']);
+    final updateDecision =
+        policy.evaluateWrite(requiredMethods: const ['pool.dataset.update']);
+    final bannerDecision = ds.locked
+        ? unlockDecision
+        : (updateDecision.isLocked
+            ? updateDecision
+            : ((ds.isEncrypted && ds.isEncryptionRoot && lockDecision.isLocked)
+                ? lockDecision
+                : const AccessDecision.allowed()));
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
@@ -264,12 +278,26 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
             ],
           ),
           const SizedBox(height: 12),
-          if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
+          if (bannerDecision.isLocked)
+            OpsReadOnlyNoticeBanner(decision: bannerDecision),
           if (ds.isEncrypted && ds.isEncryptionRoot) ...[
-            _buildEncryptionCard(context, l10n, vm),
+            _buildEncryptionCard(
+              context,
+              l10n,
+              vm,
+              canUnlock: unlockDecision.isAllowed,
+              canLock: lockDecision.isAllowed,
+            ),
             const SizedBox(height: 14),
           ],
-          if (!ds.locked) ..._buildPropertiesForm(context, l10n, vm, prefs),
+          if (!ds.locked)
+            ..._buildPropertiesForm(
+              context,
+              l10n,
+              vm,
+              prefs,
+              canUpdate: updateDecision.isAllowed,
+            ),
         ],
       ),
     );
@@ -278,8 +306,10 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
   Widget _buildEncryptionCard(
     BuildContext context,
     AppLocalizations l10n,
-    SystemOpsViewModel vm,
-  ) {
+    SystemOpsViewModel vm, {
+    required bool canUnlock,
+    required bool canLock,
+  }) {
     final colors = context.semanticColors;
     final theme = Theme.of(context);
     final ds = widget.dataset;
@@ -314,59 +344,11 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
             ),
             const SizedBox(height: 8),
             if (ds.locked) ...[
-              SegmentedButton<bool>(
-                segments: [
-                  ButtonSegment(value: true, label: Text(l10n.opsPassphrase)),
-                  ButtonSegment(value: false, label: Text(l10n.opsHexKey)),
-                ],
-                selected: {_usePassphrase},
-                onSelectionChanged: vm.isReadOnlySession
-                    ? null
-                    : (s) => setState(() => _usePassphrase = s.first),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const Key('dataset_unlock_secret_input'),
-                controller: _secretCtrl,
-                enabled: !vm.isReadOnlySession,
-                obscureText: _obscureSecret,
-                decoration: InputDecoration(
-                  labelText: _usePassphrase
-                      ? l10n.opsEncryptionPassphrase
-                      : l10n.ops64CharHexEncryptionKey,
-                  suffixIcon: IconButton(
-                    tooltip: _obscureSecret
-                        ? l10n.tooltipShowPassword
-                        : l10n.tooltipHidePassword,
-                    icon: Icon(
-                      _obscureSecret
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                    ),
-                    onPressed: () =>
-                        setState(() => _obscureSecret = !_obscureSecret),
-                  ),
-                ),
-              ),
-              Material(
-                type: MaterialType.transparency,
-                child: CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  value: _recursiveUnlock,
-                  onChanged: vm.isReadOnlySession
-                      ? null
-                      : (v) => setState(() => _recursiveUnlock = v ?? true),
-                  title: Text(
-                    l10n.opsAlsoUnlockChildDatasetsRecursively,
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ),
-              ),
+              _buildUnlockFields(l10n, theme, canUnlock: canUnlock),
               const SizedBox(height: 6),
               FilledButton.icon(
                 key: const Key('dataset_unlock_submit_btn'),
-                onPressed: (vm.isReadOnlySession || vm.isBusy)
+                onPressed: (!canUnlock || vm.isBusy)
                     ? null
                     : () => _unlockDataset(context, vm),
                 icon: const Icon(Icons.lock_open_rounded, size: 18),
@@ -381,7 +363,7 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
               OutlinedButton.icon(
                 key: const Key('dataset_lock_submit_btn'),
                 style: OutlinedButton.styleFrom(foregroundColor: colors.critical),
-                onPressed: (vm.isReadOnlySession || vm.isBusy)
+                onPressed: (!canLock || vm.isBusy)
                     ? null
                     : () => _lockDataset(context, vm),
                 icon: const Icon(Icons.lock_outline_rounded, size: 18),
@@ -394,12 +376,77 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
     );
   }
 
+  Widget _buildUnlockFields(
+    AppLocalizations l10n,
+    ThemeData theme, {
+    required bool canUnlock,
+  }) =>
+      PoolDeckWriteScope(
+        locked: !canUnlock,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SegmentedButton<bool>(
+              segments: [
+                ButtonSegment(value: true, label: Text(l10n.opsPassphrase)),
+                ButtonSegment(value: false, label: Text(l10n.opsHexKey)),
+              ],
+              selected: {_usePassphrase},
+              onSelectionChanged: !canUnlock
+                  ? null
+                  : (s) => setState(() => _usePassphrase = s.first),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const Key('dataset_unlock_secret_input'),
+              controller: _secretCtrl,
+              enabled: canUnlock,
+              obscureText: _obscureSecret,
+              decoration: InputDecoration(
+                labelText: _usePassphrase
+                    ? l10n.opsEncryptionPassphrase
+                    : l10n.ops64CharHexEncryptionKey,
+                suffixIcon: IconButton(
+                  tooltip: _obscureSecret
+                      ? l10n.tooltipShowPassword
+                      : l10n.tooltipHidePassword,
+                  icon: Icon(
+                    _obscureSecret
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
+                  onPressed: !canUnlock
+                      ? null
+                      : () => setState(() => _obscureSecret = !_obscureSecret),
+                ),
+              ),
+            ),
+            Material(
+              type: MaterialType.transparency,
+              child: CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                value: _recursiveUnlock,
+                onChanged: !canUnlock
+                    ? null
+                    : (v) => setState(() => _recursiveUnlock = v ?? true),
+                title: Text(
+                  l10n.opsAlsoUnlockChildDatasetsRecursively,
+                  style: theme.textTheme.bodySmall,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+
   List<Widget> _buildPropertiesForm(
     BuildContext context,
     AppLocalizations l10n,
     SystemOpsViewModel vm,
-    AppPreferencesViewModel prefs,
-  ) {
+    AppPreferencesViewModel prefs, {
+    required bool canUpdate,
+  }) {
     final theme = Theme.of(context);
     return [
       Text(
@@ -407,86 +454,96 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
         style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
       ),
       const SizedBox(height: 8),
-      TextField(
-        key: const Key('dataset_comments_input'),
-        controller: _commentsCtrl,
-        enabled: !vm.isReadOnlySession,
-        decoration: InputDecoration(labelText: l10n.opsDescriptionComments),
-      ),
-      const SizedBox(height: 8),
-      Material(
-        type: MaterialType.transparency,
-        child: SwitchListTile(
-          key: const Key('dataset_unlimited_quota_switch'),
-          contentPadding: EdgeInsets.zero,
-          title: Text(l10n.opsUnlimitedQuotaSharePoolFree),
-          value: _unlimitedQuota,
-          onChanged: vm.isReadOnlySession
-              ? null
-              : (v) => setState(() => _unlimitedQuota = v),
+      PoolDeckWriteScope(
+        locked: !canUpdate,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              key: const Key('dataset_comments_input'),
+              controller: _commentsCtrl,
+              enabled: canUpdate,
+              decoration:
+                  InputDecoration(labelText: l10n.opsDescriptionComments),
+            ),
+            const SizedBox(height: 8),
+            Material(
+              type: MaterialType.transparency,
+              child: SwitchListTile(
+                key: const Key('dataset_unlimited_quota_switch'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(l10n.opsUnlimitedQuotaSharePoolFree),
+                value: _unlimitedQuota,
+                onChanged: !canUpdate
+                    ? null
+                    : (v) => setState(() => _unlimitedQuota = v),
+              ),
+            ),
+            if (!_unlimitedQuota) ...[
+              TextField(
+                key: const Key('dataset_quota_gb_input'),
+                controller: _quotaGbCtrl,
+                enabled: canUpdate,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: l10n.opsDatasetQuotaGb,
+                  hintText: '500',
+                  suffixText: 'GB',
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
+            Text(
+              l10n.opsScenarioPresetsCompressionRecordsize,
+              style: theme.textTheme.labelMedium
+                  ?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                ActionChip(
+                  key: const Key('dataset_preset_general'),
+                  label: Text(l10n.opsGeneralLz4128k),
+                  onPressed: !canUpdate
+                      ? null
+                      : () => _applyProfilePreset('LZ4', '128K'),
+                ),
+                ActionChip(
+                  key: const Key('dataset_preset_media'),
+                  label: Text(l10n.opsMediaLz41m),
+                  onPressed: !canUpdate
+                      ? null
+                      : () => _applyProfilePreset('LZ4', '1M'),
+                ),
+                ActionChip(
+                  key: const Key('dataset_preset_archive'),
+                  label: Text(l10n.opsArchiveZstd128k),
+                  onPressed: !canUpdate
+                      ? null
+                      : () => _applyProfilePreset('ZSTD', '128K'),
+                ),
+                ActionChip(
+                  key: const Key('dataset_preset_db'),
+                  label: Text(l10n.opsDatabaseLz416k),
+                  onPressed: !canUpdate
+                      ? null
+                      : () => _applyProfilePreset('LZ4', '16K'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            ..._buildTuningDropdowns(l10n, prefs, canUpdate: canUpdate),
+          ],
         ),
       ),
-      if (!_unlimitedQuota) ...[
-        TextField(
-          key: const Key('dataset_quota_gb_input'),
-          controller: _quotaGbCtrl,
-          enabled: !vm.isReadOnlySession,
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(
-            labelText: l10n.opsDatasetQuotaGb,
-            hintText: '500',
-            suffixText: 'GB',
-          ),
-        ),
-        const SizedBox(height: 10),
-      ],
-      Text(
-        l10n.opsScenarioPresetsCompressionRecordsize,
-        style: theme.textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
-      ),
-      const SizedBox(height: 8),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          ActionChip(
-            key: const Key('dataset_preset_general'),
-            label: Text(l10n.opsGeneralLz4128k),
-            onPressed: vm.isReadOnlySession
-                ? null
-                : () => _applyProfilePreset('LZ4', '128K'),
-          ),
-          ActionChip(
-            key: const Key('dataset_preset_media'),
-            label: Text(l10n.opsMediaLz41m),
-            onPressed: vm.isReadOnlySession
-                ? null
-                : () => _applyProfilePreset('LZ4', '1M'),
-          ),
-          ActionChip(
-            key: const Key('dataset_preset_archive'),
-            label: Text(l10n.opsArchiveZstd128k),
-            onPressed: vm.isReadOnlySession
-                ? null
-                : () => _applyProfilePreset('ZSTD', '128K'),
-          ),
-          ActionChip(
-            key: const Key('dataset_preset_db'),
-            label: Text(l10n.opsDatabaseLz416k),
-            onPressed: vm.isReadOnlySession
-                ? null
-                : () => _applyProfilePreset('LZ4', '16K'),
-          ),
-        ],
-      ),
-      const SizedBox(height: 12),
-      ..._buildTuningDropdowns(l10n, vm, prefs),
       const SizedBox(height: 16),
       Align(
         alignment: Alignment.centerRight,
         child: FilledButton.icon(
           key: const Key('dataset_edit_save_btn'),
-          onPressed: (vm.isReadOnlySession || vm.isBusy)
+          onPressed: (!canUpdate || vm.isBusy)
               ? null
               : () => _saveProperties(context, vm),
           icon: const Icon(Icons.save_rounded, size: 18),
@@ -498,9 +555,9 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
 
   List<Widget> _buildTuningDropdowns(
     AppLocalizations l10n,
-    SystemOpsViewModel vm,
-    AppPreferencesViewModel prefs,
-  ) {
+    AppPreferencesViewModel prefs, {
+    required bool canUpdate,
+  }) {
     return [
       Row(
         children: [
@@ -516,7 +573,7 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
                 for (final c in _compressionChoices)
                   DropdownMenuItem(value: c, child: Text(c)),
               ],
-              onChanged: vm.isReadOnlySession
+              onChanged: !canUpdate
                   ? null
                   : (v) {
                       if (v != null) setState(() => _compression = v);
@@ -536,7 +593,7 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
                 for (final r in _recordSizeChoices)
                   DropdownMenuItem(value: r, child: Text(r)),
               ],
-              onChanged: vm.isReadOnlySession
+              onChanged: !canUpdate
                   ? null
                   : (v) {
                       if (v != null) setState(() => _recordSize = v);
@@ -552,15 +609,16 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
             Expanded(
               child: DropdownButtonFormField<String>(
                 isExpanded: true,
-                initialValue:
-                    const {'ON', 'OFF', 'INHERIT'}.contains(_atime) ? _atime : 'OFF',
+                initialValue: const {'ON', 'OFF', 'INHERIT'}.contains(_atime)
+                    ? _atime
+                    : 'OFF',
                 decoration: const InputDecoration(labelText: 'atime'),
                 items: const [
                   DropdownMenuItem(value: 'OFF', child: Text('OFF')),
                   DropdownMenuItem(value: 'ON', child: Text('ON')),
                   DropdownMenuItem(value: 'INHERIT', child: Text('INHERIT')),
                 ],
-                onChanged: vm.isReadOnlySession
+                onChanged: !canUpdate
                     ? null
                     : (v) {
                         if (v != null) setState(() => _atime = v);
@@ -581,7 +639,7 @@ class _DatasetEditAndUnlockSheetState extends State<DatasetEditAndUnlockSheet> {
                   DropdownMenuItem(value: 'ALWAYS', child: Text('ALWAYS')),
                   DropdownMenuItem(value: 'DISABLED', child: Text('DISABLED')),
                 ],
-                onChanged: vm.isReadOnlySession
+                onChanged: !canUpdate
                     ? null
                     : (v) {
                         if (v != null) setState(() => _sync = v);

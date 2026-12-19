@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/storage/pool_and_space_wizards.dart';
@@ -323,9 +324,13 @@ extension DesktopSpacesMasterListExtension on DesktopSpacesPageState {
     required Set<String> allExpandableIds,
     required bool anyExpanded,
   }) {
+    final policy = SessionAccessPolicy.of(context);
+    final canCreateSpace = (vm.snapshot?.pools.isNotEmpty ?? false) &&
+        policy.canWrite(const ['pool.dataset.create', 'sharing.smb.create']);
+    final canAddMember = policy.canWrite(const ['user.create']);
     final createSpaceBtn = FilledButton.icon(
       key: const Key('desktop_create_space_btn'),
-      onPressed: vm.canCreateSharedSpace
+      onPressed: canCreateSpace
           ? () async {
               final createdName = await CreateSpaceWizardDialog.show(context);
               if (createdName != null && context.mounted) {
@@ -351,7 +356,7 @@ extension DesktopSpacesMasterListExtension on DesktopSpacesPageState {
                 createSpaceBtn,
                 OutlinedButton.icon(
                   key: const Key('desktop_add_family_btn'),
-                  onPressed: vm.canManageFamilyMembers
+                  onPressed: canAddMember
                       ? () => AddFamilyMemberDialog.show(context)
                       : null,
                   icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),

@@ -8251,12 +8251,6 @@ abstract class AppLocalizations {
   /// **'Server-enforced Read-Only session requires re-authenticating to unlock Full Management.'**
   String get vaultServerEnforcedReadOnlySession;
 
-  /// No description provided for @vaultServerReadOnly.
-  ///
-  /// In en, this message translates to:
-  /// **'Server Read-Only'**
-  String get vaultServerReadOnly;
-
   /// No description provided for @vaultSavedOfficialBackupSha256.
   ///
   /// In en, this message translates to:
@@ -10048,12 +10042,6 @@ abstract class AppLocalizations {
   /// **'Loading live configuration…'**
   String get appEdLoadingLiveConfiguration;
 
-  /// No description provided for @appEdReadOnlyInspectionModeYou.
-  ///
-  /// In en, this message translates to:
-  /// **'Read-Only Inspection Mode: you can inspect or copy the live Compose YAML; unlock Full Management to apply changes.'**
-  String get appEdReadOnlyInspectionModeYou;
-
   /// No description provided for @appEdReLint.
   ///
   /// In en, this message translates to:
@@ -10936,12 +10924,6 @@ abstract class AppLocalizations {
   /// **'Disabled (Default)'**
   String get bayDisabledDefault;
 
-  /// No description provided for @bayLockedInReadOnlyMode.
-  ///
-  /// In en, this message translates to:
-  /// **'Locked in Read-Only Mode.'**
-  String get bayLockedInReadOnlyMode;
-
   /// No description provided for @bayPreviewSave.
   ///
   /// In en, this message translates to:
@@ -11751,12 +11733,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Enable Pro Mode'**
   String get modeEnableProMode;
-
-  /// No description provided for @deskAuthenticateToUnlockFullManagement.
-  ///
-  /// In en, this message translates to:
-  /// **'Authenticate to unlock Full Management'**
-  String get deskAuthenticateToUnlockFullManagement;
 
   /// No description provided for @deskAutoCare.
   ///
@@ -12663,12 +12639,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Read-Only Safety Lock'**
   String get mobReadOnlySafetyLock;
-
-  /// No description provided for @mobAuthenticateToUnlockFullManagement.
-  ///
-  /// In en, this message translates to:
-  /// **'Authenticate to unlock Full Management'**
-  String get mobAuthenticateToUnlockFullManagement;
 
   /// No description provided for @mobAlwaysPreviewLowRiskRpc.
   ///
@@ -14523,12 +14493,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Operation failed: {p0}'**
   String opsOperationFailed(String p0);
-
-  /// No description provided for @opsReadOnlyModeActiveYou.
-  ///
-  /// In en, this message translates to:
-  /// **'Read-Only Mode active: you can inspect all TrueNAS settings safely; write & test actions are locked.'**
-  String get opsReadOnlyModeActiveYou;
 
   /// No description provided for @opsScrubScheduleForSaved.
   ///
@@ -22209,6 +22173,156 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Update VM #{p0}'**
   String vmPlanUpdateVmStep(Object p0);
+
+  /// No description provided for @accessLockBannerClientReadOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Read-Only Inspection Mode is active: you can inspect settings safely, and write actions stay locked until you unlock Full Management from the top bar.'**
+  String get accessLockBannerClientReadOnly;
+
+  /// No description provided for @accessLockBannerServerReadOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected with a TrueNAS server read-only account: all write and modification actions are disabled by server permissions. Sign in with an administrator account to make changes.'**
+  String get accessLockBannerServerReadOnly;
+
+  /// No description provided for @accessLockBannerServerRbacDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Your TrueNAS account role does not permit this write operation. Sign in with an administrator account or grant the required role in TrueNAS.'**
+  String get accessLockBannerServerRbacDenied;
+
+  /// No description provided for @accessLockBannerApiIncompatible.
+  ///
+  /// In en, this message translates to:
+  /// **'This write operation is locked because the connected TrueNAS API schema differs from PoolDeck\'s expected contract. Use the native TrueNAS WebUI instead.'**
+  String get accessLockBannerApiIncompatible;
+
+  /// No description provided for @accessLockBadgeClientReadOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Read-Only'**
+  String get accessLockBadgeClientReadOnly;
+
+  /// No description provided for @accessLockBadgeServerReadOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Server Read-Only'**
+  String get accessLockBadgeServerReadOnly;
+
+  /// No description provided for @accessLockBadgeServerRbacDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Role Restricted'**
+  String get accessLockBadgeServerRbacDenied;
+
+  /// No description provided for @accessLockBadgeApiIncompatible.
+  ///
+  /// In en, this message translates to:
+  /// **'API Guard Locked'**
+  String get accessLockBadgeApiIncompatible;
+
+  /// No description provided for @readOnlyDowngradedUnlockTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Server-enforced Read-Only session — click to re-authenticate and unlock Full Management.'**
+  String get readOnlyDowngradedUnlockTooltip;
+
+  /// No description provided for @opsRbacScopedOk.
+  ///
+  /// In en, this message translates to:
+  /// **'Role Scope OK'**
+  String get opsRbacScopedOk;
+
+  /// No description provided for @opsConnectedWithDelegatedRole.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected with a delegated TrueNAS role: core.get_methods exposes only methods granted to your account. Items marked \"RBAC\" are restricted by role policy rather than incompatible with {p0}.'**
+  String opsConnectedWithDelegatedRole(String p0);
+
+  /// No description provided for @sysUpdateSheetTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'System Update Status'**
+  String get sysUpdateSheetTitle;
+
+  /// No description provided for @sysUpdateCurrentVersionLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Current Version'**
+  String get sysUpdateCurrentVersionLabel;
+
+  /// No description provided for @sysUpdateTargetVersionLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Available Update'**
+  String get sysUpdateTargetVersionLabel;
+
+  /// No description provided for @sysUpdateReleaseNotesTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Official Release Notes'**
+  String get sysUpdateReleaseNotesTitle;
+
+  /// No description provided for @sysUpdateReleaseNotesEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No release notes were returned by TrueNAS for this version.'**
+  String get sysUpdateReleaseNotesEmpty;
+
+  /// No description provided for @sysUpdateUpToDateDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Your TrueNAS appliance is already running the latest official release on its configured update train.'**
+  String get sysUpdateUpToDateDetail;
+
+  /// No description provided for @sysUpdateRecheckAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Re-check Updates'**
+  String get sysUpdateRecheckAction;
+
+  /// No description provided for @sysUpdatePreviewInstallAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Preview & Install Update'**
+  String get sysUpdatePreviewInstallAction;
+
+  /// No description provided for @appEdInspectComposeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Inspect Compose: {p0}'**
+  String appEdInspectComposeTitle(String p0);
+
+  /// No description provided for @tmSafeCloneReadOnlyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Safe Clone is unavailable while write actions are locked; switch to Full Management with an authorized account to clone snapshots.'**
+  String get tmSafeCloneReadOnlyHint;
+
+  /// No description provided for @appUpgradeChangelogTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Upgrade Changelog'**
+  String get appUpgradeChangelogTitle;
+
+  /// No description provided for @fbrMarkdownRendered.
+  ///
+  /// In en, this message translates to:
+  /// **'Rendered'**
+  String get fbrMarkdownRendered;
+
+  /// No description provided for @fbrMarkdownSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Raw Source'**
+  String get fbrMarkdownSource;
+
+  /// No description provided for @mdPreviewTruncatedNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Content exceeds safe preview limits (up to {p0} KB) — showing the first section only.'**
+  String mdPreviewTruncatedNotice(String p0);
 }
 
 class _AppLocalizationsDelegate

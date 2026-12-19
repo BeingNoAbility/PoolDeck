@@ -669,6 +669,8 @@ extension ConfigVaultActionsExtension on ConfigVaultPageState {
   ) {
     final colors = context.semanticColors;
     final l10n = AppLocalizations.of(context);
+    final canRestoreConfig = vm.canDownloadOfficialConfigBackup &&
+        SessionAccessPolicy.of(context).canWrite(const ['config.upload']);
     return Wrap(
       spacing: 2,
       children: [
@@ -683,9 +685,9 @@ extension ConfigVaultActionsExtension on ConfigVaultPageState {
           icon: Icon(
             Icons.settings_backup_restore_rounded,
             size: 18,
-            color: vm.canDownloadOfficialConfigBackup ? colors.attention : null,
+            color: canRestoreConfig ? colors.attention : null,
           ),
-          onPressed: vm.canDownloadOfficialConfigBackup
+          onPressed: canRestoreConfig
               ? () => _restoreFromSavedBackup(vm, b)
               : null,
         ),

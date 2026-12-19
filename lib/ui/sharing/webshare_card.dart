@@ -42,7 +42,15 @@ class _WebShareCardState extends State<WebShareCard> {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final l10n = AppLocalizations.of(context);
-    final ro = vm.isReadOnlySession;
+    final policy = SessionAccessPolicy.of(context);
+    final webShareDecision = policy.evaluateWrite(
+      requiredMethods: const [
+        'sharing.webshare.create',
+        'sharing.webshare.update',
+        'sharing.webshare.delete',
+        'webshare.update',
+      ],
+    );
     final cfg = vm.webShareConfig;
     final shares = vm.webShares;
     final tsStatus = vm.trueSearchStatus;
@@ -72,6 +80,8 @@ class _WebShareCardState extends State<WebShareCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (webShareDecision.isLocked)
+              OpsReadOnlyNoticeBanner(decision: webShareDecision),
             Row(
               children: [
                 Expanded(
@@ -114,8 +124,9 @@ class _WebShareCardState extends State<WebShareCard> {
                 ),
               )
             else
-              for (final share in shares) _buildShareRow(context, vm, share, ro),
-            _buildCardActions(context, l10n, cfg, ro),
+              for (final share in shares)
+                _buildShareRow(context, vm, share, policy),
+            _buildCardActions(context, l10n, cfg, policy),
           ],
         ),
       ),
@@ -160,11 +171,13 @@ class _WebShareCardState extends State<WebShareCard> {
     BuildContext context,
     SharingAndPoolViewModel vm,
     WebShareEntryDto share,
-    bool ro,
+    SessionAccessPolicy policy,
   ) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final l10n = AppLocalizations.of(context);
+    final canEdit = policy.canWrite(const ['sharing.webshare.update']);
+    final canDelete = policy.canWrite(const ['sharing.webshare.delete']);
     return Container(
       key: Key('webshare_row_${share.id}'),
       margin: const EdgeInsets.only(bottom: 8),
@@ -217,7 +230,7 @@ class _WebShareCardState extends State<WebShareCard> {
               ],
             ),
           ),
-          if (!ro) ...[
+          if (canEdit)
             IconButton(
               key: Key('webshare_edit_btn_${share.id}'),
               tooltip: l10n.acctEdit,
@@ -225,6 +238,7 @@ class _WebShareCardState extends State<WebShareCard> {
                   WebShareEditorSheet.show(context, existing: share),
               icon: const Icon(Icons.edit_outlined, size: 18),
             ),
+          if (canDelete)
             IconButton(
               key: Key('webshare_delete_btn_${share.id}'),
               tooltip: l10n.acctDeleteAction,
@@ -235,7 +249,6 @@ class _WebShareCardState extends State<WebShareCard> {
                 color: colors.critical,
               ),
             ),
-          ],
         ],
       ),
     );
@@ -245,21 +258,24 @@ class _WebShareCardState extends State<WebShareCard> {
     BuildContext context,
     AppLocalizations l10n,
     WebShareConfigDto? cfg,
-    bool ro,
+    SessionAccessPolicy policy,
   ) {
+    final canCreate = policy.canWrite(const ['sharing.webshare.create']);
+    final canUpdateCfg = policy.canWrite(const ['webshare.update']);
     return Wrap(
       spacing: 8,
       runSpacing: 8,
       children: [
         FilledButton.tonalIcon(
           key: const Key('webshare_add_btn'),
-          onPressed: ro ? null : () => WebShareEditorSheet.show(context),
+          onPressed:
+              canCreate ? () => WebShareEditorSheet.show(context) : null,
           icon: const Icon(Icons.add_rounded, size: 17),
           label: Text(l10n.shrAddWebshare),
         ),
         OutlinedButton.icon(
           key: const Key('webshare_global_config_btn'),
-          onPressed: (ro || cfg == null)
+          onPressed: (!canUpdateCfg || cfg == null)
               ? null
               : () => WebShareGlobalConfigSheet.show(context, initial: cfg),
           icon: const Icon(Icons.tune_rounded, size: 16),
@@ -391,14 +407,18 @@ class _WebShareEditorSheetState extends State<WebShareEditorSheet> {
   @override
   Widget build(BuildContext context) {
     final isEdit = widget.existing != null;
-    final readOnly = isPoolDeckReadOnly(context);
+    final requiredMethods = [
+      isEdit ? 'sharing.webshare.update' : 'sharing.webshare.create',
+    ];
+    final canSave = SessionAccessPolicy.of(context).canWrite(requiredMethods);
     return PoolDeckSheetScaffold(
       key: const Key('webshare_editor_sheet'),
       title: isEdit
           ? (AppLocalizations.of(context).shrEditWebshare)
           : (AppLocalizations.of(context).shrNewWebshare),
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: requiredMethods,
       icon: Icons.language_rounded,
-      requiresWriteAccess: true,
       isBusy: _submitting,
       actions: [
         TextButton(
@@ -407,7 +427,7 @@ class _WebShareEditorSheetState extends State<WebShareEditorSheet> {
         ),
         FilledButton(
           key: const Key('webshare_save_btn'),
-          onPressed: (_submitting || readOnly) ? null : _submit,
+          onPressed: (_submitting || !canSave) ? null : _submit,
           child: Text(AppLocalizations.of(context).bayPreviewSave),
         ),
       ],
@@ -535,12 +555,14 @@ class _WebShareGlobalConfigSheetState extends State<WebShareGlobalConfigSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final readOnly = isPoolDeckReadOnly(context);
+    final canSave =
+        SessionAccessPolicy.of(context).canWrite(const ['webshare.update']);
     return PoolDeckSheetScaffold(
       key: const Key('webshare_global_config_sheet'),
       title: AppLocalizations.of(context).shrWebshareAiMcpSettings,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: const ['webshare.update'],
       icon: Icons.tune_rounded,
-      requiresWriteAccess: true,
       isBusy: _submitting,
       actions: [
         TextButton(
@@ -549,7 +571,7 @@ class _WebShareGlobalConfigSheetState extends State<WebShareGlobalConfigSheet> {
         ),
         FilledButton(
           key: const Key('webshare_config_save_btn'),
-          onPressed: (_submitting || readOnly) ? null : _save,
+          onPressed: (_submitting || !canSave) ? null : _save,
           child: Text(AppLocalizations.of(context).bayPreviewSave),
         ),
       ],

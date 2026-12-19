@@ -2,6 +2,21 @@
 import 'package:pooldeck/data/services/demo/embedded_demo_catalog_and_jobs.dart';
 import 'package:pooldeck/data/services/demo/embedded_demo_truenas_server.dart';
 
+const String _kDemoSystemUpdateReleaseNotes = '''
+### TrueNAS 25.10.8 Highlights
+
+- **Security**: Updated OpenSSL, Samba, and ZFS kernel packages.
+- **Storage**: Improved `pool.dataset.query` latency on large ARC pools.
+- **Apps**: Docker Compose stability and `app.upgrade` rollback hardening.
+
+| Component | Change |
+| :--- | :--- |
+| ZFS | ARC prefetch latency tuning |
+| Docker | Compose v2 rollback guard |
+
+See the [TrueNAS Documentation](https://www.truenas.com/docs/) for complete notes.
+''';
+
 extension DemoRpcCoreStorageExtension on EmbeddedDemoTrueNasServer {
   bool tryHandleCoreAndStorageRpc(
     DemoPeerChannel socket,
@@ -178,8 +193,7 @@ extension DemoRpcCoreStorageExtension on EmbeddedDemoTrueNasServer {
             'train': 'TrueNAS-SCALE-Goldeye',
             'version': {
               'version': '25.10.8',
-              'release_notes':
-                  'Security updates, ZFS performance improvements, and Docker Compose stability fixes.',
+              'release_notes': _kDemoSystemUpdateReleaseNotes,
             },
           },
         ]);

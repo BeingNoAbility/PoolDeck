@@ -41,6 +41,10 @@ class _SshKeychainEditorSheetState extends State<SshKeychainEditorSheet> {
   }
 
   Future<void> _generateKeyPair() async {
+    if (!SessionAccessPolicy.of(context, listen: false)
+        .canWrite(const ['keychaincredential.create'])) {
+      return;
+    }
     setState(() => _working = true);
     try {
       final pair = await context.read<DataProtectionViewModel>().generateSshKeyPair();
@@ -55,6 +59,10 @@ class _SshKeychainEditorSheetState extends State<SshKeychainEditorSheet> {
 
   Future<void> _scanHostKey() async {
     if (_hostCtrl.text.trim().isEmpty) return;
+    if (!SessionAccessPolicy.of(context, listen: false)
+        .canWrite(const ['keychaincredential.create'])) {
+      return;
+    }
     setState(() => _working = true);
     try {
       final key = await context.read<DataProtectionViewModel>().scanRemoteSshHostKey(
@@ -118,10 +126,14 @@ class _SshKeychainEditorSheetState extends State<SshKeychainEditorSheet> {
         .toList();
     _selectedKeyPairId ??= keyPairs.isNotEmpty ? keyPairs.first.id : null;
 
+    final canCreateKeychain = SessionAccessPolicy.of(context)
+        .canWrite(const ['keychaincredential.create']);
+
     return PoolDeckSheetScaffold(
       icon: Icons.vpn_key_outlined,
       title: AppLocalizations.of(context).protAddSshKeychainCredential,
-      requiresWriteAccess: true,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: const ['keychaincredential.create'],
       isBusy: _working,
       body: Column(
         mainAxisSize: MainAxisSize.min,
@@ -156,7 +168,8 @@ class _SshKeychainEditorSheetState extends State<SshKeychainEditorSheet> {
                   children: [
                     OutlinedButton.icon(
                       key: const Key('ssh_kc_keygen_btn'),
-                      onPressed: _working ? null : _generateKeyPair,
+                      onPressed:
+                          (_working || !canCreateKeychain) ? null : _generateKeyPair,
                       icon: const Icon(Icons.vpn_key_rounded, size: 16),
                       label: Text(AppLocalizations.of(context).protGenerateKeyPair),
                     ),
@@ -229,7 +242,8 @@ class _SshKeychainEditorSheetState extends State<SshKeychainEditorSheet> {
                 ],
                 const SizedBox(height: 10),
                 OutlinedButton.icon(
-                  onPressed: _working ? null : _scanHostKey,
+                  onPressed:
+                      (_working || !canCreateKeychain) ? null : _scanHostKey,
                   icon: const Icon(Icons.radar_rounded, size: 16),
                   label: Text(AppLocalizations.of(context).protScanRemoteHostKey),
                 ),
@@ -251,7 +265,7 @@ class _SshKeychainEditorSheetState extends State<SshKeychainEditorSheet> {
         ),
         FilledButton(
           key: const Key('ssh_kc_save_btn'),
-          onPressed: (isPoolDeckReadOnly(context) || _working) ? null : _submit,
+          onPressed: (!canCreateKeychain || _working) ? null : _submit,
           child: Text(AppLocalizations.of(context).acctReviewSave),
         ),
       ],
@@ -423,12 +437,18 @@ class _ReplicationTaskEditorSheetState extends State<ReplicationTaskEditorSheet>
         .where((k) => k.isSshConnection)
         .toList();
 
+    final replMethods = [
+      widget.existing != null ? 'replication.update' : 'replication.create',
+    ];
+    final canSaveRepl = SessionAccessPolicy.of(context).canWrite(replMethods);
+
     return PoolDeckSheetScaffold(
       icon: Icons.sync_alt_rounded,
       title: widget.existing != null
           ? l10n.protEditZfsReplicationTask
           : l10n.protNewZfsReplicationTask,
-      requiresWriteAccess: true,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: replMethods,
       isBusy: _submitting,
       body: Column(
         mainAxisSize: MainAxisSize.min,
@@ -471,8 +491,9 @@ class _ReplicationTaskEditorSheetState extends State<ReplicationTaskEditorSheet>
         ),
         FilledButton(
           key: const Key('repl_save_btn'),
-          onPressed:
-              (dsOptions.isEmpty || isPoolDeckReadOnly(context) || _submitting) ? null : _submit,
+          onPressed: (dsOptions.isEmpty || !canSaveRepl || _submitting)
+              ? null
+              : _submit,
           child: Text(l10n.acctReviewSave),
         ),
       ],

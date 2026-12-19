@@ -138,7 +138,8 @@ class LxcContainersSection extends StatelessWidget {
 
     final theme = Theme.of(context);
     final colors = context.semanticColors;
-    final ro = vm.isReadOnlySession;
+    final policy = SessionAccessPolicy.of(context);
+    final canUpdateLxc = policy.canWrite(const ['lxc.update']);
     final containers = vm.lxcContainers;
     final cfg = vm.lxcConfig;
 
@@ -176,7 +177,7 @@ class LxcContainersSection extends StatelessWidget {
               children: [
                 OutlinedButton.icon(
                   key: const Key('lxc_global_config_btn'),
-                  onPressed: (ro || cfg == null)
+                  onPressed: (!canUpdateLxc || cfg == null)
                       ? null
                       : () => LxcGlobalConfigSheet.show(
                             context,
@@ -211,7 +212,7 @@ class LxcContainersSection extends StatelessWidget {
               )
             else
               for (final c in containers)
-                _buildContainerTile(context, vm, c, ro),
+                _buildContainerTile(context, vm, c, policy),
           ],
         ),
       ),
@@ -222,7 +223,7 @@ class LxcContainersSection extends StatelessWidget {
     BuildContext context,
     VirtualizationViewModel vm,
     LxcContainerDto c,
-    bool ro,
+    SessionAccessPolicy policy,
   ) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
@@ -326,7 +327,7 @@ class LxcContainersSection extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 10),
-          _buildContainerActions(context, vm, c, ro, colors),
+          _buildContainerActions(context, vm, c, policy, colors),
         ],
       ),
     );
@@ -336,10 +337,14 @@ class LxcContainersSection extends StatelessWidget {
     BuildContext context,
     VirtualizationViewModel vm,
     LxcContainerDto c,
-    bool ro,
+    SessionAccessPolicy policy,
     PoolDeckSemanticColors colors,
   ) {
     final l10n = AppLocalizations.of(context);
+    final canStart = !vm.isBusy && policy.canWrite(const ['container.start']);
+    final canStop = !vm.isBusy && policy.canWrite(const ['container.stop']);
+    final canUpdate = !vm.isBusy && policy.canWrite(const ['container.update']);
+    final canDelete = !vm.isBusy && policy.canWrite(const ['container.delete']);
     return Wrap(
       spacing: 8,
       runSpacing: 6,
@@ -347,41 +352,39 @@ class LxcContainersSection extends StatelessWidget {
         if (!c.isRunning)
           FilledButton.tonalIcon(
             key: Key('lxc_start_btn_${c.id}'),
-            onPressed:
-                (ro || vm.isBusy) ? null : () => _startContainer(context, vm, c),
+            onPressed: canStart ? () => _startContainer(context, vm, c) : null,
             icon: const Icon(Icons.play_arrow_rounded, size: 17),
             label: Text(l10n.appsStartAction),
           )
         else ...[
           OutlinedButton.icon(
             key: Key('lxc_stop_btn_${c.id}'),
-            onPressed: (ro || vm.isBusy)
-                ? null
-                : () => _stopContainer(context, vm, c, force: false),
+            onPressed: canStop
+                ? () => _stopContainer(context, vm, c, force: false)
+                : null,
             icon: const Icon(Icons.stop_rounded, size: 17),
             label: Text(l10n.appsStopAction),
           ),
           OutlinedButton.icon(
             key: Key('lxc_kill_btn_${c.id}'),
-            onPressed: (ro || vm.isBusy)
-                ? null
-                : () => _stopContainer(context, vm, c, force: true),
+            onPressed: canStop
+                ? () => _stopContainer(context, vm, c, force: true)
+                : null,
             icon: Icon(Icons.power_off_rounded, size: 16, color: colors.critical),
             label: Text(l10n.virtForceKill),
           ),
         ],
         OutlinedButton.icon(
           key: Key('lxc_edit_btn_${c.id}'),
-          onPressed: (ro || vm.isBusy)
-              ? null
-              : () => LxcContainerEditorSheet.show(context, container: c),
+          onPressed: canUpdate
+              ? () => LxcContainerEditorSheet.show(context, container: c)
+              : null,
           icon: const Icon(Icons.edit_outlined, size: 16),
           label: Text(l10n.virtEdit),
         ),
         OutlinedButton.icon(
           key: Key('lxc_delete_btn_${c.id}'),
-          onPressed:
-              (ro || vm.isBusy) ? null : () => _deleteContainer(context, vm, c),
+          onPressed: canDelete ? () => _deleteContainer(context, vm, c) : null,
           icon: Icon(
             Icons.delete_outline_rounded,
             size: 16,
@@ -476,7 +479,10 @@ class _LxcContainerEditorSheetState extends State<LxcContainerEditorSheet> {
       'shutdown_timeout': timeoutVal,
     };
     final vm = context.read<VirtualizationViewModel>();
-    if (vm.isReadOnlySession) return;
+    if (!SessionAccessPolicy.of(context, listen: false)
+        .canWrite(const ['container.update'])) {
+      return;
+    }
     final op = vm.repository.updateContainerOp(
       container: widget.container,
       payload: payload,
@@ -497,12 +503,14 @@ class _LxcContainerEditorSheetState extends State<LxcContainerEditorSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final readOnly = isPoolDeckReadOnly(context);
+    final canSave =
+        SessionAccessPolicy.of(context).canWrite(const ['container.update']);
     return PoolDeckSheetScaffold(
       key: const Key('lxc_editor_sheet'),
       title: AppLocalizations.of(context).virtEditLxcContainer((widget.container.name).toString()),
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: const ['container.update'],
       icon: Icons.widgets_rounded,
-      requiresWriteAccess: true,
       isBusy: _submitting,
       actions: [
         TextButton(
@@ -511,7 +519,7 @@ class _LxcContainerEditorSheetState extends State<LxcContainerEditorSheet> {
         ),
         FilledButton(
           key: const Key('lxc_editor_save_btn'),
-          onPressed: (_submitting || readOnly) ? null : _save,
+          onPressed: (_submitting || !canSave) ? null : _save,
           child: Text(AppLocalizations.of(context).bayPreviewSave),
         ),
       ],
@@ -627,7 +635,10 @@ class _LxcGlobalConfigSheetState extends State<LxcGlobalConfigSheet> {
   Future<void> _save() async {
     if (_submitting) return;
     final vm = context.read<VirtualizationViewModel>();
-    if (vm.isReadOnlySession) return;
+    if (!SessionAccessPolicy.of(context, listen: false)
+        .canWrite(const ['lxc.update'])) {
+      return;
+    }
     final payload = <String, dynamic>{
       'preferred_pool': _normalizeOptional(_pool),
       'bridge': _normalizeOptional(_bridge),
@@ -653,7 +664,6 @@ class _LxcGlobalConfigSheetState extends State<LxcGlobalConfigSheet> {
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<VirtualizationViewModel>();
-    final readOnly = vm.isReadOnlySession || isPoolDeckReadOnly(context);
     final pools = {
       if (_pool != null && _pool!.isNotEmpty) _pool!,
       ...vm.lxcPoolChoices,
@@ -667,11 +677,14 @@ class _LxcGlobalConfigSheetState extends State<LxcGlobalConfigSheet> {
     final selectedBridge =
         (_bridge != null && bridges.contains(_bridge)) ? _bridge : null;
 
+    final canSave =
+        SessionAccessPolicy.of(context).canWrite(const ['lxc.update']);
     return PoolDeckSheetScaffold(
       key: const Key('lxc_global_config_sheet'),
       title: AppLocalizations.of(context).virtGlobalLxcSettingsTitle,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: const ['lxc.update'],
       icon: Icons.tune_rounded,
-      requiresWriteAccess: true,
       isBusy: _submitting,
       actions: [
         TextButton(
@@ -680,7 +693,7 @@ class _LxcGlobalConfigSheetState extends State<LxcGlobalConfigSheet> {
         ),
         FilledButton(
           key: const Key('lxc_global_config_save_btn'),
-          onPressed: (_submitting || readOnly) ? null : _save,
+          onPressed: (_submitting || !canSave) ? null : _save,
           child: Text(AppLocalizations.of(context).bayPreviewSave),
         ),
       ],

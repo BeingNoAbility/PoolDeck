@@ -7,7 +7,6 @@ import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_dialog_primitives.dart';
 import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
-import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
 import 'package:provider/provider.dart';
 import 'automation_and_boot_editors.dart';
@@ -48,9 +47,14 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final vm = context.watch<NetworkAndAutomationViewModel>();
-    final compat = Provider.of<ApiCompatibilityViewModel?>(context);
-    final cronCreateLocked = compat?.isMethodLocked('cronjob.create') ?? false;
-    final bootScrubLocked = compat?.isMethodLocked('boot.scrub') ?? false;
+    final policy = SessionAccessPolicy.of(context);
+    final pageDecision = policy.evaluateWrite(
+      requiredMethods: const [
+        'cronjob.create',
+        'initshutdownscript.create',
+        'boot.scrub',
+      ],
+    );
 
     if (!vm.automationLoaded && vm.automationError == null) {
       return const Center(child: CircularProgressIndicator());
@@ -60,7 +64,8 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
       key: const Key('automation_and_boot_view'),
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
       children: [
-        if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
+        if (pageDecision.isLocked)
+          OpsReadOnlyNoticeBanner(decision: pageDecision),
         const ApiCompatLockBanner(
           domain: 'automation',
           nativeWebUiPath: '/system/cron',
@@ -87,15 +92,11 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
             ),
           ),
         _buildOverviewSummaryStrip(context, vm),
-        _buildCronJobsCard(context, vm, cronCreateLocked: cronCreateLocked),
+        _buildCronJobsCard(context, vm, policy),
         const SizedBox(height: 12),
-        _buildInitScriptsCard(context, vm),
+        _buildInitScriptsCard(context, vm, policy),
         const SizedBox(height: 12),
-        _buildBootEnvironmentsCard(
-          context,
-          vm,
-          bootScrubLocked: bootScrubLocked,
-        ),
+        _buildBootEnvironmentsCard(context, vm, policy),
       ],
     );
   }
@@ -158,11 +159,12 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
 
   Widget _buildCronJobsCard(
     BuildContext context,
-    NetworkAndAutomationViewModel vm, {
-    required bool cronCreateLocked,
-  }) {
+    NetworkAndAutomationViewModel vm,
+    SessionAccessPolicy policy,
+  ) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
+    final canCreateCron = policy.canWrite(const ['cronjob.create']);
     return PoolDeckCollapsibleCard(
       headerKey: const Key('auto_cron_card'),
       title: l10n.opsScheduledCronJobs,
@@ -184,13 +186,13 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
               ),
             )
           else
-            ...vm.cronJobs.map((job) => _buildCronJobRow(context, vm, job)),
+            ...vm.cronJobs.map((job) => _buildCronJobRow(context, vm, job, policy)),
           const SizedBox(height: 4),
           Align(
             alignment: Alignment.centerLeft,
             child: FilledButton.tonalIcon(
               key: const Key('cron_add_btn'),
-              onPressed: (vm.isReadOnlySession || cronCreateLocked)
+              onPressed: !canCreateCron
                   ? null
                   : () => CronJobEditorSheet.show(context),
               icon: const Icon(Icons.add_rounded, size: 18),
@@ -206,10 +208,14 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
     BuildContext context,
     NetworkAndAutomationViewModel vm,
     CronJobFullDto job,
+    SessionAccessPolicy policy,
   ) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final l10n = AppLocalizations.of(context);
+    final canUpdateCron = policy.canWrite(const ['cronjob.update']);
+    final canRunCron = policy.canWrite(const ['cronjob.run']);
+    final canDeleteCron = policy.canWrite(const ['cronjob.delete']);
     return PoolDeckCollapsibleRow(
       rowKey: Key('cron_row_${job.id}'),
       title: job.displayTitle,
@@ -225,7 +231,7 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
           child: Switch(
             key: Key('cron_inline_toggle_${job.id}'),
             value: job.enabled,
-            onChanged: (vm.isReadOnlySession || vm.isBusy)
+            onChanged: (!canUpdateCron || vm.isBusy)
                 ? null
                 : (v) => _toggleCronEnabled(vm, job, v),
           ),
@@ -236,7 +242,7 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints.tightFor(width: 28, height: 28),
           visualDensity: VisualDensity.compact,
-          onPressed: (vm.isReadOnlySession || vm.isBusy)
+          onPressed: (!canRunCron || vm.isBusy)
               ? null
               : () => _runCronJob(vm, job),
           icon: const Icon(Icons.play_arrow_rounded, size: 17),
@@ -280,7 +286,7 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
             children: [
               FilledButton.tonalIcon(
                 key: Key('cron_run_btn_${job.id}'),
-                onPressed: (vm.isReadOnlySession || vm.isBusy)
+                onPressed: (!canRunCron || vm.isBusy)
                     ? null
                     : () => _runCronJob(vm, job),
                 icon: const Icon(Icons.play_arrow_rounded, size: 17),
@@ -288,7 +294,7 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
               ),
               OutlinedButton.icon(
                 key: Key('cron_edit_btn_${job.id}'),
-                onPressed: vm.isReadOnlySession
+                onPressed: !canUpdateCron
                     ? null
                     : () => CronJobEditorSheet.show(context, existing: job),
                 icon: const Icon(Icons.edit_outlined, size: 16),
@@ -298,7 +304,7 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
                 key: Key('cron_delete_btn_${job.id}'),
                 style:
                     TextButton.styleFrom(foregroundColor: theme.colorScheme.error),
-                onPressed: (vm.isReadOnlySession || vm.isBusy)
+                onPressed: (!canDeleteCron || vm.isBusy)
                     ? null
                     : () => _deleteCronJob(vm, job),
                 icon: const Icon(Icons.delete_outline_rounded, size: 16),
@@ -314,9 +320,11 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
   Widget _buildInitScriptsCard(
     BuildContext context,
     NetworkAndAutomationViewModel vm,
+    SessionAccessPolicy policy,
   ) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
+    final canCreateInit = policy.canWrite(const ['initshutdownscript.create']);
     return PoolDeckCollapsibleCard(
       headerKey: const Key('auto_init_card'),
       title: l10n.opsInitShutdownScripts,
@@ -340,13 +348,14 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
               ),
             )
           else
-            ...vm.initScripts.map((s) => _buildInitScriptRow(context, vm, s)),
+            ...vm.initScripts
+                .map((s) => _buildInitScriptRow(context, vm, s, policy)),
           const SizedBox(height: 4),
           Align(
             alignment: Alignment.centerLeft,
             child: FilledButton.tonalIcon(
               key: const Key('init_add_btn'),
-              onPressed: vm.isReadOnlySession
+              onPressed: !canCreateInit
                   ? null
                   : () => InitScriptEditorSheet.show(context),
               icon: const Icon(Icons.add_rounded, size: 18),
@@ -362,10 +371,13 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
     BuildContext context,
     NetworkAndAutomationViewModel vm,
     InitShutdownScriptFullDto script,
+    SessionAccessPolicy policy,
   ) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final l10n = AppLocalizations.of(context);
+    final canUpdateInit = policy.canWrite(const ['initshutdownscript.update']);
+    final canDeleteInit = policy.canWrite(const ['initshutdownscript.delete']);
     final phaseLabel = switch (script.when) {
       'PREINIT' => l10n.opsPreinit,
       'SHUTDOWN' => l10n.opsShutdown,
@@ -423,7 +435,7 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
             children: [
               OutlinedButton.icon(
                 key: Key('init_edit_btn_${script.id}'),
-                onPressed: vm.isReadOnlySession
+                onPressed: !canUpdateInit
                     ? null
                     : () => InitScriptEditorSheet.show(
                           context,
@@ -436,7 +448,7 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
                 key: Key('init_delete_btn_${script.id}'),
                 style:
                     TextButton.styleFrom(foregroundColor: theme.colorScheme.error),
-                onPressed: (vm.isReadOnlySession || vm.isBusy)
+                onPressed: (!canDeleteInit || vm.isBusy)
                     ? null
                     : () => _deleteInitScript(vm, script),
                 icon: const Icon(Icons.delete_outline_rounded, size: 16),
@@ -451,12 +463,13 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
 
   Widget _buildBootEnvironmentsCard(
     BuildContext context,
-    NetworkAndAutomationViewModel vm, {
-    required bool bootScrubLocked,
-  }) {
+    NetworkAndAutomationViewModel vm,
+    SessionAccessPolicy policy,
+  ) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final l10n = AppLocalizations.of(context);
+    final canBootScrub = policy.canWrite(const ['boot.scrub']);
     final bootPool = vm.bootPoolState;
     return PoolDeckCollapsibleCard(
       headerKey: const Key('auto_boot_card'),
@@ -511,9 +524,7 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
                 ),
                 OutlinedButton.icon(
                   key: const Key('boot_scrub_btn'),
-                  onPressed: (vm.isReadOnlySession ||
-                          vm.isBusy ||
-                          bootScrubLocked)
+                  onPressed: (!canBootScrub || vm.isBusy)
                       ? null
                       : () => _scrubBootPool(vm),
                   icon: const Icon(Icons.health_and_safety_outlined, size: 17),
@@ -522,7 +533,8 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
               ],
             ),
           ),
-          ...vm.bootEnvs.map((env) => _buildBootEnvRow(context, vm, env)),
+          ...vm.bootEnvs
+              .map((env) => _buildBootEnvRow(context, vm, env, policy)),
         ],
       ),
     );
@@ -532,10 +544,15 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
     BuildContext context,
     NetworkAndAutomationViewModel vm,
     BootEnvironmentDto env,
+    SessionAccessPolicy policy,
   ) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final l10n = AppLocalizations.of(context);
+    final canActivate = policy.canWrite(const ['boot.environment.activate']);
+    final canKeep = policy.canWrite(const ['boot.environment.keep']);
+    final canClone = policy.canWrite(const ['boot.environment.clone']);
+    final canDestroy = policy.canWrite(const ['boot.environment.destroy']);
     final badgeText = env.active
         ? l10n.opsActive
         : (env.activated
@@ -587,7 +604,7 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
               if (!env.activated && env.canActivate)
                 FilledButton.tonalIcon(
                   key: Key('boot_env_activate_${env.id}'),
-                  onPressed: (vm.isReadOnlySession || vm.isBusy)
+                  onPressed: (!canActivate || vm.isBusy)
                       ? null
                       : () => _activateBootEnv(vm, env),
                   icon: const Icon(Icons.restart_alt_rounded, size: 17),
@@ -595,7 +612,7 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
                 ),
               OutlinedButton.icon(
                 key: Key('boot_env_keep_${env.id}'),
-                onPressed: (vm.isReadOnlySession || vm.isBusy)
+                onPressed: (!canKeep || vm.isBusy)
                     ? null
                     : () => _toggleBootEnvKeep(vm, env),
                 icon: Icon(
@@ -606,7 +623,7 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
               ),
               OutlinedButton.icon(
                 key: Key('boot_env_clone_${env.id}'),
-                onPressed: (vm.isReadOnlySession || vm.isBusy)
+                onPressed: (!canClone || vm.isBusy)
                     ? null
                     : () => _cloneBootEnv(vm, env),
                 icon: const Icon(Icons.copy_all_rounded, size: 16),
@@ -621,11 +638,10 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
                   style: TextButton.styleFrom(
                     foregroundColor: theme.colorScheme.error,
                   ),
-                  onPressed: (!env.canSafelyDelete ||
-                          vm.isReadOnlySession ||
-                          vm.isBusy)
-                      ? null
-                      : () => _destroyBootEnv(vm, env),
+                  onPressed:
+                      (!env.canSafelyDelete || !canDestroy || vm.isBusy)
+                          ? null
+                          : () => _destroyBootEnv(vm, env),
                   icon: const Icon(Icons.delete_outline_rounded, size: 16),
                   label: Text(l10n.acctDeleteAction),
                 ),

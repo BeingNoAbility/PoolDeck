@@ -161,6 +161,11 @@ class _ApiCompatibilityMatrixCardState
             ? colors.critical
             : (summary.noticeCount > 0 ? colors.attention : colors.healthy));
 
+    final hasDelegatedWrites = summary.isRbacFiltered &&
+        summary.reports.any(
+          (r) => r.isWrite && r.severity == ApiCompatSeverity.compatible,
+        );
+
     final badgeText = compat.inspecting
         ? l10n.opsScanning
         : (!summary.isInspected
@@ -168,7 +173,9 @@ class _ApiCompatibilityMatrixCardState
             : (summary.incompatibleCount > 0
                 ? l10n.opsLocked(summary.incompatibleCount.toString())
                 : (summary.isRbacFiltered && summary.rbacRestrictedCount > 0
-                    ? l10n.opsRoScopeOk
+                    ? (hasDelegatedWrites
+                        ? l10n.opsRbacScopedOk
+                        : l10n.opsRoScopeOk)
                     : l10n.opsCompatible)));
 
     final filtered = summary.reports.where((r) {
@@ -264,7 +271,11 @@ class _ApiCompatibilityMatrixCardState
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              l10n.opsConnectedWithAReadOnly(summary.serverVersion),
+              summary.reports.any(
+                (r) => r.isWrite && r.severity == ApiCompatSeverity.compatible,
+              )
+                  ? l10n.opsConnectedWithDelegatedRole(summary.serverVersion)
+                  : l10n.opsConnectedWithAReadOnly(summary.serverVersion),
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),

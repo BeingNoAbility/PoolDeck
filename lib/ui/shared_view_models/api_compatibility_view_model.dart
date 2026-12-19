@@ -27,6 +27,7 @@ class ApiCompatibilityViewModel extends SessionScopedViewModel {
 
   bool _inspecting = false;
   ApiCompatibilitySummary _summary = const ApiCompatibilitySummary();
+  String? _inspectedRbacScope;
 
   bool get inspecting => _inspecting;
   ApiCompatibilitySummary get summary => _summary;
@@ -34,6 +35,9 @@ class ApiCompatibilityViewModel extends SessionScopedViewModel {
   bool get hasIncompatibleLocks => _summary.hasIncompatibleLocks;
 
   bool isMethodLocked(String method) => _summary.isMethodLocked(method);
+
+  bool isMethodRbacRestricted(String method) =>
+      _summary.isMethodRbacRestricted(method);
 
   bool isAnyMethodLocked(Iterable<String> methods) =>
       methods.any(_summary.isMethodLocked);
@@ -50,6 +54,7 @@ class ApiCompatibilityViewModel extends SessionScopedViewModel {
   void onClearState() {
     _inspecting = false;
     _summary = const ApiCompatibilitySummary();
+    _inspectedRbacScope = null;
     rpcClient.clearIncompatibleLocks();
   }
 
@@ -61,10 +66,30 @@ class ApiCompatibilityViewModel extends SessionScopedViewModel {
   /// re-downloading the 4.6 MB `core.get_methods` payload (0 B / 0 ms).
   Future<void> inspectConnectedServer({bool force = false}) async {
     if (!sessionRepository.isConnected) return;
-    if (_inspecting && !force) return;
-    if (_summary.isInspected && !force) return;
+
+    final callerIsFullAdmin = !sessionRepository.isServerDowngradedReadOnly &&
+        (sessionRepository.currentUser?.isFullAdmin ??
+            (sessionRepository.accessMode != SessionAccessMode.serverReadOnly));
+    final rbacScope = computeRbacScopeFingerprint(
+      callerIsFullAdmin: callerIsFullAdmin,
+      roles: sessionRepository.currentUser?.roles ?? const [],
+    );
+    final scopeChanged =
+        _summary.isInspected && _inspectedRbacScope != rbacScope;
+
+    if (_inspecting && !force && !scopeChanged) return;
+    if (_summary.isInspected && !force && !scopeChanged) return;
 
     final gen = sessionGeneration;
+    if (scopeChanged || (force && _summary.isRbacFiltered && callerIsFullAdmin)) {
+      // Clear stale RBAC-filtered or prior-role snapshot immediately when
+      // escalating to FULL_ADMIN (e.g. unlocking TrueNAS 27.0+
+      // privilege.become_readonly) or switching delegated roles so UI never
+      // flashes false serverRbacDenied while core.get_methods runs.
+      _summary = const ApiCompatibilitySummary();
+      _inspectedRbacScope = null;
+      rpcClient.clearIncompatibleLocks();
+    }
     _inspecting = true;
     safeNotifyListeners();
     try {
@@ -79,10 +104,6 @@ class ApiCompatibilityViewModel extends SessionScopedViewModel {
 
       final profile = sessionRepository.activeProfile;
       final dialect = sessionRepository.activeDialect;
-      final callerIsFullAdmin = !sessionRepository.isServerDowngradedReadOnly &&
-          (sessionRepository.currentUser?.isFullAdmin ??
-              (sessionRepository.accessMode != SessionAccessMode.serverReadOnly));
-      final rbacScope = callerIsFullAdmin ? 'full_admin' : 'rbac_restricted';
       final contractFp = computePoolDeckContractFingerprint(
         dialect.expectedContracts,
         rbacScope,
@@ -95,6 +116,7 @@ class ApiCompatibilityViewModel extends SessionScopedViewModel {
             serverId: profile.id,
             version: version,
             contractFp: contractFp,
+            rbacScope: rbacScope,
             callerIsFullAdmin: callerIsFullAdmin,
           )) {
         return;
@@ -116,6 +138,7 @@ class ApiCompatibilityViewModel extends SessionScopedViewModel {
           serverVersion: version,
           liveMethods: liveMap,
           callerIsFullAdmin: callerIsFullAdmin,
+          rbacScope: rbacScope,
         );
         onCapabilitiesRefined?.call();
         if (profile != null && !profile.isDemo && _summary.isInspected) {
@@ -156,6 +179,7 @@ class ApiCompatibilityViewModel extends SessionScopedViewModel {
     required String serverId,
     required String version,
     required String contractFp,
+    required String rbacScope,
     required bool callerIsFullAdmin,
   }) async {
     try {
@@ -184,6 +208,7 @@ class ApiCompatibilityViewModel extends SessionScopedViewModel {
           callerIsFullAdmin: callerIsFullAdmin,
         );
         _summary = restored;
+        _inspectedRbacScope = rbacScope;
         rpcClient.setIncompatibleLocks(_summary.incompatibleWriteLocks);
         onCapabilitiesRefined?.call();
         return true;
@@ -222,10 +247,15 @@ class ApiCompatibilityViewModel extends SessionScopedViewModel {
     bool callerIsFullAdmin = true,
     List<ExpectedRpcContract>? contracts,
   }) {
+    final rbacScope = computeRbacScopeFingerprint(
+      callerIsFullAdmin: callerIsFullAdmin,
+      roles: sessionRepository.currentUser?.roles ?? const [],
+    );
     _applyEvaluation(
       serverVersion: serverVersion,
       liveMethods: liveMethods,
       callerIsFullAdmin: callerIsFullAdmin,
+      rbacScope: rbacScope,
       contracts: contracts,
     );
     safeNotifyListeners();
@@ -235,6 +265,7 @@ class ApiCompatibilityViewModel extends SessionScopedViewModel {
     required String serverVersion,
     required Map<String, dynamic> liveMethods,
     bool callerIsFullAdmin = true,
+    String? rbacScope,
     List<ExpectedRpcContract>? contracts,
   }) {
     final effectiveContracts =
@@ -245,6 +276,11 @@ class ApiCompatibilityViewModel extends SessionScopedViewModel {
       contracts: effectiveContracts,
       callerIsFullAdmin: callerIsFullAdmin,
     );
+    _inspectedRbacScope = rbacScope ??
+        computeRbacScopeFingerprint(
+          callerIsFullAdmin: callerIsFullAdmin,
+          roles: sessionRepository.currentUser?.roles ?? const [],
+        );
     rpcClient.setIncompatibleLocks(_summary.incompatibleWriteLocks);
   }
 }

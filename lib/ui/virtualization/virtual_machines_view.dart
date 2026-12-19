@@ -1,10 +1,8 @@
 import 'package:pooldeck/ui/core/widgets/pooldeck_dialog_primitives.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/virtualization_dtos.dart';
-import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
-import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
@@ -117,73 +115,44 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
     var deleteZvols = false;
 
     // Single combined L3 red Dry-Run confirmation (eliminates double popups).
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final plan = virtVm.repository
-              .deleteVmOp(vm: vm, deleteZvols: deleteZvols)
-              .toExecutionPlan();
-          return DryRunPreviewDialog(
-            plan: plan,
-            initiallyExpanded: false,
-            confirmationTextTarget: vm.name,
-            extraOptions: Material(
-              type: MaterialType.transparency,
-              child: CheckboxListTile(
-                key: const Key('vm_delete_zvols_checkbox'),
-                contentPadding: EdgeInsets.zero,
-                dense: true,
-                controlAffinity: ListTileControlAffinity.leading,
-                value: deleteZvols,
-                onChanged: (v) =>
-                    setDialogState(() => deleteZvols = v ?? false),
-                title: Text(
-                  AppLocalizations.of(ctx).virtAlsoPermanentlyDestroyAttachedZvol,
-                  style: TextStyle(
-                    color: deleteZvols
-                        ? Theme.of(ctx).colorScheme.error
-                        : Theme.of(ctx).colorScheme.onSurface,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 13,
-                  ),
-                ),
-              ),
+    await PoolDeckActionRunner.of(context).runStateful<bool>(
+      context,
+      initiallyExpanded: false,
+      confirmationTextTarget: vm.name,
+      planBuilder: (_, _) => virtVm.repository
+          .deleteVmOp(vm: vm, deleteZvols: deleteZvols)
+          .toExecutionPlan(),
+      extraOptionsBuilder: (ctx, setDialogState) => Material(
+        type: MaterialType.transparency,
+        child: CheckboxListTile(
+          key: const Key('vm_delete_zvols_checkbox'),
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          controlAffinity: ListTileControlAffinity.leading,
+          value: deleteZvols,
+          onChanged: (v) => setDialogState(() => deleteZvols = v ?? false),
+          title: Text(
+            AppLocalizations.of(ctx).virtAlsoPermanentlyDestroyAttachedZvol,
+            style: TextStyle(
+              color: deleteZvols
+                  ? Theme.of(ctx).colorScheme.error
+                  : Theme.of(ctx).colorScheme.onSurface,
+              fontWeight: FontWeight.w600,
+              fontSize: 13,
             ),
-          );
-        },
+          ),
+        ),
       ),
+      action: () async {
+        await virtVm.executeOperation(
+          virtVm.repository.deleteVmOp(vm: vm, deleteZvols: deleteZvols),
+          refreshDashboard: true,
+        );
+        return true;
+      },
+      successMessage:
+          AppLocalizations.of(context).virtDeletedVm(vm.name.toString()),
     );
-    if (confirmed != true || !mounted) return;
-
-    try {
-      await virtVm.executeOperation(
-        virtVm.repository.deleteVmOp(vm: vm, deleteZvols: deleteZvols),
-        refreshDashboard: true,
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            AppLocalizations.of(context).virtDeletedVm((vm.name).toString()),
-          ),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            AppLocalizations.of(context).opsOperationFailed(
-              AppLocalizations.of(context).formatUserError(e),
-            ),
-          ),
-          backgroundColor: Theme.of(context).colorScheme.error,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    }
   }
 
   @override
@@ -191,6 +160,10 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
     final theme = Theme.of(context);
     final vm = context.watch<VirtualizationViewModel>();
     final compat = Provider.of<ApiCompatibilityViewModel?>(context);
+    final policy = SessionAccessPolicy.of(context);
+    final pageDecision = policy.evaluateWrite(
+      requiredMethods: const ['vm.create', 'vm.start', 'vm.update'],
+    );
     final vmCreateLocked = compat?.isMethodLocked('vm.create') ?? false;
 
     if (!vm.loaded && vm.loadError == null) {
@@ -204,7 +177,8 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
       key: const Key('virtual_machines_view'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
+        if (pageDecision.isLocked)
+          OpsReadOnlyNoticeBanner(decision: pageDecision),
         const ApiCompatLockBanner(domain: 'vms', nativeWebUiPath: '/vm'),
         if (vm.loadError != null)
           Padding(
@@ -227,11 +201,16 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
               ),
             ),
           ),
-        _buildHostCapabilityStrip(context, vm, vmCreateLocked: vmCreateLocked),
+        _buildHostCapabilityStrip(
+          context,
+          vm,
+          policy: policy,
+          vmCreateLocked: vmCreateLocked,
+        ),
         if (vm.vms.isEmpty)
           _buildEmptyVmsCard(context)
         else
-          ...vm.vms.map((item) => _buildVmCard(context, item, vm)),
+          ...vm.vms.map((item) => _buildVmCard(context, item, vm, policy)),
         if (vm.supportsLxcContainers)
           const LxcContainersSection()
         else ...[
@@ -245,11 +224,13 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
   Widget _buildHostCapabilityStrip(
     BuildContext context,
     VirtualizationViewModel vm, {
+    required SessionAccessPolicy policy,
     required bool vmCreateLocked,
   }) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final l10n = AppLocalizations.of(context);
+    final canCreateVm = policy.canWrite(const ['vm.create']);
     final caps = vm.capabilities;
     final availGiB = caps.availableMemoryBytes > 0
         ? (caps.availableMemoryBytes / (1024 * 1024 * 1024)).toStringAsFixed(1)
@@ -307,7 +288,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
             children: [
               FilledButton.icon(
                 key: const Key('vm_create_btn'),
-                onPressed: (vm.isReadOnlySession || vmCreateLocked)
+                onPressed: !canCreateVm
                     ? null
                     : () => VmCreateWizardSheet.show(context),
                 icon: Icon(
@@ -458,9 +439,12 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
     BuildContext context,
     VirtualMachineDto item,
     VirtualizationViewModel virtVm,
+    SessionAccessPolicy policy,
   ) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
+    final canQuickPower = !virtVm.isBusy &&
+        policy.canWrite([item.isRunning ? 'vm.stop' : 'vm.start']);
     final statusColor = item.isRunning
         ? colors.healthy
         : (item.hasError ? colors.critical : theme.colorScheme.onSurfaceVariant);
@@ -507,7 +491,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
             visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-            onPressed: (virtVm.isReadOnlySession || virtVm.isBusy)
+            onPressed: !canQuickPower
                 ? null
                 : () => _runPowerAction(item, item.isRunning ? 'stop' : 'start'),
             icon: Icon(
@@ -515,7 +499,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
                   ? Icons.power_settings_new_rounded
                   : Icons.play_arrow_rounded,
               size: 18,
-              color: (virtVm.isReadOnlySession || virtVm.isBusy)
+              color: !canQuickPower
                   ? theme.disabledColor
                   : (item.isRunning ? colors.attention : colors.healthy),
             ),
@@ -533,9 +517,9 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
               ),
               const SizedBox(height: 10),
             ],
-            _buildVmPowerActions(context, item, virtVm, theme),
+            _buildVmPowerActions(context, item, virtVm, policy, theme),
             const SizedBox(height: 10),
-            _buildVmConfigActions(context, item, virtVm, theme),
+            _buildVmConfigActions(context, item, virtVm, policy, theme),
             if (item.devices.isNotEmpty)
               ..._buildVmAttachedHardware(context, item, theme),
           ],
@@ -548,10 +532,15 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
     BuildContext context,
     VirtualMachineDto item,
     VirtualizationViewModel virtVm,
+    SessionAccessPolicy policy,
     ThemeData theme,
   ) {
     final l10n = AppLocalizations.of(context);
-    final blocked = virtVm.isReadOnlySession || virtVm.isBusy;
+    final canStart = !virtVm.isBusy && policy.canWrite(const ['vm.start']);
+    final canStop = !virtVm.isBusy && policy.canWrite(const ['vm.stop']);
+    final canRestart = !virtVm.isBusy && policy.canWrite(const ['vm.restart']);
+    final canPowerOff =
+        !virtVm.isBusy && policy.canWrite(const ['vm.poweroff']);
     return Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -559,7 +548,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
         if (!item.isRunning)
           FilledButton.icon(
             key: Key('vm_start_btn_${item.id}'),
-            onPressed: blocked ? null : () => _runPowerAction(item, 'start'),
+            onPressed: canStart ? () => _runPowerAction(item, 'start') : null,
             icon: const Icon(Icons.play_arrow_rounded, size: 18),
             label: Text(l10n.virtStart),
           ),
@@ -573,13 +562,14 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
           ),
           OutlinedButton.icon(
             key: Key('vm_stop_btn_${item.id}'),
-            onPressed: blocked ? null : () => _runPowerAction(item, 'stop'),
+            onPressed: canStop ? () => _runPowerAction(item, 'stop') : null,
             icon: const Icon(Icons.power_settings_new_rounded, size: 17),
             label: Text(l10n.virtShutdown),
           ),
           OutlinedButton.icon(
             key: Key('vm_restart_btn_${item.id}'),
-            onPressed: blocked ? null : () => _runPowerAction(item, 'restart'),
+            onPressed:
+                canRestart ? () => _runPowerAction(item, 'restart') : null,
             icon: const Icon(Icons.restart_alt_rounded, size: 17),
             label: Text(l10n.appWizRestart),
           ),
@@ -588,9 +578,9 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
             style: OutlinedButton.styleFrom(
               foregroundColor: theme.colorScheme.error,
             ),
-            onPressed: blocked
-                ? null
-                : () => _runPowerAction(item, 'poweroff', force: true),
+            onPressed: canPowerOff
+                ? () => _runPowerAction(item, 'poweroff', force: true)
+                : null,
             icon: const Icon(Icons.flash_off_rounded, size: 17),
             label: Text(l10n.virtPowerOff),
           ),
@@ -603,10 +593,13 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
     BuildContext context,
     VirtualMachineDto item,
     VirtualizationViewModel virtVm,
+    SessionAccessPolicy policy,
     ThemeData theme,
   ) {
     final l10n = AppLocalizations.of(context);
-    final blocked = virtVm.isReadOnlySession || virtVm.isBusy;
+    final canUpdate = policy.canWrite(const ['vm.update']);
+    final canClone = !virtVm.isBusy && policy.canWrite(const ['vm.clone']);
+    final canDelete = !virtVm.isBusy && policy.canWrite(const ['vm.delete']);
     return Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -614,7 +607,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
         OutlinedButton.icon(
           key: Key('vm_edit_btn_${item.id}'),
           onPressed:
-              virtVm.isReadOnlySession ? null : () => VmEditSheet.show(context, item),
+              canUpdate ? () => VmEditSheet.show(context, item) : null,
           icon: const Icon(Icons.tune_rounded, size: 16),
           label: Text(l10n.virtEditConfig),
         ),
@@ -626,14 +619,14 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
         ),
         OutlinedButton.icon(
           key: Key('vm_clone_btn_${item.id}'),
-          onPressed: blocked ? null : () => _cloneVm(item),
+          onPressed: canClone ? () => _cloneVm(item) : null,
           icon: const Icon(Icons.copy_all_rounded, size: 16),
           label: Text(l10n.opsClone),
         ),
         TextButton.icon(
           key: Key('vm_delete_btn_${item.id}'),
           style: TextButton.styleFrom(foregroundColor: theme.colorScheme.error),
-          onPressed: blocked ? null : () => _deleteVm(item),
+          onPressed: canDelete ? () => _deleteVm(item) : null,
           icon: const Icon(Icons.delete_outline_rounded, size: 16),
           label: Text(l10n.acctDeleteAction),
         ),

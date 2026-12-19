@@ -82,11 +82,18 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
     final isPro =
         Provider.of<AppPreferencesViewModel?>(context)?.isProMode ?? false;
     final compat = Provider.of<ApiCompatibilityViewModel?>(context);
+    final policy = SessionAccessPolicy.of(context);
+    final pageDecision = policy.evaluateWrite(
+      requiredMethods: const [
+        'interface.update',
+        'network.configuration.update',
+        'staticroute.create',
+      ],
+    );
     final ifaceLocked = compat?.isAnyMethodLocked(
           const ['interface.create', 'interface.update'],
         ) ??
         false;
-    final commitLocked = compat?.isMethodLocked('interface.commit') ?? false;
 
     if (!vm.networkLoaded && vm.networkError == null) {
       return const Center(child: CircularProgressIndicator());
@@ -107,7 +114,8 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
+            if (pageDecision.isLocked)
+              OpsReadOnlyNoticeBanner(decision: pageDecision),
             const ApiCompatLockBanner(
               domain: 'network',
               nativeWebUiPath: '/network',
@@ -136,7 +144,7 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
             if (isTestingWindow)
               _buildTestingCountdownRow(context, vm, countdown ?? 0),
             if (hasPendingDraft)
-              _buildPendingDraftBanner(context, vm, commitLocked: commitLocked),
+              _buildPendingDraftBanner(context, vm),
             _buildMgmtChannelStrip(
               context,
               vm,
@@ -163,6 +171,9 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final l10n = AppLocalizations.of(context);
+    final policy = SessionAccessPolicy.of(context);
+    final canRollback = policy.canWrite(const ['interface.rollback']);
+    final canCheckin = policy.canWrite(const ['interface.checkin']);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Wrap(
@@ -181,7 +192,7 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
           OutlinedButton(
             key: const Key('network_inline_rollback_btn'),
             style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
-            onPressed: vm.isBusy || vm.isReadOnlySession
+            onPressed: vm.isBusy || !canRollback
                 ? null
                 : () async {
                     final ok = await vm.rollbackNetworkChanges();
@@ -204,7 +215,7 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
           FilledButton(
             key: const Key('network_inline_checkin_btn'),
             style: FilledButton.styleFrom(visualDensity: VisualDensity.compact),
-            onPressed: vm.isBusy || vm.isReadOnlySession
+            onPressed: vm.isBusy || !canCheckin
                 ? null
                 : () async {
                     final ok = await vm.checkinNetworkChanges();
@@ -231,12 +242,14 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
 
   Widget _buildPendingDraftBanner(
     BuildContext context,
-    NetworkAndAutomationViewModel vm, {
-    required bool commitLocked,
-  }) {
+    NetworkAndAutomationViewModel vm,
+  ) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final l10n = AppLocalizations.of(context);
+    final policy = SessionAccessPolicy.of(context);
+    final canCommit = policy.canWrite(const ['interface.commit']);
+    final canRollback = policy.canWrite(const ['interface.rollback']);
     return Container(
       key: const Key('network_pending_banner'),
       margin: const EdgeInsets.only(bottom: 14),
@@ -275,7 +288,7 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
             children: [
               FilledButton.icon(
                 key: const Key('network_test_commit_btn'),
-                onPressed: (vm.isReadOnlySession || vm.isBusy || commitLocked)
+                onPressed: (!canCommit || vm.isBusy)
                     ? null
                     : () => _testCommitChanges(vm),
                 icon: const Icon(Icons.shield_outlined, size: 18),
@@ -283,7 +296,7 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
               ),
               OutlinedButton.icon(
                 key: const Key('network_discard_draft_btn'),
-                onPressed: (vm.isReadOnlySession || vm.isBusy)
+                onPressed: (!canRollback || vm.isBusy)
                     ? null
                     : () => _rollbackChanges(vm),
                 icon: const Icon(Icons.close_rounded, size: 18),
@@ -305,6 +318,10 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final l10n = AppLocalizations.of(context);
+    final policy = SessionAccessPolicy.of(context);
+    final canCreateBridge =
+        policy.canWrite(const ['interface.create', 'interface.update']);
+    final canCreateIface = policy.canWrite(const ['interface.create']);
     final wsNic = vm.pendingState.websocketInterface;
     final wsIp = vm.pendingState.websocketLocalIp;
     return Container(
@@ -347,7 +364,7 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
               if (isPro) ...[
                 FilledButton.tonalIcon(
                   key: const Key('network_bridge_wizard_btn'),
-                  onPressed: (vm.isReadOnlySession || ifaceLocked)
+                  onPressed: !canCreateBridge
                       ? null
                       : () => VmBridgeWizardSheet.show(context),
                   icon: Icon(
@@ -360,7 +377,7 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
                 ),
                 OutlinedButton.icon(
                   key: const Key('network_create_interface_btn'),
-                  onPressed: (vm.isReadOnlySession || ifaceLocked)
+                  onPressed: !canCreateIface
                       ? null
                       : () => NetworkInterfaceEditorSheet.show(context),
                   icon: const Icon(Icons.add_rounded, size: 18),
@@ -419,6 +436,9 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
         : (iface.isLinkUp
             ? (iface.activeMedia.isNotEmpty ? iface.activeMedia : 'UP')
             : l10n.opsServiceDown);
+    final policy = SessionAccessPolicy.of(context);
+    final canUpdateIface = policy.canWrite(const ['interface.update']);
+    final canDeleteIface = policy.canWrite(const ['interface.delete']);
     final accent = isWsNic
         ? colors.healthy
         : (iface.isLinkUp
@@ -443,7 +463,7 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints.tightFor(width: 28, height: 28),
           visualDensity: VisualDensity.compact,
-          onPressed: vm.isReadOnlySession
+          onPressed: !canUpdateIface
               ? null
               : () =>
                   NetworkInterfaceEditorSheet.show(context, existing: iface),
@@ -490,7 +510,7 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
             children: [
               OutlinedButton.icon(
                 key: Key('network_edit_iface_${iface.id}'),
-                onPressed: vm.isReadOnlySession
+                onPressed: !canUpdateIface
                     ? null
                     : () => NetworkInterfaceEditorSheet.show(
                           context,
@@ -505,7 +525,7 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
                   style: TextButton.styleFrom(
                     foregroundColor: theme.colorScheme.error,
                   ),
-                  onPressed: (vm.isReadOnlySession || vm.isBusy)
+                  onPressed: (!canDeleteIface || vm.isBusy)
                       ? null
                       : () => _deleteInterface(vm, iface),
                   icon: const Icon(Icons.delete_outline_rounded, size: 16),
@@ -525,6 +545,8 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
   }) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
+    final canEditGlobal = SessionAccessPolicy.of(context)
+        .canWrite(const ['network.configuration.update']);
     return PoolDeckCollapsibleCard(
       headerKey: const Key('network_global_card'),
       title: l10n.opsGlobalNetworkHostnameDnsGateway,
@@ -538,15 +560,27 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _buildDnsPresetChips(context, l10n, vm),
-            const SizedBox(height: 14),
-            ..._buildGlobalNetworkFields(l10n, vm, isPro: isPro),
+            PoolDeckWriteScope(
+              locked: !canEditGlobal,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildDnsPresetChips(context, l10n, editable: canEditGlobal),
+                  const SizedBox(height: 14),
+                  ..._buildGlobalNetworkFields(
+                    l10n,
+                    editable: canEditGlobal,
+                    isPro: isPro,
+                  ),
+                ],
+              ),
+            ),
             const SizedBox(height: 14),
             Align(
               alignment: Alignment.centerRight,
               child: FilledButton.icon(
                 key: const Key('network_global_save_btn'),
-                onPressed: (vm.isReadOnlySession || vm.isBusy)
+                onPressed: (!canEditGlobal || vm.isBusy)
                     ? null
                     : () => _saveGlobalConfig(vm),
                 icon: const Icon(Icons.save_outlined, size: 18),
@@ -561,9 +595,9 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
 
   Widget _buildDnsPresetChips(
     BuildContext context,
-    AppLocalizations l10n,
-    NetworkAndAutomationViewModel vm,
-  ) {
+    AppLocalizations l10n, {
+    required bool editable,
+  }) {
     final presets = [
       ('dns_preset_alidns', l10n.opsAlidns223555, '223.5.5.5', '223.6.6.6'),
       ('dns_preset_dnspod', l10n.opsDnspod119292929, '119.29.29.29', '223.5.5.5'),
@@ -589,7 +623,7 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
               ActionChip(
                 key: Key(p.$1),
                 label: Text(p.$2),
-                onPressed: vm.isReadOnlySession
+                onPressed: !editable
                     ? null
                     : () => setState(() {
                           _dns1Ctrl.text = p.$3;
@@ -603,11 +637,10 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
   }
 
   List<Widget> _buildGlobalNetworkFields(
-    AppLocalizations l10n,
-    NetworkAndAutomationViewModel vm, {
+    AppLocalizations l10n, {
+    required bool editable,
     required bool isPro,
   }) {
-    final editable = !vm.isReadOnlySession;
     return [
       Row(
         children: [
@@ -709,6 +742,10 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final l10n = AppLocalizations.of(context);
+    final policy = SessionAccessPolicy.of(context);
+    final canCreateRoute = policy.canWrite(const ['staticroute.create']);
+    final canUpdateRoute = policy.canWrite(const ['staticroute.update']);
+    final canDeleteRoute = policy.canWrite(const ['staticroute.delete']);
     return PoolDeckCollapsibleCard(
       headerKey: const Key('network_routes_card'),
       title: l10n.opsStaticRoutes,
@@ -763,7 +800,7 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
                     ),
                     IconButton(
                       tooltip: l10n.opsEditRoute,
-                      onPressed: vm.isReadOnlySession
+                      onPressed: !canUpdateRoute
                           ? null
                           : () => _StaticRouteEditorSheet.show(
                                 context,
@@ -773,7 +810,7 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
                     ),
                     IconButton(
                       tooltip: l10n.opsDeleteRoute,
-                      onPressed: (vm.isReadOnlySession || vm.isBusy)
+                      onPressed: (!canDeleteRoute || vm.isBusy)
                           ? null
                           : () => _deleteRoute(vm, route),
                       icon: Icon(
@@ -790,7 +827,7 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
             alignment: Alignment.centerLeft,
             child: OutlinedButton.icon(
               key: const Key('network_add_route_btn'),
-              onPressed: vm.isReadOnlySession
+              onPressed: !canCreateRoute
                   ? null
                   : () => _StaticRouteEditorSheet.show(context),
               icon: const Icon(Icons.add_rounded, size: 18),

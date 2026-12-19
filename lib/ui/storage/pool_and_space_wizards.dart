@@ -24,11 +24,13 @@ class FamilyPermissionMatrixEditor extends StatelessWidget {
     required this.familyMembers,
     required this.accessByUid,
     required this.onChanged,
+    this.readOnly = false,
   });
 
   final List<NasUserDto> familyMembers;
   final Map<int, FamilyAccessLevel> accessByUid;
   final void Function(int uid, FamilyAccessLevel level) onChanged;
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -103,7 +105,12 @@ class FamilyPermissionMatrixEditor extends StatelessWidget {
                 ),
               ],
               selected: {current},
-              onSelectionChanged: (s) => onChanged(user.uid, s.first),
+              onSelectionChanged:
+                  readOnly ? null : (s) => onChanged(user.uid, s.first),
+            );
+            final guardedControl = PoolDeckWriteScope(
+              locked: readOnly,
+              child: control,
             );
 
             return Padding(
@@ -114,14 +121,14 @@ class FamilyPermissionMatrixEditor extends StatelessWidget {
                       children: [
                         userInfo,
                         const SizedBox(height: 6),
-                        control,
+                        guardedControl,
                       ],
                     )
                   : Row(
                       children: [
                         Expanded(child: userInfo),
                         const SizedBox(width: 10),
-                        control,
+                        guardedControl,
                       ],
                     ),
             );
@@ -241,7 +248,10 @@ class _PoolCreationWizardDialogState extends State<PoolCreationWizardDialog> {
         final createdPool = vm.snapshot?.pools
             .where((p) => p.dto.name == _nameCtrl.text.trim())
             .firstOrNull;
-        if (opsVm != null && createdPool != null && !opsVm.isReadOnlySession) {
+        if (opsVm != null &&
+            createdPool != null &&
+            SessionAccessPolicy.of(context, listen: false)
+                .canWrite(const ['pool.update'])) {
           try {
             await opsVm.executeOperation(
               opsVm.repository.updatePoolAutoTrimOp(
@@ -484,8 +494,13 @@ class _PoolCreationWizardDialogState extends State<PoolCreationWizardDialog> {
     final isNameError = estimate.validationError != null &&
         estimate.validationError!.toLowerCase().contains('pool name');
 
+    final canCreatePool =
+        SessionAccessPolicy.of(context).canWrite(const ['pool.create']);
+
     return PoolDeckSheetScaffold(
       title: l10n.poolWizardTitle,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: const ['pool.create'],
       icon: Icons.storage_rounded,
       body: Column(
         mainAxisSize: MainAxisSize.min,
@@ -556,7 +571,7 @@ class _PoolCreationWizardDialogState extends State<PoolCreationWizardDialog> {
         ),
         FilledButton(
           key: const Key('pool_wizard_submit_btn'),
-          onPressed: estimate.isValid
+          onPressed: (estimate.isValid && canCreatePool)
               ? () => _previewAndCreate(vm, selectedDisks, prefs.isProMode)
               : null,
           child: Text(l10n.poolPreviewAndCreate),

@@ -84,7 +84,6 @@ class _UserFullEditorSheetState extends State<UserFullEditorSheet> {
     final isPro =
         Provider.of<AppPreferencesViewModel?>(context)?.isProMode ?? false;
     final vm = context.watch<SharingAndPoolViewModel>();
-    final readOnly = isPoolDeckReadOnly(context);
     final shells = vm.shellChoices.isNotEmpty
         ? vm.shellChoices
         : const {
@@ -96,10 +95,14 @@ class _UserFullEditorSheetState extends State<UserFullEditorSheet> {
         shells.containsKey(_shell) ? _shell : shells.keys.first;
     final selectableGroups = vm.groups.where((g) => !g.builtin).toList();
 
+    final canUpdateUser =
+        SessionAccessPolicy.of(context).canWrite(const ['user.update']);
+
     return PoolDeckSheetScaffold(
       icon: Icons.manage_accounts_rounded,
       title: AppLocalizations.of(context).acctEditUser((widget.user.username).toString()),
-      requiresWriteAccess: true,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: const ['user.update'],
       isBusy: _submitting,
       body: Column(
         mainAxisSize: MainAxisSize.min,
@@ -228,7 +231,7 @@ class _UserFullEditorSheetState extends State<UserFullEditorSheet> {
         ),
         FilledButton(
           key: const Key('user_edit_save_btn'),
-          onPressed: (_submitting || readOnly) ? null : _submit,
+          onPressed: (_submitting || !canUpdateUser) ? null : _submit,
           child: Text(AppLocalizations.of(context).acctReviewSave),
         ),
       ],
@@ -313,12 +316,19 @@ class _GroupEditorSheetState extends State<GroupEditorSheet> {
         .where((u) => !u.builtin || u.roles.isNotEmpty)
         .toList();
 
+    final groupMethods = [
+      widget.existing != null ? 'group.update' : 'group.create',
+    ];
+    final canSaveGroup =
+        SessionAccessPolicy.of(context).canWrite(groupMethods);
+
     return PoolDeckSheetScaffold(
       icon: Icons.group_rounded,
       title: widget.existing != null
           ? (AppLocalizations.of(context).acctEditGroup((widget.existing!.name).toString()))
           : (AppLocalizations.of(context).acctNewLocalGroup),
-      requiresWriteAccess: true,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: groupMethods,
       isBusy: _submitting,
       body: Column(
         mainAxisSize: MainAxisSize.min,
@@ -391,9 +401,7 @@ class _GroupEditorSheetState extends State<GroupEditorSheet> {
         ),
         FilledButton(
           key: const Key('group_save_btn'),
-          onPressed: (_submitting || isPoolDeckReadOnly(context))
-              ? null
-              : _submit,
+          onPressed: (_submitting || !canSaveGroup) ? null : _submit,
           child: Text(AppLocalizations.of(context).acctReviewSave),
         ),
       ],
@@ -427,6 +435,8 @@ class _ResetUserPasswordDialogState extends State<_ResetUserPasswordDialog> {
     final displayName = widget.user.fullName.isNotEmpty
         ? widget.user.fullName
         : widget.user.username;
+    final writeDecision = SessionAccessPolicy.of(context)
+        .evaluateWrite(requiredMethods: const ['user.update']);
     return AlertDialog(
       title: Text(
         AppLocalizations.of(context).acctResetPasswordTitle((displayName).toString()),
@@ -439,25 +449,35 @@ class _ResetUserPasswordDialogState extends State<_ResetUserPasswordDialog> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TextField(
-                key: const Key('account_reset_pw_field'),
-                controller: _passCtrl,
-                obscureText: true,
-                textInputAction: TextInputAction.next,
-                decoration: InputDecoration(
-                  labelText:
-                      AppLocalizations.of(context).acctNewPasswordMin4Chars,
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const Key('account_reset_pw_confirm_field'),
-                controller: _confirmCtrl,
-                obscureText: true,
-                textInputAction: TextInputAction.done,
-                decoration: InputDecoration(
-                  labelText: AppLocalizations.of(context).acctConfirmNewPassword,
-                  errorText: _err,
+              if (writeDecision.isLocked)
+                OpsReadOnlyNoticeBanner(decision: writeDecision),
+              PoolDeckWriteScope(
+                locked: writeDecision.isLocked,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextField(
+                      key: const Key('account_reset_pw_field'),
+                      controller: _passCtrl,
+                      obscureText: true,
+                      textInputAction: TextInputAction.next,
+                      decoration: InputDecoration(
+                        labelText:
+                            AppLocalizations.of(context).acctNewPasswordMin4Chars,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      key: const Key('account_reset_pw_confirm_field'),
+                      controller: _confirmCtrl,
+                      obscureText: true,
+                      textInputAction: TextInputAction.done,
+                      decoration: InputDecoration(
+                        labelText: AppLocalizations.of(context).acctConfirmNewPassword,
+                        errorText: _err,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -471,21 +491,23 @@ class _ResetUserPasswordDialogState extends State<_ResetUserPasswordDialog> {
         ),
         FilledButton(
           key: const Key('account_reset_pw_submit_btn'),
-          onPressed: () {
-            if (_passCtrl.text.length < 4) {
-              setState(() {
-                _err = AppLocalizations.of(context).acctMinimum4Characters;
-              });
-              return;
-            }
-            if (_passCtrl.text != _confirmCtrl.text) {
-              setState(() {
-                _err = AppLocalizations.of(context).acctPasswordsDoNotMatch;
-              });
-              return;
-            }
-            Navigator.of(context).pop(_passCtrl.text);
-          },
+          onPressed: writeDecision.isLocked
+              ? null
+              : () {
+                  if (_passCtrl.text.length < 4) {
+                    setState(() {
+                      _err = AppLocalizations.of(context).acctMinimum4Characters;
+                    });
+                    return;
+                  }
+                  if (_passCtrl.text != _confirmCtrl.text) {
+                    setState(() {
+                      _err = AppLocalizations.of(context).acctPasswordsDoNotMatch;
+                    });
+                    return;
+                  }
+                  Navigator.of(context).pop(_passCtrl.text);
+                },
           child: Text(AppLocalizations.of(context).acctPreview),
         ),
       ],

@@ -1389,5 +1389,55 @@ class _FakeBanner {
         reason: 'AG-12(b) must detect VariableDeclaration isGenuineTestFailure counting Compilation failed as kill',
       );
     });
+
+    test('25. AG-24 catches direct DryRunPreviewDialog write bypasses and biometric-less setClientReadOnly unlocks in lib/ui/', () {
+      // Direct DryRunPreviewDialog without readOnlyPreview: true -> flagged
+      final directDryRun = arch_guard.checkLibSourceForTesting(
+        path: 'lib/ui/fake_wizard.dart',
+        content: 'Object f(Object p) => DryRunPreviewDialog(plan: p);',
+      );
+      expect(directDryRun.where((v) => v.ruleId == 'AG-24').length, 1);
+
+      // DryRunPreviewDialog with readOnlyPreview: true -> allowed
+      final roDryRun = arch_guard.checkLibSourceForTesting(
+        path: 'lib/ui/fake_audit_viewer.dart',
+        content:
+            'Object f(Object p) => DryRunPreviewDialog(plan: p, readOnlyPreview: true);',
+      );
+      expect(roDryRun.where((v) => v.ruleId == 'AG-24'), isEmpty);
+
+      // DryRunPreviewDialog inside pooldeck_action_runner.dart -> allowed
+      final runnerDryRun = arch_guard.checkLibSourceForTesting(
+        path: 'lib/ui/core/controllers/pooldeck_action_runner.dart',
+        content: 'Object f(Object p) => DryRunPreviewDialog(plan: p);',
+      );
+      expect(runnerDryRun.where((v) => v.ruleId == 'AG-24'), isEmpty);
+
+      // setClientReadOnly(false) and variable setClientReadOnly(flag) in lib/ui/ -> flagged
+      final unlockBypass = arch_guard.checkLibSourceForTesting(
+        path: 'lib/ui/fake_palette.dart',
+        content: '''
+void a(dynamic conn, bool locking) {
+  conn.setClientReadOnly(false);
+  conn.setClientReadOnly(locking);
+  conn.setClientReadOnly(true);
+}
+''',
+      );
+      expect(unlockBypass.where((v) => v.ruleId == 'AG-24').length, 2);
+
+      // Allowed inside session_access_policy.dart and connection_view_model.dart
+      final allowedPolicy = arch_guard.checkLibSourceForTesting(
+        path: 'lib/ui/core/controllers/session_access_policy.dart',
+        content: 'void f(dynamic conn) { conn.setClientReadOnly(false); }',
+      );
+      expect(allowedPolicy.where((v) => v.ruleId == 'AG-24'), isEmpty);
+
+      final allowedConnVm = arch_guard.checkLibSourceForTesting(
+        path: 'lib/ui/shared_view_models/connection_view_model.dart',
+        content: 'void f(dynamic repo) { repo.setClientReadOnly(false); }',
+      );
+      expect(allowedConnVm.where((v) => v.ruleId == 'AG-24'), isEmpty);
+    });
   });
 }

@@ -35,7 +35,14 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
   Widget build(BuildContext context) {
     final vm = context.watch<SharingAndPoolViewModel>();
     final colors = context.semanticColors;
-    final ro = vm.isReadOnlySession;
+    final policy = SessionAccessPolicy.of(context);
+    final nfsDecision = policy.evaluateWrite(
+      requiredMethods: const [
+        'sharing.nfs.create',
+        'sharing.nfs.update',
+        'sharing.nfs.delete',
+      ],
+    );
 
     if (!vm.nfsAndBlockLoaded && vm.nfsError == null) {
       return const Center(child: CircularProgressIndicator());
@@ -51,7 +58,8 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
       key: const Key('nfs_and_block_view_list'),
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 80),
       children: [
-        if (ro) const OpsReadOnlyNoticeBanner(),
+        if (nfsDecision.isLocked)
+          OpsReadOnlyNoticeBanner(decision: nfsDecision),
         if (vm.nfsError != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
@@ -60,7 +68,7 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
               style: TextStyle(color: colors.critical, fontSize: 12),
             ),
           ),
-        _buildNfsSharesCard(context, vm, ro),
+        _buildNfsSharesCard(context, vm, policy),
         const SizedBox(height: 14),
         _buildBlockStorageMonitorCard(
           context,
@@ -75,11 +83,12 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
   Widget _buildNfsSharesCard(
     BuildContext context,
     SharingAndPoolViewModel vm,
-    bool ro,
+    SessionAccessPolicy policy,
   ) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final l10n = AppLocalizations.of(context);
+    final canCreateNfs = policy.canWrite(const ['sharing.nfs.create']);
     final unrestrictedCount =
         vm.nfsShares.where((s) => s.isUnrestricted).length;
     return PoolDeckCollapsibleCard(
@@ -129,13 +138,13 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
               ),
             ),
           for (final share in vm.nfsShares) ...[
-            _buildNfsRow(context, vm, share, ro),
+            _buildNfsRow(context, vm, share, policy),
             const SizedBox(height: 8),
           ],
           const SizedBox(height: 4),
           FilledButton.tonalIcon(
             key: const Key('nfs_add_share_btn'),
-            onPressed: ro
+            onPressed: !canCreateNfs
                 ? null
                 : () => showPoolDeckActionSheet<bool>(
                       context: context,
@@ -265,9 +274,11 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
     BuildContext context,
     SharingAndPoolViewModel vm,
     NfsShareDto share,
-    bool ro,
+    SessionAccessPolicy policy,
   ) {
     final colors = context.semanticColors;
+    final canUpdateNfs = policy.canWrite(const ['sharing.nfs.update']);
+    final canDeleteNfs = policy.canWrite(const ['sharing.nfs.delete']);
     final allowSummary = share.isUnrestricted
         ? (AppLocalizations.of(context).shrUnrestrictedAnyHost)
         : [
@@ -321,7 +332,7 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
             children: [
               OutlinedButton.icon(
                 key: Key('nfs_edit_btn_${share.id}'),
-                onPressed: ro
+                onPressed: !canUpdateNfs
                     ? null
                     : () => showPoolDeckActionSheet<bool>(
                           context: context,
@@ -333,7 +344,7 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
               ),
               TextButton.icon(
                 key: Key('nfs_delete_btn_${share.id}'),
-                onPressed: ro
+                onPressed: !canDeleteNfs
                     ? null
                     : () => PoolDeckActionRunner.of(context)
                             .runOperationAction<void>(
@@ -465,13 +476,17 @@ class _NfsShareEditorSheetState extends State<NfsShareEditorSheet> {
     final l10n = AppLocalizations.of(context);
     final datasets =
         context.watch<DashboardViewModel>().snapshot?.datasets ?? const [];
-    final readOnly = isPoolDeckReadOnly(context);
+    final nfsMethods = [
+      widget.existing != null ? 'sharing.nfs.update' : 'sharing.nfs.create',
+    ];
+    final readOnly = !SessionAccessPolicy.of(context).canWrite(nfsMethods);
 
     return PoolDeckSheetScaffold(
       icon: Icons.folder_shared_outlined,
       title: widget.existing != null ? l10n.shrEditNfsShare : l10n.shrNewNfsShare,
+      accessScope: SheetAccessScope.writeForm,
+      requiredRpcMethods: nfsMethods,
       subtitle: l10n.shrConfigureExportPathAndAllowed,
-      requiresWriteAccess: true,
       isBusy: _submitting,
       body: Column(
         mainAxisSize: MainAxisSize.min,

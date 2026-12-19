@@ -209,6 +209,14 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
     final dash = Provider.of<DashboardViewModel?>(context);
     final isPro = context.watch<AppPreferencesViewModel>().isProMode;
     final theme = Theme.of(context);
+    final policy = SessionAccessPolicy.of(context);
+    final pageDecision = policy.evaluateWrite(
+      requiredMethods: const [
+        'system.general.update',
+        'system.ntpserver.create',
+        'api_key.create',
+      ],
+    );
 
     _hydrateIfNeeded(vm);
 
@@ -218,7 +226,8 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (vm.isReadOnlySession) const OpsReadOnlyNoticeBanner(),
+            if (pageDecision.isLocked)
+              OpsReadOnlyNoticeBanner(decision: pageDecision),
             const ApiCompatLockBanner(
               methods: [
                 'system.general.update',
@@ -261,6 +270,8 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
     required bool isPro,
   }) {
     final colors = context.semanticColors;
+    final canEditGeneral = SessionAccessPolicy.of(context)
+        .canWrite(const ['system.general.update']);
     final allTimezones = <String>{
       ..._quickTimezones,
       _timezone,
@@ -284,6 +295,40 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          _buildGeneralSettingsFields(
+            l10n,
+            allTimezones: allTimezones,
+            isPro: isPro,
+            canEditGeneral: canEditGeneral,
+          ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerRight,
+            child: FilledButton.icon(
+              key: const Key('general_settings_save_btn'),
+              onPressed: (!canEditGeneral || vm.isBusy)
+                  ? null
+                  : () => _saveGeneral(context, vm),
+              icon: const Icon(Icons.save_rounded, size: 18),
+              label: Text(l10n.opsPreviewSaveGeneral),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGeneralSettingsFields(
+    AppLocalizations l10n, {
+    required List<String> allTimezones,
+    required bool isPro,
+    required bool canEditGeneral,
+  }) {
+    return PoolDeckWriteScope(
+      locked: !canEditGeneral,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
           Wrap(
             spacing: 6,
             runSpacing: 6,
@@ -292,7 +337,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                 ChoiceChip(
                   label: Text(tz, style: const TextStyle(fontSize: 12)),
                   selected: _timezone == tz,
-                  onSelected: vm.isReadOnlySession
+                  onSelected: !canEditGeneral
                       ? null
                       : (_) => setState(() => _timezone = tz),
                 ),
@@ -310,7 +355,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
               for (final tz in allTimezones)
                 DropdownMenuItem(value: tz, child: Text(tz)),
             ],
-            onChanged: vm.isReadOnlySession
+            onChanged: !canEditGeneral
                 ? null
                 : (v) {
                     if (v != null) setState(() => _timezone = v);
@@ -323,9 +368,11 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
               key: const Key('general_https_redirect_switch'),
               contentPadding: EdgeInsets.zero,
               title: Text(l10n.opsForceWebuiHttpHttpsRedirect),
-              subtitle: Text(l10n.opsPreventsAccidentalPlaintextHttpCredential),
+              subtitle: Text(
+                l10n.opsPreventsAccidentalPlaintextHttpCredential,
+              ),
               value: _httpsRedirect,
-              onChanged: vm.isReadOnlySession
+              onChanged: !canEditGeneral
                   ? null
                   : (v) => setState(() => _httpsRedirect = v),
             ),
@@ -336,8 +383,9 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
               children: [
                 Expanded(
                   child: TextField(
+                    key: const Key('general_http_port_input'),
                     controller: _httpPortCtrl,
-                    enabled: !vm.isReadOnlySession,
+                    enabled: canEditGeneral,
                     keyboardType: TextInputType.number,
                     decoration:
                         InputDecoration(labelText: l10n.opsHttpPortLabel),
@@ -346,28 +394,18 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: TextField(
+                    key: const Key('general_https_port_input'),
                     controller: _httpsPortCtrl,
-                    enabled: !vm.isReadOnlySession,
+                    enabled: canEditGeneral,
                     keyboardType: TextInputType.number,
-                    decoration:
-                        InputDecoration(labelText: l10n.opsHttpsPortLabel),
+                    decoration: InputDecoration(
+                      labelText: l10n.opsHttpsPortLabel,
+                    ),
                   ),
                 ),
               ],
             ),
           ],
-          const SizedBox(height: 12),
-          Align(
-            alignment: Alignment.centerRight,
-            child: FilledButton.icon(
-              key: const Key('general_settings_save_btn'),
-              onPressed: (vm.isReadOnlySession || vm.isBusy)
-                  ? null
-                  : () => _saveGeneral(context, vm),
-              icon: const Icon(Icons.save_rounded, size: 18),
-              label: Text(l10n.opsPreviewSaveGeneral),
-            ),
-          ),
         ],
       ),
     );
@@ -380,6 +418,9 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
   ) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
+    final policy = SessionAccessPolicy.of(context);
+    final canCreateNtp = policy.canWrite(const ['system.ntpserver.create']);
+    final canDeleteNtp = policy.canWrite(const ['system.ntpserver.delete']);
     return PoolDeckCollapsibleCard(
       key: const Key('general_ntp_card'),
       leadingIcon: Icons.schedule_rounded,
@@ -408,7 +449,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
               const SizedBox(width: 8),
               FilledButton.tonalIcon(
                 key: const Key('ntp_add_btn'),
-                onPressed: vm.isReadOnlySession
+                onPressed: !canCreateNtp
                     ? null
                     : () => _openAddNtpDialog(context, vm),
                 icon: const Icon(Icons.add_rounded, size: 16),
@@ -437,7 +478,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
               trailing: IconButton(
                 key: Key('ntp_delete_${ntp.id}'),
                 tooltip: l10n.acctDeleteAction,
-                onPressed: (vm.isReadOnlySession || vm.isBusy)
+                onPressed: (!canDeleteNtp || vm.isBusy)
                     ? null
                     : () => PoolDeckActionRunner.of(context)
                             .runOperationAction<void>(
@@ -490,9 +531,10 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
               const SizedBox(width: 8),
               FilledButton.tonalIcon(
                 key: const Key('apikey_create_btn'),
-                onPressed: vm.isReadOnlySession
-                    ? null
-                    : () => _openCreateApiKeyDialog(context, vm),
+                onPressed: SessionAccessPolicy.of(context)
+                        .canWrite(const ['api_key.create'])
+                    ? () => _openCreateApiKeyDialog(context, vm)
+                    : null,
                 icon: const Icon(Icons.add_rounded, size: 16),
                 label: Text(l10n.opsNewKey),
               ),
@@ -559,7 +601,10 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
         tooltip: isCurrentSessionKey
             ? l10n.opsActiveSessionKeyCannotBe
             : l10n.opsRevokeKey,
-        onPressed: (vm.isReadOnlySession || vm.isBusy || isCurrentSessionKey)
+        onPressed: (!SessionAccessPolicy.of(context)
+                    .canWrite(const ['api_key.delete']) ||
+                vm.isBusy ||
+                isCurrentSessionKey)
             ? null
             : () => PoolDeckActionRunner.of(context).runOperationAction<void>(
                   context,
@@ -584,6 +629,9 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
   }) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
+    final policy = SessionAccessPolicy.of(context);
+    final canReboot = policy.canWrite(const ['system.reboot']);
+    final canShutdown = policy.canWrite(const ['system.shutdown']);
     return Card(
       key: const Key('general_power_control_card'),
       child: Padding(
@@ -610,7 +658,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
               children: [
                 OutlinedButton.icon(
                   key: const Key('device_reboot_nas_btn'),
-                  onPressed: dash.isReadOnlySession
+                  onPressed: !canReboot
                       ? null
                       : () => runSystemPowerFlow(
                             context,
@@ -626,7 +674,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                   style: OutlinedButton.styleFrom(
                     foregroundColor: colors.critical,
                   ),
-                  onPressed: dash.isReadOnlySession
+                  onPressed: !canShutdown
                       ? null
                       : () => runSystemPowerFlow(
                             context,
@@ -682,52 +730,67 @@ class _AddNtpServerDialogState extends State<_AddNtpServerDialog> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final writeDecision = SessionAccessPolicy.of(context)
+        .evaluateWrite(requiredMethods: const ['system.ntpserver.create']);
     return PoolDeckDialog(
       title: Text(l10n.opsAddNtpTimeServer),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final preset in _presets)
-                ActionChip(
-                  label: Text(preset, style: const TextStyle(fontSize: 12)),
-                  onPressed: () => setState(() => _addrCtrl.text = preset),
+          if (writeDecision.isLocked)
+            OpsReadOnlyNoticeBanner(decision: writeDecision),
+          PoolDeckWriteScope(
+            locked: writeDecision.isLocked,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final preset in _presets)
+                      ActionChip(
+                        label:
+                            Text(preset, style: const TextStyle(fontSize: 12)),
+                        onPressed: () =>
+                            setState(() => _addrCtrl.text = preset),
+                      ),
+                  ],
                 ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          TextField(
-            key: const Key('ntp_address_input'),
-            controller: _addrCtrl,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => _submit(),
-            decoration: InputDecoration(
-              labelText: l10n.opsNtpServerHostnameIp,
-              hintText: 'ntp.aliyun.com',
-            ),
-          ),
-          Material(
-            type: MaterialType.transparency,
-            child: CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              value: _prefer,
-              onChanged: (v) => setState(() => _prefer = v ?? false),
-              title: Text(l10n.opsPreferThisServer),
-            ),
-          ),
-          Material(
-            type: MaterialType.transparency,
-            child: CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              dense: true,
-              value: _iburst,
-              onChanged: (v) => setState(() => _iburst = v ?? true),
-              title: Text(l10n.opsEnableIburst),
+                const SizedBox(height: 10),
+                TextField(
+                  key: const Key('ntp_address_input'),
+                  controller: _addrCtrl,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: writeDecision.isLocked ? null : (_) => _submit(),
+                  decoration: InputDecoration(
+                    labelText: l10n.opsNtpServerHostnameIp,
+                    hintText: 'ntp.aliyun.com',
+                  ),
+                ),
+                Material(
+                  type: MaterialType.transparency,
+                  child: CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    value: _prefer,
+                    onChanged: (v) => setState(() => _prefer = v ?? false),
+                    title: Text(l10n.opsPreferThisServer),
+                  ),
+                ),
+                Material(
+                  type: MaterialType.transparency,
+                  child: CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    value: _iburst,
+                    onChanged: (v) => setState(() => _iburst = v ?? true),
+                    title: Text(l10n.opsEnableIburst),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
@@ -739,7 +802,7 @@ class _AddNtpServerDialogState extends State<_AddNtpServerDialog> {
         ),
         FilledButton(
           key: const Key('ntp_add_submit_btn'),
-          onPressed: _submit,
+          onPressed: writeDecision.isLocked ? null : _submit,
           child: Text(l10n.opsPreviewAdd),
         ),
       ],

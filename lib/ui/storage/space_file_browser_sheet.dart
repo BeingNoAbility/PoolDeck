@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/sharing_and_accounts_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
+import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
@@ -188,6 +189,7 @@ class SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
     final lower = name.toLowerCase();
     return lower.endsWith('.txt') ||
         lower.endsWith('.md') ||
+        lower.endsWith('.markdown') ||
         lower.endsWith('.json') ||
         lower.endsWith('.yml') ||
         lower.endsWith('.yaml') ||
@@ -553,7 +555,13 @@ class SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
     final vm = context.watch<DashboardViewModel>();
     final sharingVm = Provider.of<SharingAndPoolViewModel?>(context);
     final supportsTrueSearch = sharingVm?.supportsTrueSearch ?? false;
-    final canWrite = vm.canWriteToSpaceFiles(widget.space);
+    final policy = SessionAccessPolicy.of(context);
+    final notGuardrailRo = !widget.space.guardrail.isReadOnly;
+    final canMkdir =
+        notGuardrailRo && policy.canWrite(const ['filesystem.mkdir']);
+    final canUpload =
+        notGuardrailRo && policy.canWrite(const ['filesystem.put']);
+    final canWrite = canMkdir || canUpload;
     final rootLabel = widget.titleOverride ??
         widget.smbShareNameOverride ??
         widget.space.smbShare?.name ??
@@ -575,23 +583,25 @@ class SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
 
     return PoolDeckSheetScaffold(
       title: l10n.fbrBrowseFiles(rootLabel),
+      accessScope: SheetAccessScope.inspectableWithWrites,
+      requiredRpcMethods: const ['filesystem.mkdir', 'filesystem.put'],
       subtitle: currentPath,
       icon: Icons.folder_open_rounded,
       actions: [
-        if (canWrite) ...[
+        if (canMkdir)
           OutlinedButton.icon(
             key: const Key('file_browser_mkdir_btn'),
             onPressed: (_loading || busyTransfer) ? null : createSubfolder,
             icon: const Icon(Icons.create_new_folder_outlined, size: 16),
             label: Text(l10n.fbrNewFolder),
           ),
+        if (canUpload)
           FilledButton.tonalIcon(
             key: const Key('file_browser_upload_btn'),
             onPressed: (_loading || busyTransfer) ? null : uploadFile,
             icon: const Icon(Icons.upload_file_rounded, size: 16),
             label: Text(l10n.fbrUploadFileAction),
           ),
-        ],
         OutlinedButton.icon(
           onPressed: (_loading || busyTransfer) ? null : () => loadDir(currentPath),
           icon: const Icon(Icons.refresh_rounded, size: 16),
