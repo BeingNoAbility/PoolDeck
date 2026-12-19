@@ -5,6 +5,18 @@ Every GitHub Release automatically extracts its corresponding version section fr
 
 ---
 
+## [v1.7.1] - 2026-12-19
+
+### English
+- Replaced the static 3-step install guide with a skippable, step-by-step first-launch Q&A wizard that lets newcomers choose between connecting an existing TrueNAS (Read-Only or Full Control + Simple or Pro layout, with automatic LAN discovery), trying the built-in Demo NAS in one tap, or opening up-to-date official downloads, docs, and video tutorial search ([`3d02141`](https://github.com/BeingNoAbility/PoolDeck/commit/3d021412d801a3ca85cb312d2edc4e9b59418238)).
+- Cleaned up the connection screen for returning users by hiding install-guide clutter once servers are saved, and improved cold-start stability so early preference toggles and Demo launches never flash or overwrite settings ([`3d02141`](https://github.com/BeingNoAbility/PoolDeck/commit/3d021412d801a3ca85cb312d2edc4e9b59418238)).
+
+### 简体中文
+- 将静态「3 步安装指南」升级为可随时跳过的分步式首启问答引导：按当前状态智能分流至连接已有 TrueNAS（依次选定只读/管理与大白话/专业风格，随后自动扫描局域网）、一键进入内置模拟机体验，或直达官方镜像下载、官方文档与最新视频教程搜索（[`3d02141`](https://github.com/BeingNoAbility/PoolDeck/commit/3d021412d801a3ca85cb312d2edc4e9b59418238)）。
+- 精简老用户连接页视觉干扰（已保存服务器后不再展示安装指引），并优化冷启动偏好初始化与模拟机启动流程，杜绝界面闪烁、重复点击与设置被覆盖（[`3d02141`](https://github.com/BeingNoAbility/PoolDeck/commit/3d021412d801a3ca85cb312d2edc4e9b59418238)）。
+
+---
+
 ## [v1.7.0] - 2026-12-19
 
 ### English
