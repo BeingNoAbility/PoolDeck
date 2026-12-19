@@ -5,6 +5,20 @@ Every GitHub Release automatically extracts its corresponding version section fr
 
 ---
 
+## [v1.7.2] - 2026-12-19
+
+### English
+- Fixed read-only and delegated-role permission mismatches across the app (including Shared Spaces user access controls and Command Palette unlock) so buttons accurately reflect TrueNAS permissions and explain why an action is locked ([`c60fd61`](https://github.com/BeingNoAbility/PoolDeck/commit/c60fd611fb17fcaea3e05325183af11b7dbb1f78)).
+- Fixed the Overview System Update card in read-only and up-to-date sessions so tapping it opens a dedicated update status sheet with official release notes and a safe re-check action instead of redirecting to the System page ([`c60fd61`](https://github.com/BeingNoAbility/PoolDeck/commit/c60fd611fb17fcaea3e05325183af11b7dbb1f78)).
+- Added clean, safe Markdown rendering with clickable links, tables, checklists, and text selection for System Update release notes, App Upgrade changelogs, and `.md`/`.markdown` files in the File Browser (with a quick Rendered/Raw Source toggle) ([`c60fd61`](https://github.com/BeingNoAbility/PoolDeck/commit/c60fd611fb17fcaea3e05325183af11b7dbb1f78)).
+
+### 简体中文
+- 统一并修复全应用在服务端只读与分权账号下的权限判定不一致问题（含共享空间用户访问权限与命令面板解锁），按钮状态准确匹配 TrueNAS 实际权限并清晰告知锁定原因（[`c60fd61`](https://github.com/BeingNoAbility/PoolDeck/commit/c60fd611fb17fcaea3e05325183af11b7dbb1f78)）。
+- 修复只读账号或已是最新版时点击总览「系统更新」误跳至系统页的问题，改为弹出专属系统更新状态面板，随时查看版本、官方发行说明并安全重新检查更新（[`c60fd61`](https://github.com/BeingNoAbility/PoolDeck/commit/c60fd611fb17fcaea3e05325183af11b7dbb1f78)）。
+- 为系统更新发行说明、应用升级变更日志及文件浏览器 `.md` / `.markdown` 预览新增安全 Markdown 排版渲染（支持标题、表格、勾选清单、可选复制、安全外链及「渲染预览 / 源码」一键切换）（[`c60fd61`](https://github.com/BeingNoAbility/PoolDeck/commit/c60fd611fb17fcaea3e05325183af11b7dbb1f78)）。
+
+---
+
 ## [v1.7.1] - 2026-12-19
 
 ### English
