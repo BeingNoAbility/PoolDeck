@@ -501,12 +501,21 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   String _mapLocationAcrossFormFactors(String current, UiFormFactor target) {
     final uri = Uri.tryParse(current);
     final path = uri?.path ?? current;
-    final tab = uri?.queryParameters['tab'];
+    final qp = uri?.queryParameters ?? const <String, String>{};
+    final tab = qp['tab'];
     if (target == UiFormFactor.mobile) {
       if (path == '/storage') {
-        return tab == 'protection'
-            ? '/device/protection'
-            : (tab != null ? '/storage?tab=$tab' : '/storage');
+        if (tab == 'protection') {
+          final protQuery = <String, String>{
+            if ((qp['section'] ?? '').isNotEmpty) 'section': qp['section']!,
+            if ((qp['task'] ?? '').isNotEmpty) 'task': qp['task']!,
+          };
+          return Uri(
+            path: '/device/protection',
+            queryParameters: protQuery.isEmpty ? null : protQuery,
+          ).toString();
+        }
+        return uri?.toString() ?? '/storage';
       }
       if (path == '/settings') return '/device';
       if (path == '/system') {
@@ -516,7 +525,17 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     } else {
       if (path == '/device') return '/settings';
       if (path == '/device/config-vault') return '/system?tab=audit';
-      if (path == '/device/protection') return '/storage?tab=protection';
+      if (path == '/device/protection') {
+        final storageQuery = <String, String>{
+          'tab': 'protection',
+          if ((qp['section'] ?? '').isNotEmpty) 'section': qp['section']!,
+          if ((qp['task'] ?? '').isNotEmpty) 'task': qp['task']!,
+        };
+        return Uri(
+          path: '/storage',
+          queryParameters: storageQuery,
+        ).toString();
+      }
       if (path.startsWith('/device/ops/')) {
         final opsTab = path.substring('/device/ops/'.length);
         return '/system?tab=$opsTab';

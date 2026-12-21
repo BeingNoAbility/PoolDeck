@@ -598,6 +598,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
       ),
       trailing: IconButton(
         key: Key('apikey_delete_${k.id}'),
+        color: colors.critical,
         tooltip: isCurrentSessionKey
             ? l10n.opsActiveSessionKeyCannotBe
             : l10n.opsRevokeKey,
@@ -612,11 +613,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
                   execute: (op) => vm.executeOperation(op, reloadGeneral: true),
                   successMessage: l10n.opsRevokedApiKey(k.name),
                 ),
-        icon: Icon(
-          Icons.delete_outline_rounded,
-          size: 18,
-          color: isCurrentSessionKey ? theme.disabledColor : colors.critical,
-        ),
+        icon: const Icon(Icons.delete_outline_rounded, size: 18),
       ),
     );
   }

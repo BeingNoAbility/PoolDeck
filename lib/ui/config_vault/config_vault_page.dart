@@ -16,6 +16,13 @@ import 'config_vault_audit_card.dart';
 
 export 'config_vault_access_cards.dart';
 
+/// Exclusive filter mode for the Safety Baseline audit checklist.
+enum AuditBaselineFilter {
+  all,
+  attention,
+  ignored,
+}
+
 
 /// P0-B Configuration Backup & Audit Vault:
 /// 1) 100% official `core.download(config.save)` archive downloads
@@ -36,8 +43,7 @@ class ConfigVaultPageState extends State<ConfigVaultPage> {
   bool downloading = false;
   bool capturing = false;
   int diffTabIndex = 1; // 1 = Safety Baseline (default), 0 = Timeline Diff
-  bool onlyWarnings = false;
-  bool showIgnored = false;
+  AuditBaselineFilter baselineFilter = AuditBaselineFilter.all;
   final Map<String, bool> domainExpandedOverrides = {};
   String? statusBanner;
   String? error;

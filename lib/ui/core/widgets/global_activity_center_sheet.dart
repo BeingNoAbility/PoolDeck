@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/domain/use_cases/alert_destination_resolver.dart';
 import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
@@ -11,6 +12,7 @@ import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/widgets/jq_json_preview.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
+import 'package:pooldeck/ui/ops/system_update_status_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
 
@@ -118,6 +120,8 @@ class GlobalActivityCenterSheet extends StatefulWidget {
 }
 
 class _GlobalActivityCenterSheetState extends State<GlobalActivityCenterSheet> {
+  static int _alertNavNonce = 0;
+
   void _rebuild(VoidCallback fn) => setState(fn);
 
   late int _tab = widget.initialTab.clamp(0, 1);
@@ -126,6 +130,7 @@ class _GlobalActivityCenterSheetState extends State<GlobalActivityCenterSheet> {
   String _alertFilter = 'all';
   final Set<String> _dismissingIds = <String>{};
   bool _dismissingAll = false;
+  bool _handlingNavigation = false;
 
   // Jobs state
   List<_ActivityJobRow> _jobs = const [];
@@ -314,29 +319,28 @@ class _GlobalActivityCenterSheetState extends State<GlobalActivityCenterSheet> {
     }
   }
 
-  String? _deepLinkForAlert(AlertDto alert) {
-    final hay = '${alert.klass} ${alert.formatted}'.toLowerCase();
-    if (hay.contains('pool') ||
-        hay.contains('scrub') ||
-        hay.contains('smart') ||
-        hay.contains('disk') ||
-        hay.contains('zfs') ||
-        hay.contains('temperature')) {
-      return '/storage';
+  void _openAlertDestination(BuildContext context, AlertDestination dest) {
+    if (_handlingNavigation) return;
+    _handlingNavigation = true;
+    switch (dest) {
+      case SheetAlertDestination(kind: AlertDestinationKind.systemUpdate):
+        final rootNav = Navigator.of(context, rootNavigator: true);
+        final route = ModalRoute.of(context);
+        Navigator.of(context).pop();
+        unawaited(
+          (route?.completed ?? Future<void>.value()).then((_) {
+            if (rootNav.mounted) {
+              unawaited(SystemUpdateStatusSheet.show(rootNav.context));
+            }
+          }),
+        );
+      case SheetAlertDestination():
+        Navigator.of(context).pop();
+      case RouteAlertDestination(:final route):
+        final router = GoRouter.maybeOf(context);
+        Navigator.of(context).pop();
+        router?.go(route, extra: ++_alertNavNonce);
     }
-    if (hay.contains('app') || hay.contains('docker') || hay.contains('catalog')) {
-      return '/apps';
-    }
-    if (hay.contains('smb') || hay.contains('nfs') || hay.contains('share')) {
-      return '/spaces';
-    }
-    if (hay.contains('network') || hay.contains('interface') || hay.contains('ntp')) {
-      return '/system?tab=network';
-    }
-    if (hay.contains('cert') || hay.contains('tls')) {
-      return '/system?tab=security';
-    }
-    return null;
   }
 
   String _formatAlertTime(DateTime? dt, ) {

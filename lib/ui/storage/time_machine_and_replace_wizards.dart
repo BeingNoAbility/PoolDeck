@@ -78,7 +78,10 @@ class FaultyDriveAlertStrip extends StatelessWidget {
           else
             FilledButton.icon(
               key: Key('replace_faulty_drive_btn_${candidate.poolName}'),
-              style: FilledButton.styleFrom(backgroundColor: danger),
+              style: FilledButton.styleFrom(
+                backgroundColor: context.semanticColors.criticalFill,
+                foregroundColor: context.semanticColors.onCriticalFill,
+              ),
               onPressed: !canReplace
                   ? null
                   : () async {

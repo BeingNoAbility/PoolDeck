@@ -39,9 +39,14 @@ part 'mobile_spaces_content.dart';
 /// Shared-First / Tree / NFS & Block / Users & Groups tabs, Family Connection
 /// Cards, and BottomSheet Permissions.
 class MobileSpacesPage extends StatefulWidget {
-  const MobileSpacesPage({super.key, this.initialTab});
+  const MobileSpacesPage({
+    super.key,
+    this.initialTab,
+    this.focusNonce,
+  });
 
   final String? initialTab;
+  final Object? focusNonce;
 
   @override
   State<MobileSpacesPage> createState() => _MobileSpacesPageState();
@@ -104,7 +109,9 @@ class _MobileSpacesPageState extends State<MobileSpacesPage> {
   @override
   void didUpdateWidget(covariant MobileSpacesPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.initialTab != oldWidget.initialTab &&
+    final nonceChanged =
+        widget.focusNonce != null && widget.focusNonce != oldWidget.focusNonce;
+    if ((widget.initialTab != oldWidget.initialTab || nonceChanged) &&
         widget.initialTab != null) {
       _activeTab = _normalizeSpacesTab(widget.initialTab);
     }

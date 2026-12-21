@@ -86,8 +86,13 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
               : l10n.protSnapTaskPaused(task.dataset),
         );
 
+    final rowId = 'snapshots:${task.id}';
+    final overrideExpanded = _rowExpandedOverrides[rowId];
     return PoolDeckCollapsibleRow(
       rowKey: Key('snap_task_row_${task.id}'),
+      expanded: overrideExpanded,
+      onExpansionChanged:
+          overrideExpanded != null ? (v) => _setRowExpanded(rowId, v) : null,
       title: task.dataset,
       icon: Icons.camera_alt_outlined,
       accentColor: task.enabled ? colors.healthy : Theme.of(context).colorScheme.outline,
@@ -155,6 +160,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
               label: Text(l10n.acctEdit),
             ),
             TextButton.icon(
+              style: TextButton.styleFrom(foregroundColor: colors.critical),
               onPressed: !policy.canWrite(const ['pool.snapshottask.delete'])
                   ? null
                   : () => PoolDeckActionRunner.of(context).runOperationAction(
@@ -163,8 +169,8 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
                         execute: vm.executeOperation,
                         successMessage: l10n.protSnapshotTaskDeleted,
                       ),
-              icon: Icon(Icons.delete_outline_rounded, size: 16, color: colors.critical),
-              label: Text(l10n.acctDeleteAction, style: TextStyle(color: colors.critical)),
+              icon: const Icon(Icons.delete_outline_rounded, size: 16),
+              label: Text(l10n.acctDeleteAction),
             ),
           ],
         ),
@@ -202,8 +208,13 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
               : l10n.protCloudSyncPaused(task.description),
         );
 
+    final rowId = 'cloudsync:${task.id}';
+    final overrideExpanded = _rowExpandedOverrides[rowId];
     return PoolDeckCollapsibleRow(
       rowKey: Key('cloudsync_row_${task.id}'),
+      expanded: overrideExpanded,
+      onExpansionChanged:
+          overrideExpanded != null ? (v) => _setRowExpanded(rowId, v) : null,
       title: task.description,
       icon: Icons.cloud_upload_outlined,
       accentColor: stColor,
@@ -282,6 +293,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
               label: Text(l10n.acctEdit),
             ),
             TextButton.icon(
+              style: TextButton.styleFrom(foregroundColor: colors.critical),
               onPressed: !policy.canWrite(const ['cloudsync.delete'])
                   ? null
                   : () => PoolDeckActionRunner.of(context).runOperationAction(
@@ -290,8 +302,8 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
                         execute: vm.executeOperation,
                         successMessage: l10n.protCloudSyncDeleted,
                       ),
-              icon: Icon(Icons.delete_outline_rounded, size: 16, color: colors.critical),
-              label: Text(l10n.acctDeleteAction, style: TextStyle(color: colors.critical)),
+              icon: const Icon(Icons.delete_outline_rounded, size: 16),
+              label: Text(l10n.acctDeleteAction),
             ),
           ],
         ),
@@ -307,8 +319,13 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
   ) {
     final colors = context.semanticColors;
     final stColor = _stateColor(context, task.state, task.enabled);
+    final rowId = 'cloudbackup:${task.id}';
+    final overrideExpanded = _rowExpandedOverrides[rowId];
     return PoolDeckCollapsibleRow(
       rowKey: Key('cloudbackup_row_${task.id}'),
+      expanded: overrideExpanded,
+      onExpansionChanged:
+          overrideExpanded != null ? (v) => _setRowExpanded(rowId, v) : null,
       title: task.description,
       icon: Icons.lock_clock_outlined,
       accentColor: stColor,
@@ -354,6 +371,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
                 label: Text(AppLocalizations.of(context).acctEdit),
               ),
               TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: colors.critical),
                 onPressed: !policy.canWrite(const ['cloud_backup.delete'])
                     ? null
                     : () => PoolDeckActionRunner.of(context).runOperationAction(
@@ -362,8 +380,8 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
                           execute: vm.executeOperation,
                           successMessage: AppLocalizations.of(context).protCloudBackupDeleted,
                         ),
-                icon: Icon(Icons.delete_outline_rounded, size: 16, color: colors.critical),
-                label: Text(AppLocalizations.of(context).acctDeleteAction, style: TextStyle(color: colors.critical)),
+                icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                label: Text(AppLocalizations.of(context).acctDeleteAction),
               ),
             ],
           ),
@@ -380,8 +398,13 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
   ) {
     final colors = context.semanticColors;
     final stColor = _stateColor(context, task.state, task.enabled);
+    final rowId = 'replication:${task.id}';
+    final overrideExpanded = _rowExpandedOverrides[rowId];
     return PoolDeckCollapsibleRow(
       rowKey: Key('repl_row_${task.id}'),
+      expanded: overrideExpanded,
+      onExpansionChanged:
+          overrideExpanded != null ? (v) => _setRowExpanded(rowId, v) : null,
       title: task.name,
       icon: Icons.compare_arrows_rounded,
       accentColor: stColor,
@@ -427,6 +450,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
                 label: Text(AppLocalizations.of(context).acctEdit),
               ),
               TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: colors.critical),
                 onPressed: !policy.canWrite(const ['replication.delete'])
                     ? null
                     : () => PoolDeckActionRunner.of(context).runOperationAction(
@@ -435,8 +459,8 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
                           execute: vm.executeOperation,
                           successMessage: AppLocalizations.of(context).protReplicationDeleted,
                         ),
-                icon: Icon(Icons.delete_outline_rounded, size: 16, color: colors.critical),
-                label: Text(AppLocalizations.of(context).acctDeleteAction, style: TextStyle(color: colors.critical)),
+                icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                label: Text(AppLocalizations.of(context).acctDeleteAction),
               ),
             ],
           ),
@@ -453,8 +477,13 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
   ) {
     final colors = context.semanticColors;
     final stColor = _stateColor(context, task.state, task.enabled);
+    final rowId = 'rsync:${task.id}';
+    final overrideExpanded = _rowExpandedOverrides[rowId];
     return PoolDeckCollapsibleRow(
       rowKey: Key('rsync_row_${task.id}'),
+      expanded: overrideExpanded,
+      onExpansionChanged:
+          overrideExpanded != null ? (v) => _setRowExpanded(rowId, v) : null,
       title: task.displayTitle,
       icon: Icons.sync_rounded,
       accentColor: stColor,
@@ -500,6 +529,7 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
                 label: Text(AppLocalizations.of(context).acctEdit),
               ),
               TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: colors.critical),
                 onPressed: !policy.canWrite(const ['rsynctask.delete'])
                     ? null
                     : () => PoolDeckActionRunner.of(context).runOperationAction(
@@ -508,8 +538,8 @@ extension _DataProtectionHubRows on _DataProtectionHubViewState {
                           execute: (o) => vm.executeOperation(o, refreshDashboard: false),
                           successMessage: AppLocalizations.of(context).protRsyncTaskDeleted,
                         ),
-                icon: Icon(Icons.delete_outline_rounded, size: 16, color: colors.critical),
-                label: Text(AppLocalizations.of(context).acctDeleteAction, style: TextStyle(color: colors.critical)),
+                icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                label: Text(AppLocalizations.of(context).acctDeleteAction),
               ),
             ],
           ),

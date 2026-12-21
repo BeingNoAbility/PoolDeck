@@ -387,17 +387,14 @@ class TlsCertificatesAndAcmeCard extends StatelessWidget {
                   ),
                   IconButton(
                     key: Key('acme_delete_auth_${auth.id}'),
+                    color: theme.colorScheme.error,
                     tooltip: l10n.opsDeleteAuthenticator,
                     onPressed: (!policy.canWrite(
                                 const ['acme.dns.authenticator.delete']) ||
                             vm.isBusy)
                         ? null
                         : () => _deleteAcmeAuth(context, vm, auth),
-                    icon: Icon(
-                      Icons.delete_outline_rounded,
-                      size: 18,
-                      color: theme.colorScheme.error,
-                    ),
+                    icon: const Icon(Icons.delete_outline_rounded, size: 18),
                   ),
                 ],
               ),

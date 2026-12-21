@@ -9886,12 +9886,6 @@ abstract class AppLocalizations {
   /// **'No active alerts to review.'**
   String get actNoActiveAlertsToReview;
 
-  /// No description provided for @actOpenAffectedView.
-  ///
-  /// In en, this message translates to:
-  /// **'Open affected view'**
-  String get actOpenAffectedView;
-
   /// No description provided for @actFailed.
   ///
   /// In en, this message translates to:
@@ -22323,6 +22317,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Content exceeds safe preview limits (up to {p0} KB) — showing the first section only.'**
   String mdPreviewTruncatedNotice(String p0);
+
+  /// No description provided for @appHubMoreCategories.
+  ///
+  /// In en, this message translates to:
+  /// **'More (+{p0})'**
+  String appHubMoreCategories(String p0);
+
+  /// No description provided for @uiScrollLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'Scroll left'**
+  String get uiScrollLeft;
+
+  /// No description provided for @uiScrollRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Scroll right'**
+  String get uiScrollRight;
+
+  /// No description provided for @actOpenDestination.
+  ///
+  /// In en, this message translates to:
+  /// **'Open {p0}'**
+  String actOpenDestination(String p0);
 }
 
 class _AppLocalizationsDelegate

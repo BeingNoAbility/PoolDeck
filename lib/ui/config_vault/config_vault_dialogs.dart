@@ -31,10 +31,12 @@ class MiniAuditScopeChip extends StatelessWidget {
 }
 
 class ConfigDiffRowCard extends StatelessWidget {
-  const ConfigDiffRowCard({super.key, 
+  const ConfigDiffRowCard({
+    super.key,
     required this.item,
     this.existingNote,
     this.isIgnored = false,
+    this.initiallyExpanded = false,
     this.onToggleIgnore,
     required this.onEditNote,
     this.onNavigate,
@@ -44,6 +46,7 @@ class ConfigDiffRowCard extends StatelessWidget {
   final ConfigDiffItem item;
   final String? existingNote;
   final bool isIgnored;
+  final bool initiallyExpanded;
   final VoidCallback? onToggleIgnore;
   final VoidCallback onEditNote;
   final VoidCallback? onNavigate;
@@ -107,13 +110,14 @@ class ConfigDiffRowCard extends StatelessWidget {
 
     return PoolDeckCollapsibleRow(
       rowKey: Key('audit_row_${item.targetKey}'),
+      rememberExpansion: !initiallyExpanded,
       title: isDiffItem ? '$sectionLabel • ${item.title}' : item.title,
       icon: isIgnored ? Icons.visibility_off_outlined : icon,
       accentColor: color,
       summaryHint: item.summaryValue,
       statusLabel: badge,
       dimmed: isIgnored,
-      initiallyExpanded: false,
+      initiallyExpanded: initiallyExpanded,
       expandedBody: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

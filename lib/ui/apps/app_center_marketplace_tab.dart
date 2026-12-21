@@ -31,16 +31,31 @@ extension AppCenterMarketplaceTabExtension on AppCenterHubState {
     required bool dockerReady,
     required EdgeInsets bodyPad,
   }) {
-    final items = _collectMarketItems(context, vm);
-    final categories = <String>{
-      for (final i in items)
-        if (i.category.isNotEmpty) i.category,
-    }.toList()
-      ..sort();
+    final effectiveSource = (selectedSourceFilter == 'all' ||
+            selectedSourceFilter == 'official' ||
+            vm.externalStoreSources.any((s) => s.id == selectedSourceFilter))
+        ? selectedSourceFilter
+        : 'all';
+    final items = _collectMarketItems(context, vm, effectiveSource);
+    final categoryCounts = <String, int>{};
+    for (final i in items) {
+      if (i.category.isEmpty || i.category == 'all') continue;
+      categoryCounts[i.category] = (categoryCounts[i.category] ?? 0) + 1;
+    }
+    final categories = categoryCounts.keys.toList()
+      ..sort((a, b) {
+        final cmp = categoryCounts[b]!.compareTo(categoryCounts[a]!);
+        return cmp != 0 ? cmp : a.compareTo(b);
+      });
 
-    final categoryFiltered = selectedMarketCategory == 'all'
+    final effectiveCategory = (selectedMarketCategory == 'all' ||
+            categories.contains(selectedMarketCategory))
+        ? selectedMarketCategory
+        : 'all';
+
+    final categoryFiltered = effectiveCategory == 'all'
         ? items
-        : items.where((i) => i.category == selectedMarketCategory).toList();
+        : items.where((i) => i.category == effectiveCategory).toList();
 
     final filtered = CatalogSearchRanker.rank(
       categoryFiltered.map(
@@ -68,7 +83,9 @@ extension AppCenterMarketplaceTabExtension on AppCenterHubState {
           child: _buildMarketHeaderControls(
             context,
             vm: vm,
+            effectiveSource: effectiveSource,
             categories: categories,
+            effectiveCategory: effectiveCategory,
           ),
         ),
       ),
@@ -105,9 +122,10 @@ extension AppCenterMarketplaceTabExtension on AppCenterHubState {
   List<_MarketAppItem> _collectMarketItems(
     BuildContext context,
     DashboardViewModel vm,
+    String effectiveSource,
   ) {
     final items = <_MarketAppItem>[];
-    if (selectedSourceFilter == 'all' || selectedSourceFilter == 'official') {
+    if (effectiveSource == 'all' || effectiveSource == 'official') {
       for (final app in vm.catalogApps) {
         final cat = app.categories.isNotEmpty ? app.categories.first : 'utilities';
         items.add((
@@ -117,15 +135,14 @@ extension AppCenterMarketplaceTabExtension on AppCenterHubState {
           identifier: app.name,
           title: app.title,
           subtitle: app.description,
-          category: cat.toLowerCase(),
+          category: cat.trim().toLowerCase(),
           sourceLabel: AppLocalizations.of(context).appHubTruenasOfficial,
         ));
       }
     }
     final preferZh = Localizations.localeOf(context).languageCode == 'zh';
     for (final ext in vm.externalStoreApps) {
-      if (selectedSourceFilter != 'all' &&
-          selectedSourceFilter != ext.sourceId) {
+      if (effectiveSource != 'all' && effectiveSource != ext.sourceId) {
         continue;
       }
       items.add((
@@ -135,7 +152,7 @@ extension AppCenterMarketplaceTabExtension on AppCenterHubState {
         identifier: ext.appKey,
         title: ext.displayTitle(preferChineseMetadata: preferZh),
         subtitle: ext.displayTagline(preferChineseMetadata: preferZh),
-        category: ext.category.toLowerCase(),
+        category: ext.category.trim().toLowerCase(),
         sourceLabel: ext.sourceName,
       ));
     }
@@ -272,17 +289,19 @@ extension AppCenterMarketplaceTabExtension on AppCenterHubState {
   Widget _buildMarketHeaderControls(
     BuildContext context, {
     required DashboardViewModel vm,
+    required String effectiveSource,
     required List<String> categories,
+    required String effectiveCategory,
   }) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _buildMarketSearchRow(context, vm),
         const SizedBox(height: 12),
-        _buildMarketSourceChips(context, vm),
+        _buildMarketSourceChips(context, vm, effectiveSource),
         if (categories.isNotEmpty) ...[
           const SizedBox(height: 8),
-          _buildMarketCategoryChips(context, categories),
+          _buildMarketCategoryChips(context, categories, effectiveCategory),
         ],
         const SizedBox(height: 14),
       ],
@@ -330,90 +349,123 @@ extension AppCenterMarketplaceTabExtension on AppCenterHubState {
     );
   }
 
-  Widget _buildMarketSourceChips(BuildContext context, DashboardViewModel vm) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
+  Widget _buildMarketSourceChips(
+    BuildContext context,
+    DashboardViewModel vm,
+    String effectiveSource,
+  ) {
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        ChoiceChip(
+          key: const Key('market_source_all'),
+          label: Text(AppLocalizations.of(context).appHubAllSources),
+          selected: effectiveSource == 'all',
+          onSelected: (_) => rebuild(() {
+            selectedSourceFilter = 'all';
+            selectedMarketCategory = 'all';
+            marketCategoriesExpanded = false;
+          }),
+        ),
+        ChoiceChip(
+          key: const Key('market_source_official'),
+          avatar: const Icon(Icons.verified_outlined, size: 15),
+          label: Text(
+            AppLocalizations.of(context)
+                .appHubTruenasOfficialCount(vm.catalogApps.length.toString()),
+          ),
+          selected: effectiveSource == 'official',
+          onSelected: (_) => rebuild(() {
+            selectedSourceFilter = 'official';
+            selectedMarketCategory = 'all';
+            marketCategoriesExpanded = false;
+          }),
+        ),
+        for (final src in vm.externalStoreSources)
           ChoiceChip(
-            key: const Key('market_source_all'),
-            label: Text(AppLocalizations.of(context).appHubAllSources),
-            selected: selectedSourceFilter == 'all',
+            key: Key('market_source_${src.id}'),
+            avatar: const Icon(Icons.archive_outlined, size: 15),
+            label: Text('${src.name} (${src.appCount})'),
+            selected: effectiveSource == src.id,
             onSelected: (_) => rebuild(() {
-              selectedSourceFilter = 'all';
+              selectedSourceFilter = src.id;
               selectedMarketCategory = 'all';
+              marketCategoriesExpanded = false;
             }),
           ),
-          const SizedBox(width: 8),
-          ChoiceChip(
-            key: const Key('market_source_official'),
-            avatar: const Icon(Icons.verified_outlined, size: 15),
-            label: Text(
-              AppLocalizations.of(context)
-                  .appHubTruenasOfficialCount(vm.catalogApps.length.toString()),
-            ),
-            selected: selectedSourceFilter == 'official',
-            onSelected: (_) => rebuild(() {
-              selectedSourceFilter = 'official';
-              selectedMarketCategory = 'all';
-            }),
-          ),
-          const SizedBox(width: 8),
-          for (final src in vm.externalStoreSources) ...[
-            ChoiceChip(
-              key: Key('market_source_${src.id}'),
-              avatar: const Icon(Icons.archive_outlined, size: 15),
-              label: Text('${src.name} (${src.appCount})'),
-              selected: selectedSourceFilter == src.id,
-              onSelected: (_) => rebuild(() {
-                selectedSourceFilter = src.id;
-                selectedMarketCategory = 'all';
-              }),
-            ),
-            const SizedBox(width: 8),
-          ],
-          ActionChip(
-            key: const Key('market_add_store_chip'),
-            avatar: const Icon(Icons.add_rounded, size: 15),
-            label: Text(AppLocalizations.of(context).appHubAddStore),
-            onPressed: () => ExternalStoreManagerSheet.show(context),
-          ),
-        ],
-      ),
+        ActionChip(
+          key: const Key('market_add_store_chip'),
+          avatar: const Icon(Icons.add_rounded, size: 15),
+          label: Text(AppLocalizations.of(context).appHubAddStore),
+          onPressed: () => ExternalStoreManagerSheet.show(context),
+        ),
+      ],
     );
   }
 
   Widget _buildMarketCategoryChips(
     BuildContext context,
     List<String> categories,
+    String effectiveCategory,
   ) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
+    final l10n = AppLocalizations.of(context);
+    final collapsedCap = widget.isCompactMobile ? 8 : 12;
+    final hasOverflow = categories.length > collapsedCap;
+    final List<String> visibleCategories;
+    if (!hasOverflow || marketCategoriesExpanded) {
+      visibleCategories = categories;
+    } else {
+      final top = categories.take(collapsedCap).toList(growable: false);
+      if (effectiveCategory != 'all' && !top.contains(effectiveCategory)) {
+        visibleCategories = <String>[
+          ...categories.take(collapsedCap - 1),
+          effectiveCategory,
+        ];
+      } else {
+        visibleCategories = top;
+      }
+    }
+    final hiddenCount = categories.length - visibleCategories.length;
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        ChoiceChip(
+          key: const Key('market_category_all'),
+          visualDensity: VisualDensity.compact,
+          label: Text(l10n.appHubAllCategories),
+          selected: effectiveCategory == 'all',
+          onSelected: (_) => rebuild(() => selectedMarketCategory = 'all'),
+        ),
+        for (final c in visibleCategories)
           ChoiceChip(
+            key: Key('market_category_$c'),
             visualDensity: VisualDensity.compact,
-            label: Text(AppLocalizations.of(context).appHubAllCategories),
-            selected: selectedMarketCategory == 'all',
-            onSelected: (_) => rebuild(() => selectedMarketCategory = 'all'),
+            label: Text(CatalogCategoryPresenter.localizedLabel(c, l10n)),
+            selected: effectiveCategory == c,
+            onSelected: (_) => rebuild(() => selectedMarketCategory = c),
           ),
-          const SizedBox(width: 6),
-          for (final c in categories.take(16)) ...[
-            ChoiceChip(
-              visualDensity: VisualDensity.compact,
-              label: Text(
-                CatalogCategoryPresenter.localizedLabel(
-                  c,
-                  AppLocalizations.of(context),
-                ),
-              ),
-              selected: selectedMarketCategory == c,
-              onSelected: (_) => rebuild(() => selectedMarketCategory = c),
+        if (hasOverflow)
+          ActionChip(
+            key: const Key('market_categories_toggle_chip'),
+            visualDensity: VisualDensity.compact,
+            avatar: Icon(
+              marketCategoriesExpanded
+                  ? Icons.expand_less_rounded
+                  : Icons.expand_more_rounded,
+              size: 15,
             ),
-            const SizedBox(width: 6),
-          ],
-        ],
-      ),
+            label: Text(
+              marketCategoriesExpanded
+                  ? l10n.appHubCollapse
+                  : l10n.appHubMoreCategories(hiddenCount.toString()),
+            ),
+            onPressed: () => rebuild(
+              () => marketCategoriesExpanded = !marketCategoriesExpanded,
+            ),
+          ),
+      ],
     );
   }
 

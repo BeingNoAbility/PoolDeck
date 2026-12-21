@@ -681,12 +681,9 @@ extension ConfigVaultActionsExtension on ConfigVaultPageState {
         ),
         IconButton(
           key: Key('config_restore_backup_${b.id}'),
+          color: colors.attention,
           tooltip: l10n.vaultRestoreThisBackupConfigUpload,
-          icon: Icon(
-            Icons.settings_backup_restore_rounded,
-            size: 18,
-            color: canRestoreConfig ? colors.attention : null,
-          ),
+          icon: const Icon(Icons.settings_backup_restore_rounded, size: 18),
           onPressed: canRestoreConfig
               ? () => _restoreFromSavedBackup(vm, b)
               : null,

@@ -1629,7 +1629,6 @@
   "actCritical": "严重 ({p0})",
   "actNotice": "提醒 ({p0})",
   "actNoActiveAlertsToReview": "当前没有需要处理的活跃告警。",
-  "actOpenAffectedView": "点击前往查看",
   "actFailed": "失败 ({p0})",
   "actNoMatchingTruenasBackgroundJobs": "当前没有符合条件的 TrueNAS 后台任务。",
   "actAbort": "中止",
@@ -3700,5 +3699,9 @@
   "appUpgradeChangelogTitle": "升级变更日志",
   "fbrMarkdownRendered": "渲染预览",
   "fbrMarkdownSource": "源码",
-  "mdPreviewTruncatedNotice": "内容超过安全预览上限（最多 {p0} KB），当前仅渲染前段内容。"
+  "mdPreviewTruncatedNotice": "内容超过安全预览上限（最多 {p0} KB），当前仅渲染前段内容。",
+  "appHubMoreCategories": "更多分类 (+{p0})",
+  "uiScrollLeft": "向左滚动",
+  "uiScrollRight": "向右滚动",
+  "actOpenDestination": "前往{p0}"
 }

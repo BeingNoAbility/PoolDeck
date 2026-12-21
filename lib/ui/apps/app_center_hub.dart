@@ -12,6 +12,7 @@ import 'package:pooldeck/ui/apps/external_store_manager_sheet.dart';
 import 'package:pooldeck/ui/apps/app_deployment_wizards.dart';
 import 'package:pooldeck/ui/apps/official_catalog_install_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_horizontal_scroller.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_swipe_tab_bar.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_swipeable_tabs.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
@@ -55,11 +56,13 @@ class AppCenterHub extends StatefulWidget {
     required this.isCompactMobile,
     this.initialTab,
     this.focusApp,
+    this.focusNonce,
   });
 
   final bool isCompactMobile;
   final String? initialTab;
   final String? focusApp;
+  final Object? focusNonce;
 
   @override
   State<AppCenterHub> createState() => AppCenterHubState();
@@ -83,6 +86,7 @@ class AppCenterHubState extends State<AppCenterHub> {
   final searchCtrl = TextEditingController();
   String selectedSourceFilter = 'all'; // 'all', 'official', or external sourceId
   String selectedMarketCategory = 'all';
+  bool marketCategoriesExpanded = false;
   int marketDisplayLimit = 60;
 
   @override
@@ -113,22 +117,33 @@ class AppCenterHubState extends State<AppCenterHub> {
     CuratedAppsUseCase.ensureExternalScenariosLoaded(
       loadAsset: rootBundle.loadString,
     );
+    _scheduleTabSideEffects(_activeTab);
   }
 
   @override
   void didUpdateWidget(covariant AppCenterHub oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final nonceChanged =
+        widget.focusNonce != null && widget.focusNonce != oldWidget.focusNonce;
     final focus = widget.focusApp?.trim() ?? '';
-    if (focus.isNotEmpty && focus != (oldWidget.focusApp?.trim() ?? '')) {
+    final oldFocus = oldWidget.focusApp?.trim() ?? '';
+    if (focus.isNotEmpty && (focus != oldFocus || nonceChanged)) {
       installedSearchCtrl.text = focus;
+      installedFilter = 'all';
       _activeTab = AppCenterTab.installed;
       _userChoseTab = true;
       _scheduleTabSideEffects(AppCenterTab.installed);
       return;
     }
-    if (widget.initialTab != oldWidget.initialTab) {
+    if (widget.initialTab != oldWidget.initialTab || nonceChanged) {
       final parsed = AppCenterTab.parse(widget.initialTab);
-      if (parsed != null && parsed != _activeTab) {
+      if (parsed != null) {
+        if (parsed == AppCenterTab.installed &&
+            focus.isEmpty &&
+            nonceChanged) {
+          installedSearchCtrl.clear();
+          installedFilter = 'all';
+        }
         _activeTab = parsed;
         _userChoseTab = true;
         _scheduleTabSideEffects(parsed);
@@ -376,45 +391,47 @@ class AppCenterHubState extends State<AppCenterHub> {
           ),
           if (_activeTab != AppCenterTab.vms && isPro && dockerReady) ...[
             const SizedBox(height: 8),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  OutlinedButton.icon(
-                    key: const Key('app_center_import_compose_btn'),
-                    style: OutlinedButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                    ),
-                    onPressed: SessionAccessPolicy.of(context)
-                            .canWrite(const ['app.create'])
-                        ? () => ComposeImportAndAdaptSheet.show(context)
-                        : null,
-                    icon: const Icon(Icons.integration_instructions_outlined, size: 15),
-                    label: Text(
-                      AppLocalizations.of(context).appHubImportCompose,
-                      style: const TextStyle(fontSize: 12),
-                    ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                OutlinedButton.icon(
+                  key: const Key('app_center_import_compose_btn'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
                   ),
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    key: const Key('app_center_manage_stores_btn'),
-                    style: OutlinedButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                    ),
-                    onPressed: () => ExternalStoreManagerSheet.show(context),
-                    icon: const Icon(Icons.storefront_outlined, size: 15),
-                    label: Text(
-                      vm.externalStoreSources.isEmpty
-                          ? (AppLocalizations.of(context).appHubStores)
-                          : (AppLocalizations.of(context)
-                              .appHubStoresCount((vm.externalStoreSources.length).toString())),
-                      style: const TextStyle(fontSize: 12),
-                    ),
+                  onPressed: SessionAccessPolicy.of(context)
+                          .canWrite(const ['app.create'])
+                      ? () => ComposeImportAndAdaptSheet.show(context)
+                      : null,
+                  icon: const Icon(
+                    Icons.integration_instructions_outlined,
+                    size: 15,
                   ),
-                ],
-              ),
+                  label: Text(
+                    AppLocalizations.of(context).appHubImportCompose,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+                OutlinedButton.icon(
+                  key: const Key('app_center_manage_stores_btn'),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                  ),
+                  onPressed: () => ExternalStoreManagerSheet.show(context),
+                  icon: const Icon(Icons.storefront_outlined, size: 15),
+                  label: Text(
+                    vm.externalStoreSources.isEmpty
+                        ? (AppLocalizations.of(context).appHubStores)
+                        : (AppLocalizations.of(context).appHubStoresCount(
+                            (vm.externalStoreSources.length).toString(),
+                          )),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ],
             ),
           ],
         ],
@@ -435,8 +452,7 @@ class AppCenterHubState extends State<AppCenterHub> {
         alignment: WrapAlignment.spaceBetween,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
+          PoolDeckHorizontalScroller(
             child: SegmentedButton<AppCenterTab>(
               key: const Key('app_center_segmented_tabs'),
               showSelectedIcon: false,

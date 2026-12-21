@@ -6440,9 +6440,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get actNoActiveAlertsToReview => 'No active alerts to review.';
 
   @override
-  String get actOpenAffectedView => 'Open affected view';
-
-  @override
   String actFailed(String p0) {
     return 'Failed ($p0)';
   }
@@ -13850,5 +13847,21 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String mdPreviewTruncatedNotice(String p0) {
     return 'Content exceeds safe preview limits (up to $p0 KB) — showing the first section only.';
+  }
+
+  @override
+  String appHubMoreCategories(String p0) {
+    return 'More (+$p0)';
+  }
+
+  @override
+  String get uiScrollLeft => 'Scroll left';
+
+  @override
+  String get uiScrollRight => 'Scroll right';
+
+  @override
+  String actOpenDestination(String p0) {
+    return 'Open $p0';
   }
 }

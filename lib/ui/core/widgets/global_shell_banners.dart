@@ -145,7 +145,9 @@ class _GlobalNetworkAntiLockoutBanner extends StatelessWidget {
                       style: OutlinedButton.styleFrom(
                         visualDensity: VisualDensity.compact,
                         foregroundColor: accent,
-                        side: BorderSide(color: accent.withValues(alpha: 0.55)),
+                        side: (netVm.isBusy || !canRollback)
+                            ? null
+                            : BorderSide(color: accent.withValues(alpha: 0.55)),
                       ),
                       onPressed: netVm.isBusy || !canRollback
                           ? null

@@ -105,6 +105,8 @@ class AlertDto {
     required this.klass,
     required this.dismissed,
     this.timestamp,
+    this.source = '',
+    this.args,
   });
 
   final String uuid;
@@ -113,6 +115,8 @@ class AlertDto {
   final String klass;
   final bool dismissed;
   final DateTime? timestamp;
+  final String source;
+  final Object? args;
 
   factory AlertDto.fromJson(Map<String, dynamic> json) {
     DateTime? ts;
@@ -131,6 +135,8 @@ class AlertDto {
       klass: json['klass']?.toString() ?? 'General',
       dismissed: json['dismissed'] as bool? ?? false,
       timestamp: ts,
+      source: json['source']?.toString() ?? '',
+      args: json['args'],
     );
   }
 }

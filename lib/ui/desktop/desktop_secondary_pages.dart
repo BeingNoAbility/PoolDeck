@@ -7,6 +7,7 @@ import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/accounts/users_and_groups_view.dart';
 import 'package:pooldeck/ui/core/controllers/spaces_action_coordinator.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_horizontal_scroller.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/ops/service_config_sheets.dart';
@@ -31,10 +32,12 @@ class DesktopSpacesPage extends StatefulWidget {
     super.key,
     this.initialTab,
     this.focusShare,
+    this.focusNonce,
   });
 
   final String? initialTab;
   final String? focusShare;
+  final Object? focusNonce;
 
   @override
   State<DesktopSpacesPage> createState() => DesktopSpacesPageState();
@@ -74,11 +77,13 @@ class DesktopSpacesPageState extends State<DesktopSpacesPage> {
   @override
   void didUpdateWidget(covariant DesktopSpacesPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.initialTab != oldWidget.initialTab &&
+    final nonceChanged =
+        widget.focusNonce != null && widget.focusNonce != oldWidget.focusNonce;
+    if ((widget.initialTab != oldWidget.initialTab || nonceChanged) &&
         widget.initialTab != null) {
       _activeTab = _normalizeSpacesTab(widget.initialTab);
     }
-    if (widget.focusShare != oldWidget.focusShare &&
+    if ((widget.focusShare != oldWidget.focusShare || nonceChanged) &&
         widget.focusShare != null &&
         widget.focusShare!.trim().isNotEmpty) {
       _activeTab = 'smb';
@@ -312,8 +317,7 @@ class DesktopSpacesPageState extends State<DesktopSpacesPage> {
         child: Row(
           children: [
             Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
+              child: PoolDeckHorizontalScroller(
                 child: SegmentedButton<String>(
                   key: const Key('desktop_spaces_tab_selector'),
                   segments: [

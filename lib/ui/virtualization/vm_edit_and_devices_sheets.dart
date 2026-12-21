@@ -511,13 +511,10 @@ class _VmDevicesSheetState extends State<VmDevicesSheet> {
             icon: const Icon(Icons.edit_outlined, size: 18),
           ),
           IconButton(
+            color: theme.colorScheme.error,
             tooltip: l10n.virtRemoveDevice,
             onPressed: !canDelete ? null : () => _deleteDevice(dev),
-            icon: Icon(
-              Icons.delete_outline_rounded,
-              size: 18,
-              color: theme.colorScheme.error,
-            ),
+            icon: const Icon(Icons.delete_outline_rounded, size: 18),
           ),
         ],
       ),

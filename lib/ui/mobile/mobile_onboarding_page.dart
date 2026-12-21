@@ -205,7 +205,11 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
               child: ActionChip(
                 key: const Key('mobile_demo_connect_btn'),
                 visualDensity: VisualDensity.compact,
-                avatar: Icon(Icons.science_rounded, size: 15, color: colors.sandbox),
+                avatar: Icon(
+                  Icons.science_rounded,
+                  size: 15,
+                  color: vm.isConnecting ? null : colors.sandbox,
+                ),
                 label: Text(
                   AppLocalizations.of(context).mobDemo,
                   style: const TextStyle(fontSize: 12),
@@ -478,8 +482,9 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
             const SizedBox(height: 10),
             OutlinedButton.icon(
               key: const Key('mobile_demo_connect_btn'),
+              style: OutlinedButton.styleFrom(iconColor: colors.sandbox),
               onPressed: vm.isConnecting ? null : () => _connectDemo(vm),
-              icon: Icon(Icons.science_rounded, size: 18, color: colors.sandbox),
+              icon: const Icon(Icons.science_rounded, size: 18),
               label: Text(AppLocalizations.of(context).mobNoNasYetTryBuilt),
             ),
           ],

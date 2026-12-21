@@ -367,10 +367,11 @@ class LxcContainersSection extends StatelessWidget {
           ),
           OutlinedButton.icon(
             key: Key('lxc_kill_btn_${c.id}'),
+            style: OutlinedButton.styleFrom(foregroundColor: colors.critical),
             onPressed: canStop
                 ? () => _stopContainer(context, vm, c, force: true)
                 : null,
-            icon: Icon(Icons.power_off_rounded, size: 16, color: colors.critical),
+            icon: const Icon(Icons.power_off_rounded, size: 16),
             label: Text(l10n.virtForceKill),
           ),
         ],
@@ -384,12 +385,9 @@ class LxcContainersSection extends StatelessWidget {
         ),
         OutlinedButton.icon(
           key: Key('lxc_delete_btn_${c.id}'),
+          style: OutlinedButton.styleFrom(foregroundColor: colors.critical),
           onPressed: canDelete ? () => _deleteContainer(context, vm, c) : null,
-          icon: Icon(
-            Icons.delete_outline_rounded,
-            size: 16,
-            color: colors.critical,
-          ),
+          icon: const Icon(Icons.delete_outline_rounded, size: 16),
           label: Text(l10n.acctDeleteAction),
         ),
       ],

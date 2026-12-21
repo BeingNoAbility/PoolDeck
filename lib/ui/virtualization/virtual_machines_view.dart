@@ -485,6 +485,7 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
             ),
           IconButton(
             key: Key('vm_quick_power_btn_${item.id}'),
+            color: item.isRunning ? colors.attention : colors.healthy,
             tooltip: item.isRunning
                 ? (AppLocalizations.of(context).virtShutdown)
                 : (AppLocalizations.of(context).virtStart),
@@ -499,9 +500,6 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
                   ? Icons.power_settings_new_rounded
                   : Icons.play_arrow_rounded,
               size: 18,
-              color: !canQuickPower
-                  ? theme.disabledColor
-                  : (item.isRunning ? colors.attention : colors.healthy),
             ),
           ),
         ],

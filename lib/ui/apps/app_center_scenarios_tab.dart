@@ -6,6 +6,7 @@ import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/apps/app_deployment_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_horizontal_scroller.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -95,11 +96,14 @@ extension AppCenterScenariosTabExtension on AppCenterHubState {
         ),
     ];
     if (widget.isCompactMobile) {
-      return SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
+      return PoolDeckHorizontalScroller(
         child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            for (final chip in chips) ...[chip, const SizedBox(width: 8)],
+            for (var i = 0; i < chips.length; i++) ...[
+              if (i > 0) const SizedBox(width: 8),
+              chips[i],
+            ],
           ],
         ),
       );
@@ -377,12 +381,13 @@ extension AppCenterScenariosTabExtension on AppCenterHubState {
                 key: installBtnKey,
                 value: 'install_another',
                 enabled: dockerReady && canInstallApp,
-                child: ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  leading:
-                      const Icon(Icons.add_circle_outline_rounded, size: 18),
-                  title: Text(l10n.appHubInstallNewInstance),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.add_circle_outline_rounded, size: 18),
+                    const SizedBox(width: 12),
+                    Flexible(child: Text(l10n.appHubInstallNewInstance)),
+                  ],
                 ),
               ),
             ],

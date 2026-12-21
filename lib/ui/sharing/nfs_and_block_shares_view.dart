@@ -344,6 +344,7 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
               ),
               TextButton.icon(
                 key: Key('nfs_delete_btn_${share.id}'),
+                style: TextButton.styleFrom(foregroundColor: colors.critical),
                 onPressed: !canDeleteNfs
                     ? null
                     : () => PoolDeckActionRunner.of(context)
@@ -359,8 +360,8 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
                           successMessage:
                               AppLocalizations.of(context).shrNfsShareDeleted,
                         ),
-                icon: Icon(Icons.delete_outline_rounded, size: 16, color: colors.critical),
-                label: Text(AppLocalizations.of(context).acctDeleteAction, style: TextStyle(color: colors.critical)),
+                icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                label: Text(AppLocalizations.of(context).acctDeleteAction),
               ),
             ],
           ),

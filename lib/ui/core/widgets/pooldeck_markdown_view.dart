@@ -5,6 +5,7 @@ import 'package:pooldeck/domain/models/pooldeck_markdown_parser.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_horizontal_scroller.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
 
@@ -356,9 +357,10 @@ class _PoolDeckMarkdownViewState extends State<PoolDeckMarkdownView> {
                 ),
               ),
             ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            primary: false,
+          PoolDeckHorizontalScroller(
+            showScrollButtons: false,
+            enableMouseWheelScroll: false,
+            showScrollbar: true,
             padding: EdgeInsets.fromLTRB(
               10,
               hasLang ? 4 : 8,
@@ -510,9 +512,10 @@ class _PoolDeckMarkdownViewState extends State<PoolDeckMarkdownView> {
     TextStyle baseStyle,
   ) {
     final headerStyle = baseStyle.copyWith(fontWeight: FontWeight.w700);
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      primary: false,
+    return PoolDeckHorizontalScroller(
+      showScrollButtons: false,
+      enableMouseWheelScroll: false,
+      showScrollbar: true,
       child: Container(
         clipBehavior: Clip.antiAlias,
         decoration: BoxDecoration(

@@ -222,14 +222,20 @@ extension ConfigVaultAuditCardExtension on ConfigVaultPageState {
     final okCount =
         activeChecks.where((c) => c.changeType == ConfigDiffType.baselineOk).length;
     final warnCount = activeChecks.length - okCount;
+    final effectiveFilter =
+        (baselineFilter == AuditBaselineFilter.ignored && ignoredCount == 0)
+            ? AuditBaselineFilter.all
+            : baselineFilter;
 
-    final filteredItems = baselineItems.where((c) {
-      if (ignoredKeys.contains(c.targetKey) && !showIgnored) return false;
-      if (onlyWarnings && c.changeType == ConfigDiffType.baselineOk) {
-        return false;
-      }
-      return true;
-    }).toList(growable: false);
+    final filteredItems = switch (effectiveFilter) {
+      AuditBaselineFilter.all => activeChecks,
+      AuditBaselineFilter.attention => activeChecks
+          .where((c) => c.changeType != ConfigDiffType.baselineOk)
+          .toList(growable: false),
+      AuditBaselineFilter.ignored => baselineItems
+          .where((c) => ignoredKeys.contains(c.targetKey))
+          .toList(growable: false),
+    };
 
     final domainSpecs = <_AuditDomainSpec>[
       (id: 'storage', label: l10n.auditGroupStorage, icon: Icons.storage_rounded),
@@ -241,12 +247,18 @@ extension ConfigVaultAuditCardExtension on ConfigVaultPageState {
     final anyDomainOpen = domainSpecs.any((spec) {
       final items = filteredItems.where((i) => i.domain == spec.id).toList();
       if (items.isEmpty) return false;
-      final hasWarn = items.any(
-        (i) =>
-            !ignoredKeys.contains(i.targetKey) &&
-            i.changeType != ConfigDiffType.baselineOk,
+      final domainWarns = items
+          .where(
+            (i) =>
+                !ignoredKeys.contains(i.targetKey) &&
+                i.changeType != ConfigDiffType.baselineOk,
+          )
+          .length;
+      return _isDomainExpanded(
+        domainId: spec.id,
+        filter: effectiveFilter,
+        domainWarns: domainWarns,
       );
-      return domainExpandedOverrides[spec.id] ?? hasWarn;
     });
 
     return Column(
@@ -260,6 +272,8 @@ extension ConfigVaultAuditCardExtension on ConfigVaultPageState {
           activeCount: activeChecks.length,
           warnCount: warnCount,
           ignoredCount: ignoredCount,
+          effectiveFilter: effectiveFilter,
+          hasFilteredItems: filteredItems.isNotEmpty,
           anyDomainOpen: anyDomainOpen,
           domainSpecs: domainSpecs,
         ),
@@ -291,10 +305,43 @@ extension ConfigVaultAuditCardExtension on ConfigVaultPageState {
               spec: spec,
               filteredItems: filteredItems,
               ignoredKeys: ignoredKeys,
+              ignoredCount: ignoredCount,
+              effectiveFilter: effectiveFilter,
             ),
       ],
     );
   }
+
+  bool _isDomainExpanded({
+    required String domainId,
+    required AuditBaselineFilter filter,
+    required int domainWarns,
+  }) {
+    final defaultExpanded = filter == AuditBaselineFilter.ignored ||
+        filter == AuditBaselineFilter.attention ||
+        domainWarns > 0;
+    return domainExpandedOverrides[domainId] ?? defaultExpanded;
+  }
+
+  Widget _buildBaselineFilterChip({
+    required Key key,
+    required String label,
+    required AuditBaselineFilter target,
+    required AuditBaselineFilter effectiveFilter,
+  }) =>
+      ChoiceChip(
+        key: key,
+        visualDensity: VisualDensity.compact,
+        label: Text(label, style: const TextStyle(fontSize: 12)),
+        selected: effectiveFilter == target,
+        onSelected: (_) {
+          if (effectiveFilter == target) return;
+          rebuild(() {
+            baselineFilter = target;
+            domainExpandedOverrides.clear();
+          });
+        },
+      );
 
   Widget _buildBaselineToolbar(
     BuildContext context, {
@@ -304,6 +351,8 @@ extension ConfigVaultAuditCardExtension on ConfigVaultPageState {
     required int activeCount,
     required int warnCount,
     required int ignoredCount,
+    required AuditBaselineFilter effectiveFilter,
+    required bool hasFilteredItems,
     required bool anyDomainOpen,
     required List<_AuditDomainSpec> domainSpecs,
   }) {
@@ -342,31 +391,35 @@ extension ConfigVaultAuditCardExtension on ConfigVaultPageState {
                     const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
               ),
             ),
-            FilterChip(
+            _buildBaselineFilterChip(
+              key: const Key('audit_filter_all_chip'),
+              label: l10n.appHubAll(activeCount.toString()),
+              target: AuditBaselineFilter.all,
+              effectiveFilter: effectiveFilter,
+            ),
+            _buildBaselineFilterChip(
               key: const Key('audit_only_warnings_chip'),
-              visualDensity: VisualDensity.compact,
-              label: Text(l10n.vaultReviewOnly,
-                  style: const TextStyle(fontSize: 12)),
-              selected: onlyWarnings,
-              onSelected: (v) => rebuild(() => onlyWarnings = v),
+              label: warnCount > 0
+                  ? '${l10n.vaultReviewOnly} ($warnCount)'
+                  : l10n.vaultReviewOnly,
+              target: AuditBaselineFilter.attention,
+              effectiveFilter: effectiveFilter,
             ),
             if (ignoredCount > 0)
-              FilterChip(
+              _buildBaselineFilterChip(
                 key: const Key('audit_show_ignored_chip'),
-                visualDensity: VisualDensity.compact,
-                label: Text(
-                  l10n.vaultIgnored(ignoredCount.toString()),
-                  style: const TextStyle(fontSize: 12),
-                ),
-                selected: showIgnored,
-                onSelected: (v) => rebuild(() => showIgnored = v),
+                label: l10n.vaultIgnored(ignoredCount.toString()),
+                target: AuditBaselineFilter.ignored,
+                effectiveFilter: effectiveFilter,
               ),
             if (vm.isLoadingDeepAudit)
               Chip(
                 visualDensity: VisualDensity.compact,
                 avatar: const Icon(Icons.sync_rounded, size: 14),
-                label: Text(l10n.vaultDeepScan,
-                    style: const TextStyle(fontSize: 11)),
+                label: Text(
+                  l10n.vaultDeepScan,
+                  style: const TextStyle(fontSize: 11),
+                ),
               ),
           ],
         ),
@@ -375,13 +428,15 @@ extension ConfigVaultAuditCardExtension on ConfigVaultPageState {
           children: [
             TextButton.icon(
               key: const Key('audit_expand_all_btn'),
-              onPressed: () {
-                rebuild(() {
-                  for (final spec in domainSpecs) {
-                    domainExpandedOverrides[spec.id] = !anyDomainOpen;
-                  }
-                });
-              },
+              onPressed: !hasFilteredItems
+                  ? null
+                  : () {
+                      rebuild(() {
+                        for (final spec in domainSpecs) {
+                          domainExpandedOverrides[spec.id] = !anyDomainOpen;
+                        }
+                      });
+                    },
               icon: Icon(
                 anyDomainOpen
                     ? Icons.unfold_less_rounded
@@ -414,11 +469,14 @@ extension ConfigVaultAuditCardExtension on ConfigVaultPageState {
     required _AuditDomainSpec spec,
     required List<ConfigDiffItem> filteredItems,
     required Set<String> ignoredKeys,
+    required int ignoredCount,
+    required AuditBaselineFilter effectiveFilter,
   }) {
     final domainItems =
         filteredItems.where((i) => i.domain == spec.id).toList(growable: false);
     if (domainItems.isEmpty) return const SizedBox.shrink();
 
+    final isIgnoredView = effectiveFilter == AuditBaselineFilter.ignored;
     final activeInDomain = domainItems
         .where((i) => !ignoredKeys.contains(i.targetKey))
         .toList(growable: false);
@@ -426,12 +484,25 @@ extension ConfigVaultAuditCardExtension on ConfigVaultPageState {
         .where((i) => i.changeType != ConfigDiffType.baselineOk)
         .length;
     final domainOks = activeInDomain.length - domainWarns;
-    // L2 rule: auto-expand domain ONLY when warnings exist;
-    // all-healthy domains stay neatly collapsed with summary badge.
-    final expanded = domainExpandedOverrides[spec.id] ?? (domainWarns > 0);
-    final accent = domainWarns > 0
-        ? context.semanticColors.attention
-        : context.semanticColors.healthy;
+    final expanded = _isDomainExpanded(
+      domainId: spec.id,
+      filter: effectiveFilter,
+      domainWarns: domainWarns,
+    );
+    final accent = isIgnoredView
+        ? Theme.of(context).colorScheme.onSurfaceVariant
+        : (domainWarns > 0
+            ? context.semanticColors.attention
+            : context.semanticColors.healthy);
+    final summaryText = isIgnoredView
+        ? l10n.vaultIgnored(domainItems.length.toString())
+        : (domainWarns > 0
+            ? l10n.vaultPassedToReview(
+                domainOks.toString(),
+                activeInDomain.length.toString(),
+                domainWarns.toString(),
+              )
+            : l10n.vaultAllChecksPassed(activeInDomain.length.toString()));
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -439,13 +510,7 @@ extension ConfigVaultAuditCardExtension on ConfigVaultPageState {
         headerKey: Key('audit_domain_${spec.id}'),
         embedded: true,
         title: spec.label,
-        summaryText: domainWarns > 0
-            ? l10n.vaultPassedToReview(
-                domainOks.toString(),
-                activeInDomain.length.toString(),
-                domainWarns.toString(),
-              )
-            : l10n.vaultAllChecksPassed(activeInDomain.length.toString()),
+        summaryText: summaryText,
         leadingIcon: spec.icon,
         accentColor: accent,
         expanded: expanded,
@@ -456,13 +521,28 @@ extension ConfigVaultAuditCardExtension on ConfigVaultPageState {
             for (final item in domainItems)
               _buildDiffRowCard(
                 context,
+                cardKey: ValueKey(
+                  'audit_diff_${effectiveFilter.name}_${item.targetKey}',
+                ),
                 l10n: l10n,
                 vm: vm,
                 snap: snap,
                 notes: notes,
                 item: item,
                 isIgnored: ignoredKeys.contains(item.targetKey),
-                onToggleIgnore: () => vm.toggleIgnoreAuditKey(item.targetKey),
+                initiallyExpanded: isIgnoredView,
+                onToggleIgnore: () {
+                  final isUnignoringLast =
+                      ignoredKeys.contains(item.targetKey) && ignoredCount <= 1;
+                  if ((isUnignoringLast || ignoredCount == 0) &&
+                      baselineFilter == AuditBaselineFilter.ignored) {
+                    rebuild(() {
+                      baselineFilter = AuditBaselineFilter.all;
+                      domainExpandedOverrides.clear();
+                    });
+                  }
+                  vm.toggleIgnoreAuditKey(item.targetKey);
+                },
               ),
           ],
         ),
@@ -472,17 +552,21 @@ extension ConfigVaultAuditCardExtension on ConfigVaultPageState {
 
   Widget _buildDiffRowCard(
     BuildContext context, {
+    Key? cardKey,
     required AppLocalizations l10n,
     required DashboardViewModel vm,
     required DashboardSnapshot? snap,
     required Map<String, ConfigNoteEntry> notes,
     required ConfigDiffItem item,
     bool isIgnored = false,
+    bool initiallyExpanded = false,
     VoidCallback? onToggleIgnore,
   }) {
     return ConfigDiffRowCard(
+      key: cardKey,
       item: item,
       isIgnored: isIgnored,
+      initiallyExpanded: initiallyExpanded,
       existingNote: notes[item.targetKey]?.note,
       onToggleIgnore: onToggleIgnore,
       onEditNote: () => editNoteDialog(

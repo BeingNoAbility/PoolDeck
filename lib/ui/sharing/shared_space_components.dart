@@ -289,21 +289,25 @@ class SpaceMoreActionsMenu extends StatelessWidget {
             key: deleteItemKey,
             value: 'delete',
             enabled: canDeleteSpace,
-            child: ListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(
-                Icons.delete_outline_rounded,
-                size: 18,
-                color: colors.critical,
-              ),
-              title: Text(
-                l10n.deskDeleteSpace,
-                style: TextStyle(
-                  color: colors.critical,
-                  fontWeight: FontWeight.w600,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.delete_outline_rounded,
+                  size: 18,
+                  color: canDeleteSpace ? colors.critical : null,
                 ),
-              ),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Text(
+                    l10n.deskDeleteSpace,
+                    style: TextStyle(
+                      color: canDeleteSpace ? colors.critical : null,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],

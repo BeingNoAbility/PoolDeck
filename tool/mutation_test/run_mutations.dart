@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 /// Zero-dependency sandboxed source-level mutation testing runner for PoolDeck's
-/// 30 highest-stakes security, protocol, concurrency & domain safety modules (88 curated mutants).
+/// 31 highest-stakes security, protocol, concurrency & domain safety modules (93 curated mutants).
 ///
 /// Never mutates the live workspace: stages an isolated temporary sandbox
 /// reusing `.dart_tool/package_config.json` (zero `pub get` overhead) and runs
@@ -888,6 +888,53 @@ const List<_Mutant> _curatedMutants = [
     target: '      if (rows.length >= maxRows || _totalCells + keptCols > maxCells) {\n        wasTruncated = true;\n        _consumeRemainingRows(parser);\n        break;',
     replacement: '      if (rows.length >= maxRows || _totalCells + keptCols > maxCells) {\n        wasTruncated = true;\n        break;',
     testFiles: ['test/ui/pooldeck_markdown_view_test.dart'],
+  ),
+
+  // 31. AlertDestinationResolver (5 mutants)
+  _Mutant(
+    id: 'ADR-01',
+    module: 'AlertDestinationResolver',
+    filePath: 'lib/domain/use_cases/alert_destination_resolver.dart',
+    description: 'Bypass HasUpdate class routing to SystemUpdateStatusSheet',
+    target: "    if (keyLower == 'hasupdate' ||\n        keyLower == 'updateavailable' ||\n        keyLower.startsWith('systemupdate')) {",
+    replacement: "    if (false && (keyLower == 'hasupdate' ||\n        keyLower == 'updateavailable' ||\n        keyLower.startsWith('systemupdate'))) {",
+    testFiles: ['test/ui/ui_ergonomics_disabled_colors_and_audit_filter_test.dart'],
+  ),
+  _Mutant(
+    id: 'ADR-02',
+    module: 'AlertDestinationResolver',
+    filePath: 'lib/domain/use_cases/alert_destination_resolver.dart',
+    description: 'Allow bare SMART/disk args to leak into &pool= query param',
+    target: '    if (allowBarePoolArg) {\n      final bare = _readFromArgs(args, const [\'pool\', \'volume\']);\n      if (bare != null &&\n          _validPoolNameRe.hasMatch(bare) &&',
+    replacement: '    if (true || allowBarePoolArg) {\n      final bare = _readFromArgs(args, const [\'pool\', \'volume\']);\n      if (bare != null &&',
+    testFiles: ['test/ui/ui_ergonomics_disabled_colors_and_audit_filter_test.dart'],
+  ),
+  _Mutant(
+    id: 'ADR-03',
+    module: 'AlertDestinationResolver',
+    filePath: 'lib/domain/use_cases/alert_destination_resolver.dart',
+    description: 'Skip HTML tag stripping in stripHtmlInline',
+    target: '        .replaceAll(_htmlBlockTagRe, \' \')\n        .replaceAll(_htmlTagRe, \'\')',
+    replacement: '        .replaceAll(_htmlBlockTagRe, \' \')',
+    testFiles: ['test/ui/ui_ergonomics_disabled_colors_and_audit_filter_test.dart'],
+  ),
+  _Mutant(
+    id: 'ADR-04',
+    module: 'AlertDestinationResolver',
+    filePath: 'lib/domain/use_cases/alert_destination_resolver.dart',
+    description: 'Bypass app-update guard before system-update fallback regex',
+    target: '    if (_fbAppCtxRe.hasMatch(text) && _fbUpdateWordRe.hasMatch(text)) {',
+    replacement: '    if (false && _fbAppCtxRe.hasMatch(text) && _fbUpdateWordRe.hasMatch(text)) {',
+    testFiles: ['test/ui/ui_ergonomics_disabled_colors_and_audit_filter_test.dart'],
+  ),
+  _Mutant(
+    id: 'ADR-05',
+    module: 'AlertDestinationResolver',
+    filePath: 'lib/domain/use_cases/alert_destination_resolver.dart',
+    description: 'Bypass exact-ID-only guard for numeric focusTask in resolveBestMatchingTaskId',
+    target: '    if (_digitsOnlyRe.hasMatch(raw)) {',
+    replacement: '    if (false && _digitsOnlyRe.hasMatch(raw)) {',
+    testFiles: ['test/ui/ui_ergonomics_disabled_colors_and_audit_filter_test.dart'],
   ),
 ];
 

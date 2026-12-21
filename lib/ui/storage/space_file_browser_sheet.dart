@@ -10,6 +10,7 @@ import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/storage/pool_and_space_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_horizontal_scroller.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
@@ -343,8 +344,10 @@ class SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
   ) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
+    return PoolDeckHorizontalScroller(
+      autoScrollToEnd: true,
+      autoScrollTrigger: currentPath,
+      enableMouseWheelScroll: false,
       child: Row(
         children: [
           if (canGoUp) ...[

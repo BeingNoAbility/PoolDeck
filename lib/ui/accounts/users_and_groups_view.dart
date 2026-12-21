@@ -373,14 +373,12 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
               if (canDelete)
                 TextButton.icon(
                   key: Key('account_delete_user_btn_${user.id}'),
+                  style: TextButton.styleFrom(foregroundColor: colors.critical),
                   onPressed: !canDeleteUser
                       ? null
                       : () => _deleteUserAccount(context, user, dashVm, vm),
-                  icon: Icon(Icons.delete_outline_rounded, size: 16, color: colors.critical),
-                  label: Text(
-                    AppLocalizations.of(context).acctDelete,
-                    style: TextStyle(color: colors.critical),
-                  ),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                  label: Text(AppLocalizations.of(context).acctDelete),
                 ),
             ],
           ),
@@ -448,6 +446,7 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
               if (!group.builtin)
                 TextButton.icon(
                   key: Key('group_delete_btn_${group.id}'),
+                  style: TextButton.styleFrom(foregroundColor: colors.critical),
                   onPressed: !canDeleteGroup
                       ? null
                       : () => PoolDeckActionRunner.of(context)
@@ -462,15 +461,8 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
                             successMessage:
                                 AppLocalizations.of(context).acctGroupDeleted,
                           ),
-                  icon: Icon(
-                    Icons.delete_outline_rounded,
-                    size: 16,
-                    color: colors.critical,
-                  ),
-                  label: Text(
-                    AppLocalizations.of(context).acctDeleteAction,
-                    style: TextStyle(color: colors.critical),
-                  ),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                  label: Text(AppLocalizations.of(context).acctDeleteAction),
                 ),
             ],
           ),

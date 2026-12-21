@@ -575,8 +575,9 @@ class PoolDeckTheme {
         unselectedTrack: switchUnselectedTrack,
         outline: switchOutline,
       ),
-      iconButtonTheme: IconButtonThemeData(
-        style: IconButton.styleFrom(shape: controlShape),
+      iconButtonTheme: _buildIconButtonTheme(
+        controlShape: controlShape,
+        disabledIconColor: scheme.onSurface.withValues(alpha: 0.38),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
@@ -661,6 +662,28 @@ class PoolDeckTheme {
         }),
         trackOutlineColor: WidgetStateProperty.resolveWith(
           (s) => s.contains(WidgetState.selected) ? Colors.transparent : outline,
+        ),
+      );
+
+  /// Guards against Flutter Material 3 `ListTile.build` wrapping its subtree in
+  /// `IconButtonTheme(style: existing.copyWith(foregroundColor:
+  /// WidgetStatePropertyAll(onSurfaceVariant)))`, which overrides M3's 38%
+  /// disabled dimming on every disabled `IconButton` inside a `ListTile`.
+  /// Because `ButtonStyleButton` resolves `themeStyle.iconColor` before
+  /// `themeStyle.foregroundColor`, specifying only the disabled state on
+  /// `iconColor` restores uniform 38% dimming without affecting enabled or
+  /// explicitly `disabledColor`-styled `IconButton`s.
+  static IconButtonThemeData _buildIconButtonTheme({
+    required OutlinedBorder controlShape,
+    required Color disabledIconColor,
+  }) =>
+      IconButtonThemeData(
+        style: IconButton.styleFrom(shape: controlShape).copyWith(
+          iconColor: WidgetStateProperty.resolveWith<Color?>(
+            (states) => states.contains(WidgetState.disabled)
+                ? disabledIconColor
+                : null,
+          ),
         ),
       );
 }

@@ -15,15 +15,24 @@ import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
 
 class MobileAppsPage extends StatelessWidget {
-  const MobileAppsPage({super.key, this.initialTab});
+  const MobileAppsPage({
+    super.key,
+    this.initialTab,
+    this.focusApp,
+    this.focusNonce,
+  });
 
   final String? initialTab;
+  final String? focusApp;
+  final Object? focusNonce;
 
   @override
   Widget build(BuildContext context) {
     return AppCenterHub(
       isCompactMobile: true,
       initialTab: initialTab,
+      focusApp: focusApp,
+      focusNonce: focusNonce,
     );
   }
 }

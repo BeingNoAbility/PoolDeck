@@ -1439,5 +1439,238 @@ void a(dynamic conn, bool locking) {
       );
       expect(allowedConnVm.where((v) => v.ruleId == 'AG-24'), isEmpty);
     });
+
+    test('26. AG-25 enforces disabled-state color hygiene across buttons, outlined borders, menus & chips', () {
+      // AG-25(a): hardcoded child colors & TextButton.styleFrom(iconColor:) without disabledIconColor
+      final ag25aBad = arch_guard.checkLibSourceForTesting(
+        path: 'lib/ui/fake_disabled_buttons.dart',
+        content: '''
+Object buildBad(bool ok, bool busy, dynamic colors, dynamic theme, dynamic run) => Column(
+  children: [
+    IconButton(
+      tooltip: 'Delete',
+      onPressed: ok ? () {} : null,
+      icon: Icon(Icons.delete, color: colors.critical),
+    ),
+    IconButton.filled(
+      tooltip: 'Delete 2',
+      onPressed: (ok ? () {} : (null)),
+      icon: Icon(Icons.delete, color: colors.critical),
+    ),
+    TextButton.icon(
+      onPressed: ok ? () {} : null,
+      icon: Icon(Icons.delete, color: colors.critical),
+      label: Text('Del', style: TextStyle(color: colors.critical)),
+    ),
+    OutlinedButton.icon(
+      onPressed: ok ? () {} : null,
+      icon: const Icon(Icons.delete),
+      label: Text('Del', style: theme.textTheme.bodySmall?.copyWith(color: colors.critical)),
+    ),
+    FilledButton.tonalIcon(
+      onPressed: busy ? null : run,
+      icon: Icon(Icons.science, color: colors.sandbox),
+      label: const Text('Demo'),
+    ),
+    FilledButton.tonal(
+      onPressed: busy ? null : run,
+      child: Text('X', style: TextStyle(color: colors.critical)),
+    ),
+    ElevatedButton.icon(
+      onPressed: busy ? null : run,
+      icon: Icon(Icons.add, color: colors.critical),
+      label: const Text('Add'),
+    ),
+    TextButton.icon(
+      style: TextButton.styleFrom(iconColor: colors.critical),
+      onPressed: ok ? () {} : null,
+      icon: const Icon(Icons.delete),
+      label: const Text('Del'),
+    ),
+  ],
+);
+''',
+      );
+      expect(ag25aBad.where((v) => v.ruleId == 'AG-25').length, 9);
+
+      final ag25aGood = arch_guard.checkLibSourceForTesting(
+        path: 'lib/ui/fake_clean_buttons.dart',
+        content: '''
+Object buildGood(bool ok, bool busy, dynamic colors, dynamic theme, dynamic run) => Column(
+  children: [
+    IconButton(
+      tooltip: 'Delete',
+      color: colors.critical,
+      onPressed: ok ? () {} : null,
+      icon: const Icon(Icons.delete),
+    ),
+    TextButton.icon(
+      style: TextButton.styleFrom(foregroundColor: colors.critical),
+      onPressed: ok ? () {} : null,
+      icon: const Icon(Icons.delete),
+      label: const Text('Del'),
+    ),
+    TextButton.icon(
+      style: TextButton.styleFrom(
+        iconColor: colors.critical,
+        disabledIconColor: theme.disabledColor,
+      ),
+      onPressed: ok ? () {} : null,
+      icon: const Icon(Icons.delete),
+      label: const Text('Del'),
+    ),
+    FilledButton.tonalIcon(
+      style: FilledButton.styleFrom(iconColor: colors.sandbox),
+      onPressed: busy ? null : run,
+      icon: const Icon(Icons.science),
+      label: const Text('Demo'),
+    ),
+    IconButton(
+      tooltip: 'Open',
+      onPressed: () {},
+      icon: Icon(Icons.open_in_new, color: theme.colorScheme.primary),
+    ),
+  ],
+);
+''',
+      );
+      expect(ag25aGood.where((v) => v.ruleId == 'AG-25'), isEmpty);
+
+      // AG-25(b): disableable OutlinedButton static side vs gated side / explicit disabledForegroundColor
+      final ag25bBad = arch_guard.checkLibSourceForTesting(
+        path: 'lib/ui/fake_bad_outlined.dart',
+        content: '''
+Object f(bool busy, dynamic colors, dynamic run) => OutlinedButton(
+  style: OutlinedButton.styleFrom(side: BorderSide(color: colors.cardBorder)),
+  onPressed: busy ? null : run,
+  child: const Icon(Icons.refresh),
+);
+''',
+      );
+      expect(ag25bBad.where((v) => v.ruleId == 'AG-25').length, 1);
+
+      final ag25bGood = arch_guard.checkLibSourceForTesting(
+        path: 'lib/ui/fake_good_outlined.dart',
+        content: '''
+Object f(bool busy, bool isRo, dynamic colors, dynamic guardrailColor, dynamic run) => Column(
+  children: [
+    OutlinedButton(
+      style: OutlinedButton.styleFrom(
+        side: busy ? null : BorderSide(color: colors.cardBorder),
+      ),
+      onPressed: busy ? null : run,
+      child: const Icon(Icons.refresh),
+    ),
+    OutlinedButton.icon(
+      style: OutlinedButton.styleFrom(
+        disabledForegroundColor: guardrailColor,
+        side: BorderSide(color: guardrailColor),
+      ),
+      onPressed: isRo ? null : run,
+      icon: const Icon(Icons.lock),
+      label: const Text('RO'),
+    ),
+  ],
+);
+''',
+      );
+      expect(ag25bGood.where((v) => v.ruleId == 'AG-25'), isEmpty);
+
+      // AG-25(c): disableable PopupMenuItem with ListTile or unconditional color
+      final ag25cBad = arch_guard.checkLibSourceForTesting(
+        path: 'lib/ui/fake_bad_menu.dart',
+        content: '''
+Object f(bool canDelete, dynamic colors) => Column(
+  children: [
+    PopupMenuItem<String>(
+      enabled: canDelete,
+      child: ListTile(leading: const Icon(Icons.delete), title: const Text('Del')),
+    ),
+    PopupMenuItem<String>(
+      enabled: canDelete,
+      child: Row(
+        children: [
+          Icon(Icons.delete, color: colors.critical),
+          Text('Del', style: TextStyle(color: colors.critical)),
+        ],
+      ),
+    ),
+  ],
+);
+''',
+      );
+      expect(ag25cBad.where((v) => v.ruleId == 'AG-25').length, 3);
+
+      final ag25cGood = arch_guard.checkLibSourceForTesting(
+        path: 'lib/ui/fake_good_menu.dart',
+        content: '''
+Object f(bool canDelete, dynamic colors) => Column(
+  children: [
+    PopupMenuItem<String>(
+      enabled: canDelete,
+      child: Row(
+        children: [
+          Icon(Icons.delete, color: canDelete ? colors.critical : null),
+          Text('Del', style: TextStyle(color: canDelete ? colors.critical : null)),
+        ],
+      ),
+    ),
+    PopupMenuItem<String>(
+      value: 'open',
+      child: ListTile(title: const Text('Open')),
+    ),
+    PopupMenuItem<String>(
+      enabled: true,
+      child: ListTile(title: const Text('Always On')),
+    ),
+  ],
+);
+''',
+      );
+      expect(ag25cGood.where((v) => v.ruleId == 'AG-25'), isEmpty);
+
+      // AG-25(d): disableable ActionChip / FilterChip child color
+      final ag25dBad = arch_guard.checkLibSourceForTesting(
+        path: 'lib/ui/fake_bad_chip.dart',
+        content: '''
+Object f(bool busy, dynamic colors, dynamic s, dynamic run, dynamic onSel) => Column(
+  children: [
+    ActionChip(
+      avatar: Icon(Icons.science, color: colors.sandbox),
+      label: const Text('Demo'),
+      onPressed: busy ? null : run,
+    ),
+    FilterChip(
+      label: Text('A', style: s.copyWith(color: colors.critical)),
+      selected: true,
+      onSelected: busy ? null : onSel,
+    ),
+  ],
+);
+''',
+      );
+      expect(ag25dBad.where((v) => v.ruleId == 'AG-25').length, 2);
+
+      final ag25dGood = arch_guard.checkLibSourceForTesting(
+        path: 'lib/ui/fake_good_chip.dart',
+        content: '''
+Object f(bool busy, dynamic colors, dynamic run) => Column(
+  children: [
+    ActionChip(
+      avatar: Icon(Icons.science, color: busy ? null : colors.sandbox),
+      label: const Text('Demo'),
+      onPressed: busy ? null : run,
+    ),
+    ActionChip(
+      avatar: Icon(Icons.science, color: colors.sandbox),
+      label: const Text('Demo'),
+      onPressed: () {},
+    ),
+  ],
+);
+''',
+      );
+      expect(ag25dGood.where((v) => v.ruleId == 'AG-25'), isEmpty);
+    });
   });
 }

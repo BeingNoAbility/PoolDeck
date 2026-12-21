@@ -219,8 +219,9 @@ class _TrueNasInstallResourcesBodyState
           SizedBox(height: widget.compact ? 10 : 12),
           FilledButton.tonalIcon(
             key: const Key('install_guide_try_demo_btn'),
+            style: FilledButton.styleFrom(iconColor: colors.sandbox),
             onPressed: widget.isDemoBusy ? null : widget.onTryDemo,
-            icon: Icon(Icons.science_rounded, size: 17, color: colors.sandbox),
+            icon: const Icon(Icons.science_rounded, size: 17),
             label: Text(l10n.onbTryBuiltInDemoFirst),
           ),
         ],

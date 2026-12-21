@@ -120,15 +120,13 @@ class ReadOnlyModePill extends StatelessWidget {
               borderRadius: BorderRadius.circular(8),
             ),
           ),
-          icon: Icon(
+          icon: const Icon(
             Icons.lock_outline_rounded,
             size: 15,
-            color: guardrailColor,
           ),
           label: Text(
             badgeText,
-            style: TextStyle(
-              color: guardrailColor,
+            style: const TextStyle(
               fontWeight: FontWeight.w700,
               fontSize: 12,
             ),

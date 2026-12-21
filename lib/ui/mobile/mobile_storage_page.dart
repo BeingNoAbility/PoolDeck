@@ -33,10 +33,16 @@ class MobileStoragePage extends StatefulWidget {
     super.key,
     this.initialTab,
     this.focusPool,
+    this.focusSection,
+    this.focusTask,
+    this.focusNonce,
   });
 
   final String? initialTab;
   final String? focusPool;
+  final String? focusSection;
+  final String? focusTask;
+  final Object? focusNonce;
 
   @override
   State<MobileStoragePage> createState() => _MobileStoragePageState();
@@ -81,7 +87,9 @@ class _MobileStoragePageState extends State<MobileStoragePage> {
   @override
   void didUpdateWidget(covariant MobileStoragePage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.initialTab != oldWidget.initialTab &&
+    final nonceChanged =
+        widget.focusNonce != null && widget.focusNonce != oldWidget.focusNonce;
+    if ((widget.initialTab != oldWidget.initialTab || nonceChanged) &&
         widget.initialTab != null) {
       _activeTab = _normalizeTab(widget.initialTab);
     }
@@ -165,7 +173,11 @@ class _MobileStoragePageState extends State<MobileStoragePage> {
             onChanged: (next) => setState(() => _activeTab = next),
             itemBuilder: (context, tab) => switch (tab) {
               'datasets' => const StorageDatasetsAndZvolsView(compact: true),
-              'protection' => const DataProtectionHubView(),
+              'protection' => DataProtectionHubView(
+                  focusSection: widget.focusSection,
+                  focusTask: widget.focusTask,
+                  focusNonce: widget.focusNonce,
+                ),
               _ => _buildMobilePoolsTab(
                   context,
                   l10n: l10n,

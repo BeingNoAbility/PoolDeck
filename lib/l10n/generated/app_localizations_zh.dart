@@ -6216,9 +6216,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get actNoActiveAlertsToReview => '当前没有需要处理的活跃告警。';
 
   @override
-  String get actOpenAffectedView => '点击前往查看';
-
-  @override
   String actFailed(String p0) {
     return '失败 ($p0)';
   }
@@ -13366,5 +13363,21 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String mdPreviewTruncatedNotice(String p0) {
     return '内容超过安全预览上限（最多 $p0 KB），当前仅渲染前段内容。';
+  }
+
+  @override
+  String appHubMoreCategories(String p0) {
+    return '更多分类 (+$p0)';
+  }
+
+  @override
+  String get uiScrollLeft => '向左滚动';
+
+  @override
+  String get uiScrollRight => '向右滚动';
+
+  @override
+  String actOpenDestination(String p0) {
+    return '前往$p0';
   }
 }

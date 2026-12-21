@@ -296,12 +296,9 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
                                 ),
                       ),
                       IconButton(
+                        color: context.semanticColors.critical,
                         tooltip: l10n.extStRemoveStore,
-                        icon: Icon(
-                          Icons.delete_outline_rounded,
-                          size: 18,
-                          color: context.semanticColors.critical,
-                        ),
+                        icon: const Icon(Icons.delete_outline_rounded, size: 18),
                         onPressed: _busySourceId != null
                             ? null
                             : () => _confirmRemoveStore(vm, existing),
@@ -372,12 +369,9 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
               overflow: TextOverflow.ellipsis,
             ),
             trailing: IconButton(
+              color: context.semanticColors.critical,
               tooltip: l10n.extStRemoveStore,
-              icon: Icon(
-                Icons.delete_outline_rounded,
-                size: 18,
-                color: context.semanticColors.critical,
-              ),
+              icon: const Icon(Icons.delete_outline_rounded, size: 18),
               onPressed: _busySourceId != null
                   ? null
                   : () => _confirmRemoveStore(vm, s),

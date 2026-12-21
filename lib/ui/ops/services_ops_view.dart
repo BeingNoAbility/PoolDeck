@@ -311,6 +311,9 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
       ),
       IconButton(
         key: Key('service_inline_autostart_${svc.service}'),
+        color: svc.enabled
+            ? colors.healthy
+            : theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.55),
         tooltip: svc.enabled
             ? l10n.opsAutostartOnTapToTurn
             : l10n.opsAutostartOffTapToTurn,
@@ -320,13 +323,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
         onPressed: (!canUpdate || vm.isBusy)
             ? null
             : () => _setAutostart(context, vm, svc, !svc.enabled),
-        icon: Icon(
-          Icons.autorenew_rounded,
-          size: 16,
-          color: svc.enabled
-              ? colors.healthy
-              : theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.55),
-        ),
+        icon: const Icon(Icons.autorenew_rounded, size: 16),
       ),
       if (svc.isRunning)
         IconButton(

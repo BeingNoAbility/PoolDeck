@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/config_vault/config_vault_page.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_horizontal_scroller.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
 import 'package:pooldeck/ui/ops/automation_and_boot_view.dart';
 import 'package:pooldeck/ui/ops/network_ops_view.dart';
@@ -84,9 +85,11 @@ class SystemOpsHubPage extends StatefulWidget {
   const SystemOpsHubPage({
     super.key,
     this.initialTab,
+    this.focusNonce,
   });
 
   final String? initialTab;
+  final Object? focusNonce;
 
   @override
   State<SystemOpsHubPage> createState() => _SystemOpsHubPageState();
@@ -123,7 +126,9 @@ class _SystemOpsHubPageState extends State<SystemOpsHubPage> {
   @override
   void didUpdateWidget(covariant SystemOpsHubPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.initialTab != oldWidget.initialTab &&
+    final nonceChanged =
+        widget.focusNonce != null && widget.focusNonce != oldWidget.focusNonce;
+    if ((widget.initialTab != oldWidget.initialTab || nonceChanged) &&
         widget.initialTab != null &&
         widget.initialTab!.isNotEmpty) {
       _activeTab = SystemOpsTab.parse(widget.initialTab);
@@ -298,9 +303,8 @@ class _SystemOpsHubPageState extends State<SystemOpsHubPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SingleChildScrollView(
+        PoolDeckHorizontalScroller(
           key: const Key('system_ops_tab_selector'),
-          scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
           child: Row(
             children: [

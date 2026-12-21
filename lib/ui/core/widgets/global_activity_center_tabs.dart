@@ -81,6 +81,35 @@ extension _GlobalActivityCenterTabs on _GlobalActivityCenterSheetState {
     );
   }
 
+  String _destinationLabel(AppLocalizations l10n, AlertDestination dest) =>
+      switch (dest.kind) {
+        AlertDestinationKind.systemUpdate => l10n.sysUpdateSheetTitle,
+        AlertDestinationKind.storagePools => l10n.storageTabPools,
+        AlertDestinationKind.storageDatasets => l10n.deskDatasetsZvols,
+        AlertDestinationKind.protectionReplication =>
+          l10n.protZfsReplicationTasks,
+        AlertDestinationKind.protectionCloudSync => l10n.protCloudSyncTasks,
+        AlertDestinationKind.protectionCloudBackup =>
+          l10n.protEncryptedCloudBackupRestic,
+        AlertDestinationKind.protectionRsync =>
+          l10n.protRsyncSynchronizationTasks,
+        AlertDestinationKind.protectionSnapshots =>
+          l10n.protPeriodicSnapshotTasks,
+        AlertDestinationKind.appsInstalled => l10n.uiApps,
+        AlertDestinationKind.appsMarketplace => l10n.appHubMarketplace,
+        AlertDestinationKind.spacesSmb => l10n.spacesTabSmb,
+        AlertDestinationKind.spacesNfs => l10n.spacesTabNfs,
+        AlertDestinationKind.spacesAccounts => l10n.spacesTabAccounts,
+        AlertDestinationKind.virtualization => l10n.uiVirtualization,
+        AlertDestinationKind.systemNotifications => l10n.opsTabNotifications,
+        AlertDestinationKind.systemNetwork => l10n.opsTabNetwork,
+        AlertDestinationKind.systemSecurity => l10n.opsTabSecurity,
+        AlertDestinationKind.systemServices => l10n.opsTabServices,
+        AlertDestinationKind.systemAutomation => l10n.opsTabAutomation,
+        AlertDestinationKind.systemGeneral => l10n.opsTabGeneral,
+        AlertDestinationKind.systemAudit => l10n.opsAuditVault,
+      };
+
   Widget _buildAlertCard(
     BuildContext context,
     DashboardViewModel vm,
@@ -88,10 +117,11 @@ extension _GlobalActivityCenterTabs on _GlobalActivityCenterSheetState {
     ThemeData theme,
     PoolDeckSemanticColors colors,
   ) {
+    final l10n = AppLocalizations.of(context);
     final accent = _isCritical(alert)
         ? colors.critical
         : (_isWarning(alert) ? colors.attention : theme.colorScheme.primary);
-    final targetRoute = _deepLinkForAlert(alert);
+    final destination = AlertDestinationResolver.resolve(alert);
     final cleanText = PoolDeckFormatters.stripHtml(
       alert.formatted.isNotEmpty ? alert.formatted : alert.klass,
     );
@@ -106,11 +136,8 @@ extension _GlobalActivityCenterTabs on _GlobalActivityCenterSheetState {
         border: Border.all(color: colors.cardBorder),
       ),
       child: InkWell(
-        onTap: targetRoute != null
-            ? () {
-                Navigator.of(context).pop();
-                GoRouter.maybeOf(context)?.go(targetRoute);
-              }
+        onTap: destination != null
+            ? () => _openAlertDestination(context, destination)
             : null,
         child: IntrinsicHeight(
           child: Row(
@@ -129,17 +156,24 @@ extension _GlobalActivityCenterTabs on _GlobalActivityCenterSheetState {
                         cleanText,
                         style: theme.textTheme.bodySmall?.copyWith(height: 1.4),
                       ),
-                      if (targetRoute != null) ...[
+                      if (destination != null) ...[
                         const SizedBox(height: 6),
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              AppLocalizations.of(context).actOpenAffectedView,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                fontSize: 11,
-                                color: theme.colorScheme.primary,
-                                fontWeight: FontWeight.w700,
+                            Flexible(
+                              child: Text(
+                                l10n.actOpenDestination(
+                                  _destinationLabel(l10n, destination),
+                                ),
+                                key: Key('drawer_alert_dest_${alert.uuid}'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontSize: 11,
+                                  color: theme.colorScheme.primary,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 3),
@@ -190,15 +224,19 @@ extension _GlobalActivityCenterTabs on _GlobalActivityCenterSheetState {
         ),
         if (timeLabel.isNotEmpty) ...[
           const SizedBox(width: 8),
-          Text(
-            timeLabel,
-            style: theme.textTheme.labelSmall?.copyWith(
-              fontSize: 11,
-              color: theme.colorScheme.onSurfaceVariant,
+          Expanded(
+            child: Text(
+              timeLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontSize: 11,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
-        ],
-        const Spacer(),
+        ] else
+          const Spacer(),
         if (SessionAccessPolicy.of(context).canWrite(const ['alert.dismiss']))
           TextButton.icon(
             key: Key('drawer_alert_dismiss_${alert.uuid}'),
@@ -434,7 +472,9 @@ extension _GlobalActivityCenterTabs on _GlobalActivityCenterSheetState {
                 visualDensity: VisualDensity.compact,
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 foregroundColor: colors.critical,
-                side: BorderSide(color: colors.critical.withValues(alpha: 0.5)),
+                side: aborting
+                    ? null
+                    : BorderSide(color: colors.critical.withValues(alpha: 0.5)),
               ),
               onPressed: aborting ? null : () => _confirmAbortJob(vm, job),
               child: Text(

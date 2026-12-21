@@ -5754,7 +5754,6 @@
     }
   },
   "actNoActiveAlertsToReview": "No active alerts to review.",
-  "actOpenAffectedView": "Open affected view",
   "actFailed": "Failed ({p0})",
   "@actFailed": {
     "placeholders": {
@@ -10738,6 +10737,24 @@
   "fbrMarkdownSource": "Raw Source",
   "mdPreviewTruncatedNotice": "Content exceeds safe preview limits (up to {p0} KB) — showing the first section only.",
   "@mdPreviewTruncatedNotice": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "appHubMoreCategories": "More (+{p0})",
+  "@appHubMoreCategories": {
+    "placeholders": {
+      "p0": {
+        "type": "String"
+      }
+    }
+  },
+  "uiScrollLeft": "Scroll left",
+  "uiScrollRight": "Scroll right",
+  "actOpenDestination": "Open {p0}",
+  "@actOpenDestination": {
     "placeholders": {
       "p0": {
         "type": "String"

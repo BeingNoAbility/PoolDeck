@@ -285,28 +285,25 @@ extension AppCenterInstalledTabExtension on AppCenterHubState {
               ],
             ),
             const SizedBox(height: 6),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final chip in [
-                    ('all', AppLocalizations.of(context).appHubAll((installedApps.length).toString())),
-                    ('running', AppLocalizations.of(context).appHubRunning((runningCount).toString())),
-                    ('stopped', AppLocalizations.of(context).appHubStopped((stoppedCount).toString())),
-                    if (upgradableCount > 0)
-                      ('upgradable', AppLocalizations.of(context).appHubUpdates((upgradableCount).toString())),
-                  ]) ...[
-                    ChoiceChip(
-                      key: Key('installed_apps_filter_${chip.$1}'),
-                      visualDensity: VisualDensity.compact,
-                      selected: installedFilter == chip.$1,
-                      label: Text(chip.$2, style: const TextStyle(fontSize: 11.5)),
-                      onSelected: (_) => rebuild(() => installedFilter = chip.$1),
-                    ),
-                    const SizedBox(width: 6),
-                  ],
-                ],
-              ),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final chip in [
+                  ('all', AppLocalizations.of(context).appHubAll((installedApps.length).toString())),
+                  ('running', AppLocalizations.of(context).appHubRunning((runningCount).toString())),
+                  ('stopped', AppLocalizations.of(context).appHubStopped((stoppedCount).toString())),
+                  if (upgradableCount > 0)
+                    ('upgradable', AppLocalizations.of(context).appHubUpdates((upgradableCount).toString())),
+                ])
+                  ChoiceChip(
+                    key: Key('installed_apps_filter_${chip.$1}'),
+                    visualDensity: VisualDensity.compact,
+                    selected: installedFilter == chip.$1,
+                    label: Text(chip.$2, style: const TextStyle(fontSize: 11.5)),
+                    onSelected: (_) => rebuild(() => installedFilter = chip.$1),
+                  ),
+              ],
             ),
           ],
         ),

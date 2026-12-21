@@ -393,8 +393,9 @@ class _SavedServersAndTofuSheetState extends State<SavedServersAndTofuSheet> {
               ),
               IconButton(
                 key: Key('manage_delete_profile_${p.id}'),
+                color: colors.critical,
                 tooltip: AppLocalizations.of(context).devOpsDeleteProfileKeys,
-                icon: Icon(Icons.delete_outline_rounded, color: colors.critical),
+                icon: const Icon(Icons.delete_outline_rounded),
                 onPressed: _busy ? null : () => _deleteProfile(context, conn, p),
               ),
             ],
@@ -474,12 +475,9 @@ class _SavedServersAndTofuSheetState extends State<SavedServersAndTofuSheet> {
               ),
               IconButton(
                 key: Key('tofu_forget_pin_${entry.key}'),
+                color: colors.critical,
                 tooltip: AppLocalizations.of(context).devOpsForgetCertificatePin,
-                icon: Icon(
-                  Icons.link_off_rounded,
-                  size: 18,
-                  color: colors.critical,
-                ),
+                icon: const Icon(Icons.link_off_rounded, size: 18),
                 onPressed: _busy ? null : () => _forgetPin(context, conn, entry.key),
               ),
             ],

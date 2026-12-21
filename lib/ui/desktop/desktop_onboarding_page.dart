@@ -351,12 +351,9 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
             ),
             IconButton(
               key: Key('desktop_delete_saved_${profile.id}'),
+              color: colors.critical,
               tooltip: AppLocalizations.of(context).deskDeleteServer,
-              icon: Icon(
-                Icons.delete_outline_rounded,
-                size: 18,
-                color: colors.critical,
-              ),
+              icon: const Icon(Icons.delete_outline_rounded, size: 18),
               onPressed: vm.isConnecting
                   ? null
                   : () async {

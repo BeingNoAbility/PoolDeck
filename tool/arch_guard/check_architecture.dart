@@ -1,6 +1,6 @@
 #!/usr/bin/env dart
 // Permanent zero-allowlist, zero-ratchet AST Architecture, Security, A11y,
-// Test-Honesty & Design-System Guardrail Gate (AG-01 .. AG-24) for PoolDeck v1.7.0+.
+// Test-Honesty & Design-System Guardrail Gate (AG-01 .. AG-25) for PoolDeck v1.7.0+.
 //
 // Powered by `package:analyzer` `parseString()` syntactic AST visitors.
 //
@@ -874,6 +874,9 @@ class _LibFileAstChecker extends RecursiveAstVisitor<void> {
       }
     }
 
+    // AG-25: Disabled-state color hygiene on buttons, outlined borders, menus & chips
+    _checkDisabledButtonColors(node, recv, name, args);
+
     // AG-19: showDialog builder must use its builder parameter context, not outer `context`
     if (recv == null && name == 'showDialog') {
       final builderArg = _findNamedArg(args, 'builder');
@@ -921,6 +924,170 @@ class _LibFileAstChecker extends RecursiveAstVisitor<void> {
       }
     }
   }
+  bool _exprCanBeNull(AstNode expr) => switch (expr) {
+        NullLiteral() => true,
+        ParenthesizedExpression() => _exprCanBeNull(expr.expression),
+        ConditionalExpression() =>
+          _exprCanBeNull(expr.thenExpression) ||
+              _exprCanBeNull(expr.elseExpression),
+        _ => false,
+      };
+
+  void _checkChildColorArgs(
+    AstNode subtree, {
+    required bool allowNullBranch,
+    required String controlName,
+  }) {
+    subtree.accept(
+      _ClosureVisitor(
+        onNode: (n) {
+          final c = _extractCall(n);
+          if (c == null) return;
+          final isTarget = (c.receiver == null &&
+                  (c.name == 'Icon' || c.name == 'TextStyle')) ||
+              (c.receiver != null && c.name == 'copyWith');
+          if (!isTarget) return;
+          final colorArg = _findNamedArg(c.args, 'color');
+          if (colorArg == null) return;
+          final expr = colorArg.argumentExpression;
+          if (expr is NullLiteral) return;
+          if (allowNullBranch && _exprCanBeNull(expr)) return;
+          _add(
+            'AG-25',
+            colorArg.offset,
+            allowNullBranch
+                ? 'Disableable `$controlName` must gate child `color:` on its enabled condition with a `null` branch so Material 3 dims it when disabled.'
+                : 'Disableable `$controlName` must not hardcode `color:` on child Icon/TextStyle/copyWith; move color onto button `color:` or `style: *.styleFrom(...)` so Material 3 auto-dims when disabled.',
+          );
+        },
+      ),
+    );
+  }
+
+  void _checkDisabledButtonColors(
+    AstNode node,
+    String? recv,
+    String name,
+    ArgumentList args,
+  ) {
+    final isIconBtn = (recv == null && name == 'IconButton') ||
+        (recv == 'IconButton' &&
+            (name == 'filled' ||
+                name == 'filledTonal' ||
+                name == 'outlined'));
+    final isTextBtn =
+        (recv == null && name == 'TextButton') ||
+            (recv == 'TextButton' && name == 'icon');
+    final isOutlinedBtn =
+        (recv == null && name == 'OutlinedButton') ||
+            (recv == 'OutlinedButton' && name == 'icon');
+    final isFilledBtn = (recv == null && name == 'FilledButton') ||
+        (recv == 'FilledButton' &&
+            (name == 'icon' || name == 'tonal' || name == 'tonalIcon'));
+    final isElevatedBtn = (recv == null && name == 'ElevatedButton') ||
+        (recv == 'ElevatedButton' && name == 'icon');
+
+    if (isIconBtn || isTextBtn || isOutlinedBtn || isFilledBtn || isElevatedBtn) {
+      final onPressed = _findNamedArg(args, 'onPressed');
+      if (onPressed == null || !_exprCanBeNull(onPressed.argumentExpression)) {
+        return;
+      }
+      final label = recv != null ? '$recv.$name' : name;
+      for (final slot in const ['icon', 'label', 'child']) {
+        final slotArg = _findNamedArg(args, slot);
+        if (slotArg != null) {
+          _checkChildColorArgs(
+            slotArg.argumentExpression,
+            allowNullBranch: false,
+            controlName: label,
+          );
+        }
+      }
+      final styleArg = _findNamedArg(args, 'style');
+      if (styleArg != null) {
+        final styleCall = _extractCall(styleArg.argumentExpression);
+        if (isTextBtn &&
+            styleCall != null &&
+            styleCall.receiver == 'TextButton' &&
+            styleCall.name == 'styleFrom' &&
+            _hasNamedArg(styleCall.args, 'iconColor') &&
+            !_hasNamedArg(styleCall.args, 'disabledIconColor')) {
+          _add(
+            'AG-25',
+            styleArg.offset,
+            'Disableable `$label` using `TextButton.styleFrom(iconColor: ...)` must also set `disabledIconColor:` or use `foregroundColor:` so disabled icons dim properly.',
+          );
+        }
+        if (isOutlinedBtn &&
+            styleCall != null &&
+            styleCall.receiver == 'OutlinedButton' &&
+            styleCall.name == 'styleFrom' &&
+            !_hasNamedArg(styleCall.args, 'disabledForegroundColor')) {
+          final sideArg = _findNamedArg(styleCall.args, 'side');
+          if (sideArg != null && !_exprCanBeNull(sideArg.argumentExpression)) {
+            _add(
+              'AG-25',
+              sideArg.offset,
+              'Disableable `$label` must not pass a static `side: BorderSide(...)` in `OutlinedButton.styleFrom(...)`; gate `side:` with a `null` branch on the same condition as `onPressed` so disabled borders dim.',
+            );
+          }
+        }
+      }
+      return;
+    }
+
+    // AG-25(c): Disableable PopupMenuItem
+    if (recv == null && name == 'PopupMenuItem') {
+      final enabledArg = _findNamedArg(args, 'enabled');
+      if (enabledArg == null) return;
+      final enExpr = enabledArg.argumentExpression;
+      if (enExpr is BooleanLiteral && enExpr.value == true) return;
+      final childArg = _findNamedArg(args, 'child');
+      if (childArg == null) return;
+      childArg.argumentExpression.accept(
+        _ClosureVisitor(
+          onNode: (n) {
+            final c = _extractCall(n);
+            if (c != null && c.receiver == null && c.name == 'ListTile') {
+              _add(
+                'AG-25',
+                n.offset,
+                'Disableable `PopupMenuItem` must not wrap `ListTile` (whose text ignores disabled opacity); use a `Row` with `Icon` + `Text` so Material 3 dims cleanly.',
+              );
+            }
+          },
+        ),
+      );
+      _checkChildColorArgs(
+        childArg.argumentExpression,
+        allowNullBranch: true,
+        controlName: 'PopupMenuItem',
+      );
+      return;
+    }
+
+    // AG-25(d): Disableable ActionChip / ChoiceChip / FilterChip / InputChip
+    if (recv == null &&
+        (name == 'ActionChip' ||
+            name == 'ChoiceChip' ||
+            name == 'FilterChip' ||
+            name == 'InputChip')) {
+      final cb =
+          _findNamedArg(args, 'onPressed') ?? _findNamedArg(args, 'onSelected');
+      if (cb == null || !_exprCanBeNull(cb.argumentExpression)) return;
+      for (final slot in const ['avatar', 'label']) {
+        final slotArg = _findNamedArg(args, slot);
+        if (slotArg != null) {
+          _checkChildColorArgs(
+            slotArg.argumentExpression,
+            allowNullBranch: true,
+            controlName: name,
+          );
+        }
+      }
+    }
+  }
+
   bool _containsNumericLiteral(AstNode expr, double target) => switch (expr) {
         IntegerLiteral() => expr.value?.toDouble() == target,
         DoubleLiteral() => expr.value == target,
@@ -1049,7 +1216,7 @@ class _TestFileAstChecker extends RecursiveAstVisitor<void> {
   }
 }
 
-/// Exposes single-file AST linting for unit tests verifying AG-01..AG-23 rules
+/// Exposes single-file AST linting for unit tests verifying AG-01..AG-25 rules
 /// against synthetic regressions without spawning a subprocess.
 List<GuardViolation> checkLibSourceForTesting({
   required String path,
@@ -1245,7 +1412,7 @@ void main() {
       .length;
   if (violations.isEmpty) {
     stdout.writeln(
-      'PASS: PoolDeck AST Architecture Guardrail Gate (AG-01..AG-24) — '
+      'PASS: PoolDeck AST Architecture Guardrail Gate (AG-01..AG-25) — '
       '$checkedCount hand-written lib/*.dart files + ${testFiles.length} test files verified, 0 violations, 0 allowlists.',
     );
     exit(0);

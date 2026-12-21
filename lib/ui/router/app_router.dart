@@ -140,6 +140,9 @@ List<RouteBase> _buildMobileRoutes(GlobalKey<NavigatorState> rootNavigatorKey) =
                 builder: (_, state) => MobileStoragePage(
                   initialTab: state.uri.queryParameters['tab'],
                   focusPool: state.uri.queryParameters['pool'],
+                  focusSection: state.uri.queryParameters['section'],
+                  focusTask: state.uri.queryParameters['task'],
+                  focusNonce: state.extra,
                 ),
               ),
             ],
@@ -150,6 +153,7 @@ List<RouteBase> _buildMobileRoutes(GlobalKey<NavigatorState> rootNavigatorKey) =
                 path: '/spaces',
                 builder: (_, state) => MobileSpacesPage(
                   initialTab: state.uri.queryParameters['tab'],
+                  focusNonce: state.extra,
                 ),
               ),
             ],
@@ -160,6 +164,8 @@ List<RouteBase> _buildMobileRoutes(GlobalKey<NavigatorState> rootNavigatorKey) =
                 path: '/apps',
                 builder: (_, state) => MobileAppsPage(
                   initialTab: state.uri.queryParameters['tab'],
+                  focusApp: state.uri.queryParameters['app'],
+                  focusNonce: state.extra,
                 ),
               ),
             ],
@@ -183,11 +189,15 @@ List<RouteBase> _buildMobileRoutes(GlobalKey<NavigatorState> rootNavigatorKey) =
                   GoRoute(
                     path: 'protection',
                     parentNavigatorKey: rootNavigatorKey,
-                    builder: (ctx, _) => _MobileSubRouteScaffold(
+                    builder: (ctx, state) => _MobileSubRouteScaffold(
                       backButtonKey: const Key('mobile_protection_back_btn'),
                       fallbackRoute: '/storage?tab=protection',
                       title: AppLocalizations.of(ctx).storageTabProtection,
-                      body: const DataProtectionHubView(),
+                      body: DataProtectionHubView(
+                        focusSection: state.uri.queryParameters['section'],
+                        focusTask: state.uri.queryParameters['task'],
+                        focusNonce: state.extra,
+                      ),
                     ),
                   ),
                   GoRoute(
@@ -231,6 +241,9 @@ RouteBase _buildDesktopShellRoute() => StatefulShellRoute.indexedStack(
               builder: (_, state) => DesktopStoragePage(
                 initialTab: state.uri.queryParameters['tab'],
                 focusPool: state.uri.queryParameters['pool'],
+                focusSection: state.uri.queryParameters['section'],
+                focusTask: state.uri.queryParameters['task'],
+                focusNonce: state.extra,
               ),
             ),
           ],
@@ -242,6 +255,7 @@ RouteBase _buildDesktopShellRoute() => StatefulShellRoute.indexedStack(
               builder: (_, state) => DesktopSpacesPage(
                 initialTab: state.uri.queryParameters['tab'],
                 focusShare: state.uri.queryParameters['share'],
+                focusNonce: state.extra,
               ),
             ),
           ],
@@ -253,6 +267,7 @@ RouteBase _buildDesktopShellRoute() => StatefulShellRoute.indexedStack(
               builder: (_, state) => DesktopAppsPage(
                 initialTab: state.uri.queryParameters['tab'],
                 focusApp: state.uri.queryParameters['app'],
+                focusNonce: state.extra,
               ),
             ),
           ],
@@ -263,6 +278,7 @@ RouteBase _buildDesktopShellRoute() => StatefulShellRoute.indexedStack(
               path: '/system',
               builder: (_, state) => SystemOpsHubPage(
                 initialTab: state.uri.queryParameters['tab'],
+                focusNonce: state.extra,
               ),
             ),
           ],

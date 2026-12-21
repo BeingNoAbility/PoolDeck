@@ -359,6 +359,9 @@ class InstalledAppCard extends StatelessWidget {
       if (!(isNarrow && app.isRunning))
         IconButton(
           key: Key('app_toggle_${app.name}'),
+          color: app.isRunning
+              ? context.semanticColors.attention
+              : context.semanticColors.healthy,
           tooltip: app.isRunning ? l10n.appsStopAction : l10n.appsStartAction,
           visualDensity: VisualDensity.compact,
           padding: EdgeInsets.zero,
@@ -371,11 +374,6 @@ class InstalledAppCard extends StatelessWidget {
                 ? Icons.stop_circle_outlined
                 : Icons.play_arrow_rounded,
             size: 18,
-            color: (app.isDeploying || !canToggle)
-                ? Theme.of(context).disabledColor
-                : (app.isRunning
-                    ? context.semanticColors.attention
-                    : context.semanticColors.healthy),
           ),
         ),
     ];
@@ -448,14 +446,11 @@ class InstalledAppCard extends StatelessWidget {
         if (MediaQuery.sizeOf(context).width < 600 && app.isRunning)
           OutlinedButton.icon(
             key: Key('app_toggle_${app.name}'),
-            onPressed: !canStop ? null : () => _toggle(context, vm, false),
-            icon: Icon(
-              Icons.stop_circle_outlined,
-              size: 16,
-              color: !canStop
-                  ? Theme.of(context).disabledColor
-                  : context.semanticColors.attention,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: context.semanticColors.attention,
             ),
+            onPressed: !canStop ? null : () => _toggle(context, vm, false),
+            icon: const Icon(Icons.stop_circle_outlined, size: 16),
             label: Text(l10n.appsStopAction),
           ),
         OutlinedButton.icon(

@@ -630,7 +630,9 @@ class _DesktopShellState extends State<DesktopShell> {
                         padding: const EdgeInsets.symmetric(horizontal: 10),
                         minimumSize: const Size(34, 34),
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        side: BorderSide(color: colors.cardBorder),
+                        side: dashLoading
+                            ? null
+                            : BorderSide(color: colors.cardBorder),
                       ),
                       onPressed:
                           dashLoading ? null : _triggerContextAwareRefresh,

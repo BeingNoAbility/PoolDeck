@@ -1,7 +1,7 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/data_protection_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/domain/use_cases/alert_destination_resolver.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
@@ -9,6 +9,8 @@ import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
+import 'package:pooldeck/ui/protection/protection_credentials_card.dart';
+import 'package:pooldeck/ui/protection/protection_posture_strip.dart';
 import 'package:pooldeck/ui/protection/protection_task_editors.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/data_protection_view_model.dart';
@@ -19,20 +21,80 @@ part 'data_protection_hub_rows.dart';
 /// Unified 3-2-1 Data Protection Hub shared across Desktop (`/storage?tab=protection`)
 /// and Mobile (`/device/protection`).
 class DataProtectionHubView extends StatefulWidget {
-  const DataProtectionHubView({super.key});
+  const DataProtectionHubView({
+    super.key,
+    this.focusSection,
+    this.focusTask,
+    this.focusNonce,
+  });
+
+  final String? focusSection;
+  final String? focusTask;
+  final Object? focusNonce;
 
   @override
   State<DataProtectionHubView> createState() => _DataProtectionHubViewState();
 }
 
 class _DataProtectionHubViewState extends State<DataProtectionHubView> {
+  final ScrollController _scrollController = ScrollController();
+  final GlobalKey _focusTargetKey =
+      GlobalKey(debugLabel: 'protection_focus_target');
+  final Map<String, bool> _sectionExpandedOverrides = <String, bool>{};
+  final Map<String, bool> _rowExpandedOverrides = <String, bool>{};
+  String? _appliedRowFocusSig;
+  String? _pendingScrollFocusSig;
+  bool _scrollCallbackScheduled = false;
+
+  String? _normalizeSection(String? raw) => switch (raw?.trim().toLowerCase()) {
+        'snapshots' || 'snapshot' => 'snapshots',
+        'cloudsync' || 'cloud_sync' => 'cloudsync',
+        'cloudbackup' || 'cloud_backup' || 'restic' => 'cloudbackup',
+        'replication' => 'replication',
+        'rsync' => 'rsync',
+        'credentials' => 'credentials',
+        _ => null,
+      };
+
+  void _applyFocusIntent() {
+    final normSection = _normalizeSection(widget.focusSection);
+    if (normSection == null) return;
+    _sectionExpandedOverrides[normSection] = true;
+    _rowExpandedOverrides.clear();
+    _appliedRowFocusSig = null;
+    _pendingScrollFocusSig =
+        '$normSection|${widget.focusTask ?? ''}|${widget.focusNonce ?? ''}';
+  }
+
+  void _setRowExpanded(String rowId, bool expanded) =>
+      setState(() => _rowExpandedOverrides[rowId] = expanded);
+
   @override
   void initState() {
     super.initState();
+    _applyFocusIntent();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       context.read<DataProtectionViewModel>().loadAll();
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant DataProtectionHubView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final nonceChanged =
+        widget.focusNonce != null && widget.focusNonce != oldWidget.focusNonce;
+    if (widget.focusSection != oldWidget.focusSection ||
+        widget.focusTask != oldWidget.focusTask ||
+        nonceChanged) {
+      _applyFocusIntent();
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
   }
 
   Future<void> _openWizard(BuildContext context) async {
@@ -102,81 +164,242 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
         'cloudsync.credentials.create',
       ],
     );
+    final normFocusSection = _normalizeSection(widget.focusSection);
     // Smart Presence Auto-Reveal: even in Simple Mode, never hide existing
-    // Restic / ZFS Replication / Rsync tasks already configured on the server.
-    final showRestic = isPro || vm.cloudBackupTasks.isNotEmpty;
-    final showReplication = isPro || vm.replicationTasks.isNotEmpty;
-    final showRsync = isPro || vm.rsyncTasks.isNotEmpty;
+    // Restic / ZFS Replication / Rsync tasks already configured on the server,
+    // or a section explicitly focused from an Activity Center alert.
+    final showRestic = isPro ||
+        vm.cloudBackupTasks.isNotEmpty ||
+        normFocusSection == 'cloudbackup';
+    final showReplication = isPro ||
+        vm.replicationTasks.isNotEmpty ||
+        normFocusSection == 'replication';
+    final showRsync =
+        isPro || vm.rsyncTasks.isNotEmpty || normFocusSection == 'rsync';
 
     if (!vm.loaded && vm.loadError == null) {
       return const Center(child: CircularProgressIndicator());
     }
 
-    return ListView(
+    final matchedTaskId = _resolveMatchedTaskId(vm, normFocusSection);
+    final focusSig = normFocusSection == null
+        ? null
+        : '$normFocusSection|${widget.focusTask ?? ''}|${widget.focusNonce ?? ''}';
+    if (vm.loaded) {
+      if (focusSig != null && _appliedRowFocusSig != focusSig) {
+        _appliedRowFocusSig = focusSig;
+        if (matchedTaskId != null) {
+          _rowExpandedOverrides['$normFocusSection:$matchedTaskId'] = true;
+        }
+      }
+      _scheduleFocusScrollIfPending();
+    }
+    final credExpanded = _sectionExpandedOverrides['credentials'];
+    final credCard = ProtectionCredentialsCard(
+      vm: vm,
+      isPro: isPro,
+      policy: policy,
+      expanded: credExpanded,
+      onExpansionChanged: credExpanded != null
+          ? (v) => setState(() => _sectionExpandedOverrides['credentials'] = v)
+          : null,
+    );
+
+    return SingleChildScrollView(
       key: const Key('data_protection_hub_list'),
+      controller: _scrollController,
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 80),
-      children: [
-        if (pageDecision.isLocked)
-          OpsReadOnlyNoticeBanner(decision: pageDecision),
-        if (vm.loadError != null)
-          Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: colors.critical.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: colors.critical.withValues(alpha: 0.35)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (pageDecision.isLocked)
+            OpsReadOnlyNoticeBanner(decision: pageDecision),
+          if (vm.loadError != null)
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: colors.critical.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(12),
+                border:
+                    Border.all(color: colors.critical.withValues(alpha: 0.35)),
+              ),
+              child: Text(
+                vm.loadError!,
+                style: TextStyle(color: colors.critical, fontSize: 12),
+              ),
             ),
-            child: Text(vm.loadError!, style: TextStyle(color: colors.critical, fontSize: 12)),
+          ProtectionPostureStrip(
+            vm: vm,
+            isPro: isPro,
+            policy: policy,
+            showReplication: showReplication,
+            showRsync: showRsync,
+            onOpenWizard: () => _openWizard(context),
           ),
-        _buildPostureStrip(context, vm, isPro, policy, showReplication, showRsync),
-        const SizedBox(height: 16),
-        ..._buildProtectionSections(
-          context,
-          vm: vm,
-          isPro: isPro,
-          policy: policy,
-          showRestic: showRestic,
-          showReplication: showReplication,
-          showRsync: showRsync,
-        ),
-        _buildCredentialsCard(context, vm, isPro, policy),
-        ProModeSignpostBanner(
-          signpostId: 'protection_pro',
-          message: l10n.signpostProtectionPro,
-        ),
-      ],
+          const SizedBox(height: 16),
+          ..._buildCoreProtectionSections(
+            context,
+            vm: vm,
+            isPro: isPro,
+            policy: policy,
+            focusSection: normFocusSection,
+            matchedTaskId: matchedTaskId,
+          ),
+          ..._buildAdvancedProtectionSections(
+            context,
+            vm: vm,
+            policy: policy,
+            showRestic: showRestic,
+            showReplication: showReplication,
+            showRsync: showRsync,
+            focusSection: normFocusSection,
+            matchedTaskId: matchedTaskId,
+          ),
+          normFocusSection == 'credentials'
+              ? KeyedSubtree(key: _focusTargetKey, child: credCard)
+              : credCard,
+          ProModeSignpostBanner(
+            signpostId: 'protection_pro',
+            message: l10n.signpostProtectionPro,
+          ),
+        ],
+      ),
     );
   }
 
-  List<Widget> _buildProtectionSections(
+  int? _resolveMatchedTaskId(
+    DataProtectionViewModel vm,
+    String? normFocusSection,
+  ) {
+    final query = widget.focusTask?.trim() ?? '';
+    if (normFocusSection == null || query.isEmpty) return null;
+    final Iterable<({int id, List<String> candidates})> tasks =
+        switch (normFocusSection) {
+      'snapshots' => vm.snapshotTasks.map(
+          (t) => (
+            id: t.id,
+            candidates: [t.dataset, '${t.dataset} ${t.namingSchema}'],
+          ),
+        ),
+      'cloudsync' => vm.cloudSyncTasks.map(
+          (t) => (
+            id: t.id,
+            candidates: [
+              t.description,
+              t.path,
+              '${t.path} -> ${t.credentialsName}',
+              t.bucket,
+            ],
+          ),
+        ),
+      'cloudbackup' => vm.cloudBackupTasks.map(
+          (t) => (
+            id: t.id,
+            candidates: [
+              t.description,
+              t.path,
+              '${t.path} -> ${t.credentialsName}',
+              t.bucket,
+            ],
+          ),
+        ),
+      'replication' => vm.replicationTasks.map(
+          (t) => (
+            id: t.id,
+            candidates: [
+              t.name,
+              '${t.sourceDatasets.join(", ")} -> ${t.targetDataset}',
+              ...t.sourceDatasets,
+              t.targetDataset,
+            ],
+          ),
+        ),
+      'rsync' => vm.rsyncTasks.map(
+          (t) => (
+            id: t.id,
+            candidates: [
+              t.displayTitle,
+              t.path,
+              '${t.path} -> ${t.remoteHost}',
+              t.remoteModule,
+              t.remotePath,
+            ],
+          ),
+        ),
+      _ => const [],
+    };
+    return AlertDestinationResolver.resolveBestMatchingTaskId(
+      focusTask: query,
+      tasks: tasks,
+    );
+  }
+
+  void _scheduleFocusScrollIfPending() {
+    if (_pendingScrollFocusSig == null || _scrollCallbackScheduled) return;
+    _scrollCallbackScheduled = true;
+    _pendingScrollFocusSig = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollCallbackScheduled = false;
+      if (!mounted || !_scrollController.hasClients) return;
+      final targetObj = _focusTargetKey.currentContext?.findRenderObject();
+      if (targetObj == null) return;
+      _scrollController.position.ensureVisible(
+        targetObj,
+        alignment: 0.12,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  VoidCallback? _sheetAction(
+    BuildContext context,
+    SessionAccessPolicy policy,
+    String method,
+    double width,
+    Widget Function() builder,
+  ) =>
+      policy.canWrite([method])
+          ? () => showPoolDeckActionSheet<bool>(
+                context: context,
+                desktopWidth: width,
+                builder: (_) => builder(),
+              )
+          : null;
+
+  Widget _wrapFocusRowIfWinner(
+    String sectionId,
+    int taskId,
+    String? focusSection,
+    int? matchedTaskId,
+    Widget row,
+  ) {
+    if (focusSection == sectionId && matchedTaskId == taskId) {
+      return KeyedSubtree(key: _focusTargetKey, child: row);
+    }
+    return row;
+  }
+
+  List<Widget> _buildCoreProtectionSections(
     BuildContext context, {
     required DataProtectionViewModel vm,
     required bool isPro,
     required SessionAccessPolicy policy,
-    required bool showRestic,
-    required bool showReplication,
-    required bool showRsync,
+    required String? focusSection,
+    required int? matchedTaskId,
   }) {
     final theme = Theme.of(context);
     final colors = context.semanticColors;
     final l10n = AppLocalizations.of(context);
-    VoidCallback? sheetAction(
-      String method,
-      double width,
-      Widget Function() builder,
-    ) =>
-        policy.canWrite([method])
-            ? () => showPoolDeckActionSheet<bool>(
-                  context: context,
-                  desktopWidth: width,
-                  builder: (_) => builder(),
-                )
-            : null;
     return [
       _buildTaskSectionCard(
         context: context,
+        sectionId: 'snapshots',
         cardKey: const Key('protection_card_snapshots'),
+        attachFocusKey: focusSection == 'snapshots' && matchedTaskId == null,
         title: isPro ? l10n.protPeriodicSnapshotTasks : l10n.protLocalUndoSnapshots,
         summaryText: l10n.protEnabled(vm.snapshotTasks.length, vm.activeLocalSnapshotCount),
         leadingIcon: Icons.history_toggle_off_rounded,
@@ -185,15 +408,32 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
         badgeColor: vm.activeLocalSnapshotCount > 0 ? colors.healthy : colors.attention,
         initiallyExpanded: true,
         emptyText: l10n.protNoPeriodicSnapshotTasksYet,
-        rows: [for (final t in vm.snapshotTasks) _buildSnapshotRow(context, vm, t, policy, isPro)],
+        rows: [
+          for (final t in vm.snapshotTasks)
+            _wrapFocusRowIfWinner(
+              'snapshots',
+              t.id,
+              focusSection,
+              matchedTaskId,
+              _buildSnapshotRow(context, vm, t, policy, isPro),
+            ),
+        ],
         addButtonKey: const Key('protection_add_snapshot_btn'),
         addLabel: l10n.protAddSnapshotTask,
-        onAdd: sheetAction('pool.snapshottask.create', 520, () => const SnapshotTaskEditorSheet()),
+        onAdd: _sheetAction(
+          context,
+          policy,
+          'pool.snapshottask.create',
+          520,
+          () => const SnapshotTaskEditorSheet(),
+        ),
       ),
       const SizedBox(height: 12),
       _buildTaskSectionCard(
         context: context,
+        sectionId: 'cloudsync',
         cardKey: const Key('protection_card_cloudsync'),
+        attachFocusKey: focusSection == 'cloudsync' && matchedTaskId == null,
         title: isPro ? l10n.protCloudSyncTasks : l10n.protEncryptedCloudBackup,
         summaryText: l10n.protS3B2WebdavSftp(vm.cloudSyncTasks.length),
         leadingIcon: Icons.cloud_sync_rounded,
@@ -201,16 +441,50 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
         badgeCount: vm.cloudSyncTasks.length,
         badgeColor: vm.cloudSyncTasks.isNotEmpty ? colors.healthy : theme.colorScheme.outline,
         emptyText: l10n.protNoCloudSyncTasksConfigured,
-        rows: [for (final t in vm.cloudSyncTasks) _buildCloudSyncRow(context, vm, t, policy, isPro)],
+        rows: [
+          for (final t in vm.cloudSyncTasks)
+            _wrapFocusRowIfWinner(
+              'cloudsync',
+              t.id,
+              focusSection,
+              matchedTaskId,
+              _buildCloudSyncRow(context, vm, t, policy, isPro),
+            ),
+        ],
         addButtonKey: const Key('protection_add_cloudsync_btn'),
         addLabel: l10n.protAddCloudSyncTask,
-        onAdd: sheetAction('cloudsync.create', 540, () => const CloudSyncTaskEditorSheet()),
+        onAdd: _sheetAction(
+          context,
+          policy,
+          'cloudsync.create',
+          540,
+          () => const CloudSyncTaskEditorSheet(),
+        ),
       ),
       const SizedBox(height: 12),
+    ];
+  }
+
+  List<Widget> _buildAdvancedProtectionSections(
+    BuildContext context, {
+    required DataProtectionViewModel vm,
+    required SessionAccessPolicy policy,
+    required bool showRestic,
+    required bool showReplication,
+    required bool showRsync,
+    required String? focusSection,
+    required int? matchedTaskId,
+  }) {
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    final l10n = AppLocalizations.of(context);
+    return [
       if (showRestic) ...[
         _buildTaskSectionCard(
           context: context,
+          sectionId: 'cloudbackup',
           cardKey: const Key('protection_card_cloudbackup'),
+          attachFocusKey: focusSection == 'cloudbackup' && matchedTaskId == null,
           title: l10n.protEncryptedCloudBackupRestic,
           summaryText: l10n.protDeduplicatedEncryptedBackups(vm.cloudBackupTasks.length),
           leadingIcon: Icons.enhanced_encryption_rounded,
@@ -218,17 +492,34 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
           badgeCount: vm.cloudBackupTasks.length,
           badgeColor: vm.cloudBackupTasks.isNotEmpty ? colors.healthy : theme.colorScheme.outline,
           emptyText: l10n.protNoEncryptedCloudBackupTasks,
-          rows: [for (final t in vm.cloudBackupTasks) _buildCloudBackupRow(context, vm, t, policy)],
+          rows: [
+            for (final t in vm.cloudBackupTasks)
+              _wrapFocusRowIfWinner(
+                'cloudbackup',
+                t.id,
+                focusSection,
+                matchedTaskId,
+                _buildCloudBackupRow(context, vm, t, policy),
+              ),
+          ],
           addButtonKey: const Key('protection_add_cloudbackup_btn'),
           addLabel: l10n.protAddEncryptedBackup,
-          onAdd: sheetAction('cloud_backup.create', 540, () => const CloudBackupTaskEditorSheet()),
+          onAdd: _sheetAction(
+            context,
+            policy,
+            'cloud_backup.create',
+            540,
+            () => const CloudBackupTaskEditorSheet(),
+          ),
         ),
         const SizedBox(height: 12),
       ],
       if (showReplication) ...[
         _buildTaskSectionCard(
           context: context,
+          sectionId: 'replication',
           cardKey: const Key('protection_card_replication'),
+          attachFocusKey: focusSection == 'replication' && matchedTaskId == null,
           title: l10n.protZfsReplicationTasks,
           summaryText: l10n.protLocalOrSshZfsReplication(vm.replicationTasks.length),
           leadingIcon: Icons.compare_arrows_rounded,
@@ -236,17 +527,34 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
           badgeCount: vm.replicationTasks.length,
           badgeColor: vm.replicationTasks.isNotEmpty ? colors.healthy : theme.colorScheme.outline,
           emptyText: l10n.protNoZfsReplicationTasksConfigured,
-          rows: [for (final t in vm.replicationTasks) _buildReplicationRow(context, vm, t, policy)],
+          rows: [
+            for (final t in vm.replicationTasks)
+              _wrapFocusRowIfWinner(
+                'replication',
+                t.id,
+                focusSection,
+                matchedTaskId,
+                _buildReplicationRow(context, vm, t, policy),
+              ),
+          ],
           addButtonKey: const Key('protection_add_replication_btn'),
           addLabel: l10n.protAddReplicationTask,
-          onAdd: sheetAction('replication.create', 540, () => const ReplicationTaskEditorSheet()),
+          onAdd: _sheetAction(
+            context,
+            policy,
+            'replication.create',
+            540,
+            () => const ReplicationTaskEditorSheet(),
+          ),
         ),
         const SizedBox(height: 12),
       ],
       if (showRsync) ...[
         _buildTaskSectionCard(
           context: context,
+          sectionId: 'rsync',
           cardKey: const Key('protection_card_rsync'),
+          attachFocusKey: focusSection == 'rsync' && matchedTaskId == null,
           title: l10n.protRsyncSynchronizationTasks,
           summaryText: l10n.protCrossNasFileSynchronization(vm.rsyncTasks.length),
           leadingIcon: Icons.sync_rounded,
@@ -254,106 +562,36 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
           badgeCount: vm.rsyncTasks.length,
           badgeColor: theme.colorScheme.secondary,
           emptyText: l10n.protNoRsyncTasksConfigured,
-          rows: [for (final t in vm.rsyncTasks) _buildRsyncRow(context, vm, t, policy)],
+          rows: [
+            for (final t in vm.rsyncTasks)
+              _wrapFocusRowIfWinner(
+                'rsync',
+                t.id,
+                focusSection,
+                matchedTaskId,
+                _buildRsyncRow(context, vm, t, policy),
+              ),
+          ],
           addButtonKey: const Key('protection_add_rsync_btn'),
           addLabel: l10n.protAddRsyncTask,
-          onAdd: sheetAction('rsynctask.create', 540, () => const RsyncTaskEditorSheet()),
+          onAdd: _sheetAction(
+            context,
+            policy,
+            'rsynctask.create',
+            540,
+            () => const RsyncTaskEditorSheet(),
+          ),
         ),
         const SizedBox(height: 12),
       ],
     ];
   }
 
-  Widget _buildPostureStrip(
-    BuildContext context,
-    DataProtectionViewModel vm,
-    bool isPro,
-    SessionAccessPolicy policy,
-    bool showReplication,
-    bool showRsync,
-  ) {
-    final theme = Theme.of(context);
-    final l10n = AppLocalizations.of(context);
-    final canOpenWizard = policy.canWrite(const ['pool.snapshottask.create']) ||
-        policy.canWrite(const ['cloudsync.create']) ||
-        policy.canWrite(const ['cloud_backup.create']) ||
-        policy.canWrite(const ['replication.create']);
-    return Container(
-      key: const Key('protection_321_posture_strip'),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: theme.colorScheme.outlineVariant.withValues(alpha: 0.65),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: double.infinity,
-            child: Wrap(
-              spacing: 12,
-              runSpacing: 10,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.verified_user_rounded, color: theme.colorScheme.primary),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        isPro ? l10n.prot321DataProtection : l10n.protBackupCloudSync,
-                        style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
-                      ),
-                    ),
-                  ],
-                ),
-                FilledButton.icon(
-                  key: const Key('protection_321_wizard_btn'),
-                  onPressed: canOpenWizard ? () => _openWizard(context) : null,
-                  icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
-                  label: Text(isPro ? l10n.prot321BackupWizard : l10n.protBackupWizard),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 10,
-            runSpacing: 10,
-            children: [
-              _PosturePill(
-                icon: Icons.history_rounded,
-                label: l10n.protLocalSnapshots('${vm.activeLocalSnapshotCount}'),
-                healthy: vm.activeLocalSnapshotCount > 0,
-              ),
-              _PosturePill(
-                icon: Icons.cloud_upload_rounded,
-                label: isPro
-                    ? l10n.protCloudSyncRestic('${vm.activeOffsiteCloudCount}')
-                    : l10n.protCloudBackup('${vm.activeOffsiteCloudCount}'),
-                healthy: vm.activeOffsiteCloudCount > 0,
-              ),
-              if (showReplication || showRsync)
-                _PosturePill(
-                  icon: Icons.sync_alt_rounded,
-                  label: l10n.protReplicationRsync('${vm.activeReplicationAndRsyncCount}'),
-                  healthy: vm.activeReplicationAndRsyncCount > 0,
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildTaskSectionCard({
     required BuildContext context,
+    required String sectionId,
     required Key cardKey,
+    required bool attachFocusKey,
     required String title,
     required String summaryText,
     required IconData leadingIcon,
@@ -367,7 +605,8 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
     required VoidCallback? onAdd,
     bool initiallyExpanded = false,
   }) {
-    return PoolDeckCollapsibleCard(
+    final overrideExpanded = _sectionExpandedOverrides[sectionId];
+    final card = PoolDeckCollapsibleCard(
       key: cardKey,
       title: title,
       summaryText: summaryText,
@@ -375,6 +614,10 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
       accentColor: accentColor,
       trailingBadge: SoftBadgePill(label: '$badgeCount', color: badgeColor),
       initiallyExpanded: initiallyExpanded,
+      expanded: overrideExpanded,
+      onExpansionChanged: overrideExpanded != null
+          ? (v) => setState(() => _sectionExpandedOverrides[sectionId] = v)
+          : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -394,224 +637,8 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
         ],
       ),
     );
-  }
-
-  Widget _buildCredentialsCard(
-    BuildContext context,
-    DataProtectionViewModel vm,
-    bool isPro,
-    SessionAccessPolicy policy,
-  ) {
-    final theme = Theme.of(context);
-    final l10n = AppLocalizations.of(context);
-    return PoolDeckCollapsibleCard(
-      key: const Key('protection_card_credentials'),
-      title: isPro ? l10n.protCloudCredentialsSshKeychain : l10n.protSavedCloudCredentials,
-      summaryText: isPro
-          ? l10n.protCloudCredentialsSshKeychainSummary(
-              '${vm.cloudCredentials.length}',
-              '${vm.keychainCredentials.length}',
-            )
-          : l10n.protSavedCloudAccountS('${vm.cloudCredentials.length}'),
-      leadingIcon: Icons.vpn_key_rounded,
-      accentColor: theme.colorScheme.primary,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  l10n.protCloudCredentials,
-                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                ),
-              ),
-              TextButton.icon(
-                key: const Key('protection_add_cloud_cred_btn'),
-                onPressed: policy.canWrite(const ['cloudsync.credentials.create'])
-                    ? () => showPoolDeckActionSheet<bool>(
-                          context: context,
-                          desktopWidth: 520,
-                          builder: (_) => const CloudCredentialEditorSheet(),
-                        )
-                    : null,
-                icon: const Icon(Icons.add_rounded, size: 16),
-                label: Text(l10n.protAdd),
-              ),
-            ],
-          ),
-          for (final cred in vm.cloudCredentials)
-            _buildCloudCredentialTile(context, vm, cred, policy),
-          if (isPro) ...[
-            const Divider(height: 20),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    l10n.protSshKeychain,
-                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                ),
-                TextButton.icon(
-                  key: const Key('protection_add_ssh_kc_btn'),
-                  onPressed: policy.canWrite(const ['keychaincredential.create'])
-                      ? () => showPoolDeckActionSheet<bool>(
-                            context: context,
-                            desktopWidth: 520,
-                            builder: (_) => const SshKeychainEditorSheet(),
-                          )
-                      : null,
-                  icon: const Icon(Icons.add_rounded, size: 16),
-                  label: Text(l10n.protAddSshCredential),
-                ),
-              ],
-            ),
-            for (final kc in vm.keychainCredentials)
-              _buildSshKeychainTile(context, vm, kc, policy),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCloudCredentialTile(
-    BuildContext context,
-    DataProtectionViewModel vm,
-    CloudSyncCredentialDto cred,
-    SessionAccessPolicy policy,
-  ) {
-    final l10n = AppLocalizations.of(context);
-    final colors = context.semanticColors;
-    final canEdit = policy.canWrite(const ['cloudsync.credentials.update']);
-    final canDelete = policy.canWrite(const ['cloudsync.credentials.delete']);
-    return ListTile(
-      dense: true,
-      contentPadding: EdgeInsets.zero,
-      leading: const Icon(Icons.cloud_done_outlined, size: 18),
-      title: Text(cred.name),
-      subtitle: Text(cred.providerType),
-      trailing: (!canEdit && !canDelete)
-          ? null
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (canEdit)
-                  IconButton(
-                    tooltip: l10n.acctEdit,
-                    icon: const Icon(Icons.edit_outlined, size: 18),
-                    onPressed: () => showPoolDeckActionSheet<bool>(
-                      context: context,
-                      desktopWidth: 520,
-                      builder: (_) => CloudCredentialEditorSheet(existing: cred),
-                    ),
-                  ),
-                if (canDelete)
-                  IconButton(
-                    tooltip: l10n.acctDeleteAction,
-                    icon: Icon(Icons.delete_outline_rounded, size: 18, color: colors.critical),
-                    onPressed: () => PoolDeckActionRunner.of(context).runOperationAction(
-                      context,
-                      operation: vm.repository.deleteCloudCredentialOp(credential: cred),
-                      execute: (o) => vm.executeOperation(o, refreshDashboard: false),
-                      successMessage: l10n.protCredentialDeleted,
-                    ),
-                  ),
-              ],
-            ),
-    );
-  }
-
-  Widget _buildSshKeychainTile(
-    BuildContext context,
-    DataProtectionViewModel vm,
-    KeychainCredentialDto kc,
-    SessionAccessPolicy policy,
-  ) {
-    final l10n = AppLocalizations.of(context);
-    final colors = context.semanticColors;
-    final canDelete = policy.canWrite(const ['keychaincredential.delete']);
-    return ListTile(
-      dense: true,
-      contentPadding: EdgeInsets.zero,
-      leading: Icon(kc.isSshConnection ? Icons.link_rounded : Icons.key_rounded, size: 18),
-      title: Text(kc.name),
-      subtitle: Text(kc.isSshConnection ? '${kc.username}@${kc.host}:${kc.port}' : 'SSH Key Pair'),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (kc.publicKey.isNotEmpty)
-            IconButton(
-              tooltip: l10n.protCopyPublicKey,
-              icon: const Icon(Icons.copy_rounded, size: 18),
-              onPressed: () {
-                Clipboard.setData(ClipboardData(text: kc.publicKey));
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(l10n.protPublicKeyCopied),
-                    behavior: SnackBarBehavior.floating,
-                  ),
-                );
-              },
-            ),
-          if (canDelete)
-            IconButton(
-              tooltip: l10n.acctDeleteAction,
-              icon: Icon(Icons.delete_outline_rounded, size: 18, color: colors.critical),
-              onPressed: () => PoolDeckActionRunner.of(context).runOperationAction(
-                context,
-                operation: vm.repository.deleteKeychainCredentialOp(credential: kc),
-                execute: (o) => vm.executeOperation(o, refreshDashboard: false),
-                successMessage: l10n.protSshCredentialDeleted,
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-}
-
-class _PosturePill extends StatelessWidget {
-  const _PosturePill({
-    required this.icon,
-    required this.label,
-    required this.healthy,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool healthy;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.semanticColors;
-    final tint = healthy ? colors.healthy : colors.attention;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: tint.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: tint.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 15, color: tint),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: tint,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+    return attachFocusKey
+        ? KeyedSubtree(key: _focusTargetKey, child: card)
+        : card;
   }
 }

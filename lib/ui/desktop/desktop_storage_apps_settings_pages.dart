@@ -29,10 +29,16 @@ class DesktopStoragePage extends StatefulWidget {
     super.key,
     this.initialTab,
     this.focusPool,
+    this.focusSection,
+    this.focusTask,
+    this.focusNonce,
   });
 
   final String? initialTab;
   final String? focusPool;
+  final String? focusSection;
+  final String? focusTask;
+  final Object? focusNonce;
 
   @override
   State<DesktopStoragePage> createState() => _DesktopStoragePageState();
@@ -56,7 +62,9 @@ class _DesktopStoragePageState extends State<DesktopStoragePage> {
   @override
   void didUpdateWidget(covariant DesktopStoragePage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.initialTab != oldWidget.initialTab &&
+    final nonceChanged =
+        widget.focusNonce != null && widget.focusNonce != oldWidget.focusNonce;
+    if ((widget.initialTab != oldWidget.initialTab || nonceChanged) &&
         widget.initialTab != null) {
       _activeTab = _normalizeTab(widget.initialTab);
     }
@@ -178,7 +186,11 @@ class _DesktopStoragePageState extends State<DesktopStoragePage> {
         Expanded(
           child: switch (_activeTab) {
             'datasets' => const StorageDatasetsAndZvolsView(),
-            'protection' => const DataProtectionHubView(),
+            'protection' => DataProtectionHubView(
+                focusSection: widget.focusSection,
+                focusTask: widget.focusTask,
+                focusNonce: widget.focusNonce,
+              ),
             _ => _buildPoolsTabBody(
                 context,
                 l10n: l10n,
@@ -344,10 +356,12 @@ class DesktopAppsPage extends StatelessWidget {
     super.key,
     this.initialTab,
     this.focusApp,
+    this.focusNonce,
   });
 
   final String? initialTab;
   final String? focusApp;
+  final Object? focusNonce;
 
   @override
   Widget build(BuildContext context) {
@@ -355,6 +369,7 @@ class DesktopAppsPage extends StatelessWidget {
       isCompactMobile: false,
       initialTab: initialTab,
       focusApp: focusApp,
+      focusNonce: focusNonce,
     );
   }
 }
