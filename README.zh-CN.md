@@ -12,7 +12,8 @@
 [![TrueNAS 25.10+ / 27.x](https://img.shields.io/badge/TrueNAS-25.10%2B%20%2F%2027.x-0D9488.svg)](https://www.truenas.com/)
 [![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Android-1E293B.svg)](https://github.com/BeingNoAbility/PoolDeck/releases)
 [![CI](https://github.com/BeingNoAbility/PoolDeck/actions/workflows/ci.yml/badge.svg)](https://github.com/BeingNoAbility/PoolDeck/actions/workflows/ci.yml)
-[![赞助支持](https://img.shields.io/badge/%E8%B5%9E%E5%8A%A9%E6%94%AF%E6%8C%81-%E7%88%B1%E5%8F%91%E7%94%B5-946CE6.svg?logo=githubsponsors&logoColor=white)](https://afdian.com/a/BeingNoAbility)
+[![赞助支持 - 爱发电](https://img.shields.io/badge/%E8%B5%9E%E5%8A%A9%E6%94%AF%E6%8C%81-%E7%88%B1%E5%8F%91%E7%94%B5-946CE6.svg?logo=githubsponsors&logoColor=white)](https://afdian.com/a/BeingNoAbility)
+[![赞助支持 - Ko-fi](https://img.shields.io/badge/%E8%B5%9E%E5%8A%A9%E6%94%AF%E6%8C%81-Ko--fi-FF5E5B.svg?logo=kofi&logoColor=white)](https://ko-fi.com/beingnoability)
 
 <br />
 
@@ -140,6 +141,6 @@ Android 正式发布签名配置请参见 [docs/RELEASE_SIGNING.md](docs/RELEASE
 
 ## 赞助与协议
 
-PoolDeck 基于 **Apache License 2.0** 协议免费开源（详见 [LICENSE](LICENSE)）。如果这个工具帮你省下了不少折腾 NAS 的时间，欢迎通过 [爱发电](https://afdian.com/a/BeingNoAbility) 或 GitHub **Sponsor** 请作者喝杯咖啡。
+PoolDeck 基于 **Apache License 2.0** 协议免费开源（详见 [LICENSE](LICENSE)）。如果这个工具帮你省下了不少折腾 NAS 的时间，欢迎通过 [爱发电](https://afdian.com/a/BeingNoAbility)、[Ko-fi](https://ko-fi.com/beingnoability) 或页面顶部的 GitHub **Sponsor** 按钮请作者喝杯咖啡。
 
 <sub>TrueNAS 是 iXsystems, Inc. 的注册商标。PoolDeck 为独立开源客户端项目，与 iXsystems, Inc. 无官方隶属关系。</sub>

@@ -12,7 +12,8 @@
 [![TrueNAS 25.10+ / 27.x](https://img.shields.io/badge/TrueNAS-25.10%2B%20%2F%2027.x-0D9488.svg)](https://www.truenas.com/)
 [![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20Android-1E293B.svg)](https://github.com/BeingNoAbility/PoolDeck/releases)
 [![CI](https://github.com/BeingNoAbility/PoolDeck/actions/workflows/ci.yml/badge.svg)](https://github.com/BeingNoAbility/PoolDeck/actions/workflows/ci.yml)
-[![Sponsor](https://img.shields.io/badge/Sponsor-Afdian-946CE6.svg?logo=githubsponsors&logoColor=white)](https://afdian.com/a/BeingNoAbility)
+[![Sponsor on Ko-fi](https://img.shields.io/badge/Sponsor-Ko--fi-FF5E5B.svg?logo=kofi&logoColor=white)](https://ko-fi.com/beingnoability)
+[![Sponsor on Afdian](https://img.shields.io/badge/Sponsor-Afdian-946CE6.svg?logo=githubsponsors&logoColor=white)](https://afdian.com/a/BeingNoAbility)
 
 <br />
 
@@ -140,6 +141,6 @@ Android release signing details live in [docs/RELEASE_SIGNING.md](docs/RELEASE_S
 
 ## Support & License
 
-PoolDeck is free and open-source under the **Apache License 2.0** ([LICENSE](LICENSE)). If it makes managing your NAS more enjoyable, you can support ongoing development on [Afdian](https://afdian.com/a/BeingNoAbility) or via GitHub Sponsors.
+PoolDeck is free and open-source under the **Apache License 2.0** ([LICENSE](LICENSE)). If it makes managing your NAS more enjoyable, you can support ongoing development on [Ko-fi](https://ko-fi.com/beingnoability) or [Afdian](https://afdian.com/a/BeingNoAbility) (also available via the GitHub **Sponsor** button).
 
 <sub>TrueNAS is a registered trademark of iXsystems, Inc. PoolDeck is an independent open-source client project and is not affiliated with or endorsed by iXsystems, Inc.</sub>
