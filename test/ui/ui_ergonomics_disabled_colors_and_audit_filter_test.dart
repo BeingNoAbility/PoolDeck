@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/gestures.dart' show PointerScrollEvent;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -27,8 +28,10 @@ import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/accounts/users_and_groups_view.dart';
 import 'package:pooldeck/ui/apps/app_center_hub.dart';
 import 'package:pooldeck/ui/config_vault/config_vault_page.dart';
+import 'package:pooldeck/ui/connection/truenas_install_resources.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_horizontal_scroller.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_markdown_view.dart';
 import 'package:pooldeck/ui/ops/network_ops_view.dart';
@@ -2295,6 +2298,117 @@ zpool status -v tank && zfs list -o name,used,avail,refer,mountpoint -r tank/ver
                 'Enabled IconButton inside ListTile must still preserve its explicit semantic color (${theme.brightness})',
           );
         }
+      },
+    );
+
+    testWidgets(
+      'PoolDeckPrivacyPolicyTile opens PRIVACY.md and falls back to clipboard snackbar on launch failure',
+      (tester) async {
+        final openedUris = <Uri>[];
+        final copiedTexts = <String>[];
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async {
+            if (call.method == 'Clipboard.setData') {
+              final text = (call.arguments as Map?)?['text']?.toString();
+              if (text != null) copiedTexts.add(text);
+              return null;
+            }
+            return null;
+          },
+        );
+        addTearDown(
+          () => tester.binding.defaultBinaryMessenger
+              .setMockMethodCallHandler(SystemChannels.platform, null),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Scaffold(
+              body: Column(
+                children: [
+                  PoolDeckPrivacyPolicyTile(
+                    key: const Key('privacy_ok_tile'),
+                    onOpenUrl: (uri) async {
+                      openedUris.add(uri);
+                      return true;
+                    },
+                  ),
+                  PoolDeckPrivacyPolicyTile(
+                    key: const Key('privacy_fail_tile'),
+                    onOpenUrl: (_) async => false,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('privacy_ok_tile')));
+        await tester.pumpAndSettle();
+        expect(openedUris, [PoolDeckPrivacyPolicyTile.privacyPolicyUri]);
+
+        await tester.tap(find.byKey(const Key('privacy_fail_tile')));
+        await tester.pumpAndSettle();
+        expect(
+          copiedTexts,
+          [PoolDeckPrivacyPolicyTile.privacyPolicyUri.toString()],
+        );
+        expect(find.byType(SnackBar), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Mobile showPoolDeckActionSheet reserves system bottom navigation bar padding when keyboard is hidden',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.padding = const FakeViewPadding(bottom: 48);
+        tester.view.viewPadding = const FakeViewPadding(bottom: 48);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPadding);
+        addTearDown(tester.view.resetViewPadding);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: const Locale('en'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (ctx) => Scaffold(
+                body: ElevatedButton(
+                  key: const Key('open_e2e_sheet_btn'),
+                  onPressed: () => showPoolDeckActionSheet<void>(
+                    context: ctx,
+                    builder: (_) => const SizedBox(
+                      key: Key('e2e_sheet_inner'),
+                      height: 120,
+                      child: Text('Sheet Body'),
+                    ),
+                  ),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('open_e2e_sheet_btn')));
+        await tester.pumpAndSettle();
+
+        final innerRect = tester.getRect(find.byKey(const Key('e2e_sheet_inner')));
+        expect(
+          innerRect.bottom,
+          lessThanOrEqualTo(844 - 48),
+          reason:
+              'Mobile modal bottom sheet must clear the 48dp Android Edge-to-Edge navigation bar',
+        );
       },
     );
   });

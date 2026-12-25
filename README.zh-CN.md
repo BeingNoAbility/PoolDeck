@@ -132,10 +132,11 @@
 ```bash
 flutter pub get && flutter gen-l10n
 flutter analyze && flutter test
-flutter run -d linux   # 或 windows / macos / android
+flutter run -d linux                    # 或 windows / macos
+flutter run -d android --flavor github  # 或 --flavor play
 ```
 
-Android 正式发布签名配置请参见 [docs/RELEASE_SIGNING.md](docs/RELEASE_SIGNING.md)。
+Android 多渠道签名与 Google Play 上架配置请参见 [docs/RELEASE_SIGNING.md](docs/RELEASE_SIGNING.md)，隐私承诺请参见 [PRIVACY.md](PRIVACY.md)。
 
 ---
 

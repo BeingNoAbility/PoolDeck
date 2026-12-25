@@ -73,6 +73,8 @@
   "settingsSavedServers": "已保存的 NAS 档案",
   "settingsAbout": "关于 PoolDeck",
   "settingsAboutBody": "基于 Apache-2.0 协议的开源本地 TrueNAS 客户端。",
+  "settingsPrivacyPolicy": "隐私政策",
+  "settingsPrivacyPolicySubtitle": "纯本地直连、零追踪，查看完整隐私说明",
   "alertDismiss": "忽略",
   "actionOpenNative": "前往原生 WebUI 编辑",
   "poolCreateAction": "新建存储池",

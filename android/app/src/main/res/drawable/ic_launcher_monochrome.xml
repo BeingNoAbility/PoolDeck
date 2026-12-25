@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <!-- Monochrome silhouette derived from assets/branding/pooldeck_logo.svg,
+         scaled to 0.72x around (256, 256) to sit cleanly inside Android's 66dp
+         adaptive icon safe zone. -->
+    <group
+        android:pivotX="256"
+        android:pivotY="256"
+        android:scaleX="0.72"
+        android:scaleY="0.72">
+        <!-- 4 drive bays with punched-out status LED dots -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M122,110 h28 a18,18 0 0 1 18,18 v92 a18,18 0 0 1 -18,18 h-28 a18,18 0 0 1 -18,-18 v-92 a18,18 0 0 1 18,-18 Z M136,133 a7,7 0 1,0 0,14 a7,7 0 1,0 0,-14 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M202,110 h28 a18,18 0 0 1 18,18 v92 a18,18 0 0 1 -18,18 h-28 a18,18 0 0 1 -18,-18 v-92 a18,18 0 0 1 18,-18 Z M216,133 a7,7 0 1,0 0,14 a7,7 0 1,0 0,-14 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M282,110 h28 a18,18 0 0 1 18,18 v92 a18,18 0 0 1 -18,18 h-28 a18,18 0 0 1 -18,-18 v-92 a18,18 0 0 1 18,-18 Z M296,133 a7,7 0 1,0 0,14 a7,7 0 1,0 0,-14 Z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M362,110 h28 a18,18 0 0 1 18,18 v92 a18,18 0 0 1 -18,18 h-28 a18,18 0 0 1 -18,-18 v-92 a18,18 0 0 1 18,-18 Z M376,133 a7,7 0 1,0 0,14 a7,7 0 1,0 0,-14 Z" />
+        <!-- Pool wave deck silhouette -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M96,312 C156,340 204,284 256,312 C308,340 356,284 416,312 L416,356 C416,383 394,404 366,404 L146,404 C118,404 96,383 96,356 Z" />
+    </group>
+</vector>

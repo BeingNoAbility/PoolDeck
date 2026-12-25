@@ -961,6 +961,8 @@ Directory _stageSandbox(Directory repoRoot, int workerIndex) {
     'pubspec.lock',
     'analysis_options.yaml',
     'l10n.yaml',
+    'PRIVACY.md',
+    '.gitignore',
   ]) {
     final src = File('${repoRoot.path}${Platform.pathSeparator}$fileName');
     if (src.existsSync()) {
@@ -992,13 +994,31 @@ Directory _stageSandbox(Directory repoRoot, int workerIndex) {
     Directory('${sandbox.path}${Platform.pathSeparator}test'),
     skipNames: const {'goldens'},
   );
-  for (final extraDir in const ['android', 'assets', 'docs', '.github', 'tool']) {
+  for (final extraDir in const [
+    'android',
+    'linux',
+    'macos',
+    'ios',
+    'windows',
+    'assets',
+    'docs',
+    '.github',
+    'tool',
+  ]) {
     final src = Directory('${repoRoot.path}${Platform.pathSeparator}$extraDir');
     if (src.existsSync()) {
       _copyDirSync(
         src,
         Directory('${sandbox.path}${Platform.pathSeparator}$extraDir'),
-        skipNames: const {'build', '.gradle', '__pycache__'},
+        skipNames: const {
+          'build',
+          '.gradle',
+          '__pycache__',
+          'ephemeral',
+          'Pods',
+          'key.properties',
+          'play-key.properties',
+        },
       );
     }
   }

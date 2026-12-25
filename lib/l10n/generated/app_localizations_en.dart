@@ -262,6 +262,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Open-source local client for TrueNAS under the Apache-2.0 license.';
 
   @override
+  String get settingsPrivacyPolicy => 'Privacy Policy';
+
+  @override
+  String get settingsPrivacyPolicySubtitle =>
+      'Local-first, zero tracking — view full policy';
+
+  @override
   String get alertDismiss => 'Dismiss';
 
   @override

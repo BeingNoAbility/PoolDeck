@@ -563,6 +563,8 @@ class DesktopSettingsPage extends StatelessWidget {
           onTap: () => TrueNasInstallResourcesSheet.show(context),
         ),
         const Divider(height: 1),
+        const PoolDeckPrivacyPolicyTile(),
+        const Divider(height: 1),
         ListTile(
           leading: const PoolDeckLogo(size: 32),
           title: Text(l10n.settingsAbout),

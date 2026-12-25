@@ -1,4 +1,4 @@
-package io.github.pooldeck.pooldeck
+package io.github.beingnoability.pooldeck
 
 import android.app.Activity
 import android.content.Intent
@@ -17,7 +17,7 @@ import java.util.concurrent.Executors
 
 class MainActivity : FlutterFragmentActivity() {
     companion object {
-        private const val SECURITY_CHANNEL = "io.github.pooldeck/platform_security"
+        private const val SECURITY_CHANNEL = "io.github.beingnoability.pooldeck/platform_security"
         private const val REQUEST_SAF_EXPORT = 4901
         private const val REQUEST_SAF_PICK = 4902
         private const val REQUEST_SAF_PICK_STREAM = 4903
@@ -226,7 +226,7 @@ class MainActivity : FlutterFragmentActivity() {
                         )
                         runOnUiThread { callback.success(payload) }
                     }
-                    } catch (e: Exception) {
+                } catch (e: Exception) {
                     runOnUiThread { callback.error("SAF_READ_FAILED", e.message, null) }
                 }
             }

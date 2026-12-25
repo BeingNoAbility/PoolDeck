@@ -120,13 +120,84 @@ void main() {
     test('3. MainActivity extends FlutterFragmentActivity with SAF & FLAG_SECURE',
         () {
       final kt = File(
-        'android/app/src/main/kotlin/io/github/pooldeck/pooldeck/MainActivity.kt',
+        'android/app/src/main/kotlin/io/github/beingnoability/pooldeck/MainActivity.kt',
       ).readAsStringSync();
+      expect(kt, contains('package io.github.beingnoability.pooldeck'));
       expect(kt, contains('FlutterFragmentActivity()'));
       expect(kt, contains('ACTION_CREATE_DOCUMENT'));
       expect(kt, contains('ACTION_OPEN_DOCUMENT'));
       expect(kt, contains('FLAG_SECURE'));
-      expect(kt, contains('io.github.pooldeck/platform_security'));
+      expect(
+        kt,
+        contains('io.github.beingnoability.pooldeck/platform_security'),
+      );
+      expect(
+        Directory('android/app/src/main/kotlin/io/github/pooldeck').existsSync(),
+        isFalse,
+        reason: 'Legacy io.github.pooldeck Kotlin package tree must be removed',
+      );
+    });
+
+    test(
+        '3b. All platforms & lib/ use unified io.github.beingnoability.pooldeck with zero legacy IDs',
+        () {
+      const targetFiles = [
+        'android/app/build.gradle.kts',
+        'android/app/proguard-rules.pro',
+        'android/app/src/main/kotlin/io/github/beingnoability/pooldeck/MainActivity.kt',
+        'lib/data/services/os_bridge/android_saf_export_bridge.dart',
+        'linux/CMakeLists.txt',
+        'macos/Runner/Configs/AppInfo.xcconfig',
+        'macos/Runner.xcodeproj/project.pbxproj',
+        'ios/Runner.xcodeproj/project.pbxproj',
+        'windows/runner/Runner.rc',
+      ];
+      for (final path in targetFiles) {
+        final content = File(path).readAsStringSync();
+        expect(
+          content,
+          isNot(contains('io.github.pooldeck.pooldeck')),
+          reason: 'Legacy package ID still present in $path',
+        );
+        expect(
+          content,
+          isNot(contains('io.github.pooldeck/')),
+          reason: 'Legacy channel ID still present in $path',
+        );
+      }
+
+      final manifest =
+          File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+      expect(manifest, contains(r'android:label="${appName}"'));
+      expect(
+        manifest,
+        contains('android:enableOnBackInvokedCallback="true"'),
+      );
+
+      final adaptiveIcon = File(
+        'android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml',
+      ).readAsStringSync();
+      expect(
+        adaptiveIcon,
+        contains('<monochrome android:drawable="@drawable/ic_launcher_monochrome" />'),
+      );
+      expect(
+        File('android/app/src/main/res/drawable/ic_launcher_monochrome.xml')
+            .existsSync(),
+        isTrue,
+      );
+
+      expect(File('PRIVACY.md').existsSync(), isTrue);
+      expect(
+        File('lib/ui/mobile/mobile_apps_and_device_pages.dart')
+            .readAsStringSync(),
+        contains('PoolDeckPrivacyPolicyTile'),
+      );
+      expect(
+        File('lib/ui/desktop/desktop_storage_apps_settings_pages.dart')
+            .readAsStringSync(),
+        contains('PoolDeckPrivacyPolicyTile'),
+      );
     });
 
     test('4. lib/ contains zero unconditional badCertificateCallback bypasses',

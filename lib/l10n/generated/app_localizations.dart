@@ -536,6 +536,18 @@ abstract class AppLocalizations {
   /// **'Open-source local client for TrueNAS under the Apache-2.0 license.'**
   String get settingsAboutBody;
 
+  /// No description provided for @settingsPrivacyPolicy.
+  ///
+  /// In en, this message translates to:
+  /// **'Privacy Policy'**
+  String get settingsPrivacyPolicy;
+
+  /// No description provided for @settingsPrivacyPolicySubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Local-first, zero tracking — view full policy'**
+  String get settingsPrivacyPolicySubtitle;
+
   /// No description provided for @alertDismiss.
   ///
   /// In en, this message translates to:

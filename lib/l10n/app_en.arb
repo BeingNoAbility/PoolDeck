@@ -111,6 +111,8 @@
   "settingsSavedServers": "Saved NAS Profiles",
   "settingsAbout": "About PoolDeck",
   "settingsAboutBody": "Open-source local client for TrueNAS under the Apache-2.0 license.",
+  "settingsPrivacyPolicy": "Privacy Policy",
+  "settingsPrivacyPolicySubtitle": "Local-first, zero tracking — view full policy",
   "alertDismiss": "Dismiss",
   "actionOpenNative": "Open in Native WebUI",
   "poolCreateAction": "Create Storage Pool",

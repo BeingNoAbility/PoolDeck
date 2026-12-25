@@ -51,6 +51,7 @@ app.*.map.json
 
 # Android signing secrets (never commit keystores or passwords)
 android/key.properties
+android/play-key.properties
 *.jks
 *.keystore
 

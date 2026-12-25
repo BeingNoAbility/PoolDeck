@@ -132,10 +132,11 @@ Requires **Flutter 3.50.1+ (Dart 3.14+)** and **JDK 21** (for Android):
 ```bash
 flutter pub get && flutter gen-l10n
 flutter analyze && flutter test
-flutter run -d linux   # or windows / macos / android
+flutter run -d linux                    # or windows / macos
+flutter run -d android --flavor github  # or --flavor play
 ```
 
-Android release signing details live in [docs/RELEASE_SIGNING.md](docs/RELEASE_SIGNING.md).
+Android multi-channel signing & Google Play guidelines live in [docs/RELEASE_SIGNING.md](docs/RELEASE_SIGNING.md). Privacy commitments are documented in [PRIVACY.md](PRIVACY.md).
 
 ---
 

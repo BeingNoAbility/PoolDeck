@@ -12,7 +12,7 @@ on:
 
 jobs:
   verify:
-    name: Analyze, Guardrails (AG-01..AG-23), Tests, Contracts & Mutations
+    name: Analyze, Guardrails (AG-01..AG-25), Tests, Contracts & Mutations
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -25,7 +25,7 @@ jobs:
         run: flutter pub get
       - name: Static analysis (0 issues)
         run: flutter analyze
-      - name: Architecture, Security & Design-System Guardrail Gate (AG-01..AG-23)
+      - name: Architecture, Security & Design-System Guardrail Gate (AG-01..AG-25)
         run: dart run tool/arch_guard/check_architecture.dart
       - name: Full test suite (security, parity, l10n, multi-viewport UI)
         run: flutter test

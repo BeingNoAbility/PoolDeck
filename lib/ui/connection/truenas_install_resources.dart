@@ -453,3 +453,62 @@ class TrueNasInstallResourcesSheet extends StatelessWidget {
     );
   }
 }
+
+/// Shared Settings entry exposing PoolDeck's public Privacy Policy inside the
+/// app (required for Google Play compliance alongside the store listing URL).
+class PoolDeckPrivacyPolicyTile extends StatelessWidget {
+  const PoolDeckPrivacyPolicyTile({
+    super.key,
+    this.onOpenUrl,
+  });
+
+  static final Uri privacyPolicyUri = Uri.parse(
+    'https://github.com/BeingNoAbility/PoolDeck/blob/main/PRIVACY.md',
+  );
+
+  final Future<bool> Function(Uri uri)? onOpenUrl;
+
+  Future<void> _openPrivacyPolicy(BuildContext context) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    var opened = false;
+    try {
+      final override = onOpenUrl;
+      if (override != null) {
+        opened = await override(privacyPolicyUri);
+      } else {
+        final dashVm =
+            Provider.of<DashboardViewModel?>(context, listen: false);
+        if (dashVm != null) {
+          opened = await dashVm.openExternalUrl(privacyPolicyUri);
+        }
+      }
+    } catch (_) {
+      opened = false;
+    }
+    if (opened) return;
+    try {
+      await Clipboard.setData(ClipboardData(text: privacyPolicyUri.toString()));
+    } catch (_) {
+      // Ignore clipboard failures on restricted headless bindings.
+    }
+    if (messenger != null) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.onbLinkCopiedFallback)),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return ListTile(
+      key: const Key('settings_privacy_policy_btn'),
+      leading: const Icon(Icons.privacy_tip_outlined),
+      title: Text(l10n.settingsPrivacyPolicy),
+      subtitle: Text(l10n.settingsPrivacyPolicySubtitle),
+      trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+      onTap: () => _openPrivacyPolicy(context),
+    );
+  }
+}

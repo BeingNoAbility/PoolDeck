@@ -88,10 +88,16 @@ class MobileDevicePage extends StatelessWidget {
         ),
         const SizedBox(height: 16),
         Card(
-          child: ListTile(
-            leading: const PoolDeckLogo(size: 32),
-            title: Text(l10n.settingsAbout),
-            subtitle: Text(l10n.settingsAboutBody),
+          child: Column(
+            children: [
+              const PoolDeckPrivacyPolicyTile(),
+              const Divider(height: 1),
+              ListTile(
+                leading: const PoolDeckLogo(size: 32),
+                title: Text(l10n.settingsAbout),
+                subtitle: Text(l10n.settingsAboutBody),
+              ),
+            ],
           ),
         ),
       ],

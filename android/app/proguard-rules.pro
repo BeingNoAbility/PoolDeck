@@ -4,7 +4,7 @@
 -dontwarn com.google.android.play.core.**
 
 # Keep PoolDeck Activity and platform channels
--keep class io.github.pooldeck.pooldeck.** { *; }
+-keep class io.github.beingnoability.pooldeck.** { *; }
 
 # Keep Flutter embedding & FragmentActivity
 -keep class io.flutter.embedding.** { *; }

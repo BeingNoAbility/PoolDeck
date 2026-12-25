@@ -61,9 +61,11 @@ Future<T?> showPoolDeckActionSheet<T>({
       ),
       builder: (sheetCtx) {
         final bottomInset = MediaQuery.viewInsetsOf(sheetCtx).bottom;
+        final safeBottom =
+            bottomInset > 0 ? 0.0 : MediaQuery.paddingOf(sheetCtx).bottom;
         final maxHeight = MediaQuery.sizeOf(sheetCtx).height * 0.88;
         return Padding(
-          padding: EdgeInsets.only(bottom: bottomInset),
+          padding: EdgeInsets.only(bottom: bottomInset + safeBottom),
           child: ConstrainedBox(
             constraints: BoxConstraints(maxHeight: maxHeight),
             child: KeyedSubtree(

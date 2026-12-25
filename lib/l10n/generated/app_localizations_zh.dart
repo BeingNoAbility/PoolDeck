@@ -243,6 +243,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsAboutBody => '基于 Apache-2.0 协议的开源本地 TrueNAS 客户端。';
 
   @override
+  String get settingsPrivacyPolicy => '隐私政策';
+
+  @override
+  String get settingsPrivacyPolicySubtitle => '纯本地直连、零追踪，查看完整隐私说明';
+
+  @override
   String get alertDismiss => '忽略';
 
   @override

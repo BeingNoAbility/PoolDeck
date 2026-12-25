@@ -106,10 +106,38 @@ jobs:
 
           echo "::error::Failed to install Android NDK ${NDK_VERSION} after 3 attempts."
           exit 1
-      - name: Build Android Split APKs (R8 Release, explicit CI debug signing)
+      - name: Build Android GitHub Split APKs & Play AAB (R8 Release, explicit CI debug signing)
         env:
           ALLOW_DEBUG_RELEASE_SIGNING: 'true'
-        run: flutter build apk --release --split-per-abi
+        run: |
+          flutter build apk --release --split-per-abi --flavor github
+          flutter build appbundle --release --flavor play
+      - name: Verify 16 KB ELF page alignment in Play AAB (arm64-v8a & x86_64)
+        shell: bash
+        run: |
+          set -euo pipefail
+          AAB="build/app/outputs/bundle/playRelease/app-play-release.aab"
+          TMP_SO="$(mktemp -d)"
+          trap 'rm -rf "$TMP_SO"' EXIT
+          unzip -q "$AAB" "base/lib/arm64-v8a/*.so" "base/lib/x86_64/*.so" -d "$TMP_SO"
+          COUNT=0
+          while IFS= read -r so_file; do
+            COUNT=$((COUNT + 1))
+            BAD=0
+            while IFS= read -r align; do
+              if [ -n "$align" ] && [ $((align)) -lt $((0x4000)) ]; then
+                echo "::error::${so_file} has LOAD p_align=${align} (< 16 KB / 0x4000)"
+                BAD=1
+              fi
+            done < <(LC_ALL=C readelf -lW "$so_file" | awk '$1=="LOAD" {print $NF}')
+            [ "$BAD" -eq 0 ] || exit 1
+            echo "OK 16KB aligned: ${so_file#$TMP_SO/}"
+          done < <(find "$TMP_SO" -name '*.so' | sort)
+          if [ "$COUNT" -eq 0 ]; then
+            echo "::error::No arm64-v8a/x86_64 native libraries found in $AAB"
+            exit 1
+          fi
+          echo "Verified 16 KB ELF alignment across ${COUNT} native libraries."
 
   build_windows:
     name: Build Windows Desktop (Release)

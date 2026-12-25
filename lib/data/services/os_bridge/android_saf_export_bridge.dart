@@ -12,7 +12,7 @@ class AndroidPlatformSecurityBridge {
   const AndroidPlatformSecurityBridge._();
 
   static const MethodChannel _channel =
-      MethodChannel('io.github.pooldeck/platform_security');
+      MethodChannel('io.github.beingnoability.pooldeck/platform_security');
 
   /// Enables or disables `WindowManager.LayoutParams.FLAG_SECURE` on Android.
   /// Safe no-op on non-Android platforms or headless test bindings.

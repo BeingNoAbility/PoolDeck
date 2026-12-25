@@ -7,8 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release tag/version label (e.g. v1.5.0)'
+        description: 'Release tag/version label (e.g. v1.7.4)'
         required: true
+      require_play_aab:
+        description: 'Fail fast if PLAY_UPLOAD_KEYSTORE_* secrets are not configured'
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -55,8 +60,8 @@ jobs:
           name: release-linux
           path: dist/pooldeck-*-linux-x64.tar.gz
 
-  package_android:
-    name: Package Android APKs (arm64-v8a + armeabi-v7a)
+  package_android_github:
+    name: Package Android GitHub APKs (arm64-v8a + armeabi-v7a)
     needs: verify_gates
     runs-on: ubuntu-latest
     steps:
@@ -129,7 +134,7 @@ jobs:
 
           echo "::error::Failed to install Android NDK ${NDK_VERSION} after 3 attempts."
           exit 1
-      - name: Configure Production Android Signing Keystore
+      - name: Configure Production GitHub Android Signing Keystore
         shell: bash
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -143,7 +148,7 @@ jobs:
           fi
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "${RUNNER_TEMP}/pooldeck-release.jks"
           echo "POOLDECK_KEYSTORE_PATH=${RUNNER_TEMP}/pooldeck-release.jks" >> "$GITHUB_ENV"
-      - name: Build Production Signed & Obfuscated Split APKs
+      - name: Build Production Signed & Obfuscated GitHub Split APKs
         shell: bash
         env:
           POOLDECK_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -153,12 +158,12 @@ jobs:
           VER="${{ github.event.inputs.version || github.ref_name }}"
           BUILD_NAME="${VER#v}"
           BUILD_NAME="${BUILD_NAME%%-*}"
-          flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols/android --build-name="${BUILD_NAME}" --build-number="${{ github.run_number }}"
+          flutter build apk --release --split-per-abi --flavor github --obfuscate --split-debug-info=build/symbols/android-github --build-name="${BUILD_NAME}" --build-number="${{ github.run_number }}"
       - name: Verify Production APK Signature (Reject CN=Android Debug)
         shell: bash
         run: |
           APKSIGNER="$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n 1)"
-          for apk in build/app/outputs/flutter-apk/app-arm64-v8a-release.apk build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk; do
+          for apk in build/app/outputs/flutter-apk/app-arm64-v8a-github-release.apk build/app/outputs/flutter-apk/app-armeabi-v7a-github-release.apk; do
             CERT_OUT="$("$APKSIGNER" verify --print-certs "$apk")"
             echo "$CERT_OUT"
             if echo "$CERT_OUT" | grep -q "CN=Android Debug"; then
@@ -166,21 +171,186 @@ jobs:
               exit 1
             fi
           done
-      - name: Collect split APKs
+      - name: Collect split APKs and R8 mapping
         shell: bash
         run: |
           VER="${{ github.event.inputs.version || github.ref_name }}"
-          mkdir -p dist
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "dist/pooldeck-${VER}-android-arm64-v8a.apk"
-          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "dist/pooldeck-${VER}-android-armeabi-v7a.apk"
+          mkdir -p dist build/symbols/android-github
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-github-release.apk "dist/pooldeck-${VER}-android-arm64-v8a.apk"
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-github-release.apk "dist/pooldeck-${VER}-android-armeabi-v7a.apk"
+          if [ -f build/app/outputs/mapping/githubRelease/mapping.txt ]; then
+            cp build/app/outputs/mapping/githubRelease/mapping.txt build/symbols/android-github/mapping.txt
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: release-android
           path: dist/pooldeck-*-android-*.apk
       - uses: actions/upload-artifact@v7
         with:
-          name: debug-symbols-android
-          path: build/symbols/android
+          name: debug-symbols-android-github
+          path: build/symbols/android-github
+
+  package_android_play:
+    name: Package Google Play AAB (Isolated Play Upload Key)
+    needs: verify_gates
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Dedicated Play Upload Keystore Secrets (Zero Fallback)
+        shell: bash
+        env:
+          PLAY_UPLOAD_KEYSTORE_BASE64: ${{ secrets.PLAY_UPLOAD_KEYSTORE_BASE64 }}
+          PLAY_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEYSTORE_PASSWORD }}
+          PLAY_UPLOAD_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
+          PLAY_UPLOAD_KEY_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEY_PASSWORD }}
+          REQUIRE_PLAY_AAB: ${{ github.event.inputs.require_play_aab }}
+        run: |
+          SET_COUNT=0
+          [ -n "$PLAY_UPLOAD_KEYSTORE_BASE64" ] && SET_COUNT=$((SET_COUNT + 1))
+          [ -n "$PLAY_UPLOAD_KEYSTORE_PASSWORD" ] && SET_COUNT=$((SET_COUNT + 1))
+          [ -n "$PLAY_UPLOAD_KEY_ALIAS" ] && SET_COUNT=$((SET_COUNT + 1))
+          [ -n "$PLAY_UPLOAD_KEY_PASSWORD" ] && SET_COUNT=$((SET_COUNT + 1))
+
+          if [ "$SET_COUNT" -eq 0 ]; then
+            if [ "${REQUIRE_PLAY_AAB}" = "true" ]; then
+              echo "::error::require_play_aab=true but PLAY_UPLOAD_KEYSTORE_* secrets are not configured (zero fallback to GitHub keystore)."
+              exit 1
+            fi
+            echo "::notice::PLAY_UPLOAD_KEYSTORE_* secrets are not configured; skipping Google Play AAB packaging (zero fallback to GitHub keystore)."
+            echo "PLAY_ENABLED=false" >> "$GITHUB_ENV"
+            exit 0
+          fi
+
+          if [ "$SET_COUNT" -ne 4 ]; then
+            echo "::error::Partially configured PLAY_UPLOAD_KEYSTORE_* secrets (${SET_COUNT}/4 set). Provide all 4 secrets or remove all 4."
+            exit 1
+          fi
+
+          printf '%s' "$PLAY_UPLOAD_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "${RUNNER_TEMP}/pooldeck-play-upload.jks"
+          echo "POOLDECK_PLAY_KEYSTORE_PATH=${RUNNER_TEMP}/pooldeck-play-upload.jks" >> "$GITHUB_ENV"
+          echo "PLAY_ENABLED=true" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v7
+        if: env.PLAY_ENABLED == 'true'
+      - uses: actions/setup-java@v5
+        if: env.PLAY_ENABLED == 'true'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+        if: env.PLAY_ENABLED == 'true'
+      - name: Configure Gradle pluginManagement repositories (Maven Central first)
+        if: env.PLAY_ENABLED == 'true'
+        shell: bash
+        run: |
+          GRADLE_HOME_DIR="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          mkdir -p "${GRADLE_HOME_DIR}/init.d"
+          cat <<'EOF' > "${GRADLE_HOME_DIR}/init.d/ci-plugin-repos.gradle"
+          beforeSettings { settings ->
+              settings.pluginManagement {
+                  repositories {
+                      mavenCentral()
+                      google()
+                      gradlePluginPortal()
+                  }
+              }
+          }
+          EOF
+      - uses: subosito/flutter-action@v2
+        if: env.PLAY_ENABLED == 'true'
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - if: env.PLAY_ENABLED == 'true'
+        run: flutter pub get
+      - name: Pre-install Android NDK & CMake (with retry)
+        if: env.PLAY_ENABLED == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          NDK_VERSION="$(grep -oE 'ndkVersion:\s*String\s*=\s*"[^"]+"' "${FLUTTER_ROOT}/packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt" | sed -E 's/.*"([^"]+)"/\1/' | head -n 1 || true)"
+          NDK_VERSION="${NDK_VERSION:-28.2.13676358}"
+          if [ -f "${SDK_ROOT}/ndk/${NDK_VERSION}/source.properties" ] \
+            && [ -f "${SDK_ROOT}/ndk/${NDK_VERSION}/package.xml" ] \
+            && [ -f "${SDK_ROOT}/cmake/3.22.1/package.xml" ]; then
+            exit 0
+          fi
+          yes | "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" --licenses >/dev/null 2>&1 || true
+          for attempt in 1 2 3; do
+            rm -rf "${SDK_ROOT}/.temp" "${SDK_ROOT}/.downloadIntermediates" "${SDK_ROOT}/ndk/.installer" "${SDK_ROOT}/cmake/.installer"
+            if "${SDKMANAGER}" --sdk_root="${SDK_ROOT}" "ndk;${NDK_VERSION}" "cmake;3.22.1" \
+              && [ -f "${SDK_ROOT}/ndk/${NDK_VERSION}/source.properties" ] \
+              && [ -f "${SDK_ROOT}/ndk/${NDK_VERSION}/package.xml" ] \
+              && [ -f "${SDK_ROOT}/cmake/3.22.1/package.xml" ]; then
+              exit 0
+            fi
+            sleep $((attempt * 5))
+          done
+          exit 1
+      - name: Build Production Signed & Obfuscated Google Play AAB
+        if: env.PLAY_ENABLED == 'true'
+        shell: bash
+        env:
+          POOLDECK_PLAY_KEYSTORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEYSTORE_PASSWORD }}
+          POOLDECK_PLAY_KEY_ALIAS: ${{ secrets.PLAY_UPLOAD_KEY_ALIAS }}
+          POOLDECK_PLAY_KEY_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEY_PASSWORD }}
+        run: |
+          VER="${{ github.event.inputs.version || github.ref_name }}"
+          BUILD_NAME="${VER#v}"
+          BUILD_NAME="${BUILD_NAME%%-*}"
+          flutter build appbundle --release --flavor play --obfuscate --split-debug-info=build/symbols/android-play --build-name="${BUILD_NAME}" --build-number="${{ github.run_number }}"
+      - name: Verify Play AAB Signature (jarsigner) & 16 KB ELF Alignment
+        if: env.PLAY_ENABLED == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          AAB="build/app/outputs/bundle/playRelease/app-play-release.aab"
+          VERIFY_OUT="$(LC_ALL=C jarsigner -verify -verbose -certs "$AAB")"
+          awk 'BEGIN{n=0} /jar verified|X\.509|CN=/ { if (++n <= 20) print }' <<< "$VERIFY_OUT"
+          if ! grep -q "jar verified" <<< "$VERIFY_OUT"; then
+            echo "::error::jarsigner did not report 'jar verified' for $AAB"
+            exit 1
+          fi
+          if grep -q "CN=Android Debug" <<< "$VERIFY_OUT"; then
+            echo "::error::Play AAB $AAB is signed with CN=Android Debug!"
+            exit 1
+          fi
+          TMP_SO="$(mktemp -d)"
+          trap 'rm -rf "$TMP_SO"' EXIT
+          unzip -q "$AAB" "base/lib/arm64-v8a/*.so" "base/lib/x86_64/*.so" -d "$TMP_SO"
+          COUNT=0
+          while IFS= read -r so_file; do
+            COUNT=$((COUNT + 1))
+            while IFS= read -r align; do
+              if [ -n "$align" ] && [ $((align)) -lt $((0x4000)) ]; then
+                echo "::error::${so_file} has LOAD p_align=${align} (< 16 KB / 0x4000)"
+                exit 1
+              fi
+            done < <(LC_ALL=C readelf -lW "$so_file" | awk '$1=="LOAD" {print $NF}')
+          done < <(find "$TMP_SO" -name '*.so' | sort)
+          [ "$COUNT" -gt 0 ] || { echo "::error::No native libs found in $AAB"; exit 1; }
+          echo "Verified Play AAB signature & 16 KB alignment across ${COUNT} native libraries."
+      - name: Collect Play AAB & Symbol Files (Private Actions Artifacts Only)
+        if: env.PLAY_ENABLED == 'true'
+        shell: bash
+        run: |
+          VER="${{ github.event.inputs.version || github.ref_name }}"
+          mkdir -p dist-play build/symbols/android-play
+          cp build/app/outputs/bundle/playRelease/app-play-release.aab "dist-play/pooldeck-${VER}-play.aab"
+          if [ -f build/app/outputs/mapping/playRelease/mapping.txt ]; then
+            cp build/app/outputs/mapping/playRelease/mapping.txt build/symbols/android-play/mapping.txt
+          fi
+      - uses: actions/upload-artifact@v7
+        if: env.PLAY_ENABLED == 'true'
+        with:
+          name: play-store-aab
+          path: dist-play/pooldeck-*-play.aab
+      - uses: actions/upload-artifact@v7
+        if: env.PLAY_ENABLED == 'true'
+        with:
+          name: play-store-symbols
+          path: build/symbols/android-play
 
   package_windows:
     name: Package Windows x64 (zip)
@@ -263,7 +433,7 @@ jobs:
 
   publish_release:
     name: Generate SHA256SUMS & Publish GitHub Release
-    needs: [ package_linux, package_android, package_windows, package_macos ]
+    needs: [ package_linux, package_android_github, package_windows, package_macos ]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
     steps:

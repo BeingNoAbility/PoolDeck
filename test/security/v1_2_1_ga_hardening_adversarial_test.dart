@@ -181,18 +181,40 @@ void main() {
   group('SEC-01: Android Release signing fail-fast & R8 static gates', () {
     test('build.gradle.kts enforces production signing + R8 and release.yml verifies certs', () {
       final gradle = File('android/app/build.gradle.kts').readAsStringSync();
+      expect(gradle, contains('namespace = "io.github.beingnoability.pooldeck"'));
+      expect(gradle, contains('applicationId = "io.github.beingnoability.pooldeck"'));
+      expect(gradle, contains('create("play")'));
+      expect(gradle, contains('create("github")'));
+      expect(gradle, contains('applicationIdSuffix = ".github"'));
+      expect(gradle, contains('applicationIdSuffix = ".debug"'));
+      expect(gradle, contains('debugSymbolLevel = "SYMBOL_TABLE"'));
+      expect(gradle, contains('POOLDECK_PLAY_KEYSTORE'));
+      expect(gradle, contains('play-key.properties'));
+      expect(gradle, contains('androidComponents'));
       expect(gradle, contains('isMinifyEnabled = true'));
       expect(gradle, contains('isShrinkResources = true'));
       expect(gradle, contains('proguard-rules.pro'));
       expect(gradle, contains('GradleException'));
       expect(gradle, contains('allowDebugReleaseSigning'));
 
+      final gitignore = File('.gitignore').readAsStringSync();
+      expect(gitignore, contains('android/key.properties'));
+      expect(gitignore, contains('android/play-key.properties'));
+
       expect(File('android/app/proguard-rules.pro').existsSync(), isTrue);
       expect(File('docs/RELEASE_SIGNING.md').existsSync(), isTrue);
 
       final releaseYml = File('.github/workflows/release.yml').readAsStringSync();
+      expect(releaseYml, contains('package_android_github:'));
+      expect(releaseYml, contains('package_android_play:'));
+      expect(releaseYml, contains('PLAY_UPLOAD_KEYSTORE_BASE64'));
+      expect(releaseYml, contains('--flavor github'));
+      expect(releaseYml, contains('--flavor play'));
       expect(releaseYml, contains('apksigner'));
       expect(releaseYml, contains('verify --print-certs'));
+      expect(releaseYml, contains('jarsigner -verify -verbose -certs'));
+      expect(releaseYml, contains('0x4000'));
+      expect(releaseYml, contains('play-store-aab'));
       expect(releaseYml, contains('CN=Android Debug'));
       expect(releaseYml, contains('--obfuscate'));
       expect(releaseYml, contains('--split-debug-info'));
