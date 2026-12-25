@@ -5,19 +5,23 @@ Every GitHub Release automatically extracts its corresponding version section fr
 
 ---
 
-## [v1.7.3] - 2026-12-22
+## [v1.7.3] - 2026-12-25
 
 ### English
 - Fixed App Marketplace categories getting cut off by letting all categories wrap with a clean `More (+N)` / `Collapse` toggle, and added desktop scroll arrows, mouse-wheel scrolling, and horizontal scrollbars across wide tabs, breadcrumbs, and Markdown blocks ([`7a706e8`](https://github.com/BeingNoAbility/PoolDeck/commit/7a706e80a293b5ff519208fb1f9e7c116cad904d)).
 - Fixed disabled buttons, switches, chips, and menus across the app (including API Key delete and System Services autostart under read-only accounts) so unavailable actions are consistently muted gray instead of staying bright red or green ([`7a706e8`](https://github.com/BeingNoAbility/PoolDeck/commit/7a706e80a293b5ff519208fb1f9e7c116cad904d)).
 - Fixed the Config Audit `Ignored` filter so tapping it cleanly shows only ignored checks, auto-expands them for one-tap restore, and returns to `All` after restoring the last item ([`7a706e8`](https://github.com/BeingNoAbility/PoolDeck/commit/7a706e80a293b5ff519208fb1f9e7c116cad904d)).
 - Fixed Activity Center alert jumps so system update alerts open the Update Status sheet directly, replication/backup/cloud-sync alerts jump straight to and expand the exact task, and every alert clearly shows where it leads ([`7a706e8`](https://github.com/BeingNoAbility/PoolDeck/commit/7a706e80a293b5ff519208fb1f9e7c116cad904d)).
+- Standardized app identifiers across all platforms and separated Android GitHub vs. Google Play channels so both editions can coexist on the same device (existing testers on older Android builds should uninstall the previous package before installing) ([`7be380f`](https://github.com/BeingNoAbility/PoolDeck/commit/7be380f7268721ba5311a7c1e75f52b4f64c2ca3)).
+- Added a built-in Privacy Policy link under Settings, Android 15/16 full-screen edge-to-edge bottom-sheet spacing, predictive back support, and a themed monochrome launcher icon for Google Play readiness ([`7be380f`](https://github.com/BeingNoAbility/PoolDeck/commit/7be380f7268721ba5311a7c1e75f52b4f64c2ca3)).
 
 ### 简体中文
 - 修复应用市场分类无法折行且看不到全部分类的问题，改为支持全部真实分类自动折行与「更多分类 (+N) / 收起」展开，并为宽标签栏、面包屑与 Markdown 代码块/表格补齐桌面端横向滚动箭头、滚轮横滚与滚动条（[`7a706e8`](https://github.com/BeingNoAbility/PoolDeck/commit/7a706e80a293b5ff519208fb1f9e7c116cad904d)）。
 - 修复只读等受限账号下 API 密钥删除按钮仍亮红、系统服务开机自启仍亮绿等全应用禁用态配色不一致问题，所有不可用按钮与菜单项现均统一呈标准禁用灰（[`7a706e8`](https://github.com/BeingNoAbility/PoolDeck/commit/7a706e80a293b5ff519208fb1f9e7c116cad904d)）。
 - 修复声明式配置审计点击「已忽略」无反应、仍显示全部检查项的问题，现可精准筛出已忽略项、自动展开并支持一键恢复检查（[`7a706e8`](https://github.com/BeingNoAbility/PoolDeck/commit/7a706e80a293b5ff519208fb1f9e7c116cad904d)）。
 - 修复活动中心告警跳转偏差（如系统更新告警误跳应用页、复制成功告警只跳存储总页），现系统更新告警直开更新状态弹窗，复制/快照/云同步等任务告警直达并自动展开对应任务，同时明确展示每条告警的跳转目标（[`7a706e8`](https://github.com/BeingNoAbility/PoolDeck/commit/7a706e80a293b5ff519208fb1f9e7c116cad904d)）。
+- 统一全平台应用标识并拆分 Android GitHub 直装版与 Google Play 渠道，两版可在同一台手机并存互不覆盖（旧包名测试机本次需先卸载旧版再安装）（[`7be380f`](https://github.com/BeingNoAbility/PoolDeck/commit/7be380f7268721ba5311a7c1e75f52b4f64c2ca3)）。
+- 在设置页新增公开隐私政策入口，并补齐 Android 15/16 全面屏底部弹窗避让、预测性返回与自适应单色主题图标以适配 Google Play 上架要求（[`7be380f`](https://github.com/BeingNoAbility/PoolDeck/commit/7be380f7268721ba5311a7c1e75f52b4f64c2ca3)）。
 
 ---
 
