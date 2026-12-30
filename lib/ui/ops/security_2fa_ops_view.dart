@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/system_ops_dtos.dart';
@@ -6,6 +8,7 @@ import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/qr_code_widget.dart';
+import 'package:pooldeck/ui/core/widgets/session_scoped_loader.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/ops/tls_certificates_and_acme_card.dart';
@@ -39,16 +42,6 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
   int _window = 1;
   bool _ssh2fa = false;
   bool _hydrated = false;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        context.read<SystemOpsViewModel>().loadSecurity();
-      }
-    });
-  }
 
   @override
   void dispose() {
@@ -198,8 +191,17 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
             (_pendingSecret == null &&
                 (adminUser?.twoFactorConfigured ?? false)));
 
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
+    return SessionScopedLoader<SystemOpsViewModel>(
+      shouldLoad: (v) => !v.securityLoaded && !v.loadingSecurity,
+      onLoad: (_, v) {
+        _hydrated = false;
+        _pendingSecret = null;
+        _totpVerified = false;
+        _totpVerifyError = null;
+        unawaited(v.loadSecurity());
+      },
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
         20,
         20,
         20,
@@ -252,6 +254,7 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
             ],
           ],
         ),
+      ),
       ),
     );
   }
@@ -413,7 +416,9 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
             ],
           ),
           if (_pendingSecret != null)
-            ..._buildPendingQrAndVerifySection(context, l10n, _pendingSecret!),
+            ..._buildPendingQrAndVerifySection(context, l10n, _pendingSecret!)
+          else
+            ..._buildStep2PlaceholderSection(context, l10n),
           const Divider(height: 24),
           ..._buildGlobalActivationSection(
             context,
@@ -426,6 +431,63 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
         ],
       ),
     );
+  }
+
+  List<Widget> _buildStep2PlaceholderSection(
+    BuildContext context,
+    AppLocalizations l10n,
+  ) {
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    return [
+      const Divider(height: 24),
+      Opacity(
+        opacity: 0.72,
+        child: Container(
+          key: const Key('twofa_step2_placeholder'),
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surfaceContainerLowest,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: colors.cardBorder.withValues(alpha: 0.8),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.qr_code_scanner_rounded,
+                    size: 18,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      l10n.sec2faStep2PlaceholderTitle,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                l10n.sec2faStep2PlaceholderBody,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ];
   }
 
   List<Widget> _buildPendingQrAndVerifySection(

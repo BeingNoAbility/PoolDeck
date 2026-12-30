@@ -90,6 +90,36 @@ class SnapshotTimeMachineState {
 class SnapshotTimeMachineUseCase {
   const SnapshotTimeMachineUseCase();
 
+  /// Orders ZFS snapshots newest-first:
+  /// `createdAt DESC` -> `createTxg DESC` -> `id DESC`.
+  int compareSnapshotsDescending(SnapshotDto a, SnapshotDto b) {
+    final at = a.createdAt?.millisecondsSinceEpoch;
+    final bt = b.createdAt?.millisecondsSinceEpoch;
+    if (at != null && bt != null && at != bt) {
+      return bt.compareTo(at);
+    }
+    if (at != null && bt == null) return -1;
+    if (at == null && bt != null) return 1;
+
+    final atxg = a.createTxg;
+    final btxg = b.createTxg;
+    if (atxg != null && btxg != null && atxg != btxg) {
+      return btxg.compareTo(atxg);
+    }
+    if (atxg != null && btxg == null) return -1;
+    if (atxg == null && btxg != null) return 1;
+
+    return b.id.compareTo(a.id);
+  }
+
+  /// Returns a new list of [snapshots] sorted newest-first using
+  /// [compareSnapshotsDescending].
+  List<SnapshotDto> sortSnapshotsDescending(Iterable<SnapshotDto> snapshots) {
+    final sorted = List<SnapshotDto>.from(snapshots);
+    sorted.sort(compareSnapshotsDescending);
+    return sorted;
+  }
+
   /// Splits [allTasks] into tasks attached directly to [dataset] and recursive
   /// tasks inherited from an ancestor dataset or root pool (respecting `exclude`).
   ResolvedDatasetSnapshotTasks resolveTasksForDataset({

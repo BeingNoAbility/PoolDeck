@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/sharing_and_accounts_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
+import 'package:pooldeck/ui/core/widgets/session_scoped_loader.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
@@ -23,15 +26,6 @@ class NfsAndBlockSharesView extends StatefulWidget {
 
 class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      context.read<SharingAndPoolViewModel>().loadNfsAndBlock();
-    });
-  }
-
-  @override
   Widget build(BuildContext context) {
     final vm = context.watch<SharingAndPoolViewModel>();
     final colors = context.semanticColors;
@@ -45,7 +39,11 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
     );
 
     if (!vm.nfsAndBlockLoaded && vm.nfsError == null) {
-      return const Center(child: CircularProgressIndicator());
+      return SessionScopedLoader<SharingAndPoolViewModel>(
+        shouldLoad: (v) => !v.nfsAndBlockLoaded && !v.loadingNfsAndBlock,
+        onLoad: (_, v) => unawaited(v.loadNfsAndBlock()),
+        child: const Center(child: CircularProgressIndicator()),
+      );
     }
 
     final supportsNvmeOf = context
@@ -54,29 +52,33 @@ class _NfsAndBlockSharesViewState extends State<NfsAndBlockSharesView> {
         .capabilities
         .supportsNvmeOf;
 
-    return ListView(
-      key: const Key('nfs_and_block_view_list'),
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 80),
-      children: [
-        if (nfsDecision.isLocked)
-          OpsReadOnlyNoticeBanner(decision: nfsDecision),
-        if (vm.nfsError != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Text(
-              vm.nfsError!,
-              style: TextStyle(color: colors.critical, fontSize: 12),
+    return SessionScopedLoader<SharingAndPoolViewModel>(
+      shouldLoad: (v) => !v.nfsAndBlockLoaded && !v.loadingNfsAndBlock,
+      onLoad: (_, v) => unawaited(v.loadNfsAndBlock()),
+      child: ListView(
+        key: const Key('nfs_and_block_view_list'),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 80),
+        children: [
+          if (nfsDecision.isLocked)
+            OpsReadOnlyNoticeBanner(decision: nfsDecision),
+          if (vm.nfsError != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Text(
+                vm.nfsError!,
+                style: TextStyle(color: colors.critical, fontSize: 12),
+              ),
             ),
+          _buildNfsSharesCard(context, vm, policy),
+          const SizedBox(height: 14),
+          _buildBlockStorageMonitorCard(
+            context,
+            vm.blockMonitor,
+            supportsNvmeOf: supportsNvmeOf,
           ),
-        _buildNfsSharesCard(context, vm, policy),
-        const SizedBox(height: 14),
-        _buildBlockStorageMonitorCard(
-          context,
-          vm.blockMonitor,
-          supportsNvmeOf: supportsNvmeOf,
-        ),
-        const NativeS3Section(),
-      ],
+          const NativeS3Section(),
+        ],
+      ),
     );
   }
 

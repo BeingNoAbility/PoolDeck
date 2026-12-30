@@ -1,13 +1,50 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
+
+typedef LinuxProcessRunner = Future<ProcessResult> Function(
+  String executable,
+  List<String> arguments,
+);
 
 /// Native OS bridge for desktop 1-click SMB mounting and opening the
 /// native TrueNAS WebUI escape hatch in the system browser.
 class OsBridgeService {
-  const OsBridgeService();
+  const OsBridgeService({
+    this.linuxMountTimeout = const Duration(seconds: 4),
+    this.processRunner,
+  });
+
+  final Duration linuxMountTimeout;
+  final LinuxProcessRunner? processRunner;
+
+  static const List<String> _linuxFatalStderrMarkers = [
+    'no application is registered',
+    'operation not supported',
+    'no method available',
+    'failed to mount',
+    'command not found',
+    'could not find',
+    'error opening location',
+    'cannot open display',
+  ];
+
+  /// Returns `true` only when a Linux desktop open helper exited with `0` and
+  /// emitted no fatal mount/handler failure message on stderr.
+  @visibleForTesting
+  static bool isLinuxMountResultSuccess(int exitCode, String stderrText) {
+    if (exitCode != 0) return false;
+    final lower = stderrText.toLowerCase();
+    for (final marker in _linuxFatalStderrMarkers) {
+      if (lower.contains(marker)) return false;
+    }
+    return true;
+  }
 
   bool get supportsOneClickSmbMount =>
       Platform.isMacOS || Platform.isWindows || Platform.isLinux;
@@ -115,27 +152,84 @@ class OsBridgeService {
 
     if (Platform.isLinux) {
       final smbUrl = 'smb://$authPrefix$cleanHost/$safeShare';
-      // Hand off directly to the desktop file manager (Nautilus/Dolphin/Thunar)
-      // so password-protected SMB shares trigger the native GUI auth dialog
-      // instead of blocking on a non-interactive TTY `gio mount` prompt.
+      return runLinuxSmbOpen(smbUrl);
+    }
+
+    return false;
+  }
+
+  /// Launches a Linux GUI file manager for [smbUrl] via `xdg-open` then
+  /// `gio open`, enforcing [linuxMountTimeout] (default 4s) plus exit-code and
+  /// stderr validation so hanging/unsupported desktop sessions fall back cleanly.
+  @visibleForTesting
+  Future<bool> runLinuxSmbOpen(String smbUrl) async {
+    if (await _runLinuxOpenCommand('xdg-open', [smbUrl])) {
+      return true;
+    }
+    return _runLinuxOpenCommand('gio', ['open', smbUrl]);
+  }
+
+  Future<bool> _runLinuxOpenCommand(
+    String executable,
+    List<String> args,
+  ) async {
+    final injected = processRunner;
+    if (injected != null) {
       try {
-        final openResult = await Process.run('xdg-open', [smbUrl]);
-        if (openResult.exitCode == 0) return true;
-      } catch (e) {
+        final result = await injected(executable, args).timeout(
+          linuxMountTimeout,
+        );
+        return isLinuxMountResultSuccess(
+          result.exitCode,
+          result.stderr?.toString() ?? '',
+        );
+      } on TimeoutException catch (e) {
         developer.log(
-          'xdg-open unavailable; falling back to gio open.',
+          '$executable timed out after ${linuxMountTimeout.inMilliseconds}ms.',
           name: 'pooldeck.smb_mounter',
           error: e,
         );
-      }
-      try {
-        final gioResult = await Process.run('gio', ['open', smbUrl]);
-        return gioResult.exitCode == 0;
-      } catch (_) {
+        return false;
+      } catch (e) {
+        developer.log(
+          '$executable unavailable or failed.',
+          name: 'pooldeck.smb_mounter',
+          error: e,
+        );
         return false;
       }
     }
 
-    return false;
+    Process? proc;
+    try {
+      proc = await Process.start(executable, args);
+      final stdoutDrain = proc.stdout.drain<void>();
+      final stderrFuture = proc.stderr.transform(utf8.decoder).join();
+      final exitCode = await proc.exitCode.timeout(linuxMountTimeout);
+      await stdoutDrain.timeout(
+        const Duration(milliseconds: 250),
+        onTimeout: () {},
+      );
+      final stderrText = await stderrFuture.timeout(
+        const Duration(milliseconds: 250),
+        onTimeout: () => '',
+      );
+      return isLinuxMountResultSuccess(exitCode, stderrText);
+    } on TimeoutException catch (e) {
+      proc?.kill();
+      developer.log(
+        '$executable timed out after ${linuxMountTimeout.inMilliseconds}ms.',
+        name: 'pooldeck.smb_mounter',
+        error: e,
+      );
+      return false;
+    } catch (e) {
+      developer.log(
+        '$executable unavailable or failed.',
+        name: 'pooldeck.smb_mounter',
+        error: e,
+      );
+      return false;
+    }
   }
 }

@@ -252,6 +252,12 @@ class _VmCreateWizardSheetState extends State<VmCreateWizardSheet> {
       });
     }
     if (_attachNic) {
+      final nicChoices = vm.capabilities.nicAttachChoices;
+      final effectiveNicAttach = nicChoices.containsKey(_selectedNicAttach)
+          ? _selectedNicAttach
+          : (nicChoices.isNotEmpty
+              ? nicChoices.keys.first
+              : _selectedNicAttach);
       var mac = _macCtrl.text.trim();
       if (mac.isEmpty &&
           SessionAccessPolicy.of(context, listen: false)
@@ -266,7 +272,7 @@ class _VmCreateWizardSheetState extends State<VmCreateWizardSheet> {
         'attributes': {
           'dtype': 'NIC',
           'type': 'VIRTIO',
-          if (_selectedNicAttach.isNotEmpty) 'nic_attach': _selectedNicAttach,
+          if (effectiveNicAttach.isNotEmpty) 'nic_attach': effectiveNicAttach,
           if (mac.isNotEmpty) 'mac': mac,
         },
       });
@@ -598,6 +604,7 @@ class _VmCreateWizardSheetState extends State<VmCreateWizardSheet> {
     return [
       if (caps.nicAttachChoices.isNotEmpty) ...[
         DropdownButtonFormField<String>(
+          key: const Key('vm_create_nic_attach_dropdown'),
           initialValue: caps.nicAttachChoices.containsKey(_selectedNicAttach)
               ? _selectedNicAttach
               : caps.nicAttachChoices.keys.first,

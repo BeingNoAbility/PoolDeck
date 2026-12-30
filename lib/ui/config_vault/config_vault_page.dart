@@ -1,3 +1,4 @@
+import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
@@ -8,6 +9,7 @@ import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_dialog_primitives.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
+import 'package:pooldeck/ui/core/widgets/session_scoped_loader.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
@@ -49,17 +51,6 @@ class ConfigVaultPageState extends State<ConfigVaultPage> {
   String? error;
 
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final vm = context.read<DashboardViewModel>();
-      vm.loadDeepAuditContext();
-      vm.reloadConfigVault();
-    });
-  }
-
-  @override
   void dispose() {
     _scrollController.dispose();
     super.dispose();
@@ -86,46 +77,53 @@ class ConfigVaultPageState extends State<ConfigVaultPage> {
     final snap = vm.snapshot;
     final auditReport = vm.liveAuditReport;
 
-    return ListView(
-      controller: _scrollController,
-      padding: EdgeInsets.fromLTRB(
-        20,
-        20,
-        20,
-        20 + MediaQuery.paddingOf(context).bottom,
+    return SessionScopedLoader<DashboardViewModel>(
+      shouldLoad: (v) => !v.isLoadingDeepAudit,
+      onLoad: (_, v) {
+        unawaited(v.loadDeepAuditContext());
+        unawaited(v.reloadConfigVault());
+      },
+      child: ListView(
+        controller: _scrollController,
+        padding: EdgeInsets.fromLTRB(
+          20,
+          20,
+          20,
+          MediaQuery.paddingOf(context).bottom + 24,
+        ),
+        children: [
+          ..._buildStatusAndScopeBanners(context, l10n),
+          _buildOfficialBackupCard(
+            context,
+            l10n: l10n,
+            vm: vm,
+            showTech: showTech,
+            snap: snap,
+            backups: vm.configBackups,
+          ),
+          const SizedBox(height: 16),
+          buildAuditDiffCard(
+            context: context,
+            l10n: l10n,
+            vm: vm,
+            showTech: showTech,
+            snap: snap,
+            audits: vm.auditSnapshots,
+            notes: vm.configNotes,
+            liveAudit: auditReport?.liveAudit,
+            timelineDiffs: auditReport?.timelineDiffs ?? const <ConfigDiffItem>[],
+            baselineItems: auditReport?.baselineItems ?? const <ConfigDiffItem>[],
+          ),
+          const SizedBox(height: 16),
+          _buildConfigNotesCard(
+            context,
+            l10n: l10n,
+            vm: vm,
+            snap: snap,
+            notes: vm.configNotes,
+          ),
+        ],
       ),
-      children: [
-        ..._buildStatusAndScopeBanners(context, l10n),
-        _buildOfficialBackupCard(
-          context,
-          l10n: l10n,
-          vm: vm,
-          showTech: showTech,
-          snap: snap,
-          backups: vm.configBackups,
-        ),
-        const SizedBox(height: 16),
-        buildAuditDiffCard(
-          context: context,
-          l10n: l10n,
-          vm: vm,
-          showTech: showTech,
-          snap: snap,
-          audits: vm.auditSnapshots,
-          notes: vm.configNotes,
-          liveAudit: auditReport?.liveAudit,
-          timelineDiffs: auditReport?.timelineDiffs ?? const <ConfigDiffItem>[],
-          baselineItems: auditReport?.baselineItems ?? const <ConfigDiffItem>[],
-        ),
-        const SizedBox(height: 16),
-        _buildConfigNotesCard(
-          context,
-          l10n: l10n,
-          vm: vm,
-          snap: snap,
-          notes: vm.configNotes,
-        ),
-      ],
     );
   }
 

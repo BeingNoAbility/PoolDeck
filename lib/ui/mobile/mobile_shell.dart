@@ -88,43 +88,55 @@ class MobileShell extends StatelessWidget {
         ),
     };
 
-    return Scaffold(
-      appBar: AppBar(
-        toolbarHeight: 58,
-        titleSpacing: 10,
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(1),
-          child: Container(height: 1, color: colors.cardBorder),
-        ),
-        title: _buildServerSwitcherTitle(
-          context,
-          l10n: l10n,
-          conn: conn,
-          theme: theme,
-          endpointType: endpointType,
-          channelLabel: channelLabel,
-          channelColor: channelColor,
-          channelIcon: channelIcon,
-        ),
-        actions: [
-          const GlobalJobsAndAlertsActions(compact: true),
-          const ReadOnlyModePill(compact: true),
-          _buildWorkspaceModeToggle(
-            l10n: l10n,
-            prefs: prefs,
-            theme: theme,
-            colors: colors,
-            isPro: isPro,
+    final selectedTab =
+        selectedTabIndexForBranch(navigationShell.currentIndex);
+
+    return PopScope(
+      key: const Key('mobile_shell_pop_scope'),
+      canPop: selectedTab == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && selectedTab != 0) {
+          _onSelect(0);
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          toolbarHeight: 58,
+          titleSpacing: 10,
+          bottom: PreferredSize(
+            preferredSize: const Size.fromHeight(1),
+            child: Container(height: 1, color: colors.cardBorder),
           ),
-        ],
+          title: _buildServerSwitcherTitle(
+            context,
+            l10n: l10n,
+            conn: conn,
+            theme: theme,
+            endpointType: endpointType,
+            channelLabel: channelLabel,
+            channelColor: channelColor,
+            channelIcon: channelIcon,
+          ),
+          actions: [
+            const GlobalJobsAndAlertsActions(compact: true),
+            const ReadOnlyModePill(compact: true),
+            _buildWorkspaceModeToggle(
+              l10n: l10n,
+              prefs: prefs,
+              theme: theme,
+              colors: colors,
+              isPro: isPro,
+            ),
+          ],
+        ),
+        body: Column(
+          children: [
+            const GlobalShellBanners(compact: true),
+            Expanded(child: navigationShell),
+          ],
+        ),
+        bottomNavigationBar: _buildBottomNavBar(l10n, colors, selectedTab),
       ),
-      body: Column(
-        children: [
-          const GlobalShellBanners(compact: true),
-          Expanded(child: navigationShell),
-        ],
-      ),
-      bottomNavigationBar: _buildBottomNavBar(l10n, colors),
     );
   }
 
@@ -289,13 +301,14 @@ class MobileShell extends StatelessWidget {
   Widget _buildBottomNavBar(
     AppLocalizations l10n,
     PoolDeckSemanticColors colors,
+    int selectedTab,
   ) {
     return Container(
       decoration: BoxDecoration(
         border: Border(top: BorderSide(color: colors.cardBorder)),
       ),
       child: NavigationBar(
-        selectedIndex: selectedTabIndexForBranch(navigationShell.currentIndex),
+        selectedIndex: selectedTab,
         onDestinationSelected: _onSelect,
         destinations: [
           NavigationDestination(

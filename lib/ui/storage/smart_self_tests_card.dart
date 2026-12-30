@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/data_protection_dtos.dart';
@@ -10,6 +12,7 @@ import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
+import 'package:pooldeck/ui/core/widgets/session_scoped_loader.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
@@ -34,17 +37,6 @@ class SmartSelfTestsCard extends StatefulWidget {
 
 class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
   static const _useCase = SmartTestScheduleUseCase();
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final netAuto =
-          Provider.of<NetworkAndAutomationViewModel?>(context, listen: false);
-      netAuto?.loadAutomation();
-    });
-  }
 
   Future<void> _runNow(
     NetworkAndAutomationViewModel vm,
@@ -77,7 +69,14 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
   @override
   Widget build(BuildContext context) {
     final netAuto = Provider.of<NetworkAndAutomationViewModel?>(context);
-    if (netAuto == null) return const SizedBox.shrink();
+    if (netAuto == null) {
+      return SessionScopedLoader<NetworkAndAutomationViewModel>(
+        isEnabled: false,
+        shouldLoad: (v) => !v.automationLoaded && !v.loadingAutomation,
+        onLoad: (_, v) => unawaited(v.loadAutomation()),
+        child: const SizedBox.shrink(),
+      );
+    }
 
     final compat = Provider.of<ApiCompatibilityViewModel?>(context);
     final theme = Theme.of(context);
@@ -92,7 +91,11 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
     final lockedRun = compat?.isMethodLocked('cronjob.run') ?? false;
     final hasAnyLock = lockedCreate || lockedUpdate || lockedDelete || lockedRun;
 
-    return PoolDeckCollapsibleCard(
+    return SessionScopedLoader<NetworkAndAutomationViewModel>(
+      isEnabled: true,
+      shouldLoad: (v) => !v.automationLoaded && !v.loadingAutomation,
+      onLoad: (_, v) => unawaited(v.loadAutomation()),
+      child: PoolDeckCollapsibleCard(
       headerKey: const Key('smart_self_tests_card_header'),
       title: l10n.stgScheduledSMAR,
       summaryText: tasks.isEmpty
@@ -142,6 +145,7 @@ class _SmartSelfTestsCardState extends State<SmartSelfTestsCard> {
               ),
             ),
         ],
+      ),
       ),
     );
   }

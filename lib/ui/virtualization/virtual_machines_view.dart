@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:pooldeck/ui/core/widgets/pooldeck_dialog_primitives.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/virtualization_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
+import 'package:pooldeck/ui/core/widgets/session_scoped_loader.dart';
 import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
@@ -23,15 +26,6 @@ class VirtualMachinesView extends StatefulWidget {
 }
 
 class _VirtualMachinesViewState extends State<VirtualMachinesView> {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      context.read<VirtualizationViewModel>().loadAll();
-    });
-  }
-
   Future<void> _runPowerAction(
     VirtualMachineDto vm,
     String action, {
@@ -175,58 +169,65 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
     );
     final vmCreateLocked = compat?.isMethodLocked('vm.create') ?? false;
 
-    if (!vm.loaded && vm.loadError == null) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 48),
-        child: Center(child: CircularProgressIndicator()),
-      );
-    }
-
-    return Column(
-      key: const Key('virtual_machines_view'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (pageDecision.isLocked)
-          OpsReadOnlyNoticeBanner(decision: pageDecision),
-        const ApiCompatLockBanner(domain: 'vms', nativeWebUiPath: '/vm'),
-        if (vm.loadError != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Card(
-              color: theme.colorScheme.errorContainer.withValues(alpha: 0.45),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Row(
-                  children: [
-                    Icon(Icons.error_outline, color: theme.colorScheme.error),
-                    const SizedBox(width: 10),
-                    Expanded(child: Text(vm.loadError!)),
-                    TextButton(
-                      onPressed: () => vm.loadAll(force: true),
-                      child: Text(AppLocalizations.of(context).opsRetry),
+    return SessionScopedLoader<VirtualizationViewModel>(
+      shouldLoad: (v) => !v.loaded && !v.loading,
+      onLoad: (_, v) => unawaited(v.loadAll()),
+      child: (!vm.loaded && vm.loadError == null)
+          ? const Padding(
+              padding: EdgeInsets.symmetric(vertical: 48),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          : Column(
+              key: const Key('virtual_machines_view'),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (pageDecision.isLocked)
+                  OpsReadOnlyNoticeBanner(decision: pageDecision),
+                const ApiCompatLockBanner(domain: 'vms', nativeWebUiPath: '/vm'),
+                if (vm.loadError != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Card(
+                      color: theme.colorScheme.errorContainer
+                          .withValues(alpha: 0.45),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.error_outline,
+                              color: theme.colorScheme.error,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(child: Text(vm.loadError!)),
+                            TextButton(
+                              onPressed: () => vm.loadAll(force: true),
+                              child: Text(AppLocalizations.of(context).opsRetry),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                  ],
+                  ),
+                _buildHostCapabilityStrip(
+                  context,
+                  vm,
+                  policy: policy,
+                  vmCreateLocked: vmCreateLocked,
                 ),
-              ),
+                if (vm.vms.isEmpty)
+                  _buildEmptyVmsCard(context)
+                else
+                  ...vm.vms
+                      .map((item) => _buildVmCard(context, item, vm, policy)),
+                if (vm.supportsLxcContainers)
+                  const LxcContainersSection()
+                else ...[
+                  const SizedBox(height: 4),
+                  _buildIncusReadOnlyCard(context, vm),
+                ],
+              ],
             ),
-          ),
-        _buildHostCapabilityStrip(
-          context,
-          vm,
-          policy: policy,
-          vmCreateLocked: vmCreateLocked,
-        ),
-        if (vm.vms.isEmpty)
-          _buildEmptyVmsCard(context)
-        else
-          ...vm.vms.map((item) => _buildVmCard(context, item, vm, policy)),
-        if (vm.supportsLxcContainers)
-          const LxcContainersSection()
-        else ...[
-          const SizedBox(height: 4),
-          _buildIncusReadOnlyCard(context, vm),
-        ],
-      ],
     );
   }
 
@@ -295,6 +296,12 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
             spacing: 8,
             runSpacing: 8,
             children: [
+              OutlinedButton.icon(
+                key: const Key('vm_refresh_btn'),
+                onPressed: vm.loading ? null : () => vm.loadAll(force: true),
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: Text(l10n.actRefresh),
+              ),
               FilledButton.icon(
                 key: const Key('vm_create_btn'),
                 onPressed: !canCreateVm

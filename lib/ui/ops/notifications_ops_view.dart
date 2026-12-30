@@ -1,4 +1,4 @@
-
+import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/system_ops_dtos.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
@@ -7,6 +7,7 @@ import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_dialog_primitives.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
+import 'package:pooldeck/ui/core/widgets/session_scoped_loader.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/ops/service_config_sheets.dart';
@@ -49,17 +50,6 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
   bool _obscurePass = true;
 
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final ops = context.read<SystemOpsViewModel>();
-      ops.loadNotifications();
-      ops.loadServices();
-    });
-  }
-
-  @override
   void dispose() {
     _fromEmailCtrl.dispose();
     _fromNameCtrl.dispose();
@@ -94,7 +84,16 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
     final hasNonEmailChannels =
         vm.alertServices.any((a) => a.type.toLowerCase() != 'mail');
 
-    return SingleChildScrollView(
+    return SessionScopedLoader<SystemOpsViewModel>(
+      shouldLoad: (v) =>
+          (!v.notificationsLoaded && !v.loadingNotifications) ||
+          (!v.servicesLoaded && !v.loadingServices),
+      onLoad: (_, v) {
+        _hydratedFromServer = false;
+        unawaited(v.loadNotifications());
+        unawaited(v.loadServices());
+      },
+      child: SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
         20,
         20,
@@ -153,6 +152,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

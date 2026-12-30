@@ -30,8 +30,9 @@ class SnapshotTimeMachineRepository {
           ]
         : const <dynamic>[];
     final queryOptions = <String, dynamic>{
-      'order_by': ['-id'],
-      if (limit > 0) 'limit': limit,
+      'extra': const {
+        'properties': ['creation', 'used', 'referenced', 'createtxg'],
+      },
     };
     final raw = await _rpc.call(
       'pool.snapshot.query',
@@ -39,15 +40,14 @@ class SnapshotTimeMachineRepository {
     );
     if (raw is! List) return const [];
     final list = raw
-        .whereType<Map<String, dynamic>>()
-        .map(SnapshotDto.fromJson)
+        .whereType<Map>()
+        .map((m) => SnapshotDto.fromJson(Map<String, dynamic>.from(m)))
         .toList();
-    list.sort((a, b) {
-      final at = a.createdAt?.millisecondsSinceEpoch ?? 0;
-      final bt = b.createdAt?.millisecondsSinceEpoch ?? 0;
-      return bt.compareTo(at);
-    });
-    return list;
+    final sorted = timeMachineUseCase.sortSnapshotsDescending(list);
+    if (limit > 0 && sorted.length > limit) {
+      return sorted.take(limit).toList(growable: false);
+    }
+    return sorted;
   }
 
   Future<List<SnapshotTaskDto>> fetchSnapshotTasks({String? dataset}) async {

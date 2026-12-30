@@ -64,6 +64,8 @@ class _ComposeImportAndAdaptSheetState
   bool _highRiskAcknowledged = false;
   bool _showEditableFinalYaml = false;
   bool _userEditedFinalYaml = false;
+  bool _userEditedAppName = false;
+  String? _lastAutoSuggestedAppName;
   String? _validationError;
 
   @override
@@ -73,6 +75,7 @@ class _ComposeImportAndAdaptSheetState
     if (widget.initialAppName != null && widget.initialAppName!.isNotEmpty) {
       _appNameCtrl.text =
           ComposeAdapterAndLinter.sanitizeAppName(widget.initialAppName!);
+      _userEditedAppName = true;
     }
     if (widget.initialYaml.trim().isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -95,11 +98,12 @@ class _ComposeImportAndAdaptSheetState
   void _runAnalysis({bool resetChoices = false}) {
     final vm = context.read<DashboardViewModel>();
     final usedPorts = vm.snapshot?.usedAppPorts ?? const <int>{};
+    final currentName = _appNameCtrl.text.trim();
+    final useCustomHint = _userEditedAppName && currentName.isNotEmpty;
     final res = vm.composeAdapter.analyze(
       _yamlCtrl.text,
       usedPorts: usedPorts,
-      appNameHint:
-          _appNameCtrl.text.trim().isNotEmpty ? _appNameCtrl.text.trim() : null,
+      appNameHint: useCustomHint ? currentName : null,
     );
 
     if (resetChoices) {
@@ -114,8 +118,12 @@ class _ComposeImportAndAdaptSheetState
     }
 
     if (res.isValidYaml) {
-      if (_appNameCtrl.text.trim().isEmpty) {
+      final matchesLastAuto = _lastAutoSuggestedAppName != null &&
+          currentName == _lastAutoSuggestedAppName;
+      if (!_userEditedAppName || currentName.isEmpty || matchesLastAuto) {
         _appNameCtrl.text = res.suggestedAppName;
+        _lastAutoSuggestedAppName = res.suggestedAppName;
+        _userEditedAppName = false;
       }
       final datasets = vm.snapshot?.datasets ?? const <DatasetSpaceSummary>[];
       final defaultSpacePath =
@@ -319,7 +327,12 @@ class _ComposeImportAndAdaptSheetState
             TextField(
               key: const Key('compose_app_name_input'),
               controller: _appNameCtrl,
-              onChanged: (_) => _refreshFinalYamlPreview(),
+              onChanged: (value) {
+                final trimmed = value.trim();
+                _userEditedAppName =
+                    trimmed.isNotEmpty && trimmed != _lastAutoSuggestedAppName;
+                _refreshFinalYamlPreview();
+              },
               decoration: InputDecoration(
                 labelText: l10n.appWizardNameLabel,
                 border: const OutlineInputBorder(),

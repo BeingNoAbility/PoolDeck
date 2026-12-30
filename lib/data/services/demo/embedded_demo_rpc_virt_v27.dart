@@ -90,10 +90,22 @@ extension DemoRpcVirtV27Extension on EmbeddedDemoTrueNasServer {
           '/dev/zvol/tank/vm-haos-disk': 'tank/vm-haos-disk (32 GiB)',
         });
       case 'vm.device.nic_attach_choices':
-        replyOk({
-          for (final nic in state.stagedInterfaces)
-            nic['name'].toString(): '${nic['name']} (${nic['type']})',
-        });
+        if (isV27OrNewer) {
+          final bridges = state.stagedInterfaces
+              .where((nic) => nic['type']?.toString().toUpperCase() == 'BRIDGE')
+              .map((nic) => nic['name']?.toString() ?? '')
+              .where((name) => name.isNotEmpty)
+              .toList(growable: false);
+          replyOk({
+            'BRIDGE': bridges,
+            'MACVLAN': const ['enp0s4', 'enp0s5'],
+          });
+        } else {
+          replyOk({
+            for (final nic in state.stagedInterfaces)
+              nic['name'].toString(): '${nic['name']} (${nic['type']})',
+          });
+        }
       case 'vm.get_display_devices':
         final vid = (params.first as num).toInt();
         replyOk(
@@ -192,7 +204,7 @@ extension DemoRpcVirtV27Extension on EmbeddedDemoTrueNasServer {
         );
       case 'lxc.bridge_choices':
         if (!requireV27()) return true;
-        replyOk({'br0': 'br0'});
+        replyOk({'[AUTO]': '[AUTO]', 'br0': 'br0'});
       case 'truesearch.status':
         if (!requireV27()) return true;
         replyOk({

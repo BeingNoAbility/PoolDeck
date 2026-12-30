@@ -65,6 +65,17 @@ class SpaceFileBrowserSheet extends StatefulWidget {
 class SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
   void rebuild(VoidCallback fn) => setState(fn);
 
+  /// Clears focus immediately and on the post-frame route restoration tick
+  /// after any child dialog closes so mobile keyboards never crush the file
+  /// list and desktop Escape continues dismissing the parent drawer.
+  void clearFocusAfterDialog() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      FocusManager.instance.primaryFocus?.unfocus();
+    });
+  }
+
   static const int maxImagePreviewBytes = 15 * 1024 * 1024; // 15 MB
   static const int maxTextPreviewBytes = 2 * 1024 * 1024; // 2 MB
   static const int maxUploadBytes = 50 * 1024 * 1024; // 50 MB
@@ -324,9 +335,17 @@ class SpaceFileBrowserSheetState extends State<SpaceFileBrowserSheet> {
                     visualDensity: VisualDensity.compact,
                     avatar: const Icon(Icons.devices_rounded, size: 14),
                     label: Text(l10n.fbrSmbMountGuide, style: const TextStyle(fontSize: 11.5)),
-                    onPressed: () {
-                      final card = vm.buildFamilyConnectionCard(shareName: smbShareName);
-                      if (card != null) FamilyConnectionCardDialog.show(context, card: card);
+                    onPressed: () async {
+                      final card =
+                          vm.buildFamilyConnectionCard(shareName: smbShareName);
+                      if (card != null) {
+                        FocusManager.instance.primaryFocus?.unfocus();
+                        await FamilyConnectionCardDialog.show(
+                          context,
+                          card: card,
+                        );
+                        clearFocusAfterDialog();
+                      }
                     },
                   ),
               ],

@@ -300,6 +300,14 @@ extension DesktopSpacesDetailInspectorExtension on DesktopSpacesPageState {
                     ),
                   ),
                 );
+                if (!ok) {
+                  openFamilyCard(
+                    context,
+                    vm,
+                    selectedShare.name,
+                    space: selected,
+                  );
+                }
               },
               icon: const Icon(Icons.drive_folder_upload_rounded, size: 17),
               label: Text(l10n.mountSmbAction),

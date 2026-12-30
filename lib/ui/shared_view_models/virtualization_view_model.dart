@@ -19,6 +19,7 @@ class VirtualizationViewModel extends SessionScopedViewModel {
   VmHostCapabilitiesDto _capabilities = const VmHostCapabilitiesDto();
   List<VirtInstanceReadOnlyDto> _experimentalInstances = const [];
   // TrueNAS 27.0+ Production LXC Containers
+  bool? _loadedSupportsLxcContainers;
   List<LxcContainerDto> _lxcContainers = const [];
   LxcGlobalConfigDto? _lxcConfig;
   List<String> _lxcPoolChoices = const [];
@@ -30,7 +31,12 @@ class VirtualizationViewModel extends SessionScopedViewModel {
   VmHostCapabilitiesDto get capabilities => _capabilities;
   List<VirtInstanceReadOnlyDto> get experimentalInstances =>
       _experimentalInstances;
-  bool get supportsLxcContainers => repository.supportsLxcContainers;
+  bool get supportsLxcContainers =>
+      loaded && _loadedSupportsLxcContainers != null
+          ? _loadedSupportsLxcContainers!
+          : repository.supportsLxcContainers;
+  bool isAutoLxcBridgeKey(String key) => repository.isAutoLxcBridgeKey(key);
+
   List<LxcContainerDto> get lxcContainers => _lxcContainers;
   LxcGlobalConfigDto? get lxcConfig => _lxcConfig;
   List<String> get lxcPoolChoices => _lxcPoolChoices;
@@ -44,6 +50,7 @@ class VirtualizationViewModel extends SessionScopedViewModel {
     _vms = const [];
     _capabilities = const VmHostCapabilitiesDto();
     _experimentalInstances = const [];
+    _loadedSupportsLxcContainers = null;
     _lxcContainers = const [];
     _lxcConfig = null;
     _lxcPoolChoices = const [];
@@ -69,6 +76,7 @@ class VirtualizationViewModel extends SessionScopedViewModel {
       apply: (results) {
         _vms = results[0] as List<VirtualMachineDto>;
         _capabilities = results[1] as VmHostCapabilitiesDto;
+        _loadedSupportsLxcContainers = useLxc;
         if (useLxc) {
           _lxcContainers = results[2] as List<LxcContainerDto>;
           _lxcConfig = results[3] as LxcGlobalConfigDto?;
