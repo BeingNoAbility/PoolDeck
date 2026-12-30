@@ -87,18 +87,26 @@ class _ExternalStoreManagerSheetState extends State<ExternalStoreManagerSheet> {
     }
   }
 
-  String _formatSyncError(Object error, ) {
+  String _formatSyncError(Object error) {
+    final l10n = AppLocalizations.of(context);
+    if (error is UnsafeExternalStoreArchiveException) {
+      final lower = error.message.toLowerCase();
+      if (lower.contains('download limit')) {
+        final limitMb = kExternalStoreMaxDownloadBytes ~/ (1024 * 1024);
+        return l10n.extStStoreZipExceedsTheMb(limitMb.toString());
+      }
+      if (lower.contains('symbolic link') ||
+          lower.contains('symlink') ||
+          lower.contains('archive_symlink_rejected')) {
+        return l10n.extStUnsafeSymlinkRejected;
+      }
+      return l10n.extStArchiveSecurityRejected;
+    }
     final msg = error.toString();
-    if (error is UnsafeExternalStoreArchiveException &&
-        msg.toLowerCase().contains('download limit')) {
-      final limitMb =
-          kExternalStoreMaxDownloadBytes ~/ (1024 * 1024);
-      return AppLocalizations.of(context).extStStoreZipExceedsTheMb((limitMb).toString());
-    }
     if (msg.contains('HTTP 404')) {
-      return AppLocalizations.of(context).extStStoreDownloadReturnedHttp404;
+      return l10n.extStStoreDownloadReturnedHttp404;
     }
-    return msg;
+    return l10n.formatUserError(error);
   }
 
   Future<void> _addCustom() async {

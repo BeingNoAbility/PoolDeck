@@ -6,6 +6,7 @@ import 'package:pooldeck/ui/core/l10n/wire_status_l10n_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/connection/connection_form_sheet.dart';
 import 'package:pooldeck/ui/connection/first_launch_welcome_view.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_about_and_update_tile.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -83,6 +84,7 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
     final prefs = context.watch<AppPreferencesViewModel>();
     final theme = Theme.of(context);
     final colors = context.semanticColors;
+    _flow.schedulePendingTwoFactorIfNeeded(context, vm);
     final hasSaved = vm.savedProfiles.isNotEmpty;
     final awaitingOnboardingInit =
         (!prefs.isInitialized || !vm.isInitialized) &&
@@ -95,12 +97,13 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
 
     return Scaffold(
       body: SafeArea(
+        bottom: false,
         child: SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(
             18,
             showWelcomeWizard ? 10 : 12,
             18,
-            24,
+            24 + MediaQuery.paddingOf(context).bottom,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -168,6 +171,8 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
                   style: TextStyle(color: theme.colorScheme.error, fontSize: 13),
                 ),
               ],
+              const SizedBox(height: 14),
+              const Center(child: PoolDeckVersionFooterBadge()),
             ],
           ),
         ),
@@ -515,12 +520,14 @@ class _MobileHeroTrustPill extends StatelessWidget {
         children: [
           Icon(icon, size: 12, color: Colors.white),
           const SizedBox(width: 4),
-          Text(
-            label,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w600,
-                ),
+          Flexible(
+            child: Text(
+              label,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
           ),
         ],
       ),

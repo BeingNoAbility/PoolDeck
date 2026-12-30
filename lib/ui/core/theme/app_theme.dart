@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Semantic health, hardware bay-role, guardrail, sandbox, and Pro-mode color
@@ -101,6 +102,21 @@ class PoolDeckSemanticColors extends ThemeExtension<PoolDeckSemanticColors> {
   final Color terminalBackground;
   final Color terminalForeground;
   final Color terminalError;
+
+  /// Resolves a WCAG 2.2 AA (>= 4.5:1) soft container background for semantic
+  /// foreground tokens, avoiding low-contrast translucent fills (especially
+  /// light-mode amber alpha overlays).
+  Color softContainerFor(Color foreground, {double fallbackAlpha = 0.12}) {
+    if (foreground == healthy) return healthyContainer;
+    if (foreground == attention) return attentionContainer;
+    if (foreground == critical) return criticalContainer;
+    if (foreground == protected) return protectedContainer;
+    if (foreground == neutralBadge) return neutralBadgeContainer;
+    if (foreground == guardrail) return guardrailContainer;
+    if (foreground == sandbox) return sandboxContainer;
+    if (foreground == proBadge) return proBadgeContainer;
+    return foreground.withValues(alpha: fallbackAlpha);
+  }
 
   static const light = PoolDeckSemanticColors(
     // WCAG 2.1 AA (>= 4.5:1) foreground tokens against soft containers & white cards
@@ -499,6 +515,7 @@ class PoolDeckTheme {
     final controlShape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(controlRadius),
     );
+    final disabledBorderColor = scheme.onSurface.withValues(alpha: 0.12);
     return ThemeData(
       useMaterial3: true,
       colorScheme: scheme,
@@ -511,6 +528,7 @@ class PoolDeckTheme {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
+        systemOverlayStyle: _buildSystemOverlayStyle(scheme.brightness),
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: navBg,
@@ -560,8 +578,11 @@ class PoolDeckTheme {
       segmentedButtonTheme: _buildSegmentedButtonTheme(
         controlShape: controlShape,
         borderColor: segBorder,
+        disabledBorderColor: disabledBorderColor,
         selectedBg: segSelectedBg,
         unselectedBg: segUnselectedBg,
+        disabledSelectedBg: scheme.onSurface.withValues(alpha: 0.12),
+        disabledUnselectedBg: scheme.onSurface.withValues(alpha: 0.04),
         disabledFg: segDisabledFg,
         selectedFg: segSelectedFg,
         unselectedFg: segUnselectedFg,
@@ -579,42 +600,95 @@ class PoolDeckTheme {
         controlShape: controlShape,
         disabledIconColor: scheme.onSurface.withValues(alpha: 0.38),
       ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: inputFill,
-        isDense: compactPro,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(controlRadius),
-          borderSide: BorderSide(color: inputBorder),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(controlRadius),
-          borderSide: BorderSide(color: inputEnabledBorder),
-        ),
-        focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(controlRadius),
-          borderSide: BorderSide(color: inputFocusedBorder, width: 1.6),
-        ),
+      inputDecorationTheme: _buildInputDecorationTheme(
+        controlRadius: controlRadius,
+        compactPro: compactPro,
+        fill: inputFill,
+        border: inputBorder,
+        enabledBorder: inputEnabledBorder,
+        focusedBorder: inputFocusedBorder,
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(padding: buttonPad, shape: controlShape),
       ),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          padding: buttonPad,
-          shape: controlShape,
-          side: BorderSide(color: outlinedBorder),
-        ),
+      outlinedButtonTheme: _buildOutlinedButtonTheme(
+        padding: buttonPad,
+        controlShape: controlShape,
+        borderColor: outlinedBorder,
+        disabledBorderColor: disabledBorderColor,
       ),
       dividerTheme: DividerThemeData(color: dividerColor),
     );
   }
 
+  static SystemUiOverlayStyle _buildSystemOverlayStyle(Brightness brightness) {
+    final isDark = brightness == Brightness.dark;
+    final iconBrightness = isDark ? Brightness.light : Brightness.dark;
+    return SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: iconBrightness,
+      statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+      systemNavigationBarColor: Colors.transparent,
+      systemNavigationBarDividerColor: Colors.transparent,
+      systemNavigationBarIconBrightness: iconBrightness,
+    );
+  }
+
+  static InputDecorationTheme _buildInputDecorationTheme({
+    required double controlRadius,
+    required bool compactPro,
+    required Color fill,
+    required Color border,
+    required Color enabledBorder,
+    required Color focusedBorder,
+  }) =>
+      InputDecorationTheme(
+        filled: true,
+        fillColor: fill,
+        isDense: compactPro,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(controlRadius),
+          borderSide: BorderSide(color: border),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(controlRadius),
+          borderSide: BorderSide(color: enabledBorder),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(controlRadius),
+          borderSide: BorderSide(color: focusedBorder, width: 1.6),
+        ),
+      );
+
+  static OutlinedButtonThemeData _buildOutlinedButtonTheme({
+    required EdgeInsets padding,
+    required OutlinedBorder controlShape,
+    required Color borderColor,
+    required Color disabledBorderColor,
+  }) =>
+      OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          padding: padding,
+          shape: controlShape,
+        ).copyWith(
+          side: WidgetStateProperty.resolveWith<BorderSide>(
+            (states) => BorderSide(
+              color: states.contains(WidgetState.disabled)
+                  ? disabledBorderColor
+                  : borderColor,
+            ),
+          ),
+        ),
+      );
+
   static SegmentedButtonThemeData _buildSegmentedButtonTheme({
     required OutlinedBorder controlShape,
     required Color borderColor,
+    required Color disabledBorderColor,
     required Color selectedBg,
     required Color unselectedBg,
+    required Color disabledSelectedBg,
+    required Color disabledUnselectedBg,
     required Color disabledFg,
     required Color selectedFg,
     required Color unselectedFg,
@@ -623,10 +697,21 @@ class PoolDeckTheme {
         style: ButtonStyle(
           visualDensity: VisualDensity.compact,
           shape: WidgetStatePropertyAll(controlShape),
-          side: WidgetStatePropertyAll(BorderSide(color: borderColor)),
-          backgroundColor: WidgetStateProperty.resolveWith(
-            (s) => s.contains(WidgetState.selected) ? selectedBg : unselectedBg,
+          side: WidgetStateProperty.resolveWith<BorderSide>(
+            (s) => BorderSide(
+              color: s.contains(WidgetState.disabled)
+                  ? disabledBorderColor
+                  : borderColor,
+            ),
           ),
+          backgroundColor: WidgetStateProperty.resolveWith<Color>((s) {
+            if (s.contains(WidgetState.disabled)) {
+              return s.contains(WidgetState.selected)
+                  ? disabledSelectedBg
+                  : disabledUnselectedBg;
+            }
+            return s.contains(WidgetState.selected) ? selectedBg : unselectedBg;
+          }),
           foregroundColor: WidgetStateProperty.resolveWith((s) {
             if (s.contains(WidgetState.disabled)) return disabledFg;
             return s.contains(WidgetState.selected) ? selectedFg : unselectedFg;

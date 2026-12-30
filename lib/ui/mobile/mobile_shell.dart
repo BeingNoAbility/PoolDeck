@@ -30,10 +30,28 @@ class MobileShell extends StatelessWidget {
 
   final StatefulNavigationShell navigationShell;
 
-  void _onSelect(int index) {
+  static const List<int> mobileBranchIndices = [0, 1, 2, 3, 7];
+
+  /// Maps any canonical 8-branch [StatefulShellRoute] index to a valid
+  /// 5-destination [NavigationBar] tab index (`0..4`), preventing `-1`
+  /// assertions during transient Desktop -> Mobile breakpoint transitions.
+  static int selectedTabIndexForBranch(int branchIndex) {
+    return switch (branchIndex) {
+      0 => 0,
+      1 => 1,
+      2 => 2,
+      3 || 6 => 3,
+      4 || 5 || 7 => 4,
+      _ => branchIndex.clamp(0, mobileBranchIndices.length - 1),
+    };
+  }
+
+  void _onSelect(int tabIndex) {
+    final targetBranch =
+        mobileBranchIndices[tabIndex.clamp(0, mobileBranchIndices.length - 1)];
     navigationShell.goBranch(
-      index,
-      initialLocation: index == navigationShell.currentIndex,
+      targetBranch,
+      initialLocation: targetBranch == navigationShell.currentIndex,
     );
   }
 
@@ -127,9 +145,11 @@ class MobileShell extends StatelessWidget {
         key: const Key('mobile_server_switcher_btn'),
         borderRadius: BorderRadius.circular(10),
         onTap: () => ServerSwitcherSheet.show(context),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
-          child: Row(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
+            child: Row(
             children: [
               const PoolDeckLogo(size: 26),
               const SizedBox(width: 8),
@@ -192,6 +212,7 @@ class MobileShell extends StatelessWidget {
               ),
             ],
           ),
+        ),
         ),
       ),
     );
@@ -274,7 +295,7 @@ class MobileShell extends StatelessWidget {
         border: Border(top: BorderSide(color: colors.cardBorder)),
       ),
       child: NavigationBar(
-        selectedIndex: navigationShell.currentIndex,
+        selectedIndex: selectedTabIndexForBranch(navigationShell.currentIndex),
         onDestinationSelected: _onSelect,
         destinations: [
           NavigationDestination(

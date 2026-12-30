@@ -141,39 +141,53 @@ extension ConfigVaultActionsExtension on ConfigVaultPageState {
     }
   }
 
+  Future<bool> _checkExportBiometricIfNeeded(
+    DashboardViewModel vm,
+    OfficialConfigBackupRecord record,
+    String exportAuthReason,
+    String exportAuthFailedMsg,
+  ) async {
+    if (!(record.includesSecretSeed || record.includesPoolKeys)) return true;
+    final vault = vm.sessionRepository.vaultService;
+    if (await vault.isBiometricLockEnabled()) {
+      final result = await vault.authenticateBiometricDetailed(exportAuthReason);
+      if (!result.authenticated) {
+        if (mounted) {
+          final msgL10n = AppLocalizations.of(context);
+          rebuild(() {
+            error = localizeBiometricFailure(
+              msgL10n,
+              result,
+              fallback: exportAuthFailedMsg,
+            );
+          });
+        }
+        return false;
+      }
+    }
+    return true;
+  }
+
   Future<void> _exportBackupDialog(
     DashboardViewModel vm,
     OfficialConfigBackupRecord record,
   ) async {
-
     final exportAuthReason =
         AppLocalizations.of(context).vaultAuthenticateToExportATruenas;
     final exportAuthFailedMsg = AppLocalizations.of(context)
         .vaultBiometricAuthenticationFailedExportCancel;
 
-    // Biometric gate when exporting secret-containing archives if biometric lock is on.
-    Future<bool> checkBiometricIfNeeded() async {
-      if (!(record.includesSecretSeed || record.includesPoolKeys)) return true;
-      final vault = vm.sessionRepository.vaultService;
-      if (await vault.isBiometricLockEnabled()) {
-        final ok = await vault.authenticateBiometric(exportAuthReason);
-        if (!ok) {
-          if (mounted) {
-            rebuild(() {
-              error = exportAuthFailedMsg;
-            });
-          }
-          return false;
-        }
-      }
-      return true;
-    }
-
     // Android: prefer zero-dependency native Storage Access Framework
     // (Intent.ACTION_CREATE_DOCUMENT) so users save straight into Downloads,
     // USB, or cloud storage instead of hidden app-private Scoped Storage.
     if (Platform.isAndroid) {
-      if (!await checkBiometricIfNeeded() || !mounted) return;
+      final allowed = await _checkExportBiometricIfNeeded(
+        vm,
+        record,
+        exportAuthReason,
+        exportAuthFailedMsg,
+      );
+      if (!allowed || !mounted) return;
       try {
         final bytes = await vm.readOfficialConfigBackupBytes(record.id);
         final mimeType = record.filename.endsWith('.tar')
@@ -240,7 +254,13 @@ extension ConfigVaultActionsExtension on ConfigVaultPageState {
       );
     }
     if (confirmedPath == null || confirmedPath.isEmpty || !mounted) return;
-    if (!await checkBiometricIfNeeded() || !mounted) return;
+    final allowed = await _checkExportBiometricIfNeeded(
+      vm,
+      record,
+      exportAuthReason,
+      exportAuthFailedMsg,
+    );
+    if (!allowed || !mounted) return;
 
     try {
       final out = await vm.exportOfficialConfigBackup(

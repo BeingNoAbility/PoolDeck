@@ -2192,11 +2192,12 @@ zpool status -v tank && zfs list -o name,used,avail,refer,mountpoint -r tank/ver
         );
         expect(find.byKey(const Key('repl_run_btn_1')), findsOneWidget);
 
-        // Desktop -> Mobile resize across 900dp
+        // Desktop -> Mobile resize across 900dp preserves `/storage?tab=protection`
+        // natively inside MobileStoragePage without tearing down the router.
         tester.view.physicalSize = const Size(390, 844);
         await _pumpUntilFound(
           tester,
-          find.byKey(const Key('mobile_protection_back_btn')),
+          find.byKey(const Key('mobile_server_switcher_btn')),
           maxTries: 80,
         );
         await _pumpUntilFound(
@@ -2205,7 +2206,7 @@ zpool status -v tank && zfs list -o name,used,avail,refer,mountpoint -r tank/ver
           maxTries: 80,
         );
         expect(
-          find.byKey(const Key('mobile_protection_back_btn')),
+          find.byKey(const Key('mobile_server_switcher_btn')),
           findsOneWidget,
         );
         expect(find.byKey(const Key('repl_run_btn_1')), findsOneWidget);

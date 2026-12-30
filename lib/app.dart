@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
+import 'package:pooldeck/domain/models/biometric_auth_result.dart';
 import 'package:pooldeck/data/repositories/apps_and_catalog_repository.dart';
 import 'package:pooldeck/data/repositories/dashboard_snapshot_repository.dart';
 import 'package:pooldeck/data/repositories/data_protection_repository.dart';
@@ -14,14 +16,18 @@ import 'package:pooldeck/data/repositories/sharing_and_pool_repository.dart';
 import 'package:pooldeck/data/repositories/storage_and_spaces_repository.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
 import 'package:pooldeck/data/repositories/virtualization_repository.dart';
+import 'package:pooldeck/data/services/apps/app_update_check_service.dart';
 import 'package:pooldeck/data/services/apps/scrutiny_rest_client.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/mdns_discovery_service.dart';
+import 'package:pooldeck/data/services/os_bridge/package_info_runtime_info_provider.dart';
 import 'package:pooldeck/data/services/os_bridge/platform_file_picker_bridge.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/ui_preferences_store.dart';
 import 'package:pooldeck/data/services/transport/endpoint_resolver.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
+import 'package:pooldeck/domain/models/app_runtime_info.dart';
+import 'package:pooldeck/domain/use_cases/app_version_comparator.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
@@ -41,6 +47,13 @@ import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/virtualization_view_model.dart';
 import 'package:provider/provider.dart';
 
+/// Compile-time distribution channel constant so Google Play `--release` builds
+/// (`--dart-define=POOLDECK_DIST_CHANNEL=play`) AOT tree-shake
+/// [HttpAppUpdateCheckService] and `api.github.com` completely out of
+/// `libapp.so`.
+const bool kPoolDeckIsPlayBuild =
+    String.fromEnvironment('POOLDECK_DIST_CHANNEL') == 'play';
+
 class PoolDeckApp extends StatefulWidget {
   const PoolDeckApp({
     super.key,
@@ -51,6 +64,8 @@ class PoolDeckApp extends StatefulWidget {
     this.discoveryServiceOverride,
     this.scrutinyClientOverride,
     this.filePickerBridgeOverride,
+    this.runtimeInfoProvider,
+    this.updateChecker,
     this.initialLocale,
     this.initialThemeMode = ThemeMode.system,
     this.biometricGracePeriod = const Duration(seconds: 15),
@@ -63,6 +78,8 @@ class PoolDeckApp extends StatefulWidget {
   final LanDiscoveryService? discoveryServiceOverride;
   final ScrutinyRestClient? scrutinyClientOverride;
   final PlatformFilePickerBridge? filePickerBridgeOverride;
+  final AppRuntimeInfoProvider? runtimeInfoProvider;
+  final AppUpdateChecker? updateChecker;
   final Locale? initialLocale;
   final ThemeMode initialThemeMode;
   final Duration biometricGracePeriod;
@@ -76,6 +93,8 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   late final TrueNasRpcClient _rpcClient;
   late final SecureVaultService _vaultService;
   late final UiPreferencesStore _prefsStore;
+  late final AppRuntimeInfoProvider _runtimeInfoProvider;
+  late final AppUpdateChecker _updateChecker;
   late final SessionRepository _sessionRepository;
   late final StorageAndSpacesRepository _storageRepository;
   late final AppsAndCatalogRepository _appsRepository;
@@ -101,8 +120,8 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   late final List<SessionScopedViewModel> _sessionViewModels;
   late final List<SessionScopedViewModel> _domainResetViewModels;
   late final List<SessionScopedViewModel> _readOnlySensitiveViewModels;
-  late UiFormFactor _activeFormFactor;
-  late GoRouter _router;
+  late final ValueNotifier<UiFormFactor> _formFactorNotifier;
+  late final GoRouter _router;
 
   bool _wasConnected = false;
   bool _wasActiveSession = false;
@@ -207,11 +226,11 @@ class _PoolDeckAppState extends State<PoolDeckApp>
         return;
       }
     }
-    final ok = await _vaultService.authenticateBiometric(
+    final result = await _vaultService.authenticateBiometricDetailed(
       l10n.appAuthenticateToUnlockPooldeck,
     );
     if (!mounted) return;
-    if (ok) {
+    if (result.authenticated) {
       setState(() {
         _biometricLocked = false;
         _hasUnlockedSessionOnce = true;
@@ -219,8 +238,16 @@ class _PoolDeckAppState extends State<PoolDeckApp>
       });
       unawaited(_handleForegroundResume(locked: false));
     } else {
+      final message = switch (result.failureReason) {
+        BiometricAuthFailureReason.canceled => l10n.bioErrCanceled,
+        BiometricAuthFailureReason.notEnrolled => l10n.bioErrNotEnrolled,
+        BiometricAuthFailureReason.lockedOut => l10n.bioErrLockedOut,
+        BiometricAuthFailureReason.unavailable => l10n.bioErrUnavailable,
+        BiometricAuthFailureReason.failed || null =>
+          l10n.appAuthenticationFailedPleaseTryAgain,
+      };
       setState(() {
-        _biometricError = l10n.appAuthenticationFailedPleaseTryAgain;
+        _biometricError = message;
       });
     }
   }
@@ -356,11 +383,12 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     _initRepositories();
     _initViewModels();
     _initBiometricGate();
-    _activeFormFactor =
-        widget.formFactorOverride ?? detectDefaultFormFactor();
+    _formFactorNotifier = ValueNotifier<UiFormFactor>(
+      widget.formFactorOverride ?? detectDefaultFormFactor(),
+    );
     _router = createPoolDeckRouter(
       connectionViewModel: _connectionVm,
-      formFactor: _activeFormFactor,
+      formFactorListenable: _formFactorNotifier,
     );
   }
 
@@ -372,6 +400,12 @@ class _PoolDeckAppState extends State<PoolDeckApp>
         (_vaultService is InMemorySecureVaultService
             ? InMemoryUiPreferencesStore()
             : LocalFileUiPreferencesStore());
+    _runtimeInfoProvider =
+        widget.runtimeInfoProvider ?? PackageInfoRuntimeInfoProvider();
+    _updateChecker = widget.updateChecker ??
+        (kPoolDeckIsPlayBuild
+            ? const PlayManagedUpdateChecker()
+            : HttpAppUpdateCheckService());
     _sessionRepository = SessionRepository(
       rpcClient: _rpcClient,
       vaultService: _vaultService,
@@ -498,74 +532,34 @@ class _PoolDeckAppState extends State<PoolDeckApp>
         _connectionVm.syncPersistedProfileMeta;
   }
 
-  String _mapLocationAcrossFormFactors(String current, UiFormFactor target) {
-    final uri = Uri.tryParse(current);
-    final path = uri?.path ?? current;
-    final qp = uri?.queryParameters ?? const <String, String>{};
-    final tab = qp['tab'];
-    if (target == UiFormFactor.mobile) {
-      if (path == '/storage') {
-        if (tab == 'protection') {
-          final protQuery = <String, String>{
-            if ((qp['section'] ?? '').isNotEmpty) 'section': qp['section']!,
-            if ((qp['task'] ?? '').isNotEmpty) 'task': qp['task']!,
-          };
-          return Uri(
-            path: '/device/protection',
-            queryParameters: protQuery.isEmpty ? null : protQuery,
-          ).toString();
-        }
-        return uri?.toString() ?? '/storage';
-      }
-      if (path == '/settings') return '/device';
-      if (path == '/system') {
-        if (tab == 'audit') return '/device/config-vault';
-        return '/device/ops/${tab ?? 'notifications'}';
-      }
-    } else {
-      if (path == '/device') return '/settings';
-      if (path == '/device/config-vault') return '/system?tab=audit';
-      if (path == '/device/protection') {
-        final storageQuery = <String, String>{
-          'tab': 'protection',
-          if ((qp['section'] ?? '').isNotEmpty) 'section': qp['section']!,
-          if ((qp['task'] ?? '').isNotEmpty) 'task': qp['task']!,
-        };
-        return Uri(
-          path: '/storage',
-          queryParameters: storageQuery,
-        ).toString();
-      }
-      if (path.startsWith('/device/ops/')) {
-        final opsTab = path.substring('/device/ops/'.length);
-        return '/system?tab=$opsTab';
-      }
+  void _syncFormFactor(UiFormFactor target) {
+    if (target == _formFactorNotifier.value) return;
+    final config = _router.routerDelegate.currentConfiguration;
+    final hasImperativePush =
+        config.isNotEmpty && config.last is ImperativeRouteMatch;
+    final currentUri = resolveCurrentRouterUri(_router);
+    final mapped = mapLocationAcrossFormFactors(currentUri, target);
+    _formFactorNotifier.value = target;
+    if (mapped != null &&
+        (hasImperativePush ||
+            resolveCurrentRouterUri(_router).toString() != mapped)) {
+      _router.go(mapped);
     }
-    return current;
+  }
+
+  @override
+  void didUpdateWidget(covariant PoolDeckApp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.formFactorOverride != oldWidget.formFactorOverride) {
+      _syncFormFactor(widget.formFactorOverride ?? detectDefaultFormFactor());
+    }
   }
 
   @override
   void didChangeMetrics() {
     super.didChangeMetrics();
     if (widget.formFactorOverride != null || !mounted) return;
-    final detected = detectDefaultFormFactor();
-    if (detected == _activeFormFactor) return;
-    final currentLocation =
-        _router.routeInformationProvider.value.uri.toString();
-    final nextLocation = _mapLocationAcrossFormFactors(
-      currentLocation.isEmpty ? '/onboarding' : currentLocation,
-      detected,
-    );
-    final oldRouter = _router;
-    setState(() {
-      _activeFormFactor = detected;
-      _router = createPoolDeckRouter(
-        connectionViewModel: _connectionVm,
-        formFactor: _activeFormFactor,
-        initialLocation: nextLocation,
-      );
-    });
-    WidgetsBinding.instance.addPostFrameCallback((_) => oldRouter.dispose());
+    _syncFormFactor(detectDefaultFormFactor());
   }
 
   @override
@@ -575,6 +569,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     _dashboardVm.removeListener(_onDashboardUpdated);
     _connectionVm.removeListener(_onConnectionChanged);
     _router.dispose();
+    _formFactorNotifier.dispose();
     for (final vm in _sessionViewModels.reversed) {
       vm.dispose();
     }
@@ -582,6 +577,22 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     _prefsVm.dispose();
     _rpcClient.dispose();
     super.dispose();
+  }
+
+  Widget _wrapSystemUiOverlay(BuildContext ctx, Widget child) {
+    final isDark = Theme.of(ctx).brightness == Brightness.dark;
+    final iconBrightness = isDark ? Brightness.light : Brightness.dark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: iconBrightness,
+        statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarIconBrightness: iconBrightness,
+        systemNavigationBarContrastEnforced: false,
+      ),
+      child: child,
+    );
   }
 
   Widget _buildLockSurface(BuildContext ctx) {
@@ -627,6 +638,17 @@ class _PoolDeckAppState extends State<PoolDeckApp>
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
+                  if (vaultUnavailable) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      l10n.appKeychainDiagnosticHint,
+                      key: const Key('app_keychain_diagnostic_hint'),
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                   if (_biometricError != null) ...[
                     const SizedBox(height: 12),
                     Text(
@@ -682,23 +704,26 @@ class _PoolDeckAppState extends State<PoolDeckApp>
       ],
       supportedLocales: AppLocalizations.supportedLocales,
       home: Builder(
-        builder: (ctx) => Scaffold(
-          key: const Key('app_init_splash'),
-          backgroundColor: Theme.of(ctx).colorScheme.surface,
-          body: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const PoolDeckLogo(size: 64, showShadow: true),
-                if (!isTestEnv) ...[
-                  const SizedBox(height: 18),
-                  const SizedBox(
-                    width: 24,
-                    height: 24,
-                    child: CircularProgressIndicator(strokeWidth: 2.5),
-                  ),
+        builder: (ctx) => _wrapSystemUiOverlay(
+          ctx,
+          Scaffold(
+            key: const Key('app_init_splash'),
+            backgroundColor: Theme.of(ctx).colorScheme.surface,
+            body: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const PoolDeckLogo(size: 64, showShadow: true),
+                  if (!isTestEnv) ...[
+                    const SizedBox(height: 18),
+                    const SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(strokeWidth: 2.5),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -711,6 +736,8 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     return MultiProvider(
       providers: [
         Provider<PoolDeckActionRunner>.value(value: _actionRunner),
+        Provider<AppRuntimeInfoProvider>.value(value: _runtimeInfoProvider),
+        Provider<AppUpdateChecker>.value(value: _updateChecker),
         ChangeNotifierProvider.value(value: _prefsVm),
         ChangeNotifierProvider.value(value: _connectionVm),
         ChangeNotifierProvider.value(value: _pulseVm),
@@ -769,7 +796,10 @@ class _PoolDeckAppState extends State<PoolDeckApp>
                 ...GlobalMaterialLocalizations.delegates,
               ],
               supportedLocales: AppLocalizations.supportedLocales,
-              home: Builder(builder: _buildLockSurface),
+              home: Builder(
+                builder: (ctx) =>
+                    _wrapSystemUiOverlay(ctx, _buildLockSurface(ctx)),
+              ),
             );
           }
 
@@ -788,26 +818,32 @@ class _PoolDeckAppState extends State<PoolDeckApp>
             routerConfig: _router,
             builder: (ctx, child) {
               if (!_biometricLocked) {
-                return child ?? const SizedBox.shrink();
+                return _wrapSystemUiOverlay(
+                  ctx,
+                  child ?? const SizedBox.shrink(),
+                );
               }
-              return Stack(
-                children: [
-                  if (child != null)
-                    Offstage(
-                      offstage: true,
-                      child: ExcludeFocus(
-                        excluding: true,
-                        child: ExcludeSemantics(
+              return _wrapSystemUiOverlay(
+                ctx,
+                Stack(
+                  children: [
+                    if (child != null)
+                      Offstage(
+                        offstage: true,
+                        child: ExcludeFocus(
                           excluding: true,
-                          child: AbsorbPointer(
-                            absorbing: true,
-                            child: child,
+                          child: ExcludeSemantics(
+                            excluding: true,
+                            child: AbsorbPointer(
+                              absorbing: true,
+                              child: child,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  Positioned.fill(child: _buildLockSurface(ctx)),
-                ],
+                    Positioned.fill(child: _buildLockSurface(ctx)),
+                  ],
+                ),
               );
             },
           );

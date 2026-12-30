@@ -189,12 +189,29 @@ Future<void> runSystemPowerFlow(
       if (await vault.isBiometricLockEnabled()) {
         if (!context.mounted) return false;
         final authL10n = AppLocalizations.of(context);
-        final authed = await vault.authenticateBiometric(
+        final result = await vault.authenticateBiometricDetailed(
           isShutdown
               ? authL10n.devOpsAuthenticateToShutDownTruenas
               : authL10n.devOpsAuthenticateToRebootTruenas,
         );
-        if (!authed) return false;
+        if (!result.authenticated) {
+          if (context.mounted) {
+            final msgL10n = AppLocalizations.of(context);
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+              SnackBar(
+                content: Text(
+                  localizeBiometricFailure(
+                    msgL10n,
+                    result,
+                    fallback: msgL10n.bioErrUnavailable,
+                  ),
+                ),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          }
+          return false;
+        }
       }
       return true;
     },
@@ -229,10 +246,27 @@ Future<void> openSavedServersAndTofuSheet(
   final l10n = AppLocalizations.of(context);
   final conn = context.read<ConnectionViewModel>();
   if (await conn.vaultService.isBiometricLockEnabled()) {
-    final ok = await conn.vaultService.authenticateBiometric(
+    final result = await conn.vaultService.authenticateBiometricDetailed(
       l10n.devOpsAuthenticateToManageSavedServers,
     );
-    if (!ok) return;
+    if (!result.authenticated) {
+      if (context.mounted) {
+        final msgL10n = AppLocalizations.of(context);
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(
+            content: Text(
+              localizeBiometricFailure(
+                msgL10n,
+                result,
+                fallback: msgL10n.bioErrUnavailable,
+              ),
+            ),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
   }
   if (!context.mounted) return;
   await showPoolDeckActionSheet<void>(

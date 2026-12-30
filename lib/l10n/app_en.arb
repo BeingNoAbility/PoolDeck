@@ -3211,7 +3211,7 @@
   "composeRiskPrivilegedTitle": "HIGH RISK: Privileged container mode",
   "composeRiskCapsTitle": "HIGH RISK: Dangerous Linux kernel capabilities (cap_add)",
   "composeRiskHostNsTitle": "HIGH RISK: Host namespace sharing (pid/ipc/uts: host)",
-  "composeRiskSecOptTitle": "HIGH RISK: Kernel isolation disabled (seccomp/apparmor: unconfined)",
+  "composeRiskSecOptTitle": "HIGH RISK: Kernel isolation disabled (seccomp/apparmor/systempaths: unconfined)",
   "composeRiskDevicesTitle": "HIGH RISK: Raw host device passthrough (devices)",
   "composeRiskDockerSockTitle": "HIGH RISK: Docker socket mounted (/var/run/docker.sock)",
   "composeRiskHostMountTitle": "HIGH RISK: Sensitive host system path mounted",
@@ -10762,5 +10762,95 @@
         "type": "String"
       }
     }
-  }
+  },
+  "appKeychainDiagnosticHint": "Ensure your OS keychain service is unlocked and accessible (macOS Keychain Access, Linux Secret Service / gnome-keyring, or Android/Windows credential store), then retry.",
+  "extStUnsafeSymlinkRejected": "Store archive rejected: symbolic links are not permitted in external app store ZIP archives.",
+  "extStArchiveSecurityRejected": "Store archive failed security validation (unsafe path, excessive entries, or decompression limit exceeded).",
+  "composeRiskBuildDirectiveTitle": "HIGH RISK: Local host build directive (build:)",
+  "composeRiskBuildDirectiveDesc": "Service \"{p0}\" declares a local build context{p1}, which can read arbitrary host files or execute build commands on TrueNAS.",
+  "@composeRiskBuildDirectiveDesc": {
+    "placeholders": {
+      "p0": {
+        "type": "Object"
+      },
+      "p1": {
+        "type": "Object"
+      }
+    }
+  },
+  "composeRiskExtendsDirectiveTitle": "HIGH RISK: External Compose file inheritance (extends:)",
+  "composeRiskExtendsDirectiveDesc": "Service \"{p0}\" uses extends{p1} to inherit external Compose definitions that cannot be fully audited before deployment.",
+  "@composeRiskExtendsDirectiveDesc": {
+    "placeholders": {
+      "p0": {
+        "type": "Object"
+      },
+      "p1": {
+        "type": "Object"
+      }
+    }
+  },
+  "composeRiskWritableVarLogTitle": "HIGH RISK: Writable host log directory (/var/log)",
+  "composeRiskWritableVarLogDesc": "Service \"{p0}\" mounts host log directory{p1} without read-only (:ro), allowing containers to tamper with or fill TrueNAS system logs.",
+  "@composeRiskWritableVarLogDesc": {
+    "placeholders": {
+      "p0": {
+        "type": "Object"
+      },
+      "p1": {
+        "type": "Object"
+      }
+    }
+  },
+  "appLogsStreamDisconnected": "Live log stream disconnected.",
+  "appLogsReconnect": "Reconnect",
+  "bioErrCanceled": "Biometric authentication was canceled.",
+  "bioErrNotEnrolled": "No biometrics or device screen lock is set up on this device. Configure one in system settings first.",
+  "bioErrLockedOut": "Biometric authentication is temporarily locked after too many attempts. Wait a moment or unlock your device first.",
+  "bioErrUnavailable": "Biometric authentication is currently unavailable on this device.",
+  "shortcutReadOnlyLockedNotice": "Switched to Read-Only Safe Mode.",
+  "shortcutServerReadOnlyCannotUnlock": "This session is enforced read-only by TrueNAS. Sign in with an administrator account to unlock write actions.",
+  "settingsAppVersionLabel": "App Version",
+  "settingsCheckForUpdates": "Check for Updates",
+  "settingsCheckingForUpdates": "Checking for updates…",
+  "settingsUpdateZeroTelemetryNote": "On-demand only — never checks in the background and sends no device identifiers.",
+  "settingsUpToDate": "You are running the latest PoolDeck release.",
+  "settingsUpdateAvailableTitle": "PoolDeck Update Available",
+  "settingsUpdateAvailableSubtitle": "Version {version} is available on GitHub Releases.",
+  "@settingsUpdateAvailableSubtitle": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsOpenGithubRelease": "Open GitHub Release",
+  "settingsUpdatesManagedByPlay": "Updates are managed by Google Play.",
+  "settingsUpdateRateLimited": "GitHub rate limit reached. Please try again later.",
+  "settingsUpdateCheckFailed": "Could not check for updates. Verify your network connection and try again.",
+  "settingsUpdateCurrentVersion": "Installed: {version}",
+  "@settingsUpdateCurrentVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsUpdateLatestVersion": "Latest: {version}",
+  "@settingsUpdateLatestVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsUpdatePublishedAt": "Published: {date}",
+  "@settingsUpdatePublishedAt": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsUpdateReleaseNotes": "Release Notes"
 }

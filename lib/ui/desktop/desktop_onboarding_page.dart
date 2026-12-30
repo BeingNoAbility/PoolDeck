@@ -7,6 +7,7 @@ import 'package:pooldeck/ui/core/l10n/wire_status_l10n_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/connection/connection_form_sheet.dart';
 import 'package:pooldeck/ui/connection/first_launch_welcome_view.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_about_and_update_tile.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -110,6 +111,7 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
     final prefs = context.watch<AppPreferencesViewModel>();
     final theme = Theme.of(context);
     final colors = context.semanticColors;
+    _flow.schedulePendingTwoFactorIfNeeded(context, vm);
 
     return Scaffold(
       body: Row(
@@ -173,6 +175,11 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                 ),
               ),
             ],
+            const SizedBox(height: 16),
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: PoolDeckVersionFooterBadge(),
+            ),
           ],
         ),
       );
@@ -307,6 +314,46 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
         ),
       );
 
+  List<Widget> _buildSavedProfileActionWidgets(
+    BuildContext context,
+    AppLocalizations l10n,
+    ConnectionViewModel vm,
+    NasServerProfile profile,
+    PoolDeckSemanticColors colors,
+  ) =>
+      [
+        FilledButton.tonal(
+          key: Key('desktop_connect_saved_${profile.id}'),
+          onPressed: vm.isConnecting ? null : () => _connectSaved(vm, profile),
+          child: Text(l10n.onboardingConnectButton),
+        ),
+        IconButton(
+          key: Key('desktop_edit_saved_${profile.id}'),
+          tooltip: l10n.uiEditServer,
+          icon: const Icon(Icons.edit_outlined, size: 18),
+          onPressed: vm.isConnecting
+              ? null
+              : () => EditServerProfileSheet.show(context, profile: profile),
+        ),
+        IconButton(
+          key: Key('desktop_delete_saved_${profile.id}'),
+          color: colors.critical,
+          tooltip: l10n.deskDeleteServer,
+          icon: const Icon(Icons.delete_outline_rounded, size: 18),
+          onPressed: vm.isConnecting
+              ? null
+              : () async {
+                  final ok = await confirmDeleteServerProfileDialog(
+                    context,
+                    profile,
+                  );
+                  if (ok && mounted) {
+                    await vm.deleteSavedProfile(profile.id);
+                  }
+                },
+        ),
+      ];
+
   Widget _buildSavedProfileCard(
     BuildContext context,
     AppLocalizations l10n,
@@ -314,59 +361,91 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
     NasServerProfile profile,
     PoolDeckSemanticColors colors,
   ) {
+    final theme = Theme.of(context);
     final addr = profile.remoteDisplayAddress != null
         ? '${profile.lanDisplayAddress} • ${profile.remoteDisplayAddress}'
         : profile.lanDisplayAddress;
-    final badge = credentialBadgeLabel(
+    final badge = credentialBadgeLabel(vm, profile, l10n: l10n);
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 3.0);
+    final actionWidgets = _buildSavedProfileActionWidgets(
+      context,
+      l10n,
       vm,
       profile,
-      l10n: AppLocalizations.of(context),
+      colors,
     );
+
+    final infoHeader = Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        const Icon(Icons.storage_rounded),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                profile.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '$addr • $badge',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
-      child: ListTile(
-        leading: const Icon(Icons.storage_rounded),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
         onTap: vm.isConnecting ? null : () => _connectSaved(vm, profile),
-        title: Text(profile.name),
-        subtitle: Text(
-          '$addr • $badge',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            FilledButton.tonal(
-              key: Key('desktop_connect_saved_${profile.id}'),
-              onPressed: vm.isConnecting ? null : () => _connectSaved(vm, profile),
-              child: Text(l10n.onboardingConnectButton),
-            ),
-            IconButton(
-              key: Key('desktop_edit_saved_${profile.id}'),
-              tooltip: AppLocalizations.of(context).uiEditServer,
-              icon: const Icon(Icons.edit_outlined, size: 18),
-              onPressed: vm.isConnecting
-                  ? null
-                  : () => EditServerProfileSheet.show(context, profile: profile),
-            ),
-            IconButton(
-              key: Key('desktop_delete_saved_${profile.id}'),
-              color: colors.critical,
-              tooltip: AppLocalizations.of(context).deskDeleteServer,
-              icon: const Icon(Icons.delete_outline_rounded, size: 18),
-              onPressed: vm.isConnecting
-                  ? null
-                  : () async {
-                      final ok = await confirmDeleteServerProfileDialog(
-                        context,
-                        profile,
-                      );
-                      if (ok && mounted) {
-                        await vm.deleteSavedProfile(profile.id);
-                      }
-                    },
-            ),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final stackActions = constraints.maxWidth < 430 * textScale;
+              if (stackActions) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    infoHeader,
+                    const SizedBox(height: 10),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Wrap(
+                        spacing: 4,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: actionWidgets,
+                      ),
+                    ),
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: infoHeader),
+                  const SizedBox(width: 10),
+                  Row(mainAxisSize: MainAxisSize.min, children: actionWidgets),
+                ],
+              );
+            },
+          ),
         ),
       ),
     );
@@ -623,12 +702,14 @@ class _HeroTrustPill extends StatelessWidget {
         children: [
           Icon(icon, size: 13, color: Colors.white),
           const SizedBox(width: 5),
-          Text(
-            label,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w600,
-                ),
+          Flexible(
+            child: Text(
+              label,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
           ),
         ],
       ),

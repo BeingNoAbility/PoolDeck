@@ -3,6 +3,7 @@ import 'package:pooldeck/data/models/virtualization_dtos.dart';
 import 'package:pooldeck/data/repositories/virtualization_repository.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
+import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/shared_view_models/virtualization_view_model.dart';
 import 'package:provider/provider.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
@@ -196,9 +197,10 @@ class _VmCreateWizardSheetState extends State<VmCreateWizardSheet> {
       }
     } catch (e) {
       if (mounted) {
+        final l10n = AppLocalizations.of(context);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(AppLocalizations.of(context).virtMacGenerationFailed((e).toString())),
+            content: Text(l10n.virtMacGenerationFailed(l10n.formatUserError(e))),
             behavior: SnackBarBehavior.floating,
           ),
         );

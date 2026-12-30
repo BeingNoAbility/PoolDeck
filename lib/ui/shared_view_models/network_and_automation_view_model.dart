@@ -14,10 +14,12 @@ class NetworkAndAutomationViewModel extends SessionScopedViewModel {
   NetworkAndAutomationViewModel({
     required this.repository,
     required this.dashboardViewModel,
-  });
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now;
 
   final NetworkAndAutomationRepository repository;
   final DashboardViewModel dashboardViewModel;
+  final DateTime Function() _clock;
 
   // Network state
   bool _loadingNetwork = false;
@@ -28,6 +30,7 @@ class NetworkAndAutomationViewModel extends SessionScopedViewModel {
   List<StaticRouteDto> _staticRoutes = const [];
   NetworkPendingStateDto _pendingState = const NetworkPendingStateDto();
   Map<String, String> _bridgeMemberChoices = const {};
+  DateTime? _rollbackDeadline;
   int? _localCountdownSeconds;
   Timer? _countdownTimer;
 
@@ -40,27 +43,39 @@ class NetworkAndAutomationViewModel extends SessionScopedViewModel {
   List<BootEnvironmentDto> _bootEnvs = const [];
   BootPoolStateDto _bootPoolState = const BootPoolStateDto();
 
+  int? _remainingRollbackSeconds() {
+    final deadline = _rollbackDeadline;
+    if (deadline == null) return null;
+    final remainingMs = deadline.difference(_clock()).inMilliseconds;
+    if (remainingMs <= 0) return 0;
+    return (remainingMs / 1000).ceil();
+  }
+
   void _syncCountdownTimer(double? serverWaitingSeconds) {
     _countdownTimer?.cancel();
     _countdownTimer = null;
     if (serverWaitingSeconds == null || serverWaitingSeconds <= 0) {
+      _rollbackDeadline = null;
       _localCountdownSeconds = null;
       return;
     }
-    _localCountdownSeconds = serverWaitingSeconds.ceil();
+    final remainingMs = (serverWaitingSeconds * 1000).round();
+    _rollbackDeadline = _clock().add(Duration(milliseconds: remainingMs));
+    _localCountdownSeconds = _remainingRollbackSeconds();
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (isDisposed) {
         timer.cancel();
         return;
       }
-      final cur = _localCountdownSeconds ?? 0;
-      if (cur <= 1) {
+      final remaining = _remainingRollbackSeconds() ?? 0;
+      if (remaining <= 0) {
         timer.cancel();
         _countdownTimer = null;
+        _rollbackDeadline = null;
         _localCountdownSeconds = null;
         loadNetwork(force: true);
       } else {
-        _localCountdownSeconds = cur - 1;
+        _localCountdownSeconds = remaining;
         safeNotifyListeners();
       }
     });
@@ -84,7 +99,11 @@ class NetworkAndAutomationViewModel extends SessionScopedViewModel {
   List<StaticRouteDto> get staticRoutes => _staticRoutes;
   NetworkPendingStateDto get pendingState => _pendingState;
   Map<String, String> get bridgeMemberChoices => _bridgeMemberChoices;
-  int? get checkinCountdownSeconds => _localCountdownSeconds;
+  DateTime? get rollbackDeadline => _rollbackDeadline;
+  int? get checkinCountdownSeconds {
+    if (_rollbackDeadline == null) return _localCountdownSeconds;
+    return _remainingRollbackSeconds();
+  }
 
   bool get loadingAutomation => _loadingAutomation;
   bool get automationLoaded => _automationLoaded;
@@ -99,6 +118,7 @@ class NetworkAndAutomationViewModel extends SessionScopedViewModel {
   void onClearState() {
     _countdownTimer?.cancel();
     _countdownTimer = null;
+    _rollbackDeadline = null;
     _localCountdownSeconds = null;
     _loadingNetwork = false;
     _networkLoaded = false;

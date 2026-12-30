@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/data/repositories/apps_and_catalog_repository.dart';
@@ -743,6 +744,18 @@ class DashboardViewModel extends SessionScopedViewModel {
     _cancelPeriodicTimers();
   }
 
+  /// Exposed for cache-eviction regression tests verifying [onClearState]
+  /// releases all memoized snapshot/health/audit references.
+  @visibleForTesting
+  bool get hasMemoizedSnapshotCaches =>
+      _cachedFaultyDisksSnapshot != null ||
+      _cachedHealthSnapshot != null ||
+      _cachedHealthReport != null ||
+      _cachedAuditSnapshot != null ||
+      _cachedAuditDeepContext != null ||
+      _cachedAuditHistory != null ||
+      _cachedAuditReport != null;
+
   @override
   void onClearState() {
     _stopRealtimeListeners();
@@ -754,6 +767,16 @@ class DashboardViewModel extends SessionScopedViewModel {
     _isCheckingUpdate = false;
     _lastPulseUpdatedAt = null;
     _lastFullRefreshedAt = null;
+    _cachedFaultyDisksSnapshot = null;
+    _cachedFaultyDisks = const [];
+    _cachedHealthSnapshot = null;
+    _cachedHealthScrutinyRevision = -1;
+    _cachedHealthReport = null;
+    _cachedAuditSnapshot = null;
+    _cachedAuditDeepContext = null;
+    _cachedAuditHistory = null;
+    _cachedAuditCheckingUpdate = false;
+    _cachedAuditReport = null;
     pulseMetricsViewModel?.clear();
     auxState.clear();
     _recentInstallSuccess = null;

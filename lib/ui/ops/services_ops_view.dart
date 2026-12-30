@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
@@ -198,7 +199,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('$e'),
+          content: Text(AppLocalizations.of(context).formatUserError(e)),
           backgroundColor: theme.colorScheme.error,
         ),
       );
@@ -240,7 +241,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
         rowKey: Key('service_row_${svc.service}'),
         title: title,
         icon: meta.icon,
-        accentColor: svc.isRunning ? colors.healthy : theme.colorScheme.outline,
+        accentColor: svc.isRunning ? colors.healthy : colors.neutralBadge,
         statusLabel: svc.isRunning
             ? l10n.auditCheckRunning
             : l10n.auditCheckStopped,
@@ -434,7 +435,12 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
     );
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 80),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        20,
+        20,
+        80 + MediaQuery.paddingOf(context).bottom,
+      ),
       children: [
         if (serviceDecision.isLocked)
           OpsReadOnlyNoticeBanner(decision: serviceDecision),

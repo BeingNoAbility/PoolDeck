@@ -964,12 +964,157 @@ class _LibFileAstChecker extends RecursiveAstVisitor<void> {
     );
   }
 
+  bool _isStaticWidgetStateProp(AstNode expr) {
+    final call = _extractCall(expr);
+    if (call == null) return false;
+    final isAll = (call.receiver == null &&
+            (call.name == 'WidgetStatePropertyAll' ||
+                call.name == 'MaterialStatePropertyAll')) ||
+        ((call.receiver == 'WidgetStateProperty' ||
+                call.receiver == 'MaterialStateProperty') &&
+            call.name == 'all');
+    if (!isAll) return false;
+    if (call.args.arguments.isEmpty) return true;
+    final arg = call.args.arguments.first;
+    if (arg is NullLiteral) return false;
+    if (arg.toSource() == 'BorderSide.none') return false;
+    return true;
+  }
+
+  bool _isWidgetStateResolver(AstNode expr) {
+    final call = _extractCall(expr);
+    if (call == null) return false;
+    return (call.receiver == 'WidgetStateProperty' ||
+            call.receiver == 'MaterialStateProperty') &&
+        (call.name == 'resolveWith' || call.name == 'fromMap');
+  }
+
+  bool _referencesDisabledWidgetState(AstNode expr) {
+    var found = false;
+    expr.accept(
+      _ClosureVisitor(
+        onNode: (n) {
+          if (n is PrefixedIdentifier &&
+              (n.prefix.name == 'WidgetState' ||
+                  n.prefix.name == 'MaterialState') &&
+              n.identifier.name == 'disabled') {
+            found = true;
+          } else if (n is PropertyAccess &&
+              (n.target?.toSource() == 'WidgetState' ||
+                  n.target?.toSource() == 'MaterialState') &&
+              n.propertyName.name == 'disabled') {
+            found = true;
+          }
+        },
+      ),
+    );
+    return found;
+  }
+
+  void _checkThemeDisabledButtonStyles(
+    AstNode node,
+    String? recv,
+    String name,
+    ArgumentList args,
+  ) {
+    // AG-25(e): Theme files (`lib/ui/core/theme/**`) must never set static
+    // `side:` borders in `*ButtonThemeData` / `*.styleFrom(side: ...)` or
+    // `ButtonStyle(side: WidgetStatePropertyAll(...))`, and
+    // `SegmentedButtonThemeData` `backgroundColor` resolvers must handle
+    // `WidgetState.disabled`.
+    const themeButtons = <String>{
+      'OutlinedButton',
+      'FilledButton',
+      'ElevatedButton',
+      'TextButton',
+      'IconButton',
+      'SegmentedButton',
+    };
+    if (name == 'styleFrom' && recv != null && themeButtons.contains(recv)) {
+      final sideArg = _findNamedArg(args, 'side');
+      if (sideArg != null &&
+          sideArg.argumentExpression is! NullLiteral &&
+          sideArg.argumentExpression.toSource() != 'BorderSide.none') {
+        _add(
+          'AG-25',
+          sideArg.offset,
+          'Theme `$recv.styleFrom(side: ...)` sets a static border that never dims when disabled; use `.copyWith(side: WidgetStateProperty.resolveWith(...))` handling `WidgetState.disabled`.',
+        );
+      }
+      return;
+    }
+
+    if ((recv == null && name == 'ButtonStyle') || name == 'copyWith') {
+      final sideArg = _findNamedArg(args, 'side');
+      if (sideArg != null) {
+        final sideExpr = sideArg.argumentExpression;
+        if (_isStaticWidgetStateProp(sideExpr)) {
+          _add(
+            'AG-25',
+            sideArg.offset,
+            'Theme `ButtonStyle` must not use static `WidgetStatePropertyAll(BorderSide(...))` for `side:`; use `WidgetStateProperty.resolveWith` handling `WidgetState.disabled` so disabled borders dim.',
+          );
+        } else if (_isWidgetStateResolver(sideExpr) &&
+            !_referencesDisabledWidgetState(sideExpr)) {
+          _add(
+            'AG-25',
+            sideArg.offset,
+            'Theme `ButtonStyle` `side:` resolver must handle `WidgetState.disabled` so disabled borders dim.',
+          );
+        }
+      }
+      return;
+    }
+
+    if (recv == null && name == 'SegmentedButtonThemeData') {
+      args.accept(
+        _ClosureVisitor(
+          onNode: (n) {
+            final c = _extractCall(n);
+            if (c == null) return;
+            if ((c.receiver == null && c.name == 'ButtonStyle') ||
+                c.name == 'copyWith') {
+              final bgArg = _findNamedArg(c.args, 'backgroundColor');
+              if (bgArg == null) return;
+              final bgExpr = bgArg.argumentExpression;
+              if (bgExpr is NullLiteral) return;
+              if (_isStaticWidgetStateProp(bgExpr) ||
+                  (_isWidgetStateResolver(bgExpr) &&
+                      !_referencesDisabledWidgetState(bgExpr))) {
+                _add(
+                  'AG-25',
+                  bgArg.offset,
+                  'Theme `SegmentedButtonThemeData` `backgroundColor:` must handle `WidgetState.disabled` via `WidgetStateProperty.resolveWith` so disabled segments dim.',
+                );
+              }
+            } else if (c.receiver == 'SegmentedButton' &&
+                c.name == 'styleFrom') {
+              final bgArg = _findNamedArg(c.args, 'backgroundColor') ??
+                  _findNamedArg(c.args, 'selectedBackgroundColor');
+              if (bgArg != null && bgArg.argumentExpression is! NullLiteral) {
+                _add(
+                  'AG-25',
+                  bgArg.offset,
+                  'Theme `SegmentedButtonThemeData` must not use static `SegmentedButton.styleFrom(backgroundColor: ...)`; use `ButtonStyle(backgroundColor: WidgetStateProperty.resolveWith(...))` handling `WidgetState.disabled`.',
+                );
+              }
+            }
+          },
+        ),
+      );
+    }
+  }
+
   void _checkDisabledButtonColors(
     AstNode node,
     String? recv,
     String name,
     ArgumentList args,
   ) {
+    if (isThemeDir) {
+      _checkThemeDisabledButtonStyles(node, recv, name, args);
+      return;
+    }
     final isIconBtn = (recv == null && name == 'IconButton') ||
         (recv == 'IconButton' &&
             (name == 'filled' ||

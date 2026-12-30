@@ -50,7 +50,7 @@ class _JobProgressDialogState extends State<JobProgressDialog> {
         final pct = (job?.percent ?? 0) / 100.0;
 
         final statusText = snapshot.hasError
-            ? l10n.localizeConnectionError(snapshot.error.toString())
+            ? l10n.formatUserError(snapshot.error!)
             : isInterrupted
                 ? l10n.jobProgressStreamInterrupted
                 : (job != null
@@ -69,7 +69,7 @@ class _JobProgressDialogState extends State<JobProgressDialog> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   LinearProgressIndicator(
-                    value: isInterrupted
+                    value: (isInterrupted || snapshot.hasError)
                         ? 1.0
                         : (job == null ? null : pct.clamp(0.0, 1.0)),
                   ),

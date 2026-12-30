@@ -636,10 +636,9 @@ class _ComposeImportAndAdaptSheetState
           margin: const EdgeInsets.only(bottom: 6),
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            color: (r.isHigh
-                    ? context.semanticColors.critical
-                    : context.semanticColors.attention)
-                .withValues(alpha: 0.12),
+            color: r.isHigh
+                ? context.semanticColors.criticalContainer
+                : context.semanticColors.attentionContainer,
             borderRadius: BorderRadius.circular(10),
           ),
           child: Column(
@@ -694,7 +693,7 @@ class _ComposeImportAndAdaptSheetState
         width: double.infinity,
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: context.semanticColors.attention.withValues(alpha: 0.12),
+          color: context.semanticColors.attentionContainer,
           borderRadius: BorderRadius.circular(10),
         ),
         child: Column(

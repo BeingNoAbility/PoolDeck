@@ -158,7 +158,7 @@ class MainActivity : FlutterFragmentActivity() {
             val uri: Uri = data.data!!
             safIoExecutor.execute {
                 try {
-                    contentResolver.openOutputStream(uri)?.use { out ->
+                    contentResolver.openOutputStream(uri, "wt")?.use { out ->
                         out.write(bytes)
                         out.flush()
                     } ?: throw IllegalStateException("Unable to open SAF output stream")

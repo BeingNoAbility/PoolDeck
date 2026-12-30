@@ -45,11 +45,12 @@ echo "==> [5/8] Sandboxed Security & Domain Mutation Gate (100% real kills)"
 dart run tool/mutation_test/run_mutations.dart --jobs 2
 
 echo "==> [6/8] Building Linux x64 Release Bundle"
-flutter build linux --release
+flutter build linux --release --dart-define=POOLDECK_DIST_CHANNEL=github
 tar -C build/linux/x64/release/bundle -czf "$OUT_DIR/pooldeck-${VERSION}-linux-x64.tar.gz" .
 
 echo "==> [7/8] Building Android GitHub Split-Per-ABI Obfuscated Release APKs"
 flutter build apk --release --split-per-abi --flavor github \
+  --dart-define=POOLDECK_DIST_CHANNEL=github \
   --obfuscate --split-debug-info=build/symbols/android-github
 cp build/app/outputs/flutter-apk/app-arm64-v8a-github-release.apk \
   "$OUT_DIR/pooldeck-${VERSION}-android-arm64-v8a.apk"
@@ -61,6 +62,7 @@ fi
 if [[ "$BUILD_PLAY" -eq 1 ]]; then
   echo "==> [7b/8] Building Google Play Release AAB (isolated Play upload key)"
   flutter build appbundle --release --flavor play \
+    --dart-define=POOLDECK_DIST_CHANNEL=play \
     --obfuscate --split-debug-info=build/symbols/android-play
   cp build/app/outputs/bundle/playRelease/app-play-release.aab \
     "$OUT_DIR/pooldeck-${VERSION}-play.aab"

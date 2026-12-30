@@ -48,6 +48,7 @@ class _ContainerLiveLogsSheetState extends State<ContainerLiveLogsSheet> {
   String? _selectedContainerId;
   bool _loadingContainers = true;
   bool _autoScroll = true;
+  bool _streamDisconnected = false;
   String? _error;
   final List<ContainerLogLineDto> _lines = [];
   StreamSubscription<ContainerLogLineDto>? _logSub;
@@ -99,6 +100,7 @@ class _ContainerLiveLogsSheetState extends State<ContainerLiveLogsSheet> {
     setState(() {
       _selectedContainerId = containerId;
       _lines.clear();
+      _streamDisconnected = false;
       _error = null;
     });
 
@@ -113,6 +115,7 @@ class _ContainerLiveLogsSheetState extends State<ContainerLiveLogsSheet> {
       (line) {
         if (!mounted) return;
         setState(() {
+          _streamDisconnected = false;
           _lines.add(line);
           if (_lines.length > _maxLines) {
             _lines.removeRange(0, _lines.length - _maxLines);
@@ -128,7 +131,14 @@ class _ContainerLiveLogsSheetState extends State<ContainerLiveLogsSheet> {
       },
       onError: (Object err) {
         if (!mounted) return;
-        setState(() => _error = err.toString());
+        setState(() {
+          _error = AppLocalizations.of(context).formatUserError(err);
+          _streamDisconnected = true;
+        });
+      },
+      onDone: () {
+        if (!mounted) return;
+        setState(() => _streamDisconnected = true);
       },
     );
   }
@@ -172,6 +182,10 @@ class _ContainerLiveLogsSheetState extends State<ContainerLiveLogsSheet> {
           else ...[
             if (_containers.length > 1) _buildContainerSelector(context),
             _buildLogsToolbar(context, visible),
+            if (_streamDisconnected && _selectedContainerId != null) ...[
+              const SizedBox(height: 8),
+              _buildDisconnectedBanner(context),
+            ],
             if (_error != null) ...[
               const SizedBox(height: 8),
               Text(
@@ -205,6 +219,57 @@ class _ContainerLiveLogsSheetState extends State<ContainerLiveLogsSheet> {
           child: Text(AppLocalizations.of(context).uiClose),
         ),
       ],
+    );
+  }
+
+  Widget _buildDisconnectedBanner(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colors = context.semanticColors;
+    return Container(
+      key: const Key('live_logs_disconnected_banner'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: colors.attentionContainer,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colors.attention.withValues(alpha: 0.45)),
+      ),
+      child: Wrap(
+        spacing: 10,
+        runSpacing: 6,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.link_off_rounded,
+                size: 16,
+                color: colors.attention,
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  l10n.appLogsStreamDisconnected,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: colors.attention,
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ),
+            ],
+          ),
+          TextButton.icon(
+            key: const Key('live_logs_reconnect_btn'),
+            onPressed: _selectedContainerId == null
+                ? null
+                : () => _subscribeTo(_selectedContainerId!),
+            icon: const Icon(Icons.refresh_rounded, size: 16),
+            label: Text(l10n.appLogsReconnect),
+          ),
+        ],
+      ),
     );
   }
 

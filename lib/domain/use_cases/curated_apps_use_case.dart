@@ -4,12 +4,31 @@ import 'dart:math';
 
 import 'package:pooldeck/data/models/endpoint_address.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/domain/models/localized_message.dart';
 import 'package:pooldeck/domain/use_cases/app_fingerprint_detector.dart';
 
 part 'curated_apps_models.dart';
 part 'curated_apps_compose_builder.dart';
+
+class _StructuredCuratedAppBuildResult extends CuratedAppBuildResult {
+  const _StructuredCuratedAppBuildResult(
+    this.errorMessage, {
+    super.errorReason,
+  }) : super(isValid: false);
+
+  final LocalizedMessage errorMessage;
+}
+
+/// Exposes structured [DomainModelL10nKey] validation tokens on
+/// [CuratedAppBuildResult] without breaking legacy string callers.
+extension CuratedAppBuildResultL10n on CuratedAppBuildResult {
+  LocalizedMessage? get errorMessage => switch (this) {
+        _StructuredCuratedAppBuildResult(:final errorMessage) => errorMessage,
+        _ => null,
+      };
+}
 
 /// Generates security-audited, version-pinned Custom Docker Compose stacks
 /// directly targeting TrueNAS 25.10+/26.x `app.create(custom_app: true)`,
@@ -335,33 +354,18 @@ class CuratedAppsUseCase {
     String? dataMountPath,
     int? hostPort,
   }) {
-    final notes = <String>[];
-    final noteMessages = <LocalizedMessage>[];
-    if (dataMountPath != null && dataMountPath.isNotEmpty) {
-      notes.add(
-        'Mounted folder: $dataMountPath (your existing files remain safe in ZFS)',
-      );
-      noteMessages.add(
+    final noteMessages = <LocalizedMessage>[
+      if (dataMountPath != null && dataMountPath.isNotEmpty)
         LocalizedMessage(
           UseCasePlanL10nKey.ucPlanMountedFolderWarn,
           {'p0': dataMountPath},
         ),
-      );
-    }
-    if (hostPort != null) {
-      notes.add('Access port: $hostPort');
-      noteMessages.add(
+      if (hostPort != null)
         LocalizedMessage(
           UseCasePlanL10nKey.ucPlanAccessPortWarn,
           {'p0': '$hostPort'},
         ),
-      );
-    }
-    if (template.id == CuratedAppId.syncthing) {
-      notes.add(
-        'Security tip: After opening Syncthing WebUI, set a GUI username & password under Actions → Settings → GUI.',
-      );
-    }
+    ];
 
     return ExecutionPlan(
       titleMessage: LocalizedMessage(
@@ -374,7 +378,7 @@ class CuratedAppsUseCase {
       steps: [
         if (template.serviceRunAsUid != null &&
             dataMountPath != null &&
-            dataMountPath.startsWith('/mnt/'))
+            DatasetWritePolicy.isSafeMntPath(dataMountPath))
           ExecutionStep(
             plainTitleMessage: LocalizedMessage(
               UseCasePlanL10nKey.ucPlanGrantAppAclStep,

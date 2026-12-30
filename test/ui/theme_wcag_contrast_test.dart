@@ -129,5 +129,82 @@ void main() {
         expect(theme.iconButtonTheme.style, isNotNull);
       }
     });
+
+    test('[UX-02] OutlinedButtonTheme and SegmentedButtonTheme dynamically dim borders & backgrounds when disabled', () {
+      for (final theme in [
+        PoolDeckTheme.light(compactPro: false),
+        PoolDeckTheme.light(compactPro: true),
+        PoolDeckTheme.dark(compactPro: false),
+        PoolDeckTheme.dark(compactPro: true),
+      ]) {
+        final outlinedSide = theme.outlinedButtonTheme.style!.side!;
+        final enabledOutlined = outlinedSide.resolve(<WidgetState>{});
+        final disabledOutlined =
+            outlinedSide.resolve(<WidgetState>{WidgetState.disabled});
+        expect(enabledOutlined, isNotNull);
+        expect(disabledOutlined, isNotNull);
+        expect(disabledOutlined!.color, isNot(equals(enabledOutlined!.color)));
+        expect(disabledOutlined.color.a, lessThanOrEqualTo(0.15));
+
+        final segStyle = theme.segmentedButtonTheme.style!;
+        final segSide = segStyle.side!;
+        final enabledSegSide = segSide.resolve(<WidgetState>{});
+        final disabledSegSide =
+            segSide.resolve(<WidgetState>{WidgetState.disabled});
+        expect(disabledSegSide!.color, isNot(equals(enabledSegSide!.color)));
+        expect(disabledSegSide.color.a, lessThanOrEqualTo(0.15));
+
+        final segBg = segStyle.backgroundColor!;
+        final enabledSelectedBg = segBg.resolve(<WidgetState>{WidgetState.selected});
+        final disabledSelectedBg = segBg.resolve(
+          <WidgetState>{WidgetState.selected, WidgetState.disabled},
+        );
+        final enabledUnselectedBg = segBg.resolve(<WidgetState>{});
+        final disabledUnselectedBg =
+            segBg.resolve(<WidgetState>{WidgetState.disabled});
+        expect(disabledSelectedBg, isNot(equals(enabledSelectedBg)));
+        expect(disabledUnselectedBg, isNot(equals(enabledUnselectedBg)));
+      }
+    });
+
+    test('[UX-05] AppBarTheme sets transparent systemNavigationBar and matching icon brightness in Light & Dark', () {
+      final lightOverlay = PoolDeckTheme.light().appBarTheme.systemOverlayStyle;
+      expect(lightOverlay, isNotNull);
+      expect(lightOverlay!.statusBarIconBrightness, Brightness.dark);
+      expect(lightOverlay.systemNavigationBarIconBrightness, Brightness.dark);
+      expect(lightOverlay.systemNavigationBarColor, Colors.transparent);
+
+      final darkOverlay = PoolDeckTheme.dark().appBarTheme.systemOverlayStyle;
+      expect(darkOverlay, isNotNull);
+      expect(darkOverlay!.statusBarIconBrightness, Brightness.light);
+      expect(darkOverlay.systemNavigationBarIconBrightness, Brightness.light);
+      expect(darkOverlay.systemNavigationBarColor, Colors.transparent);
+    });
+
+    test('[UX-01] PoolDeckSemanticColors.softContainerFor resolves >= 4.5:1 containers for all semantic tokens', () {
+      for (final (label, c) in [
+        ('Light', PoolDeckSemanticColors.light),
+        ('Dark', PoolDeckSemanticColors.dark),
+      ]) {
+        for (final fg in [
+          c.healthy,
+          c.attention,
+          c.critical,
+          c.protected,
+          c.neutralBadge,
+          c.guardrail,
+          c.sandbox,
+          c.proBadge,
+        ]) {
+          final bg = c.softContainerFor(fg);
+          final ratio = _contrastRatio(fg, bg);
+          expect(
+            ratio,
+            greaterThanOrEqualTo(4.5),
+            reason: '$label softContainerFor($fg) failed WCAG AA: ${ratio.toStringAsFixed(2)}:1',
+          );
+        }
+      }
+    });
   });
 }

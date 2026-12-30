@@ -6,6 +6,17 @@ import 'package:local_auth/local_auth.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/services/os_bridge/vault_read_result.dart';
 import 'package:pooldeck/data/services/transport/tofu_cert_verifier.dart';
+import 'package:pooldeck/domain/models/biometric_auth_result.dart';
+
+/// Compile-time toggle for macOS Data Protection Keychain (`false` by default
+/// so ad-hoc / GitHub macOS builds use the standard login Keychain without
+/// `-34018 errSecMissingEntitlement`; Mac App Store / Developer ID signed
+/// builds with `keychain-access-groups` pass
+/// `--dart-define=POOLDECK_MACOS_DATA_PROTECTION_KEYCHAIN=true`).
+const bool _kMacOsUseDataProtectionKeychain = bool.fromEnvironment(
+  'POOLDECK_MACOS_DATA_PROTECTION_KEYCHAIN',
+  defaultValue: false,
+);
 
 /// Secure local credential and server-profile vault backed strictly by OS
 /// keychains / hardware keystore.
@@ -40,6 +51,18 @@ abstract interface class SecureVaultService implements CertPinStore {
   Future<bool> canCheckBiometrics();
   Future<bool> authenticateBiometric(String reason);
 
+  /// Performs biometric authentication and returns a structured
+  /// [BiometricAuthResult] distinguishing user cancellation, lockout,
+  /// missing enrollment, and unavailability.
+  Future<BiometricAuthResult> authenticateBiometricDetailed(
+    String reason,
+  ) async {
+    final ok = await authenticateBiometric(reason);
+    return ok
+        ? const BiometricAuthResult.success()
+        : const BiometricAuthResult.failure(BiometricAuthFailureReason.failed);
+  }
+
   /// Returns a 32-byte AES-256 master key stored in the OS Keychain for
   /// encrypting sensitive Config Vault backups at rest.
   ///
@@ -65,11 +88,24 @@ class KeychainSecureVaultService implements SecureVaultService {
               iOptions: IOSOptions(
                 accessibility: KeychainAccessibility.unlocked_this_device,
               ),
-              mOptions: MacOsOptions(
-                accessibility: KeychainAccessibility.unlocked_this_device,
-              ),
+              mOptions: defaultMacOsOptions,
             ),
         _localAuth = localAuth ?? LocalAuthentication();
+
+  /// Effective compile-time macOS Data Protection Keychain flag.
+  static const bool defaultMacOsUseDataProtectionKeychain =
+      _kMacOsUseDataProtectionKeychain;
+
+  /// Default macOS Keychain options applied when no custom storage is injected.
+  static const MacOsOptions defaultMacOsOptions = MacOsOptions(
+    accessibility: KeychainAccessibility.unlocked_this_device,
+    usesDataProtectionKeychain: _kMacOsUseDataProtectionKeychain,
+  );
+
+  /// Active macOS Keychain options configured on the underlying storage backend.
+  MacOsOptions get macOsOptions => _storage.mOptions is MacOsOptions
+      ? _storage.mOptions as MacOsOptions
+      : defaultMacOsOptions;
 
   static const _profilesKey = 'pooldeck_server_profiles_v1';
   static const _biometricKey = 'pooldeck_biometric_lock_v1';
@@ -408,11 +444,59 @@ class KeychainSecureVaultService implements SecureVaultService {
 
   @override
   Future<bool> authenticateBiometric(String reason) async {
+    final result = await authenticateBiometricDetailed(reason);
+    return result.authenticated;
+  }
+
+  @override
+  Future<BiometricAuthResult> authenticateBiometricDetailed(
+    String reason,
+  ) async {
     try {
-      return await _localAuth.authenticate(localizedReason: reason);
+      final ok = await _localAuth.authenticate(
+        localizedReason: reason,
+        persistAcrossBackgrounding: true,
+      );
+      return ok
+          ? const BiometricAuthResult.success()
+          : const BiometricAuthResult.failure(
+              BiometricAuthFailureReason.failed,
+            );
+    } on LocalAuthException catch (e) {
+      return BiometricAuthResult.failure(mapLocalAuthExceptionCode(e.code));
     } catch (_) {
-      return false;
+      return const BiometricAuthResult.failure(
+        BiometricAuthFailureReason.failed,
+      );
     }
+  }
+
+  /// Maps `local_auth` 3.x [LocalAuthExceptionCode] values onto PoolDeck's
+  /// structured Fail-Closed [BiometricAuthFailureReason] taxonomy.
+  static BiometricAuthFailureReason mapLocalAuthExceptionCode(
+    LocalAuthExceptionCode code,
+  ) {
+    return switch (code) {
+      LocalAuthExceptionCode.userCanceled ||
+      LocalAuthExceptionCode.systemCanceled ||
+      LocalAuthExceptionCode.timeout =>
+        BiometricAuthFailureReason.canceled,
+      LocalAuthExceptionCode.noCredentialsSet ||
+      LocalAuthExceptionCode.noBiometricsEnrolled =>
+        BiometricAuthFailureReason.notEnrolled,
+      LocalAuthExceptionCode.temporaryLockout ||
+      LocalAuthExceptionCode.biometricLockout =>
+        BiometricAuthFailureReason.lockedOut,
+      LocalAuthExceptionCode.noBiometricHardware ||
+      LocalAuthExceptionCode.biometricHardwareTemporarilyUnavailable ||
+      LocalAuthExceptionCode.uiUnavailable =>
+        BiometricAuthFailureReason.unavailable,
+      LocalAuthExceptionCode.authInProgress ||
+      LocalAuthExceptionCode.userRequestedFallback ||
+      LocalAuthExceptionCode.deviceError ||
+      LocalAuthExceptionCode.unknownError =>
+        BiometricAuthFailureReason.failed,
+    };
   }
 
   @override
@@ -464,6 +548,8 @@ class InMemorySecureVaultService implements SecureVaultService {
   final Map<String, String> _pins = {};
   bool _biometricEnabled = false;
   bool biometricAuthResult = true;
+  BiometricAuthFailureReason biometricFailureReason =
+      BiometricAuthFailureReason.failed;
   bool biometricSupported = true;
   int biometricAuthCalls = 0;
   int getApiKeyCalls = 0;
@@ -675,6 +761,16 @@ class InMemorySecureVaultService implements SecureVaultService {
   Future<bool> authenticateBiometric(String reason) async {
     biometricAuthCalls++;
     return biometricAuthResult;
+  }
+
+  @override
+  Future<BiometricAuthResult> authenticateBiometricDetailed(
+    String reason,
+  ) async {
+    final ok = await authenticateBiometric(reason);
+    return ok
+        ? const BiometricAuthResult.success()
+        : BiometricAuthResult.failure(biometricFailureReason);
   }
 
   @override

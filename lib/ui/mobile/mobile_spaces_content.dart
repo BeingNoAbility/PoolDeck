@@ -259,9 +259,8 @@ extension _MobileSpacesContent on _MobileSpacesPageState {
           IconButton(
             key: Key('mobile_quick_browse_${item.itemKey}'),
             tooltip: AppLocalizations.of(context).deskBrowseFiles,
-            visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
             onPressed: () => showPoolDeckActionSheet<void>(
               context: context,
               builder: (_) => SpaceFileBrowserSheet(

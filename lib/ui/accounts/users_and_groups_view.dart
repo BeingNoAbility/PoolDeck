@@ -407,7 +407,7 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
       title: group.name,
       icon: group.builtin ? Icons.shield_outlined : Icons.group_outlined,
       accentColor: group.builtin
-          ? Theme.of(context).colorScheme.outline
+          ? colors.neutralBadge
           : Theme.of(context).colorScheme.secondary,
       statusLabel: 'GID ${group.gid}',
       summaryHint: AppLocalizations.of(context).acctGroupSummary(

@@ -78,10 +78,11 @@ class _InstallCuratedAppDialogState extends State<InstallCuratedAppDialog> {
         datasets: datasets,
       );
       if (!eval.isValidMntPath || eval.isProtected) {
+        final l10n = AppLocalizations.of(context);
         setState(() {
           _validationError = eval.isProtected
-              ? (AppLocalizations.of(context).appWizBlockedAutomaticAclMutationOn)
-              : 'Mount path must start with /mnt/ and cannot contain "..".';
+              ? l10n.appWizBlockedAutomaticAclMutationOn
+              : l10n.guardrailReasonInvalidMntPath;
         });
         return;
       }
@@ -102,7 +103,12 @@ class _InstallCuratedAppDialogState extends State<InstallCuratedAppDialog> {
       usedPorts: usedPorts,
     );
     if (!built.isValid) {
-      setState(() => _validationError = built.errorReason);
+      final l10n = AppLocalizations.of(context);
+      setState(() {
+        _validationError = built.errorMessage != null
+            ? l10n.resolveMessage(built.errorMessage!)
+            : l10n.localizeValidationError(built.errorReason ?? '');
+      });
       return;
     }
     setState(() {
@@ -198,9 +204,7 @@ class _InstallCuratedAppDialogState extends State<InstallCuratedAppDialog> {
               const SizedBox(height: 14),
               if (_validationError != null) ...[
                 Text(
-                  AppLocalizations.of(context).localizeValidationError(
-                    _validationError!,
-                  ),
+                  _validationError!,
                   style: TextStyle(
                     color: context.semanticColors.critical,
                     fontWeight: FontWeight.w600,

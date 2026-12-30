@@ -2,8 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>com.apple.security.app-sandbox</key>
-	<true/>
+	<!-- App Sandbox is disabled for local/ad-hoc macOS builds so the login
+	     Keychain works without a provisioning profile; Mac App Store builds
+	     re-enable com.apple.security.app-sandbox alongside Developer ID signing
+	     and keychain-access-groups. -->
 	<key>com.apple.security.cs.allow-jit</key>
 	<true/>
 	<key>com.apple.security.network.client</key>

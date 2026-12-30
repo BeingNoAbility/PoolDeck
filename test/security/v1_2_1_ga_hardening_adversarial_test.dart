@@ -746,7 +746,8 @@ services:
       expect(repo.isConnected, isTrue);
       expect(repo.activeSession?.profile.id, 'srv-a');
 
-      // Now try switching to a closed port (Server B)
+      // Phase 1 (ARCH-07): Unreachable Server B fails in isolated pre-flight
+      // without tearing down the live Server A connection (zero split-brain).
       await expectLater(
         () => repo.connect(
           profile: const NasServerProfile(
@@ -758,6 +759,29 @@ services:
           ),
           username: 'truenas_admin',
           password: 'wrong',
+        ),
+        throwsA(isA<Object>()),
+      );
+      expect(repo.isConnected, isTrue);
+      expect(repo.activeSession?.profile.id, 'srv-a');
+      expect(await repo.rpcClient.call('core.ping'), 'pong');
+
+      // Phase 2 (REL-02 + ARCH-07): Reachable Server B that passes transport
+      // connect and then fails authentication must leave ZERO ghost Server A state!
+      final demoB = createStrictDemoServer(versionString: 'TrueNAS-25.10.7').server;
+      await demoB.start();
+      addTearDown(demoB.stop);
+      await expectLater(
+        () => repo.connect(
+          profile: NasServerProfile(
+            id: 'srv-b-auth-fail',
+            name: 'Reachable Server B (Bad Creds)',
+            lanHost: '127.0.0.1',
+            lanPort: demoB.port,
+            useTls: false,
+          ),
+          username: 'truenas_admin',
+          password: 'wrong-password',
         ),
         throwsA(isA<Object>()),
       );

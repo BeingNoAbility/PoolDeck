@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/repositories/nas_operation.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
@@ -60,6 +62,59 @@ class PoolDeckActionRunner {
   /// Active in-flight deduplication keys (exposed read-only for unit tests).
   Set<String> get inFlightKeys => Set<String>.unmodifiable(_inFlight);
 
+  /// Presents a dialog guarded against abnormal [Navigator] teardown (where
+  /// Flutter disposes the dialog widget tree without completing `showDialog`'s
+  /// `Future`). Races `dialogFuture` against a post-microtask disposal
+  /// completer so normal `Navigator.pop(result)` values ALWAYS win without
+  /// truncation, while abnormal unmounts still resolve cleanly to `null` and
+  /// call `dialogFuture.ignore()` so `_inFlight` can never deadlock.
+  Future<T?> _showGuardedDialog<T>({
+    required BuildContext context,
+    required WidgetBuilder builder,
+    bool barrierDismissible = true,
+  }) async {
+    final disposedCompleter = Completer<T?>();
+    var dialogSettled = false;
+
+    final dialogFuture = showDialog<T>(
+      context: context,
+      barrierDismissible: barrierDismissible,
+      builder: (dialogCtx) => _DialogLifecycleGuard(
+        onDisposed: () {
+          scheduleMicrotask(() {
+            scheduleMicrotask(() {
+              if (!dialogSettled && !disposedCompleter.isCompleted) {
+                disposedCompleter.complete(null);
+              }
+            });
+          });
+        },
+        child: Builder(builder: builder),
+      ),
+    );
+
+    final trackedDialog = dialogFuture.then<T?>(
+      (value) {
+        dialogSettled = true;
+        return value;
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        dialogSettled = true;
+        Error.throwWithStackTrace(error, stackTrace);
+      },
+    );
+
+    final result = await Future.any<T?>([
+      trackedDialog,
+      disposedCompleter.future,
+    ]);
+    if (!dialogSettled) {
+      trackedDialog.ignore();
+      dialogFuture.ignore();
+    }
+    return result;
+  }
+
   String _resolveDedupeKey(
     ExecutionPlan plan,
     String? dedupeKey,
@@ -119,7 +174,7 @@ class PoolDeckActionRunner {
     }
 
     final expanded = initiallyExpanded ?? (prefs?.isProMode ?? false);
-    final confirmed = await showDialog<bool>(
+    final confirmed = await _showGuardedDialog<bool>(
       context: context,
       builder: (_) => DryRunPreviewDialog(
         plan: plan,
@@ -295,7 +350,7 @@ class PoolDeckActionRunner {
           Provider.of<AppPreferencesViewModel?>(context, listen: false);
       final expanded = initiallyExpanded ?? (prefs?.isProMode ?? false);
       var latestPlan = initialPlan;
-      final confirmed = await showDialog<bool>(
+      final confirmed = await _showGuardedDialog<bool>(
         context: context,
         builder: (_) => StatefulBuilder(
           builder: (dialogCtx, setDialogState) {
@@ -492,7 +547,7 @@ class PoolDeckActionRunner {
         return false;
       }
 
-      final ok = await showDialog<bool>(
+      final ok = await _showGuardedDialog<bool>(
         context: context,
         barrierDismissible: false,
         builder: (dialogCtx) => JobProgressDialog(
@@ -513,4 +568,28 @@ class PoolDeckActionRunner {
       _inFlight.remove(opKey);
     }
   }
+}
+
+class _DialogLifecycleGuard extends StatefulWidget {
+  const _DialogLifecycleGuard({
+    required this.onDisposed,
+    required this.child,
+  });
+
+  final VoidCallback onDisposed;
+  final Widget child;
+
+  @override
+  State<_DialogLifecycleGuard> createState() => _DialogLifecycleGuardState();
+}
+
+class _DialogLifecycleGuardState extends State<_DialogLifecycleGuard> {
+  @override
+  void dispose() {
+    widget.onDisposed();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

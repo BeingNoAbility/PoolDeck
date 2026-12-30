@@ -37,6 +37,7 @@ class LocalFileUiPreferencesStore implements UiPreferencesStore {
   final Duration debounceDuration;
 
   Map<String, String>? _cache;
+  Completer<void>? _loadCompleter;
   Timer? _debounceTimer;
   Future<void> _writeChain = Future<void>.value();
   bool _dirty = false;
@@ -53,37 +54,53 @@ class LocalFileUiPreferencesStore implements UiPreferencesStore {
 
   Future<Map<String, String>> _ensureLoaded() async {
     if (_cache != null) return _cache!;
-    final loaded = <String, String>{};
+    final inFlight = _loadCompleter;
+    if (inFlight != null) {
+      await inFlight.future;
+      return _cache ??= <String, String>{};
+    }
+    final completer = Completer<void>();
+    _loadCompleter = completer;
     try {
-      final file = await _resolveFile();
-      if (await file.exists()) {
-        final raw = await file.readAsString();
-        if (raw.trim().isNotEmpty) {
-          final decoded = jsonDecode(raw);
-          if (decoded is Map) {
-            for (final entry in decoded.entries) {
-              if (entry.value != null) {
-                loaded[entry.key.toString()] = entry.value.toString();
+      final loaded = <String, String>{};
+      try {
+        final file = await _resolveFile();
+        if (await file.exists()) {
+          final raw = await file.readAsString();
+          if (raw.trim().isNotEmpty) {
+            final decoded = jsonDecode(raw);
+            if (decoded is Map) {
+              for (final entry in decoded.entries) {
+                if (entry.value != null) {
+                  loaded[entry.key.toString()] = entry.value.toString();
+                }
               }
             }
           }
         }
+      } on FormatException catch (e) {
+        developer.log(
+          'Resetting corrupt local UI preferences file',
+          name: 'UiPreferencesStore',
+          error: e,
+        );
+      } on FileSystemException catch (e) {
+        developer.log(
+          'Falling back to in-memory UI preferences for this session',
+          name: 'UiPreferencesStore',
+          error: e,
+        );
       }
-    } on FormatException catch (e) {
-      developer.log(
-        'Resetting corrupt local UI preferences file',
-        name: 'UiPreferencesStore',
-        error: e,
-      );
-    } on FileSystemException catch (e) {
-      developer.log(
-        'Falling back to in-memory UI preferences for this session',
-        name: 'UiPreferencesStore',
-        error: e,
-      );
+      _cache = loaded;
+      return loaded;
+    } finally {
+      if (identical(_loadCompleter, completer)) {
+        _loadCompleter = null;
+      }
+      if (!completer.isCompleted) {
+        completer.complete();
+      }
     }
-    _cache = loaded;
-    return loaded;
   }
 
   @override

@@ -88,7 +88,12 @@ class ConfigVaultPageState extends State<ConfigVaultPage> {
 
     return ListView(
       controller: _scrollController,
-      padding: const EdgeInsets.all(20),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        20,
+        20,
+        20 + MediaQuery.paddingOf(context).bottom,
+      ),
       children: [
         ..._buildStatusAndScopeBanners(context, l10n),
         _buildOfficialBackupCard(
@@ -132,7 +137,7 @@ class ConfigVaultPageState extends State<ConfigVaultPage> {
       if (error != null) ...[
         Card(
           key: const Key('config_vault_error_banner'),
-          color: context.semanticColors.critical.withValues(alpha: 0.1),
+          color: context.semanticColors.criticalContainer,
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Text(
@@ -146,7 +151,7 @@ class ConfigVaultPageState extends State<ConfigVaultPage> {
       if (statusBanner != null) ...[
         Card(
           key: const Key('config_vault_status_banner'),
-          color: context.semanticColors.healthy.withValues(alpha: 0.1),
+          color: context.semanticColors.healthyContainer,
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Text(
@@ -342,7 +347,7 @@ class ConfigVaultPageState extends State<ConfigVaultPage> {
         width: double.infinity,
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: context.semanticColors.attention.withValues(alpha: 0.12),
+          color: context.semanticColors.attentionContainer,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: context.semanticColors.attention.withValues(alpha: 0.45),
@@ -404,7 +409,7 @@ class ConfigVaultPageState extends State<ConfigVaultPage> {
         width: double.infinity,
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: context.semanticColors.critical.withValues(alpha: 0.10),
+          color: context.semanticColors.criticalContainer,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: context.semanticColors.critical.withValues(alpha: 0.45),
@@ -467,7 +472,7 @@ class ConfigVaultPageState extends State<ConfigVaultPage> {
         width: double.infinity,
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: context.semanticColors.attention.withValues(alpha: 0.1),
+          color: context.semanticColors.attentionContainer,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: context.semanticColors.attention.withValues(alpha: 0.35),

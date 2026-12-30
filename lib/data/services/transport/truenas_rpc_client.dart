@@ -76,6 +76,7 @@ class TrueNasRpcClient {
   Timer? _pingTimer;
   int _consecutivePingFailures = 0;
   int _transportEpoch = 0;
+  int _connectIntentEpoch = 0;
   bool _intentionalDisconnect = false;
 
   RpcTransport? get activeTransport => _transport;
@@ -228,8 +229,29 @@ class TrueNasRpcClient {
     String? pinnedCertFingerprint,
     bool forceStrictNoSystemRoots = false,
     Duration connectTimeout = const Duration(seconds: 10),
+    bool preserveSubscriptions = false,
+    bool deferDisconnectUntilConnected = false,
   }) async {
-    await disconnect();
+    if (deferDisconnectUntilConnected) {
+      await _connectDeferred(
+        wsUri,
+        pinnedCertFingerprint: pinnedCertFingerprint,
+        forceStrictNoSystemRoots: forceStrictNoSystemRoots,
+        connectTimeout: connectTimeout,
+      );
+      return;
+    }
+    if (preserveSubscriptions) {
+      _connectIntentEpoch++;
+      await _cleanupTransport(
+        nextState: RpcConnectionState.connecting,
+        failError: const TrueNasConnectionException(
+          'Replacing stale WebSocket transport during reconnect.',
+        ),
+      );
+    } else {
+      await disconnect();
+    }
     final connectEpoch = ++_transportEpoch;
     _intentionalDisconnect = false;
     _consecutivePingFailures = 0;
@@ -254,88 +276,84 @@ class TrueNasRpcClient {
       // ignore: close_sinks
       final socket = await WebSocket.connect(
         wsUri.toString(),
-        customClient: client,
+        customClient: NoRedirectHttpClient(client),
       ).timeout(connectTimeout);
 
       // Guard against concurrent connect()/disconnect() calls racing during handshake.
       if (connectEpoch != _transportEpoch) {
-        try {
-          await socket.close();
-        } on SocketException catch (e) {
-          developer.log(
-            'Best-effort close of superseded WebSocket failed.',
-            name: 'pooldeck.rpc',
-            error: e,
-          );
-        }
-        client.close(force: true);
+        await _closeSupersededSocket(socket, client);
         return;
       }
 
-      socket.pingInterval = pingInterval;
-      _socket = socket;
-      _transport = WebSocketRpcTransport(socket: socket, httpClient: client);
-      _connectedUri = wsUri;
-      _socketSub = _transport!.incomingFrames.listen(
-        _handleMessage,
-        onError: _handleSocketError,
-        onDone: _handleSocketClosed,
-        cancelOnError: false,
-      );
-      _setState(RpcConnectionState.connected);
-      _startKeepalive();
-    } on HandshakeException catch (e) {
-      if (connectEpoch == _transportEpoch) {
-        await _cleanupTransport();
-      } else {
-        client.close(force: true);
-      }
-      if (rejectedCert != null) {
-        if (pinnedCertFingerprint == null || pinnedCertFingerprint.isEmpty) {
-          throw UntrustedCertificateException(rejectedCert!, wsUri: wsUri);
-        }
-        throw CertificateMismatchException(
-          certificate: rejectedCert!,
-          expectedFingerprint: pinnedCertFingerprint,
-          wsUri: wsUri,
-        );
-      }
-      throw TrueNasConnectionException(
-        'TLS handshake failed for ${wsUri.host}: ${e.message}',
-        cause: e,
-      );
-    } on TimeoutException catch (e) {
-      if (connectEpoch == _transportEpoch) {
-        await _cleanupTransport();
-      } else {
-        client.close(force: true);
-      }
-      throw TrueNasConnectionException(
-        'Timed out connecting to ${wsUri.host}:${wsUri.port}',
-        cause: e,
-      );
-    } on SocketException catch (e) {
-      if (connectEpoch == _transportEpoch) {
-        await _cleanupTransport();
-      } else {
-        client.close(force: true);
-      }
-      throw TrueNasConnectionException(
-        'Network error connecting to ${wsUri.host}:${wsUri.port}: ${e.message}',
-        cause: e,
-      );
+      _attachConnectedWebSocket(socket, client, wsUri);
     } catch (e) {
       if (connectEpoch == _transportEpoch) {
         await _cleanupTransport();
       } else {
         client.close(force: true);
       }
-      if (e is PoolDeckException) rethrow;
-      throw TrueNasConnectionException(
-        'Failed to open WebSocket to $wsUri: $e',
-        cause: e,
+      throw mapWebSocketConnectError(
+        e,
+        wsUri: wsUri,
+        rejectedCert: rejectedCert,
+        pinnedCertFingerprint: pinnedCertFingerprint,
       );
     }
+  }
+
+  Future<void> _connectDeferred(
+    Uri wsUri, {
+    required String? pinnedCertFingerprint,
+    required bool forceStrictNoSystemRoots,
+    required Duration connectTimeout,
+  }) async {
+    final intentEpoch = ++_connectIntentEpoch;
+    final opened = await openIsolatedTofuWebSocket(
+      certVerifier: certVerifier,
+      wsUri: wsUri,
+      pinnedCertFingerprint: pinnedCertFingerprint,
+      forceStrictNoSystemRoots: forceStrictNoSystemRoots,
+      connectTimeout: connectTimeout,
+    );
+    if (intentEpoch != _connectIntentEpoch) {
+      await _closeSupersededSocket(opened.socket, opened.client);
+      return;
+    }
+    final swapEpoch = _connectIntentEpoch + 1;
+    await disconnect();
+    if (swapEpoch != _connectIntentEpoch) {
+      await _closeSupersededSocket(opened.socket, opened.client);
+      return;
+    }
+    ++_transportEpoch;
+    _intentionalDisconnect = false;
+    _consecutivePingFailures = 0;
+    _httpClient = opened.client;
+    _attachConnectedWebSocket(opened.socket, opened.client, wsUri);
+  }
+
+  Future<void> _closeSupersededSocket(WebSocket socket, HttpClient client) async {
+    try {
+      await socket.close();
+    } catch (e) {
+      developer.log('Best-effort close of superseded WebSocket failed.', name: 'pooldeck.rpc', error: e);
+    }
+    client.close(force: true);
+  }
+
+  void _attachConnectedWebSocket(WebSocket socket, HttpClient client, Uri wsUri) {
+    socket.pingInterval = pingInterval;
+    _socket = socket;
+    _transport = WebSocketRpcTransport(socket: socket, httpClient: client);
+    _connectedUri = wsUri;
+    _socketSub = _transport!.incomingFrames.listen(
+      _handleMessage,
+      onError: _handleSocketError,
+      onDone: _handleSocketClosed,
+      cancelOnError: false,
+    );
+    _setState(RpcConnectionState.connected);
+    _startKeepalive();
   }
 
   /// Connects directly to an injected [RpcTransport] (such as
@@ -343,8 +361,19 @@ class TrueNasRpcClient {
   Future<void> connectWithTransport(
     RpcTransport transport, {
     required Uri displayUri,
+    bool preserveSubscriptions = false,
   }) async {
-    await disconnect();
+    if (preserveSubscriptions) {
+      _connectIntentEpoch++;
+      await _cleanupTransport(
+        nextState: RpcConnectionState.connecting,
+        failError: const TrueNasConnectionException(
+          'Replacing stale transport during reconnect.',
+        ),
+      );
+    } else {
+      await disconnect();
+    }
     ++_transportEpoch;
     _intentionalDisconnect = false;
     _consecutivePingFailures = 0;
@@ -436,12 +465,23 @@ class TrueNasRpcClient {
       if (set == null || set.isEmpty) continue;
       try {
         await _ensureServerSubscribed(eventName, epoch);
-      } on PoolDeckException catch (e) {
+      } catch (e) {
+        if (epoch != _transportEpoch) return;
         developer.log(
           'Failed to resubscribe to "$eventName" after reconnect.',
           name: 'pooldeck.rpc',
           error: e,
         );
+        final failed = _subscriptions.remove(eventName);
+        _subscriptionServerIds.remove(eventName);
+        if (failed != null) {
+          for (final controller in List.of(failed)) {
+            if (!controller.isClosed) {
+              controller.addError(e);
+              unawaited(controller.close());
+            }
+          }
+        }
       }
     }
   }
@@ -771,6 +811,7 @@ class TrueNasRpcClient {
   }
 
   Future<void> disconnect() async {
+    _connectIntentEpoch++;
     _intentionalDisconnect = true;
     clearIncompatibleLocks();
     await _cleanupTransport(
@@ -781,6 +822,10 @@ class TrueNasRpcClient {
     );
     await _closeAllSubscriptions();
   }
+
+  /// Closes all active push subscription streams (used when post-reconnect
+  /// privilege scope or server identity changed).
+  Future<void> closeAllSubscriptions() => _closeAllSubscriptions();
 
   Future<void> _closeAllSubscriptions() async {
     final controllers = [
@@ -819,37 +864,23 @@ class TrueNasRpcClient {
     _subscriptionServerIds.clear();
     _subscribeInFlight.clear();
     _setState(nextState);
-    if (failError != null) {
-      _failAllPending(failError);
-    }
+    if (failError != null) _failAllPending(failError);
     final subCancel = _socketSub?.cancel();
     _socketSub = null;
     try {
       await subCancel;
     } catch (e) {
-      developer.log(
-        'Socket stream cancel error during transport cleanup.',
-        name: 'pooldeck.rpc',
-        error: e,
-      );
+      developer.log('Socket stream cancel error during transport cleanup.', name: 'pooldeck.rpc', error: e);
     }
     try {
       socket?.pingInterval = null;
-      await transport?.close().timeout(
-            const Duration(milliseconds: 500),
-            onTimeout: () => null,
-          );
+      await transport?.close().timeout(const Duration(milliseconds: 500), onTimeout: () => null);
     } catch (e) {
-      developer.log(
-        'Transport close error during transport cleanup.',
-        name: 'pooldeck.rpc',
-        error: e,
-      );
+      developer.log('Transport close error during transport cleanup.', name: 'pooldeck.rpc', error: e);
     }
     httpClient?.close(force: true);
   }
 
-  static Future<dynamic> _decodeJsonInIsolate(String raw) {
-    return Isolate.run<dynamic>(() => jsonDecode(raw));
-  }
+  static Future<dynamic> _decodeJsonInIsolate(String raw) =>
+      Isolate.run<dynamic>(() => jsonDecode(raw));
 }

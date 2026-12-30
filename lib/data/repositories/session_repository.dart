@@ -16,6 +16,13 @@ import 'package:pooldeck/data/services/transport/rpc_transport.dart';
 import 'package:pooldeck/data/services/transport/tofu_cert_verifier.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 
+typedef _SubscriptionOwner = ({
+  String profileId,
+  String privilegeFingerprint,
+  bool requestedReadOnly,
+  bool effectiveReadOnly,
+});
+
 typedef _AuthBootstrapOutcome = ({
   AuthUserDto user,
   CredentialPersistenceMode effectiveCredentialMode,
@@ -50,6 +57,24 @@ class SessionRepository {
   ActiveSession? _session;
   final Map<String, String> _sessionOnlyCertPins = {};
   Future<bool>? _readOnlyDowngradeInFlight;
+  int _connectEpoch = 0;
+  int? _activeTransportOwnerEpoch;
+  _SubscriptionOwner? _lastSubscriptionOwner;
+
+  /// Canonical fingerprint of authenticated server user & RBAC privilege scope.
+  static String computePrivilegeFingerprint({
+    required AuthUserDto? user,
+    required SessionAccessMode accessMode,
+    required bool serverDowngradedReadOnly,
+  }) {
+    final roles = (user?.roles ?? const <String>[])
+        .map((r) => r.trim().toUpperCase())
+        .where((r) => r.isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
+    return '${user?.username ?? ''}|${roles.join(',')}|$serverDowngradedReadOnly|${accessMode.name}';
+  }
 
   /// Optional listener invoked whenever client-side server profile metadata
   /// (e.g. remote failover host or Scrutiny endpoint) is persisted locally.
@@ -97,21 +122,62 @@ class SessionRepository {
   void _log(String message, Object error) =>
       developer.log(message, name: 'pooldeck.session_repo', error: error);
 
+  Future<void> _revokeKeyBestEffort(
+    TrueNasSessionClient? bootstrapClient,
+    int? keyId,
+    int epoch,
+    String stage,
+  ) async {
+    if (keyId == null ||
+        bootstrapClient == null ||
+        _activeTransportOwnerEpoch != epoch ||
+        !rpcClient.isConnected) {
+      return;
+    }
+    try {
+      await bootstrapClient.revokeApiKey(keyId);
+    } catch (e) {
+      _log('Best-effort revoke of API key #$keyId failed during $stage.', e);
+    }
+  }
+
   Future<void> _abortConnectCleanup(
     TrueNasSessionClient bootstrapClient,
     int? provisionedApiKeyId,
-    String stage,
-  ) async {
-    if (provisionedApiKeyId != null) {
-      try {
-        await bootstrapClient.revokeApiKey(provisionedApiKeyId);
-      } catch (e) {
-        _log('Best-effort revoke of API key #$provisionedApiKeyId failed during $stage.', e);
+    String stage, {
+    required int epoch,
+  }) async {
+    await _revokeKeyBestEffort(bootstrapClient, provisionedApiKeyId, epoch, stage);
+    if (epoch != _connectEpoch) {
+      if (_activeTransportOwnerEpoch == epoch) {
+        _activeTransportOwnerEpoch = null;
+        await rpcClient.disconnect();
       }
+      return;
     }
     _session = null;
+    _activeTransportOwnerEpoch = null;
     rpcClient.readOnlyEnforced = false;
     await rpcClient.disconnect();
+  }
+
+  Future<bool> _abortIfStale(
+    int epoch, {
+    TrueNasSessionClient? bootstrapClient,
+    int? provisionedApiKeyId,
+  }) async {
+    if (epoch == _connectEpoch) return false;
+    await _revokeKeyBestEffort(
+      bootstrapClient,
+      provisionedApiKeyId,
+      epoch,
+      'superseded connect',
+    );
+    if (_activeTransportOwnerEpoch == epoch) {
+      _activeTransportOwnerEpoch = null;
+      await rpcClient.disconnect();
+    }
+    return true;
   }
 
   /// Connects to [profile] with TOFU verification, negotiates the TrueNAS
@@ -127,11 +193,41 @@ class SessionRepository {
     bool readOnlyMode = false,
     CredentialPersistenceMode? credentialMode,
     RpcTransport? customTransport,
+    bool isTransparentReconnect = false,
   }) async {
-    _session = null;
-    rpcClient.readOnlyEnforced = readOnlyMode;
+    final epoch = ++_connectEpoch;
+    final previousSession = _session;
+    final isSwitchingServer = previousSession != null &&
+        previousSession.profile.id != profile.id &&
+        customTransport == null;
+    final prevOwner = _lastSubscriptionOwner;
+    final preserveTransportSubs = isTransparentReconnect &&
+        !isSwitchingServer &&
+        prevOwner != null &&
+        prevOwner.profileId == profile.id &&
+        (prevOwner.requestedReadOnly == readOnlyMode ||
+            prevOwner.effectiveReadOnly == readOnlyMode);
 
-    final resolved = await _openTransport(profile, customTransport);
+    if (!isSwitchingServer) {
+      _session = null;
+      if (!preserveTransportSubs) _lastSubscriptionOwner = null;
+      rpcClient.readOnlyEnforced = readOnlyMode;
+    }
+
+    final resolved = await _openTransport(
+      profile,
+      customTransport,
+      epoch: epoch,
+      preserveSubscriptions: preserveTransportSubs,
+      deferDisconnectUntilConnected: isSwitchingServer,
+    );
+    if (resolved == null || await _abortIfStale(epoch)) return;
+    if (isSwitchingServer) {
+      _session = null;
+      _lastSubscriptionOwner = null;
+      rpcClient.readOnlyEnforced = readOnlyMode;
+    }
+
     final bootstrapClient = TrueNasSessionClient(
       rpcClient: rpcClient,
       version: TrueNasVersion.minimumSupported,
@@ -143,8 +239,8 @@ class SessionRepository {
     final _AuthBootstrapOutcome auth;
     try {
       auth = await _authenticateBootstrap(
-        bootstrapClient: bootstrapClient,
-        profile: profile,
+        bootstrapClient,
+        profile,
         username: username,
         password: password,
         otpToken: otpToken,
@@ -156,46 +252,95 @@ class SessionRepository {
         requestReconnectToken: requestReconnectToken,
       );
     } catch (_) {
-      await _abortConnectCleanup(bootstrapClient, null, 'auth cleanup');
+      await _abortConnectCleanup(bootstrapClient, null, 'auth cleanup', epoch: epoch);
+      if (epoch != _connectEpoch) return;
       rethrow;
     }
+    Future<bool> isStale() => _abortIfStale(epoch, bootstrapClient: bootstrapClient, provisionedApiKeyId: auth.provisionedApiKeyId);
+    if (await isStale()) return;
 
     final TrueNasSessionClient negotiatedClient;
     try {
       negotiatedClient = await TrueNasSessionClient.negotiate(rpcClient);
     } catch (_) {
-      await _abortConnectCleanup(
-        bootstrapClient,
-        auth.provisionedApiKeyId,
-        'version negotiation cleanup',
-      );
+      await _abortConnectCleanup(bootstrapClient, auth.provisionedApiKeyId, 'version negotiation cleanup', epoch: epoch);
+      if (epoch != _connectEpoch) return;
       rethrow;
     }
+    if (await isStale()) return;
 
-    await _maybeMintV27ReconnectToken(
+    await _finalizeAuthenticatedSession(
+      epoch: epoch,
       bootstrapClient: bootstrapClient,
       negotiatedClient: negotiatedClient,
       profile: profile,
+      resolved: resolved,
+      auth: auth,
+      username: username,
+      password: password,
+      otpToken: otpToken,
+      readOnlyMode: readOnlyMode,
+      isTransparentReconnect: isTransparentReconnect,
+      preserveTransportSubs: preserveTransportSubs,
+      prevOwner: prevOwner,
+    );
+  }
+
+  Future<void> _finalizeAuthenticatedSession({
+    required int epoch,
+    required TrueNasSessionClient bootstrapClient,
+    required TrueNasSessionClient negotiatedClient,
+    required NasServerProfile profile,
+    required ResolvedEndpoint resolved,
+    required _AuthBootstrapOutcome auth,
+    required String? username,
+    required String? password,
+    required String? otpToken,
+    required bool readOnlyMode,
+    required bool isTransparentReconnect,
+    required bool preserveTransportSubs,
+    required _SubscriptionOwner? prevOwner,
+  }) async {
+    Future<bool> isStale() => _abortIfStale(epoch, bootstrapClient: bootstrapClient, provisionedApiKeyId: auth.provisionedApiKeyId);
+    await _maybeMintV27ReconnectToken(
+      bootstrapClient,
+      negotiatedClient,
+      profile,
       effectiveKey: auth.effectiveKey,
       username: username,
       password: password,
       otpToken: otpToken,
     );
+    if (await isStale()) return;
 
-    final privilege = await _applyPrivilegeMode(
-      negotiatedClient: negotiatedClient,
-      user: auth.user,
-      readOnlyMode: readOnlyMode,
-    );
+    final privilege = await _applyPrivilegeMode(negotiatedClient, auth.user, readOnlyMode: readOnlyMode);
+    if (await isStale()) return;
 
     final updatedProfile = await _persistProfileAndCredentials(
-      bootstrapClient: bootstrapClient,
-      profile: profile,
-      negotiatedClient: negotiatedClient,
-      auth: auth,
+      bootstrapClient,
+      profile,
+      negotiatedClient,
+      auth,
       resolvedMode: privilege.mode,
+      epoch: epoch,
     );
+    if (await isStale()) return;
 
+    final newPrivFp = computePrivilegeFingerprint(
+      user: auth.user,
+      accessMode: privilege.mode,
+      serverDowngradedReadOnly: privilege.serverDowngradedReadOnly,
+    );
+    final canResubscribe = isTransparentReconnect &&
+        prevOwner != null &&
+        prevOwner.profileId == updatedProfile.id &&
+        prevOwner.privilegeFingerprint == newPrivFp;
+    _lastSubscriptionOwner = (
+      profileId: updatedProfile.id,
+      privilegeFingerprint: newPrivFp,
+      requestedReadOnly: readOnlyMode,
+      effectiveReadOnly: privilege.mode.isReadOnly,
+    );
     _session = ActiveSession(
       sessionId: ++_nextSessionId,
       client: negotiatedClient,
@@ -207,14 +352,25 @@ class SessionRepository {
       serverDowngradedReadOnly: privilege.serverDowngradedReadOnly,
       reconnectToken: bootstrapClient.lastReconnectToken,
     );
-    unawaited(rpcClient.resubscribeAllActive());
+    if (canResubscribe) {
+      unawaited(rpcClient.resubscribeAllActive());
+    } else if (preserveTransportSubs) {
+      await rpcClient.closeAllSubscriptions();
+    }
   }
 
-  Future<ResolvedEndpoint> _openTransport(
+  Future<ResolvedEndpoint?> _openTransport(
     NasServerProfile profile,
-    RpcTransport? customTransport,
-  ) async {
+    RpcTransport? customTransport, {
+    required int epoch,
+    required bool preserveSubscriptions,
+    required bool deferDisconnectUntilConnected,
+  }) async {
     if (customTransport != null) {
+      if (epoch != _connectEpoch) {
+        await customTransport.close();
+        return null;
+      }
       final host = profile.lanHost.trim().isEmpty
           ? 'demo.pooldeck.local'
           : profile.lanHost.trim();
@@ -224,21 +380,39 @@ class SessionRepository {
         type: profile.isDemo ? ActiveEndpointType.demo : ActiveEndpointType.lan,
         displayHost: host,
       );
+      _activeTransportOwnerEpoch = epoch;
       await rpcClient.connectWithTransport(
         customTransport,
         displayUri: resolved.wsUri,
+        preserveSubscriptions: preserveSubscriptions,
       );
       return resolved;
     }
     final resolved = await endpointResolver.resolve(profile);
+    if (epoch != _connectEpoch) return null;
     final pinState = profile.useTls
         ? await resolvePinnedFingerprintForUri(resolved.wsUri)
         : (pin: null, forceStrictNoRoots: false);
+    if (epoch != _connectEpoch) return null;
+    if (!deferDisconnectUntilConnected) {
+      _activeTransportOwnerEpoch = epoch;
+    }
     await rpcClient.connect(
       resolved.wsUri,
       pinnedCertFingerprint: pinState.pin,
       forceStrictNoSystemRoots: pinState.forceStrictNoRoots,
+      preserveSubscriptions: preserveSubscriptions,
+      deferDisconnectUntilConnected: deferDisconnectUntilConnected,
     );
+    if (deferDisconnectUntilConnected) {
+      if (epoch != _connectEpoch) {
+        if (_activeTransportOwnerEpoch == null && rpcClient.isConnected) {
+          await rpcClient.disconnect();
+        }
+        return null;
+      }
+      _activeTransportOwnerEpoch = epoch;
+    }
     return resolved;
   }
 
@@ -261,9 +435,9 @@ class SessionRepository {
         clearOldPassword: clearOldPassword,
       );
 
-  Future<_AuthBootstrapOutcome> _authenticateBootstrap({
-    required TrueNasSessionClient bootstrapClient,
-    required NasServerProfile profile,
+  Future<_AuthBootstrapOutcome> _authenticateBootstrap(
+    TrueNasSessionClient bootstrapClient,
+    NasServerProfile profile, {
     required String? username,
     required String? password,
     required String? otpToken,
@@ -275,19 +449,15 @@ class SessionRepository {
     required bool requestReconnectToken,
   }) async {
     if (reconnectToken != null && reconnectToken.trim().isNotEmpty) {
-      final user = await bootstrapClient.authenticateWithReconnectToken(
-        reconnectToken.trim(),
-      );
+      final user = await bootstrapClient.authenticateWithReconnectToken(reconnectToken.trim());
       return _authOutcome(user, profile.credentialMode);
     }
     if (apiKey != null && apiKey.trim().isNotEmpty) {
       final effectiveKey = apiKey.trim();
-      final requestedMode =
-          credentialMode ?? CredentialPersistenceMode.saveApiKeyInKeychain;
-      final effectiveMode =
-          requestedMode == CredentialPersistenceMode.sessionOnly
-              ? CredentialPersistenceMode.sessionOnly
-              : CredentialPersistenceMode.saveApiKeyInKeychain;
+      final requestedMode = credentialMode ?? CredentialPersistenceMode.saveApiKeyInKeychain;
+      final effectiveMode = requestedMode == CredentialPersistenceMode.sessionOnly
+          ? CredentialPersistenceMode.sessionOnly
+          : CredentialPersistenceMode.saveApiKeyInKeychain;
       final user = await bootstrapClient.authenticateWithApiKey(
         effectiveKey,
         username: username ?? profile.username,
@@ -297,21 +467,14 @@ class SessionRepository {
         user,
         effectiveMode,
         key: effectiveKey,
-        clearOldKey:
-            effectiveMode == CredentialPersistenceMode.sessionOnly &&
-            credentialMode != null,
-        clearOldPassword:
-            effectiveMode != CredentialPersistenceMode.sessionOnly ||
-            credentialMode != null,
+        clearOldKey: effectiveMode == CredentialPersistenceMode.sessionOnly && credentialMode != null,
+        clearOldPassword: effectiveMode != CredentialPersistenceMode.sessionOnly || credentialMode != null,
       );
     }
-    if (username != null &&
-        username.isNotEmpty &&
-        password != null &&
-        password.isNotEmpty) {
+    if (username != null && username.isNotEmpty && password != null && password.isNotEmpty) {
       return _authenticateWithPassword(
-        bootstrapClient: bootstrapClient,
-        profile: profile,
+        bootstrapClient,
+        profile,
         username: username,
         password: password,
         otpToken: otpToken,
@@ -322,17 +485,17 @@ class SessionRepository {
       );
     }
     return _authenticateWithSavedVaultCredential(
-      bootstrapClient: bootstrapClient,
-      profile: profile,
+      bootstrapClient,
+      profile,
       username: username,
       otpToken: otpToken,
       requestReconnectToken: requestReconnectToken,
     );
   }
 
-  Future<_AuthBootstrapOutcome> _authenticateWithPassword({
-    required TrueNasSessionClient bootstrapClient,
-    required NasServerProfile profile,
+  Future<_AuthBootstrapOutcome> _authenticateWithPassword(
+    TrueNasSessionClient bootstrapClient,
+    NasServerProfile profile, {
     required String username,
     required String password,
     required String? otpToken,
@@ -342,56 +505,37 @@ class SessionRepository {
     required bool requestReconnectToken,
   }) async {
     final requestedMode = credentialMode ??
-        (readOnlyMode
-            ? CredentialPersistenceMode.sessionOnly
-            : CredentialPersistenceMode.issueDeviceApiKey);
-    if (requestedMode == CredentialPersistenceMode.issueDeviceApiKey &&
-        !readOnlyMode) {
-      final provisioned =
-          await bootstrapClient.authenticateWithPasswordAndIssueKey(
+        (readOnlyMode ? CredentialPersistenceMode.sessionOnly : CredentialPersistenceMode.issueDeviceApiKey);
+    if (requestedMode == CredentialPersistenceMode.issueDeviceApiKey && !readOnlyMode) {
+      final provisioned = await bootstrapClient.authenticateWithPasswordAndIssueKey(
         username: username,
         password: password,
         deviceLabel: deviceLabel,
         otpToken: otpToken,
         requestReconnectToken: requestReconnectToken,
       );
-      final effectiveKey =
-          provisioned.apiKey.isNotEmpty ? provisioned.apiKey : null;
+      final effectiveKey = provisioned.apiKey.isNotEmpty ? provisioned.apiKey : null;
       if (!profile.isDemo && provisioned.apiKeyId != null) {
-        await _revokePreviousProfileApiKey(
-          bootstrapClient: bootstrapClient,
-          profile: profile,
-          newKeyId: provisioned.apiKeyId!,
-        );
+        await _revokePreviousProfileApiKey(bootstrapClient, profile, provisioned.apiKeyId!);
       }
       return _authOutcome(
         provisioned.user,
-        effectiveKey != null
-            ? CredentialPersistenceMode.issueDeviceApiKey
-            : CredentialPersistenceMode.sessionOnly,
+        effectiveKey != null ? CredentialPersistenceMode.issueDeviceApiKey : CredentialPersistenceMode.sessionOnly,
         key: effectiveKey,
         apiKeyId: provisioned.apiKeyId,
         clearOldPassword: true,
       );
     }
-
     final user = await bootstrapClient.authenticateWithPasswordSessionOnly(
       username: username,
       password: password,
       otpToken: otpToken,
       requestReconnectToken: requestReconnectToken,
     );
-    if (requestedMode == CredentialPersistenceMode.savePasswordInKeychain &&
-        !vaultService.isUsingVolatileFallback) {
-      return _authOutcome(
-        user,
-        CredentialPersistenceMode.savePasswordInKeychain,
-        password: password,
-        clearOldKey: true,
-      );
+    if (requestedMode == CredentialPersistenceMode.savePasswordInKeychain && !vaultService.isUsingVolatileFallback) {
+      return _authOutcome(user, CredentialPersistenceMode.savePasswordInKeychain, password: password, clearOldKey: true);
     }
-    final explicitSessionOnly =
-        credentialMode == CredentialPersistenceMode.sessionOnly;
+    final explicitSessionOnly = credentialMode == CredentialPersistenceMode.sessionOnly;
     return _authOutcome(
       user,
       CredentialPersistenceMode.sessionOnly,
@@ -400,15 +544,14 @@ class SessionRepository {
     );
   }
 
-  Future<void> _revokePreviousProfileApiKey({
-    required TrueNasSessionClient bootstrapClient,
-    required NasServerProfile profile,
-    required int newKeyId,
-  }) async {
+  Future<void> _revokePreviousProfileApiKey(
+    TrueNasSessionClient bootstrapClient,
+    NasServerProfile profile,
+    int newKeyId,
+  ) async {
     int? previousKeyId = profile.apiKeyId;
     if (previousKeyId == null) {
-      final saved = await vaultService.loadProfiles();
-      for (final p in saved) {
+      for (final p in await vaultService.loadProfiles()) {
         if (p.id == profile.id && p.apiKeyId != null) {
           previousKeyId = p.apiKeyId;
           break;
@@ -424,9 +567,9 @@ class SessionRepository {
     }
   }
 
-  Future<_AuthBootstrapOutcome> _authenticateWithSavedVaultCredential({
-    required TrueNasSessionClient bootstrapClient,
-    required NasServerProfile profile,
+  Future<_AuthBootstrapOutcome> _authenticateWithSavedVaultCredential(
+    TrueNasSessionClient bootstrapClient,
+    NasServerProfile profile, {
     required String? username,
     required String? otpToken,
     required bool requestReconnectToken,
@@ -447,33 +590,23 @@ class SessionRepository {
       );
     }
     final savedPwd = await vaultService.getSavedPassword(profile.id);
-    final savedUser = (username != null && username.isNotEmpty)
-        ? username
-        : profile.username;
-    if (savedPwd != null &&
-        savedPwd.isNotEmpty &&
-        savedUser != null &&
-        savedUser.isNotEmpty) {
+    final savedUser = (username != null && username.isNotEmpty) ? username : profile.username;
+    if (savedPwd != null && savedPwd.isNotEmpty && savedUser != null && savedUser.isNotEmpty) {
       final user = await bootstrapClient.authenticateWithPasswordSessionOnly(
         username: savedUser,
         password: savedPwd,
         otpToken: otpToken,
         requestReconnectToken: requestReconnectToken,
       );
-      return _authOutcome(
-        user,
-        CredentialPersistenceMode.savePasswordInKeychain,
-      );
+      return _authOutcome(user, CredentialPersistenceMode.savePasswordInKeychain);
     }
-    throw const TrueNasAuthException(
-      'No saved credential found for this NAS profile.',
-    );
+    throw const TrueNasAuthException('No saved credential found for this NAS profile.');
   }
 
-  Future<void> _maybeMintV27ReconnectToken({
-    required TrueNasSessionClient bootstrapClient,
-    required TrueNasSessionClient negotiatedClient,
-    required NasServerProfile profile,
+  Future<void> _maybeMintV27ReconnectToken(
+    TrueNasSessionClient bootstrapClient,
+    TrueNasSessionClient negotiatedClient,
+    NasServerProfile profile, {
     required String? effectiveKey,
     required String? username,
     required String? password,
@@ -507,25 +640,18 @@ class SessionRepository {
     }
   }
 
-  Future<({SessionAccessMode mode, bool serverDowngradedReadOnly})>
-      _applyPrivilegeMode({
-    required TrueNasSessionClient negotiatedClient,
-    required AuthUserDto user,
+  Future<({SessionAccessMode mode, bool serverDowngradedReadOnly})> _applyPrivilegeMode(
+    TrueNasSessionClient negotiatedClient,
+    AuthUserDto user, {
     required bool readOnlyMode,
   }) async {
     if (user.isServerReadOnly) {
       rpcClient.readOnlyEnforced = true;
-      return (
-        mode: SessionAccessMode.serverReadOnly,
-        serverDowngradedReadOnly: false,
-      );
+      return (mode: SessionAccessMode.serverReadOnly, serverDowngradedReadOnly: false);
     }
     if (!readOnlyMode) {
       rpcClient.readOnlyEnforced = false;
-      return (
-        mode: SessionAccessMode.fullAdmin,
-        serverDowngradedReadOnly: false,
-      );
+      return (mode: SessionAccessMode.fullAdmin, serverDowngradedReadOnly: false);
     }
     rpcClient.readOnlyEnforced = true;
     var downgraded = false;
@@ -537,18 +663,16 @@ class SessionRepository {
         _log('privilege.become_readonly failed during connect; retaining client-side read-only guard.', e);
       }
     }
-    return (
-      mode: SessionAccessMode.clientReadOnly,
-      serverDowngradedReadOnly: downgraded,
-    );
+    return (mode: SessionAccessMode.clientReadOnly, serverDowngradedReadOnly: downgraded);
   }
 
-  Future<NasServerProfile> _persistProfileAndCredentials({
-    required TrueNasSessionClient bootstrapClient,
-    required NasServerProfile profile,
-    required TrueNasSessionClient negotiatedClient,
-    required _AuthBootstrapOutcome auth,
+  Future<NasServerProfile> _persistProfileAndCredentials(
+    TrueNasSessionClient bootstrapClient,
+    NasServerProfile profile,
+    TrueNasSessionClient negotiatedClient,
+    _AuthBootstrapOutcome auth, {
     required SessionAccessMode resolvedMode,
+    required int epoch,
   }) async {
     var effectiveCredentialMode = auth.effectiveCredentialMode;
     if (!profile.isDemo && auth.passwordToPersist != null) {
@@ -558,7 +682,6 @@ class SessionRepository {
         effectiveCredentialMode = CredentialPersistenceMode.sessionOnly;
       }
     }
-
     NasServerProfile? persistedProfile;
     if (!profile.isDemo) {
       try {
@@ -572,7 +695,6 @@ class SessionRepository {
         _log('Optional saved profile metadata lookup skipped after connection.', e);
       }
     }
-
     final incomingScrutiny = profile.scrutinyBaseUrl?.trim() ?? '';
     final incomingRemote = profile.remoteHost?.trim() ?? '';
     final updatedProfile = profile.copyWith(
@@ -582,42 +704,29 @@ class SessionRepository {
       credentialMode: effectiveCredentialMode,
       lastConnectedAt: DateTime.now(),
       lastKnownServerVersion: negotiatedClient.capabilities.version.raw,
-      scrutinyBaseUrl: incomingScrutiny.isNotEmpty
-          ? incomingScrutiny
-          : persistedProfile?.scrutinyBaseUrl,
-      remoteHost: incomingRemote.isNotEmpty
-          ? incomingRemote
-          : persistedProfile?.remoteHost,
-      remotePort: incomingRemote.isNotEmpty
-          ? profile.remotePort
-          : (persistedProfile?.remotePort ?? profile.remotePort),
+      scrutinyBaseUrl: incomingScrutiny.isNotEmpty ? incomingScrutiny : persistedProfile?.scrutinyBaseUrl,
+      remoteHost: incomingRemote.isNotEmpty ? incomingRemote : persistedProfile?.remoteHost,
+      remotePort: incomingRemote.isNotEmpty ? profile.remotePort : (persistedProfile?.remotePort ?? profile.remotePort),
     );
-
     if (profile.isDemo) return updatedProfile;
-
     try {
       await vaultService.saveProfile(updatedProfile);
-      if (auth.clearOldApiKey) {
-        await vaultService.deleteApiKey(updatedProfile.id);
-      }
-      if (auth.clearOldPassword) {
-        await vaultService.deletePassword(updatedProfile.id);
-      }
+      if (auth.clearOldApiKey) await vaultService.deleteApiKey(updatedProfile.id);
+      if (auth.clearOldPassword) await vaultService.deletePassword(updatedProfile.id);
       if (auth.effectiveKey != null &&
           auth.effectiveKey!.isNotEmpty &&
           effectiveCredentialMode != CredentialPersistenceMode.sessionOnly) {
         await vaultService.saveApiKey(updatedProfile.id, auth.effectiveKey!);
       }
     } on VaultUnavailableException catch (vaultErr) {
-      if (effectiveCredentialMode == CredentialPersistenceMode.sessionOnly &&
-          auth.provisionedApiKeyId == null) {
+      if (effectiveCredentialMode == CredentialPersistenceMode.sessionOnly && auth.provisionedApiKeyId == null) {
         _log('OS Keychain unavailable during session-only connect; keeping session in RAM.', vaultErr);
       } else {
-        await _abortConnectCleanup(bootstrapClient, auth.provisionedApiKeyId, 'Keychain save error');
+        await _abortConnectCleanup(bootstrapClient, auth.provisionedApiKeyId, 'Keychain save error', epoch: epoch);
         rethrow;
       }
     } catch (_) {
-      await _abortConnectCleanup(bootstrapClient, auth.provisionedApiKeyId, 'Keychain save error');
+      await _abortConnectCleanup(bootstrapClient, auth.provisionedApiKeyId, 'Keychain save error', epoch: epoch);
       rethrow;
     }
     return updatedProfile;
@@ -769,6 +878,9 @@ class SessionRepository {
   }
 
   Future<void> disconnect({bool revokeApiKey = false}) async {
+    _connectEpoch++;
+    _activeTransportOwnerEpoch = null;
+    _lastSubscriptionOwner = null;
     if (revokeApiKey) {
       await revokeActiveDeviceApiKey();
     }

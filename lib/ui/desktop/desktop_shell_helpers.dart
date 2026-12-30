@@ -70,8 +70,36 @@ extension _DesktopShellHelpers on _DesktopShellState {
   void _toggleReadOnlyShortcut() {
     final conn = context.read<ConnectionViewModel>();
     if (!conn.isConnected) return;
+    final l10n = AppLocalizations.of(context);
     if (!conn.isReadOnlySession) {
-      unawaited(conn.setClientReadOnly(true));
+      unawaited(
+        conn.setClientReadOnly(true).then((_) {
+          if (!mounted) return;
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            SnackBar(
+              content: Text(l10n.shortcutReadOnlyLockedNotice),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+        }),
+      );
+      return;
+    }
+    if (conn.accessMode == SessionAccessMode.clientReadOnly) {
+      unawaited(
+        UnlockFullAdminCoordinator.unlockWithConfirmationAndBiometrics(
+          context,
+        ),
+      );
+      return;
+    }
+    if (conn.accessMode == SessionAccessMode.serverReadOnly) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(l10n.shortcutServerReadOnlyCannotUnlock),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 

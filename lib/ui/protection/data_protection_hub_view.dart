@@ -135,7 +135,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
 
   Color _stateColor(BuildContext context, String state, bool enabled) {
     final colors = context.semanticColors;
-    if (!enabled) return Theme.of(context).colorScheme.outline;
+    if (!enabled) return colors.neutralBadge;
     switch (state.toUpperCase()) {
       case 'SUCCESS':
       case 'FINISHED':
@@ -208,7 +208,12 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
     return SingleChildScrollView(
       key: const Key('data_protection_hub_list'),
       controller: _scrollController,
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 80),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        16,
+        20,
+        80 + MediaQuery.paddingOf(context).bottom,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -219,7 +224,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
               margin: const EdgeInsets.only(bottom: 12),
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: colors.critical.withValues(alpha: 0.1),
+                color: colors.criticalContainer,
                 borderRadius: BorderRadius.circular(12),
                 border:
                     Border.all(color: colors.critical.withValues(alpha: 0.35)),
@@ -439,7 +444,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
         leadingIcon: Icons.cloud_sync_rounded,
         accentColor: theme.colorScheme.primary,
         badgeCount: vm.cloudSyncTasks.length,
-        badgeColor: vm.cloudSyncTasks.isNotEmpty ? colors.healthy : theme.colorScheme.outline,
+        badgeColor: vm.cloudSyncTasks.isNotEmpty ? colors.healthy : colors.neutralBadge,
         emptyText: l10n.protNoCloudSyncTasksConfigured,
         rows: [
           for (final t in vm.cloudSyncTasks)
@@ -490,7 +495,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
           leadingIcon: Icons.enhanced_encryption_rounded,
           accentColor: colors.healthy,
           badgeCount: vm.cloudBackupTasks.length,
-          badgeColor: vm.cloudBackupTasks.isNotEmpty ? colors.healthy : theme.colorScheme.outline,
+          badgeColor: vm.cloudBackupTasks.isNotEmpty ? colors.healthy : colors.neutralBadge,
           emptyText: l10n.protNoEncryptedCloudBackupTasks,
           rows: [
             for (final t in vm.cloudBackupTasks)
@@ -525,7 +530,7 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
           leadingIcon: Icons.compare_arrows_rounded,
           accentColor: theme.colorScheme.tertiary,
           badgeCount: vm.replicationTasks.length,
-          badgeColor: vm.replicationTasks.isNotEmpty ? colors.healthy : theme.colorScheme.outline,
+          badgeColor: vm.replicationTasks.isNotEmpty ? colors.healthy : colors.neutralBadge,
           emptyText: l10n.protNoZfsReplicationTasksConfigured,
           rows: [
             for (final t in vm.replicationTasks)

@@ -332,7 +332,15 @@ class InstalledAppCard extends StatelessWidget {
     required SessionAccessPolicy policy,
     required String? portalUrl,
   }) {
-    final isNarrow = MediaQuery.sizeOf(context).width < 600;
+    final width = MediaQuery.sizeOf(context).width;
+    final isNarrow = width < 600;
+    final isTouch = width < 900;
+    final btnConstraints = BoxConstraints.tightFor(
+      width: isTouch ? 44 : 32,
+      height: isTouch ? 44 : 32,
+    );
+    final btnDensity =
+        isTouch ? VisualDensity.standard : VisualDensity.compact;
     final canToggle =
         policy.canWrite([app.isRunning ? 'app.stop' : 'app.start']);
     return [
@@ -340,12 +348,9 @@ class InstalledAppCard extends StatelessWidget {
         IconButton(
           key: Key('app_open_url_${app.name}'),
           tooltip: l10n.appsOpenWebUiAction,
-          visualDensity: VisualDensity.compact,
+          visualDensity: btnDensity,
           padding: EdgeInsets.zero,
-          constraints: BoxConstraints.tightFor(
-            width: isNarrow ? 44 : 32,
-            height: isNarrow ? 44 : 32,
-          ),
+          constraints: btnConstraints,
           onPressed: () {
             final uri = Uri.tryParse(portalUrl);
             if (uri != null) vm.openNativeWebUi(uri);
@@ -363,9 +368,9 @@ class InstalledAppCard extends StatelessWidget {
               ? context.semanticColors.attention
               : context.semanticColors.healthy,
           tooltip: app.isRunning ? l10n.appsStopAction : l10n.appsStartAction,
-          visualDensity: VisualDensity.compact,
+          visualDensity: btnDensity,
           padding: EdgeInsets.zero,
-          constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+          constraints: btnConstraints,
           onPressed: (app.isDeploying || !canToggle)
               ? null
               : () => _toggle(context, vm, !app.isRunning),

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
@@ -73,6 +74,7 @@ class ExternalAppStoreService {
   static const int kMaxDownloadBytes = kExternalStoreMaxDownloadBytes;
   static const int kMaxDecompressedBytes = kExternalStoreMaxDecompressedBytes;
   static const int kMaxSingleYamlBytes = kExternalStoreMaxSingleYamlBytes;
+  static const int kMaxArchiveEntries = 10000;
 
   static const List<ExternalStorePreset> builtInPresets =
       kBuiltInExternalStorePresets;
@@ -80,6 +82,7 @@ class ExternalAppStoreService {
   final List<ExternalAppStoreSource> _sources = [];
   final Map<String, List<ExternalStoreAppEntry>> _appsBySource = {};
   bool _loaded = false;
+  Completer<void>? _loadCompleter;
 
   List<ExternalAppStoreSource> get sources => List.unmodifiable(_sources);
 
@@ -102,8 +105,63 @@ class ExternalAppStoreService {
     return true;
   }
 
-  /// Parses an `x-casaos` branch ZIP completely in memory with ZIP Slip and
-  /// decompression bomb guards.
+  /// Returns `true` when a Central Directory [header] marks a Unix symbolic
+  /// link (`versionMadeBy` OS == 3 and POSIX mode `S_IFLNK` == `0xa000`).
+  static bool isUnixSymlinkZipHeader(ZipFileHeader header) =>
+      (header.versionMadeBy >> 8) == 3 &&
+      (((header.externalFileAttributes >> 16) & 0xf000) == 0xa000);
+
+  /// Pre-scans the ZIP Central Directory before invoking [ZipDecoder] so
+  /// malicious Unix symlink bombs, excessive entry floods, ZIP Slip paths, and
+  /// forged/negative ZIP64 sizes are rejected with zero entry decompression.
+  static void _preScanZipCentralDirectory(List<int> zipBytes) {
+    final ZipDirectory directory;
+    try {
+      final input = InputMemoryStream(zipBytes);
+      directory = ZipDirectory()..read(input);
+    } on UnsafeExternalStoreArchiveException {
+      rethrow;
+    } catch (e) {
+      throw UnsafeExternalStoreArchiveException('Invalid ZIP archive: $e');
+    }
+
+    if (directory.filePosition < 0) {
+      throw const UnsafeExternalStoreArchiveException(
+        'Invalid ZIP archive: end of central directory not found.',
+      );
+    }
+    if (directory.totalCentralDirectoryEntries < 0 ||
+        directory.totalCentralDirectoryEntries > kMaxArchiveEntries ||
+        directory.fileHeaders.length > kMaxArchiveEntries) {
+      throw const UnsafeExternalStoreArchiveException(
+        'Store archive exceeds the maximum safe entry count ($kMaxArchiveEntries).',
+      );
+    }
+
+    for (final header in directory.fileHeaders) {
+      if (isUnixSymlinkZipHeader(header)) {
+        throw UnsafeExternalStoreArchiveException(
+          'Blocked unsafe symbolic link entry [ARCHIVE_SYMLINK_REJECTED]: "${header.filename}".',
+        );
+      }
+      if (!isSafeArchiveEntryPath(header.filename)) {
+        throw UnsafeExternalStoreArchiveException(
+          'Blocked unsafe ZIP Slip path traversal entry: "${header.filename}".',
+        );
+      }
+      if (header.uncompressedSize < 0 ||
+          header.compressedSize < 0 ||
+          header.compressedSize > zipBytes.length ||
+          header.uncompressedSize > kMaxDecompressedBytes) {
+        throw UnsafeExternalStoreArchiveException(
+          'Blocked suspicious ZIP header size for "${header.filename}".',
+        );
+      }
+    }
+  }
+
+  /// Parses an `x-casaos` branch ZIP completely in memory with Central Directory
+  /// symlink pre-scanning, ZIP Slip, and decompression bomb guards.
   static List<ExternalStoreAppEntry> parseZipBytes({
     required List<int> zipBytes,
     required String sourceId,
@@ -122,6 +180,8 @@ class ExternalAppStoreService {
         'Downloaded file is not a valid ZIP archive (missing PK signature).',
       );
     }
+
+    _preScanZipCentralDirectory(zipBytes);
 
     final Archive archive;
     try {
@@ -275,10 +335,32 @@ class ExternalAppStoreService {
 
   /// Loads previously user-subscribed stores and their cached offline indexes.
   /// Never initiates any network connection!
+  ///
+  /// Uses a single-flight [_loadCompleter] lock so concurrent callers during
+  /// cold startup wait for the same disk load instead of observing an empty
+  /// intermediate cache.
   Future<void> loadLocalCache() async {
     if (_loaded) return;
-    _loaded = true;
-    if (inMemoryOnly) return;
+    final inFlight = _loadCompleter;
+    if (inFlight != null) {
+      return inFlight.future;
+    }
+    final completer = Completer<void>();
+    _loadCompleter = completer;
+    try {
+      if (!inMemoryOnly) {
+        await _readLocalCacheFromDisk();
+      }
+      _loaded = true;
+      completer.complete();
+    } catch (e, st) {
+      _loadCompleter = null;
+      completer.completeError(e, st);
+      rethrow;
+    }
+  }
+
+  Future<void> _readLocalCacheFromDisk() async {
     try {
       final dir = await _resolveRootDir();
       final metaFile = File('${dir.path}/sources.json');
@@ -302,8 +384,14 @@ class ExternalAppStoreService {
           }
         }
       }
-    } catch (_) {
+    } catch (e, st) {
       // Ignore corrupt local cache and start clean.
+      developer.log(
+        'Ignoring corrupt external store local cache.',
+        name: 'pooldeck.external_store',
+        error: e,
+        stackTrace: st,
+      );
     }
   }
 

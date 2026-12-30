@@ -78,39 +78,47 @@ class PoolCapacityRing extends StatelessWidget {
               startColor: gradStart,
               endColor: gradEnd,
             ),
-            child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '$pct%',
-                    style: (size >= 96
-                            ? theme.textTheme.titleLarge
-                            : (size <= 50
-                                ? theme.textTheme.labelSmall?.copyWith(
-                                    fontSize: 11,
-                                  )
-                                : theme.textTheme.titleMedium))
-                        ?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: textColor,
-                      height: 1.05,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                  if (centerSubtitle != null && centerSubtitle!.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      centerSubtitle!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        fontSize: 11,
-                        color: theme.colorScheme.onSurfaceVariant,
+            child: Padding(
+              padding: EdgeInsets.all(strokeWidth + 2),
+              child: Center(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '$pct%',
+                        maxLines: 1,
+                        style: (size >= 96
+                                ? theme.textTheme.titleLarge
+                                : (size <= 50
+                                    ? theme.textTheme.labelSmall?.copyWith(
+                                        fontSize: 11,
+                                      )
+                                    : theme.textTheme.titleMedium))
+                            ?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: textColor,
+                          height: 1.05,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
-                    ),
-                  ],
-                ],
+                      if (centerSubtitle != null &&
+                          centerSubtitle!.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          centerSubtitle!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontSize: 11,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
             ),
           );

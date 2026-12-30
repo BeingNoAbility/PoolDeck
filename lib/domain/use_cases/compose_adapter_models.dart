@@ -109,6 +109,9 @@ enum ComposeRiskCode {
   rawHostDevicePassthrough,
   dockerSocketMount,
   rootOrEtcHostMount,
+  writableVarLogMount,
+  buildDirective,
+  extendsDirective,
   hostNetworkMode,
   floatingLatestTag,
   explicitRootUser,
@@ -161,6 +164,13 @@ class ComposeRiskFinding {
         const LocalizedMessage(DomainModelL10nKey.composeRiskDockerSockTitle),
       ComposeRiskCode.rootOrEtcHostMount =>
         const LocalizedMessage(DomainModelL10nKey.composeRiskHostMountTitle),
+      ComposeRiskCode.writableVarLogMount =>
+        const LocalizedMessage(DomainModelL10nKey.composeRiskWritableVarLogTitle),
+      ComposeRiskCode.buildDirective =>
+        const LocalizedMessage(DomainModelL10nKey.composeRiskBuildDirectiveTitle),
+      ComposeRiskCode.extendsDirective => const LocalizedMessage(
+          DomainModelL10nKey.composeRiskExtendsDirectiveTitle,
+        ),
       ComposeRiskCode.hostNetworkMode =>
         const LocalizedMessage(DomainModelL10nKey.composeRiskHostNetTitle),
       ComposeRiskCode.floatingLatestTag =>
@@ -203,6 +213,18 @@ class ComposeRiskFinding {
         ),
       ComposeRiskCode.rootOrEtcHostMount => LocalizedMessage(
           DomainModelL10nKey.composeRiskHostMountDesc,
+          {'p0': serviceName, 'p1': target},
+        ),
+      ComposeRiskCode.writableVarLogMount => LocalizedMessage(
+          DomainModelL10nKey.composeRiskWritableVarLogDesc,
+          {'p0': serviceName, 'p1': target},
+        ),
+      ComposeRiskCode.buildDirective => LocalizedMessage(
+          DomainModelL10nKey.composeRiskBuildDirectiveDesc,
+          {'p0': serviceName, 'p1': target},
+        ),
+      ComposeRiskCode.extendsDirective => LocalizedMessage(
+          DomainModelL10nKey.composeRiskExtendsDirectiveDesc,
           {'p0': serviceName, 'p1': target},
         ),
       ComposeRiskCode.hostNetworkMode => LocalizedMessage(

@@ -6,6 +6,7 @@ import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
@@ -65,7 +66,7 @@ class _QuickPasswordReconnectDialogState
       _error = null;
     });
     try {
-      final ok = await vm.connectServer(
+      var ok = await vm.connectServer(
         profile: widget.profile,
         username: _userCtrl.text.trim(),
         password: _passCtrl.text,
@@ -74,6 +75,29 @@ class _QuickPasswordReconnectDialogState
             ? CredentialPersistenceMode.savePasswordInKeychain
             : CredentialPersistenceMode.sessionOnly,
       );
+      while (!ok) {
+        if (!mounted) return;
+        if (vm.pendingCertChallenge != null) {
+          ok = await TofuTrustDialog.resolvePendingChallenge(context, vm);
+          if (!mounted) return;
+          if (!ok &&
+              vm.pendingCertChallenge == null &&
+              !vm.pendingTwoFactorChallenge &&
+              vm.errorMessage == null) {
+            return;
+          }
+        } else if (vm.pendingTwoFactorChallenge) {
+          ok = await TwoFactorOtpDialog.resolvePendingChallenge(context, vm);
+          if (!mounted) return;
+          if (!ok &&
+              !vm.pendingTwoFactorChallenge &&
+              vm.errorMessage == null) {
+            return;
+          }
+        } else {
+          break;
+        }
+      }
       if (!mounted) return;
       if (ok) {
         await dash.refresh();
@@ -81,7 +105,8 @@ class _QuickPasswordReconnectDialogState
         return;
       }
       setState(() {
-        _error = vm.errorMessage ?? 'Connection failed';
+        _error = vm.errorMessage ??
+            AppLocalizations.of(context).authErrUnknownFallback;
       });
     } catch (e) {
       if (mounted) {

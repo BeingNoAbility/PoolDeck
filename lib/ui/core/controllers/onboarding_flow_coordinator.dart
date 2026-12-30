@@ -14,29 +14,51 @@ import 'package:provider/provider.dart';
 class OnboardingFlowCoordinator {
   bool _showingTofuDialog = false;
   bool _connectingDemo = false;
+  bool _scheduledPendingTwoFactor = false;
+
+  /// Catches any pending 2FA challenge upon arriving at or rebuilding
+  /// `/onboarding` (e.g. server switch cleared ghost session, or wrong-OTP
+  /// retry after the shell banner unmounted) without stacking duplicates.
+  void schedulePendingTwoFactorIfNeeded(
+    BuildContext context,
+    ConnectionViewModel vm,
+  ) {
+    if (!vm.pendingTwoFactorChallenge ||
+        vm.isConnecting ||
+        TwoFactorOtpDialog.isDialogOpen ||
+        _scheduledPendingTwoFactor) {
+      return;
+    }
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    _scheduledPendingTwoFactor = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      _scheduledPendingTwoFactor = false;
+      if (!context.mounted ||
+          !vm.pendingTwoFactorChallenge ||
+          vm.isConnecting ||
+          TwoFactorOtpDialog.isDialogOpen ||
+          ModalRoute.of(context)?.isCurrent != true) {
+        return;
+      }
+      await handlePendingTwoFactor(context, vm);
+    });
+  }
 
   Future<void> handlePendingTwoFactor(
     BuildContext context,
     ConnectionViewModel vm,
   ) async {
-    final username = vm.pendingTwoFactorUsername;
-    if (username == null || !context.mounted) return;
-    final code = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => TwoFactorOtpDialog(username: username),
-    );
-    if (!context.mounted) return;
-    if (code != null && code.trim().isNotEmpty) {
-      final ok = await vm.submitTwoFactorCode(code.trim());
-      if (ok && context.mounted) {
-        await context.read<DashboardViewModel>().refresh();
-        if (context.mounted) context.go('/overview');
-      } else if (context.mounted && vm.pendingTwoFactorChallenge) {
-        await handlePendingTwoFactor(context, vm);
-      }
-    } else {
-      vm.dismissTwoFactorChallenge();
+    if (!vm.pendingTwoFactorChallenge ||
+        TwoFactorOtpDialog.isDialogOpen ||
+        !context.mounted) {
+      return;
+    }
+    final ok = await TwoFactorOtpDialog.resolvePendingChallenge(context, vm);
+    if (ok && context.mounted) {
+      await context.read<DashboardViewModel>().refresh();
+      if (context.mounted) context.go('/overview');
+    } else if (context.mounted && vm.pendingTwoFactorChallenge) {
+      await handlePendingTwoFactor(context, vm);
     }
   }
 
@@ -98,6 +120,7 @@ class OnboardingFlowCoordinator {
     if (!prefs.autoReconnectLastServer ||
         vm.hasActiveSession ||
         vm.isConnecting ||
+        vm.pendingTwoFactorChallenge ||
         vm.savedProfiles.isEmpty ||
         !vm.tryConsumeLaunchAutoReconnect()) {
       return;

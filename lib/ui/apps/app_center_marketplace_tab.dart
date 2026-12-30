@@ -164,17 +164,27 @@ extension AppCenterMarketplaceTabExtension on AppCenterHubState {
     required _MarketAppItem item,
     required DashboardViewModel vm,
     required bool dockerReady,
+    bool fixedHeight = true,
   }) {
     final visual = CatalogCategoryPresenter.resolve(item.category);
     final localizedCat = CatalogCategoryPresenter.localizedLabel(
       item.category,
       AppLocalizations.of(context),
     );
+    final subtitleText = Text(
+      item.subtitle.isNotEmpty
+          ? item.subtitle
+          : AppLocalizations.of(context).appHubOneClickAdaptedInstall,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: Theme.of(context).textTheme.bodySmall,
+    );
     return Card(
       margin: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
+          mainAxisSize: fixedHeight ? MainAxisSize.max : MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
@@ -226,16 +236,7 @@ extension AppCenterMarketplaceTabExtension on AppCenterHubState {
               ],
             ),
             const SizedBox(height: 8),
-            Expanded(
-              child: Text(
-                item.subtitle.isNotEmpty
-                    ? item.subtitle
-                    : AppLocalizations.of(context).appHubOneClickAdaptedInstall,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
+            if (fixedHeight) Expanded(child: subtitleText) else subtitleText,
             const SizedBox(height: 8),
             Align(
               alignment: Alignment.centerRight,
@@ -530,6 +531,9 @@ extension AppCenterMarketplaceTabExtension on AppCenterHubState {
   }) {
     // Lazy virtualized SliverGrid / SliverList keeps desktop RSS lean even
     // across 570+ official & community catalog apps.
+    final textScale =
+        MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 3.0);
+    final gridMainAxisExtent = 176.0 + (textScale - 1.0) * 116.0;
     return [
       SliverPadding(
         padding: EdgeInsets.symmetric(horizontal: bodyPad.left),
@@ -537,21 +541,19 @@ extension AppCenterMarketplaceTabExtension on AppCenterHubState {
             ? SliverList.separated(
                 itemCount: shown.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 10),
-                itemBuilder: (_, idx) => SizedBox(
-                  height: 172,
-                  child: _buildMarketCard(
-                    context,
-                    item: shown[idx],
-                    vm: vm,
-                    dockerReady: dockerReady,
-                  ),
+                itemBuilder: (_, idx) => _buildMarketCard(
+                  context,
+                  item: shown[idx],
+                  vm: vm,
+                  dockerReady: dockerReady,
+                  fixedHeight: false,
                 ),
               )
             : SliverGrid.builder(
                 itemCount: shown.length,
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
                   maxCrossAxisExtent: 340,
-                  mainAxisExtent: 176,
+                  mainAxisExtent: gridMainAxisExtent,
                   crossAxisSpacing: 14,
                   mainAxisSpacing: 14,
                 ),
@@ -560,6 +562,7 @@ extension AppCenterMarketplaceTabExtension on AppCenterHubState {
                   item: shown[idx],
                   vm: vm,
                   dockerReady: dockerReady,
+                  fixedHeight: true,
                 ),
               ),
       ),

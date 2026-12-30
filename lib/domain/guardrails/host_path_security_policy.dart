@@ -84,15 +84,18 @@ class HostPathSecurityPolicy {
     return false;
   }
 
-  /// True when [raw] targets sensitive host OS, kernel, runtime socket, or
-  /// root directories (`/`, `/etc`, `/boot`, `/root`, `/proc`, `/sys`, `/run`,
-  /// `/var/run`, `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64`).
+  /// True when [raw] targets sensitive host OS, kernel, runtime socket, TrueNAS
+  /// database/state, or root directories (`/`, `/data`, `/etc`, `/boot`,
+  /// `/root`, `/proc`, `/sys`, `/run`, `/var/run`, `/var/db`,
+  /// `/var/lib/docker`, `/var/lib/ix-applications`, `/var/backups`,
+  /// `/var/spool`, `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64`).
   static bool isSensitiveHostSystemPath(String raw) {
     final norm = normalizePosixPath(raw);
     if (norm.isEmpty || !norm.startsWith('/')) return false;
     if (isReadOnlyTimeFile(norm)) return false;
     if (norm == '/') return true;
     const blockedRoots = <String>[
+      '/data',
       '/etc',
       '/boot',
       '/root',
@@ -100,6 +103,11 @@ class HostPathSecurityPolicy {
       '/sys',
       '/run',
       '/var/run',
+      '/var/db',
+      '/var/lib/docker',
+      '/var/lib/ix-applications',
+      '/var/backups',
+      '/var/spool',
       '/usr',
       '/bin',
       '/sbin',
@@ -113,4 +121,18 @@ class HostPathSecurityPolicy {
     }
     return false;
   }
+
+  /// True when [raw] normalizes to `/var/log` or any subpath under `/var/log/`.
+  static bool isVarLogPath(String raw) {
+    final norm = normalizePosixPath(raw);
+    return norm == '/var/log' || norm.startsWith('/var/log/');
+  }
+
+  /// True when [raw] targets `/var/log` (or a subpath) without read-only
+  /// protection (`:ro` / `read_only: true`).
+  static bool isWritableVarLogPath(
+    String raw, {
+    required bool isReadOnly,
+  }) =>
+      !isReadOnly && isVarLogPath(raw);
 }

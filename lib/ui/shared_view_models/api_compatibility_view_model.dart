@@ -28,6 +28,10 @@ class ApiCompatibilityViewModel extends SessionScopedViewModel {
   bool _inspecting = false;
   ApiCompatibilitySummary _summary = const ApiCompatibilitySummary();
   String? _inspectedRbacScope;
+  int _inspectSeq = 0;
+
+  bool _isCurrentInspect(int gen, int seq) =>
+      isCurrentGeneration(gen) && seq == _inspectSeq;
 
   bool get inspecting => _inspecting;
   ApiCompatibilitySummary get summary => _summary;
@@ -52,6 +56,7 @@ class ApiCompatibilityViewModel extends SessionScopedViewModel {
 
   @override
   void onClearState() {
+    _inspectSeq++;
     _inspecting = false;
     _summary = const ApiCompatibilitySummary();
     _inspectedRbacScope = null;
@@ -81,6 +86,7 @@ class ApiCompatibilityViewModel extends SessionScopedViewModel {
     if (_summary.isInspected && !force && !scopeChanged) return;
 
     final gen = sessionGeneration;
+    final seq = ++_inspectSeq;
     if (scopeChanged || (force && _summary.isRbacFiltered && callerIsFullAdmin)) {
       // Clear stale RBAC-filtered or prior-role snapshot immediately when
       // escalating to FULL_ADMIN (e.g. unlocking TrueNAS 27.0+
@@ -100,7 +106,7 @@ class ApiCompatibilityViewModel extends SessionScopedViewModel {
           version = v.toString().trim();
         }
       } catch (_) {}
-      if (!isCurrentGeneration(gen)) return;
+      if (!_isCurrentInspect(gen, seq)) return;
 
       final profile = sessionRepository.activeProfile;
       final dialect = sessionRepository.activeDialect;
@@ -113,6 +119,7 @@ class ApiCompatibilityViewModel extends SessionScopedViewModel {
       if (canUseCache &&
           await _tryRestoreCachedSummary(
             gen: gen,
+            seq: seq,
             serverId: profile.id,
             version: version,
             contractFp: contractFp,
@@ -121,13 +128,14 @@ class ApiCompatibilityViewModel extends SessionScopedViewModel {
           )) {
         return;
       }
+      if (!_isCurrentInspect(gen, seq)) return;
 
       final raw = await rpcClient.call(
         'core.get_methods',
         const [null, 'WS'],
         const Duration(seconds: 25),
       );
-      if (!isCurrentGeneration(gen)) return;
+      if (!_isCurrentInspect(gen, seq)) return;
       if (raw is Map) {
         final liveMap = raw.map((k, v) => MapEntry(k.toString(), v));
         sessionRepository.refineLiveCapabilities(
@@ -155,11 +163,11 @@ class ApiCompatibilityViewModel extends SessionScopedViewModel {
           inspectedAt: DateTime.now(),
           isInspected: false,
           inspectionError:
-              'core.get_methods returned unexpected type (${raw.runtimeType}).',
+              'core.get_methods returned an unexpected non-map response payload.',
         );
       }
     } catch (e) {
-      if (!isCurrentGeneration(gen)) return;
+      if (!_isCurrentInspect(gen, seq)) return;
       _summary = ApiCompatibilitySummary(
         serverVersion: _summary.serverVersion,
         inspectedAt: DateTime.now(),
@@ -167,7 +175,7 @@ class ApiCompatibilityViewModel extends SessionScopedViewModel {
         inspectionError: unwrapPoolDeckErrorMessage(e),
       );
     } finally {
-      if (isCurrentGeneration(gen)) {
+      if (_isCurrentInspect(gen, seq)) {
         _inspecting = false;
         safeNotifyListeners();
       }
@@ -176,6 +184,7 @@ class ApiCompatibilityViewModel extends SessionScopedViewModel {
 
   Future<bool> _tryRestoreCachedSummary({
     required int gen,
+    required int seq,
     required String serverId,
     required String version,
     required String contractFp,
@@ -189,7 +198,7 @@ class ApiCompatibilityViewModel extends SessionScopedViewModel {
         serverVersion: version,
         contractFingerprint: contractFp,
       );
-      if (!isCurrentGeneration(gen) || cachedJson == null) return false;
+      if (!_isCurrentInspect(gen, seq) || cachedJson == null) return false;
       final restored = ApiCompatibilitySummary.fromJson(
         cachedJson,
         fromCache: true,
@@ -247,6 +256,7 @@ class ApiCompatibilityViewModel extends SessionScopedViewModel {
     bool callerIsFullAdmin = true,
     List<ExpectedRpcContract>? contracts,
   }) {
+    _inspectSeq++;
     final rbacScope = computeRbacScopeFingerprint(
       callerIsFullAdmin: callerIsFullAdmin,
       roles: sessionRepository.currentUser?.roles ?? const [],

@@ -62,7 +62,12 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
 
     return ListView(
       key: const Key('automation_and_boot_view'),
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        16,
+        20,
+        32 + MediaQuery.paddingOf(context).bottom,
+      ),
       children: [
         if (pageDecision.isLocked)
           OpsReadOnlyNoticeBanner(decision: pageDecision),

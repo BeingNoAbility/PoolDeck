@@ -36,45 +36,69 @@ class TofuTrustDialog extends StatelessWidget {
 
   bool get isMismatch => !isKeychainUnavailable && previousFingerprint != null;
 
+  static NavigatorState? _activeDialogRootNav;
+
+  /// Whether a [TofuTrustDialog] is currently active on screen.
+  static bool get isDialogOpen {
+    final nav = _activeDialogRootNav;
+    if (nav == null) return false;
+    if (!nav.mounted) {
+      _activeDialogRootNav = null;
+      return false;
+    }
+    return true;
+  }
+
   /// Presents the appropriate TOFU or Keychain-Unavailable dialog for
   /// [ConnectionViewModel.pendingCertChallenge] and applies the user's choice.
+  ///
+  /// Enforces a static re-entry guard so mathematically at most one
+  /// [TofuTrustDialog] can ever be stacked on screen.
   static Future<bool> resolvePendingChallenge(
     BuildContext context,
     ConnectionViewModel conn,
   ) async {
     final challenge = conn.pendingCertChallenge;
-    if (challenge == null) return false;
-    if (challenge.isKeychainUnavailable) {
-      final decision = await showDialog<TofuTrustDecision>(
+    if (challenge == null || isDialogOpen || !context.mounted) return false;
+    final rootNav = Navigator.of(context, rootNavigator: true);
+    _activeDialogRootNav = rootNav;
+    try {
+      if (challenge.isKeychainUnavailable) {
+        final decision = await showDialog<TofuTrustDecision>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => TofuTrustDialog(
+            certificate: challenge.certificate,
+            isKeychainUnavailable: true,
+          ),
+        );
+        if (decision == TofuTrustDecision.retryKeychain) {
+          return await conn.retryKeychainAndConnect();
+        }
+        if (decision == TofuTrustDecision.trustSessionOnly) {
+          return await conn.acceptPendingCertificateForSessionOnlyAndRetry();
+        }
+        conn.dismissPendingCertificate();
+        return false;
+      }
+      final trusted = await showDialog<bool>(
         context: context,
         barrierDismissible: false,
         builder: (_) => TofuTrustDialog(
           certificate: challenge.certificate,
-          isKeychainUnavailable: true,
+          previousFingerprint: challenge.expectedFingerprint,
         ),
       );
-      if (decision == TofuTrustDecision.retryKeychain) {
-        return conn.retryKeychainAndConnect();
-      }
-      if (decision == TofuTrustDecision.trustSessionOnly) {
-        return conn.acceptPendingCertificateForSessionOnlyAndRetry();
+      if (trusted == true) {
+        return await conn.acceptPendingCertificateAndRetry();
       }
       conn.dismissPendingCertificate();
       return false;
+    } finally {
+      if (identical(_activeDialogRootNav, rootNav)) {
+        _activeDialogRootNav = null;
+      }
     }
-    final trusted = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => TofuTrustDialog(
-        certificate: challenge.certificate,
-        previousFingerprint: challenge.expectedFingerprint,
-      ),
-    );
-    if (trusted == true) {
-      return conn.acceptPendingCertificateAndRetry();
-    }
-    conn.dismissPendingCertificate();
-    return false;
   }
 
   /// Formats a colon-delimited SHA-256 hex fingerprint onto clean 8-byte lines

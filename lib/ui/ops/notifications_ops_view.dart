@@ -95,7 +95,12 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
         vm.alertServices.any((a) => a.type.toLowerCase() != 'mail');
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 80),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        20,
+        20,
+        80 + MediaQuery.paddingOf(context).bottom,
+      ),
       child: PoolDeckFormConstrainedBody(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -265,6 +270,7 @@ class _NotificationsOpsViewState extends State<NotificationsOpsView> {
         children: [
           PoolDeckWriteScope(
             locked: !canEditMail,
+            dimWhenLocked: false,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

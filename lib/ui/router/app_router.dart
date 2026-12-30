@@ -50,20 +50,103 @@ double? _currentViewportLogicalWidth() {
   return view.physicalSize.width / view.devicePixelRatio;
 }
 
+class _StaticValueListenable<T> implements ValueListenable<T> {
+  const _StaticValueListenable(this.value);
+
+  @override
+  final T value;
+
+  @override
+  void addListener(VoidCallback listener) {}
+
+  @override
+  void removeListener(VoidCallback listener) {}
+}
+
+/// Resolves the active top-of-stack URI from [router], descending through any
+/// `context.push` [ImperativeRouteMatch] entries that `RouteMatchList.uri`
+/// intentionally omits.
+Uri resolveCurrentRouterUri(GoRouter router) {
+  var config = router.routerDelegate.currentConfiguration;
+  while (config.isNotEmpty) {
+    final last = config.last;
+    if (last is ImperativeRouteMatch) {
+      config = last.matches;
+    } else {
+      break;
+    }
+  }
+  return config.uri;
+}
+
+/// Maps form-factor-specific locations cleanly when resizing across the 900dp
+/// breakpoint. Returns `null` when [uri] is already valid on [target].
+///
+/// Desktop -> Mobile preserves `/storage?tab=protection` natively because
+/// [MobileStoragePage] owns the Protection tab directly.
+String? mapLocationAcrossFormFactors(Uri uri, UiFormFactor target) {
+  final path = uri.path;
+  final qp = uri.queryParameters;
+  final tab = qp['tab'];
+
+  if (path == '/spaces' && tab == 'tree') {
+    return '/storage?tab=datasets';
+  }
+
+  if (target == UiFormFactor.mobile) {
+    if (path == '/settings') return '/device';
+    if (path == '/virtualization') return '/apps?tab=vms';
+    if (path == '/system') {
+      final parsed = SystemOpsTab.parse(tab);
+      if (parsed == SystemOpsTab.audit) return '/device/config-vault';
+      return '/device/ops/${parsed.name}';
+    }
+    return null;
+  }
+
+  if (path == '/device') return '/settings';
+  if (path == '/device/config-vault') return '/system?tab=audit';
+  if (path == '/device/protection') {
+    final storageQuery = <String, String>{
+      'tab': 'protection',
+      if ((qp['section'] ?? '').isNotEmpty) 'section': qp['section']!,
+      if ((qp['task'] ?? '').isNotEmpty) 'task': qp['task']!,
+    };
+    return Uri(path: '/storage', queryParameters: storageQuery).toString();
+  }
+  if (path.startsWith('/device/ops/')) {
+    final rawTab = path.substring('/device/ops/'.length);
+    final parsed = SystemOpsTab.parse(rawTab);
+    return '/system?tab=${parsed.name}';
+  }
+  if (path == '/apps' && tab == 'vms') {
+    return '/virtualization';
+  }
+  return null;
+}
+
 GoRouter createPoolDeckRouter({
   required ConnectionViewModel connectionViewModel,
-  required UiFormFactor formFactor,
+  UiFormFactor? formFactor,
+  ValueListenable<UiFormFactor>? formFactorListenable,
   String initialLocation = '/onboarding',
 }) {
-  final isMobile = formFactor == UiFormFactor.mobile;
+  final listenable = formFactorListenable ??
+      _StaticValueListenable<UiFormFactor>(
+        formFactor ?? detectDefaultFormFactor(),
+      );
   final rootNavigatorKey = GlobalKey<NavigatorState>(
     debugLabel: 'pooldeck_root_nav',
   );
+  final refreshListenable = Listenable.merge([
+    connectionViewModel,
+    listenable,
+  ]);
 
   return GoRouter(
     navigatorKey: rootNavigatorKey,
     initialLocation: initialLocation,
-    refreshListenable: connectionViewModel,
+    refreshListenable: refreshListenable,
     redirect: (context, state) {
       final isOnboarding = state.matchedLocation == '/onboarding';
       // Explicit SessionPhase guard: ONLY redirect to /onboarding when the user
@@ -75,238 +158,242 @@ GoRouter createPoolDeckRouter({
       if (connectionViewModel.isConnected && isOnboarding) {
         return '/overview';
       }
-      // Route `/spaces?tab=tree` cleanly to Storage's Datasets & ZVOLs tab on
-      // both platforms, and map Desktop `/virtualization` <-> Mobile `/apps?tab=vms`.
-      if (state.uri.path == '/spaces' &&
-          state.uri.queryParameters['tab'] == 'tree') {
-        return '/storage?tab=datasets';
-      }
-      if (isMobile && state.uri.path == '/virtualization') {
-        return '/apps?tab=vms';
-      }
-      if (!isMobile &&
-          state.uri.path == '/apps' &&
-          state.uri.queryParameters['tab'] == 'vms') {
-        return '/virtualization';
-      }
-      if (isMobile && state.uri.path == '/system') {
-        final parsed = SystemOpsTab.parse(state.uri.queryParameters['tab']);
-        if (parsed == SystemOpsTab.audit) return '/device/config-vault';
-        return '/device/ops/${parsed.name}';
-      }
-      return null;
+      return mapLocationAcrossFormFactors(state.uri, listenable.value);
     },
     routes: [
       GoRoute(
         path: '/onboarding',
-        builder: (context, state) => isMobile
-            ? const MobileOnboardingPage()
-            : const DesktopOnboardingPage(),
+        builder: (context, state) => ValueListenableBuilder<UiFormFactor>(
+          valueListenable: listenable,
+          builder: (_, ff, _) => ff == UiFormFactor.mobile
+              ? const MobileOnboardingPage()
+              : const DesktopOnboardingPage(),
+        ),
       ),
-      if (isMobile)
-        ..._buildMobileRoutes(rootNavigatorKey)
-      else
-        _buildDesktopShellRoute(),
+      _buildUnifiedShellRoute(
+        rootNavigatorKey: rootNavigatorKey,
+        formFactorListenable: listenable,
+      ),
     ],
   );
 }
 
-List<RouteBase> _buildMobileRoutes(GlobalKey<NavigatorState> rootNavigatorKey) =>
-    [
-      GoRoute(
-        path: '/system',
-        redirect: (_, state) {
-          final parsed = SystemOpsTab.parse(state.uri.queryParameters['tab']);
-          if (parsed == SystemOpsTab.audit) return '/device/config-vault';
-          return '/device/ops/${parsed.name}';
-        },
+RouteBase _buildUnifiedShellRoute({
+  required GlobalKey<NavigatorState> rootNavigatorKey,
+  required ValueListenable<UiFormFactor> formFactorListenable,
+}) {
+  final shellContainerKey = GlobalKey(debugLabel: 'pooldeck_shell_stack');
+  return StatefulShellRoute(
+    builder: (context, state, navigationShell) =>
+        ValueListenableBuilder<UiFormFactor>(
+      valueListenable: formFactorListenable,
+      builder: (_, ff, _) => ff == UiFormFactor.mobile
+          ? MobileShell(navigationShell: navigationShell)
+          : DesktopShell(navigationShell: navigationShell),
+    ),
+    navigatorContainerBuilder: (context, navigationShell, children) =>
+        Semantics(
+      key: shellContainerKey,
+      container: true,
+      child: IndexedStack(
+        index: navigationShell.currentIndex,
+        children: [
+          for (var i = 0; i < children.length; i++)
+            Offstage(
+              offstage: i != navigationShell.currentIndex,
+              child: TickerMode(
+                enabled: i == navigationShell.currentIndex,
+                child: children[i],
+              ),
+            ),
+        ],
       ),
-      StatefulShellRoute.indexedStack(
-        builder: (context, state, navigationShell) =>
-            MobileShell(navigationShell: navigationShell),
-        branches: [
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/overview',
-                builder: (_, _) => const MobileDashboardPage(),
-              ),
-            ],
+    ),
+    branches: [
+      ..._buildPrimaryAdaptiveBranches(formFactorListenable),
+      ..._buildFormFactorSpecificBranches(rootNavigatorKey),
+    ],
+  );
+}
+
+List<StatefulShellBranch> _buildPrimaryAdaptiveBranches(
+  ValueListenable<UiFormFactor> formFactorListenable,
+) =>
+    [
+      // Branch 0: Overview
+      StatefulShellBranch(
+        routes: [
+          GoRoute(
+            path: '/overview',
+            builder: (_, _) => ValueListenableBuilder<UiFormFactor>(
+              valueListenable: formFactorListenable,
+              builder: (_, ff, _) => ff == UiFormFactor.mobile
+                  ? const MobileDashboardPage()
+                  : const DesktopDashboardPage(),
+            ),
           ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/storage',
-                builder: (_, state) => MobileStoragePage(
-                  initialTab: state.uri.queryParameters['tab'],
-                  focusPool: state.uri.queryParameters['pool'],
-                  focusSection: state.uri.queryParameters['section'],
-                  focusTask: state.uri.queryParameters['task'],
-                  focusNonce: state.extra,
-                ),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/spaces',
-                builder: (_, state) => MobileSpacesPage(
-                  initialTab: state.uri.queryParameters['tab'],
-                  focusNonce: state.extra,
-                ),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/apps',
-                builder: (_, state) => MobileAppsPage(
-                  initialTab: state.uri.queryParameters['tab'],
-                  focusApp: state.uri.queryParameters['app'],
-                  focusNonce: state.extra,
-                ),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: '/device',
-                builder: (_, _) => const MobileDevicePage(),
-                routes: [
-                  GoRoute(
-                    path: 'config-vault',
-                    parentNavigatorKey: rootNavigatorKey,
-                    builder: (ctx, _) => _MobileSubRouteScaffold(
-                      backButtonKey: const Key('mobile_config_vault_back_btn'),
-                      fallbackRoute: '/device',
-                      title: AppLocalizations.of(ctx).navConfigVault,
-                      body: const ConfigVaultPage(),
+        ],
+      ),
+      // Branch 1: Storage
+      StatefulShellBranch(
+        routes: [
+          GoRoute(
+            path: '/storage',
+            builder: (_, state) => ValueListenableBuilder<UiFormFactor>(
+              valueListenable: formFactorListenable,
+              builder: (_, ff, _) => ff == UiFormFactor.mobile
+                  ? MobileStoragePage(
+                      initialTab: state.uri.queryParameters['tab'],
+                      focusPool: state.uri.queryParameters['pool'],
+                      focusSection: state.uri.queryParameters['section'],
+                      focusTask: state.uri.queryParameters['task'],
+                      focusNonce: state.extra,
+                    )
+                  : DesktopStoragePage(
+                      initialTab: state.uri.queryParameters['tab'],
+                      focusPool: state.uri.queryParameters['pool'],
+                      focusSection: state.uri.queryParameters['section'],
+                      focusTask: state.uri.queryParameters['task'],
+                      focusNonce: state.extra,
                     ),
-                  ),
-                  GoRoute(
-                    path: 'protection',
-                    parentNavigatorKey: rootNavigatorKey,
-                    builder: (ctx, state) => _MobileSubRouteScaffold(
-                      backButtonKey: const Key('mobile_protection_back_btn'),
-                      fallbackRoute: '/storage?tab=protection',
-                      title: AppLocalizations.of(ctx).storageTabProtection,
-                      body: DataProtectionHubView(
-                        focusSection: state.uri.queryParameters['section'],
-                        focusTask: state.uri.queryParameters['task'],
-                        focusNonce: state.extra,
-                      ),
+            ),
+          ),
+        ],
+      ),
+      // Branch 2: Spaces / Shares
+      StatefulShellBranch(
+        routes: [
+          GoRoute(
+            path: '/spaces',
+            builder: (_, state) => ValueListenableBuilder<UiFormFactor>(
+              valueListenable: formFactorListenable,
+              builder: (_, ff, _) => ff == UiFormFactor.mobile
+                  ? MobileSpacesPage(
+                      initialTab: state.uri.queryParameters['tab'],
+                      focusNonce: state.extra,
+                    )
+                  : DesktopSpacesPage(
+                      initialTab: state.uri.queryParameters['tab'],
+                      focusShare: state.uri.queryParameters['share'],
+                      focusNonce: state.extra,
                     ),
+            ),
+          ),
+        ],
+      ),
+      // Branch 3: Apps
+      StatefulShellBranch(
+        routes: [
+          GoRoute(
+            path: '/apps',
+            builder: (_, state) => ValueListenableBuilder<UiFormFactor>(
+              valueListenable: formFactorListenable,
+              builder: (_, ff, _) => ff == UiFormFactor.mobile
+                  ? MobileAppsPage(
+                      initialTab: state.uri.queryParameters['tab'],
+                      focusApp: state.uri.queryParameters['app'],
+                      focusNonce: state.extra,
+                    )
+                  : DesktopAppsPage(
+                      initialTab: state.uri.queryParameters['tab'],
+                      focusApp: state.uri.queryParameters['app'],
+                      focusNonce: state.extra,
+                    ),
+            ),
+          ),
+        ],
+      ),
+    ];
+
+List<StatefulShellBranch> _buildFormFactorSpecificBranches(
+  GlobalKey<NavigatorState> rootNavigatorKey,
+) =>
+    [
+      // Branch 4: System Ops (Desktop)
+      StatefulShellBranch(
+        routes: [
+          GoRoute(
+            path: '/system',
+            builder: (_, state) => SystemOpsHubPage(
+              initialTab: state.uri.queryParameters['tab'],
+              focusNonce: state.extra,
+            ),
+          ),
+        ],
+      ),
+      // Branch 5: Settings / Preferences (Desktop)
+      StatefulShellBranch(
+        routes: [
+          GoRoute(
+            path: '/settings',
+            builder: (_, _) => const DesktopSettingsPage(),
+          ),
+        ],
+      ),
+      // Branch 6: Virtualization (Desktop)
+      StatefulShellBranch(
+        routes: [
+          GoRoute(
+            path: '/virtualization',
+            builder: (_, _) => const SingleChildScrollView(
+              padding: EdgeInsets.all(24),
+              child: PoolDeckFormConstrainedBody(
+                maxWidth: 1040,
+                child: VirtualMachinesView(),
+              ),
+            ),
+          ),
+        ],
+      ),
+      // Branch 7: Device Hub & Mobile Root Sub-Routes
+      StatefulShellBranch(
+        routes: [
+          GoRoute(
+            path: '/device',
+            builder: (_, _) => const MobileDevicePage(),
+            routes: [
+              GoRoute(
+                path: 'config-vault',
+                parentNavigatorKey: rootNavigatorKey,
+                builder: (ctx, _) => _MobileSubRouteScaffold(
+                  backButtonKey: const Key('mobile_config_vault_back_btn'),
+                  fallbackRoute: '/device',
+                  title: AppLocalizations.of(ctx).navConfigVault,
+                  body: const ConfigVaultPage(),
+                ),
+              ),
+              GoRoute(
+                path: 'protection',
+                parentNavigatorKey: rootNavigatorKey,
+                builder: (ctx, state) => _MobileSubRouteScaffold(
+                  backButtonKey: const Key('mobile_protection_back_btn'),
+                  fallbackRoute: '/storage?tab=protection',
+                  title: AppLocalizations.of(ctx).storageTabProtection,
+                  body: DataProtectionHubView(
+                    focusSection: state.uri.queryParameters['section'],
+                    focusTask: state.uri.queryParameters['task'],
+                    focusNonce: state.extra,
                   ),
-                  GoRoute(
-                    path: 'ops/:tab',
-                    parentNavigatorKey: rootNavigatorKey,
-                    builder: (ctx, state) {
-                      final tab =
-                          SystemOpsTab.parse(state.pathParameters['tab']);
-                      return _MobileSubRouteScaffold(
-                        backButtonKey: Key('mobile_ops_${tab.name}_back_btn'),
-                        fallbackRoute: '/device',
-                        title: MobileSingleSystemOpsBody.titleFor(ctx, tab),
-                        body: MobileSingleSystemOpsBody(tab: tab),
-                      );
-                    },
-                  ),
-                ],
+                ),
+              ),
+              GoRoute(
+                path: 'ops/:tab',
+                parentNavigatorKey: rootNavigatorKey,
+                builder: (ctx, state) {
+                  final tab = SystemOpsTab.parse(state.pathParameters['tab']);
+                  return _MobileSubRouteScaffold(
+                    backButtonKey: Key('mobile_ops_${tab.name}_back_btn'),
+                    fallbackRoute: '/device',
+                    title: MobileSingleSystemOpsBody.titleFor(ctx, tab),
+                    body: MobileSingleSystemOpsBody(tab: tab),
+                  );
+                },
               ),
             ],
           ),
         ],
       ),
     ];
-
-RouteBase _buildDesktopShellRoute() => StatefulShellRoute.indexedStack(
-      builder: (context, state, navigationShell) =>
-          DesktopShell(navigationShell: navigationShell),
-      branches: [
-        StatefulShellBranch(
-          routes: [
-            GoRoute(
-              path: '/overview',
-              builder: (_, _) => const DesktopDashboardPage(),
-            ),
-          ],
-        ),
-        StatefulShellBranch(
-          routes: [
-            GoRoute(
-              path: '/storage',
-              builder: (_, state) => DesktopStoragePage(
-                initialTab: state.uri.queryParameters['tab'],
-                focusPool: state.uri.queryParameters['pool'],
-                focusSection: state.uri.queryParameters['section'],
-                focusTask: state.uri.queryParameters['task'],
-                focusNonce: state.extra,
-              ),
-            ),
-          ],
-        ),
-        StatefulShellBranch(
-          routes: [
-            GoRoute(
-              path: '/spaces',
-              builder: (_, state) => DesktopSpacesPage(
-                initialTab: state.uri.queryParameters['tab'],
-                focusShare: state.uri.queryParameters['share'],
-                focusNonce: state.extra,
-              ),
-            ),
-          ],
-        ),
-        StatefulShellBranch(
-          routes: [
-            GoRoute(
-              path: '/apps',
-              builder: (_, state) => DesktopAppsPage(
-                initialTab: state.uri.queryParameters['tab'],
-                focusApp: state.uri.queryParameters['app'],
-                focusNonce: state.extra,
-              ),
-            ),
-          ],
-        ),
-        StatefulShellBranch(
-          routes: [
-            GoRoute(
-              path: '/system',
-              builder: (_, state) => SystemOpsHubPage(
-                initialTab: state.uri.queryParameters['tab'],
-                focusNonce: state.extra,
-              ),
-            ),
-          ],
-        ),
-        StatefulShellBranch(
-          routes: [
-            GoRoute(
-              path: '/settings',
-              builder: (_, _) => const DesktopSettingsPage(),
-            ),
-          ],
-        ),
-        StatefulShellBranch(
-          routes: [
-            GoRoute(
-              path: '/virtualization',
-              builder: (_, _) => const SingleChildScrollView(
-                padding: EdgeInsets.all(24),
-                child: PoolDeckFormConstrainedBody(
-                  maxWidth: 1040,
-                  child: VirtualMachinesView(),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
 
 /// Shared root-navigator Scaffold for mobile sub-routes so global banners
 /// (reconnect status & 60s network anti-lockout Keep Changes / Rollback) stay

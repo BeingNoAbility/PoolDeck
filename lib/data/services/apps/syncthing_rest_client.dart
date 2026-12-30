@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:pooldeck/data/services/transport/tofu_cert_verifier.dart';
 import 'package:pooldeck/domain/models/syncthing_models.dart';
@@ -16,13 +17,19 @@ class HttpSyncthingRestClient implements SyncthingRestClient {
     this.certVerifier = const TofuCertVerifier(),
     this.pinnedCertFingerprint,
     this.timeout = const Duration(seconds: 12),
+    this.maxResponseBytes = kMaxResponseBytes,
   });
+
+  /// Hard streaming response cap (4 MiB) guarding against unbounded memory
+  /// exhaustion from misconfigured or hostile Syncthing endpoints.
+  static const int kMaxResponseBytes = 4 * 1024 * 1024;
 
   final Uri baseUri;
   final String apiKey;
   final TofuCertVerifier certVerifier;
   final String? pinnedCertFingerprint;
   final Duration timeout;
+  final int maxResponseBytes;
 
   Future<dynamic> _request(
     String method,
@@ -33,10 +40,14 @@ class HttpSyncthingRestClient implements SyncthingRestClient {
   }) async {
     final uri = baseUri.replace(path: path, queryParameters: query);
     TofuCertificateInfo? rejectedCert;
+    final expectedPort =
+        uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80);
     final client = uri.scheme == 'https'
         ? certVerifier.createHttpClient(
             pinnedFingerprint: pinnedCertFingerprint,
             connectionTimeout: timeout,
+            expectedHost: uri.host,
+            expectedPort: expectedPort,
             onRejected: (info) => rejectedCert = info,
           )
         : (HttpClient()..connectionTimeout = timeout);
@@ -50,7 +61,28 @@ class HttpSyncthingRestClient implements SyncthingRestClient {
         req.write(jsonEncode(body));
       }
       final resp = await req.close().timeout(timeout);
-      final text = await utf8.decoder.bind(resp).join().timeout(timeout);
+      if (resp.contentLength > maxResponseBytes) {
+        throw HttpException(
+          'Syncthing $method $path response exceeds $maxResponseBytes byte safety cap.',
+          uri: uri,
+        );
+      }
+      final builder = BytesBuilder(copy: false);
+      var totalBytes = 0;
+      await () async {
+        await for (final chunk in resp) {
+          totalBytes += chunk.length;
+          if (totalBytes > maxResponseBytes) {
+            throw HttpException(
+              'Syncthing $method $path response exceeded $maxResponseBytes byte safety cap.',
+              uri: uri,
+            );
+          }
+          builder.add(chunk);
+        }
+      }()
+          .timeout(timeout);
+      final text = utf8.decode(builder.takeBytes(), allowMalformed: true);
       if (allowNotFound && resp.statusCode == HttpStatus.notFound) {
         return null;
       }

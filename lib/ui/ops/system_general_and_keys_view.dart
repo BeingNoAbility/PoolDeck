@@ -221,7 +221,12 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
     _hydrateIfNeeded(vm);
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 80),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        20,
+        20,
+        80 + MediaQuery.paddingOf(context).bottom,
+      ),
       child: PoolDeckFormConstrainedBody(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

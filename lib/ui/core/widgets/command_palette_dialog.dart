@@ -277,7 +277,8 @@ class _PoolDeckCommandPaletteState extends State<PoolDeckCommandPalette> {
       _moveSelection(-1, orderedItems.length, rows);
       return KeyEventResult.handled;
     }
-    if (event.logicalKey == LogicalKeyboardKey.enter) {
+    if (event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.numpadEnter) {
       if (event is KeyRepeatEvent) return KeyEventResult.handled;
       if (orderedItems.isNotEmpty) {
         _execute(orderedItems[effectiveSelected], rootContext);

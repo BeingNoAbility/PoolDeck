@@ -82,33 +82,7 @@ extension _GlobalActivityCenterTabs on _GlobalActivityCenterSheetState {
   }
 
   String _destinationLabel(AppLocalizations l10n, AlertDestination dest) =>
-      switch (dest.kind) {
-        AlertDestinationKind.systemUpdate => l10n.sysUpdateSheetTitle,
-        AlertDestinationKind.storagePools => l10n.storageTabPools,
-        AlertDestinationKind.storageDatasets => l10n.deskDatasetsZvols,
-        AlertDestinationKind.protectionReplication =>
-          l10n.protZfsReplicationTasks,
-        AlertDestinationKind.protectionCloudSync => l10n.protCloudSyncTasks,
-        AlertDestinationKind.protectionCloudBackup =>
-          l10n.protEncryptedCloudBackupRestic,
-        AlertDestinationKind.protectionRsync =>
-          l10n.protRsyncSynchronizationTasks,
-        AlertDestinationKind.protectionSnapshots =>
-          l10n.protPeriodicSnapshotTasks,
-        AlertDestinationKind.appsInstalled => l10n.uiApps,
-        AlertDestinationKind.appsMarketplace => l10n.appHubMarketplace,
-        AlertDestinationKind.spacesSmb => l10n.spacesTabSmb,
-        AlertDestinationKind.spacesNfs => l10n.spacesTabNfs,
-        AlertDestinationKind.spacesAccounts => l10n.spacesTabAccounts,
-        AlertDestinationKind.virtualization => l10n.uiVirtualization,
-        AlertDestinationKind.systemNotifications => l10n.opsTabNotifications,
-        AlertDestinationKind.systemNetwork => l10n.opsTabNetwork,
-        AlertDestinationKind.systemSecurity => l10n.opsTabSecurity,
-        AlertDestinationKind.systemServices => l10n.opsTabServices,
-        AlertDestinationKind.systemAutomation => l10n.opsTabAutomation,
-        AlertDestinationKind.systemGeneral => l10n.opsTabGeneral,
-        AlertDestinationKind.systemAudit => l10n.opsAuditVault,
-      };
+      AlertNavigationCoordinator.destinationLabel(l10n, dest);
 
   Widget _buildAlertCard(
     BuildContext context,

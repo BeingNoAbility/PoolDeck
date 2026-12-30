@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/app.dart';
 import 'package:pooldeck/data/models/network_and_automation_dtos.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/system_ops_dtos.dart';
@@ -14,6 +15,7 @@ import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/repositories/network_and_automation_repository.dart';
 import 'package:pooldeck/data/repositories/system_ops_repository.dart';
 import 'package:pooldeck/data/repositories/virtualization_repository.dart';
+import 'package:pooldeck/data/services/apps/app_update_check_service.dart';
 import 'package:pooldeck/data/services/apps/external_app_store_service.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
@@ -24,13 +26,17 @@ import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
 import 'package:pooldeck/data/services/transport/tofu_cert_verifier.dart';
 import 'package:pooldeck/data/services/transport/truenas_rpc_client.dart';
 import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
+import 'package:pooldeck/domain/models/app_runtime_info.dart';
 import 'package:pooldeck/domain/models/smart_test_models.dart';
+import 'package:pooldeck/domain/use_cases/app_version_comparator.dart';
 import 'package:pooldeck/domain/use_cases/recommended_care_pack_use_case.dart';
 import 'package:pooldeck/domain/use_cases/smart_test_schedule_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
+import 'package:pooldeck/ui/router/app_router.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
+import 'package:provider/provider.dart';
 
 import '../../tool/arch_guard/check_architecture.dart' as arch_guard;
 import '../fakes/strict_demo_server.dart';
@@ -1742,6 +1748,252 @@ Object f(bool busy, dynamic colors, dynamic run) => Column(
 ''',
       );
       expect(ag25dGood.where((v) => v.ruleId == 'AG-25'), isEmpty);
+
+      // AG-25(e): Theme files (`lib/ui/core/theme/**`) reject static button borders
+      // and SegmentedButtonThemeData backgroundColor resolvers missing WidgetState.disabled.
+      final ag25eBad = arch_guard.checkLibSourceForTesting(
+        path: 'lib/ui/core/theme/fake_bad_theme.dart',
+        content: '''
+Object buildTheme(dynamic borderColor, dynamic selectedBg, dynamic unselectedBg) => [
+  OutlinedButtonThemeData(
+    style: OutlinedButton.styleFrom(
+      side: BorderSide(color: borderColor),
+    ),
+  ),
+  SegmentedButtonThemeData(
+    style: ButtonStyle(
+      side: WidgetStatePropertyAll(BorderSide(color: borderColor)),
+      backgroundColor: WidgetStateProperty.resolveWith((s) =>
+        s.contains(WidgetState.selected) ? selectedBg : unselectedBg),
+    ),
+  ),
+  SegmentedButtonThemeData(
+    style: ButtonStyle(
+      side: const WidgetStatePropertyAll(BorderSide()),
+      backgroundColor: WidgetStatePropertyAll(selectedBg),
+    ),
+  ),
+];
+''',
+      );
+      expect(ag25eBad.where((v) => v.ruleId == 'AG-25').length, 5);
+
+      final ag25eGood = arch_guard.checkLibSourceForTesting(
+        path: 'lib/ui/core/theme/fake_good_theme.dart',
+        content: '''
+Object buildTheme(dynamic borderColor, dynamic disabledBorder, dynamic selectedBg, dynamic unselectedBg, dynamic disabledBg) => [
+  OutlinedButtonThemeData(
+    style: OutlinedButton.styleFrom(padding: EdgeInsets.zero).copyWith(
+      side: WidgetStateProperty.resolveWith((states) => BorderSide(
+        color: states.contains(WidgetState.disabled) ? disabledBorder : borderColor,
+      )),
+    ),
+  ),
+  SegmentedButtonThemeData(
+    style: ButtonStyle(
+      side: WidgetStateProperty.resolveWith((s) => BorderSide(
+        color: s.contains(WidgetState.disabled) ? disabledBorder : borderColor,
+      )),
+      backgroundColor: WidgetStateProperty.resolveWith((s) {
+        if (s.contains(WidgetState.disabled)) return disabledBg;
+        return s.contains(WidgetState.selected) ? selectedBg : unselectedBg;
+      }),
+    ),
+  ),
+];
+''',
+      );
+      expect(ag25eGood.where((v) => v.ruleId == 'AG-25'), isEmpty);
+
+      // Call-site always-enabled OutlinedButton outside lib/ui/core/theme/ has zero false positives.
+      final ag25eCallSiteOk = arch_guard.checkLibSourceForTesting(
+        path: 'lib/ui/desktop/fake_shell.dart',
+        content: '''
+Object buildToolbar(dynamic colors, VoidCallback onTap) => OutlinedButton.icon(
+  style: OutlinedButton.styleFrom(side: BorderSide(color: colors.cardBorder)),
+  onPressed: onTap,
+  icon: const Icon(Icons.search),
+  label: const Text('Search'),
+);
+''',
+      );
+      expect(ag25eCallSiteOk.where((v) => v.ruleId == 'AG-25'), isEmpty);
+    });
+
+    test(
+        '27. SEC-01 macOS entitlements omit app-sandbox (keeping user-selected RW) and KeychainSecureVaultService defaults Data Protection Keychain false',
+        () {
+      String stripXmlComments(String xml) =>
+          xml.replaceAll(RegExp(r'<!--[\s\S]*?-->'), '');
+
+      final releaseEnt =
+          File('macos/Runner/Release.entitlements').readAsStringSync();
+      final releaseActive = stripXmlComments(releaseEnt);
+      expect(releaseActive, isNot(contains('com.apple.security.app-sandbox')));
+      expect(
+        releaseActive,
+        contains('<key>com.apple.security.files.user-selected.read-write</key>'),
+      );
+      expect(
+        releaseActive,
+        contains('<key>com.apple.security.network.client</key>'),
+      );
+
+      final debugEnt =
+          File('macos/Runner/DebugProfile.entitlements').readAsStringSync();
+      final debugActive = stripXmlComments(debugEnt);
+      expect(debugActive, isNot(contains('com.apple.security.app-sandbox')));
+      expect(
+        debugActive,
+        contains('<key>com.apple.security.network.client</key>'),
+      );
+      expect(
+        debugActive,
+        contains('<key>com.apple.security.network.server</key>'),
+      );
+
+      expect(
+        KeychainSecureVaultService.defaultMacOsUseDataProtectionKeychain,
+        isFalse,
+      );
+      expect(
+        KeychainSecureVaultService
+            .defaultMacOsOptions.usesDataProtectionKeychain,
+        isFalse,
+      );
+    });
+
+    test(
+        '28. SEC-05 macOS Info.plist declares NSLocalNetworkUsageDescription and NSBonjourServices (_http._tcp & _smb._tcp)',
+        () {
+      final plist = File('macos/Runner/Info.plist').readAsStringSync();
+      expect(plist, contains('<key>NSLocalNetworkUsageDescription</key>'));
+      expect(plist, contains('<key>NSBonjourServices</key>'));
+      expect(plist, contains('<string>_http._tcp</string>'));
+      expect(plist, contains('<string>_smb._tcp</string>'));
+    });
+
+    test('29. SEC-06 Android MainActivity uses truncate mode ("wt") for SAF export',
+        () {
+      final kt = File(
+        'android/app/src/main/kotlin/io/github/beingnoability/pooldeck/MainActivity.kt',
+      ).readAsStringSync();
+      expect(kt, contains('openOutputStream(uri, "wt")'));
+      expect(
+        RegExp(r'openOutputStream\s*\(\s*uri\s*\)').hasMatch(kt),
+        isFalse,
+        reason: 'SAF export must always specify "wt" mode to prevent stale trailing bytes',
+      );
+    });
+
+    test(
+        '30. SEC-07 release.yml scopes top-level permissions to contents: read (write only in publish_release) and wires POOLDECK_DIST_CHANNEL',
+        () {
+      final yml = File('.github/workflows/release.yml').readAsStringSync();
+      // Top-level permissions must be read-only.
+      expect(
+        RegExp(r'^permissions:\r?\n  contents: read\b', multiLine: true)
+            .hasMatch(yml),
+        isTrue,
+      );
+      // `contents: write` may appear ONLY once across the entire workflow (inside publish_release).
+      final writeMatches = RegExp(r'contents:\s*write').allMatches(yml).toList();
+      expect(writeMatches.length, 1);
+      final publishIdx = yml.indexOf('  publish_release:');
+      expect(publishIdx, greaterThan(0));
+      expect(writeMatches.single.start, greaterThan(publishIdx));
+
+      // Play build defines POOLDECK_DIST_CHANNEL=play; all 4 GitHub targets define POOLDECK_DIST_CHANNEL=github.
+      final playJobStart = yml.indexOf('  package_android_play:');
+      final winJobStart = yml.indexOf('  package_windows:');
+      expect(playJobStart, greaterThan(0));
+      expect(winJobStart, greaterThan(playJobStart));
+      final playJobBlock = yml.substring(playJobStart, winJobStart);
+      expect(
+        playJobBlock,
+        contains('--dart-define=POOLDECK_DIST_CHANNEL=play'),
+      );
+      expect(
+        playJobBlock,
+        isNot(contains('--dart-define=POOLDECK_DIST_CHANNEL=github')),
+      );
+      expect(
+        RegExp(r'--dart-define=POOLDECK_DIST_CHANNEL=play')
+            .allMatches(yml)
+            .length,
+        1,
+      );
+      expect(
+        RegExp(r'--dart-define=POOLDECK_DIST_CHANNEL=github')
+            .allMatches(yml)
+            .length,
+        4,
+      );
+    });
+
+    testWidgets(
+        '31. FEAT-01 PoolDeckApp wires AppRuntimeInfoProvider & AppUpdateChecker into MultiProvider with override support',
+        (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      // 1. Default wiring without overrides (non-Play compile-time default).
+      expect(kPoolDeckIsPlayBuild, isFalse);
+      final defaultVault = InMemorySecureVaultService();
+      final defaultPrefs = InMemoryUiPreferencesStore();
+      await defaultPrefs.setString('welcome_guide_completed_v1', 'true', immediate: true);
+      await tester.pumpWidget(
+        PoolDeckApp(
+          formFactorOverride: UiFormFactor.desktop,
+          vaultServiceOverride: defaultVault,
+          prefsStoreOverride: defaultPrefs,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final defaultCtx = tester.element(find.byType(Navigator).first);
+      final defaultRuntimeProvider =
+          Provider.of<AppRuntimeInfoProvider>(defaultCtx, listen: false);
+      final defaultChecker =
+          Provider.of<AppUpdateChecker>(defaultCtx, listen: false);
+      expect(defaultRuntimeProvider, isA<AppRuntimeInfoProvider>());
+      expect(defaultChecker, isA<HttpAppUpdateCheckService>());
+
+      // 2. Deterministic override injection via PoolDeckApp constructor parameters.
+      const fakeInfo = AppRuntimeInfo(
+        version: '1.7.4',
+        buildNumber: '74',
+        distributionChannel: 'github',
+      );
+      const fakeProvider = StaticAppRuntimeInfoProvider(fakeInfo);
+      const fakeChecker = PlayManagedUpdateChecker();
+      final overridePrefs = InMemoryUiPreferencesStore();
+      await overridePrefs.setString('welcome_guide_completed_v1', 'true', immediate: true);
+
+      await tester.pumpWidget(
+        PoolDeckApp(
+          key: const ValueKey('override_app'),
+          formFactorOverride: UiFormFactor.desktop,
+          vaultServiceOverride: InMemorySecureVaultService(),
+          prefsStoreOverride: overridePrefs,
+          runtimeInfoProvider: fakeProvider,
+          updateChecker: fakeChecker,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final overrideCtx = tester.element(find.byType(Navigator).first);
+      expect(
+        Provider.of<AppRuntimeInfoProvider>(overrideCtx, listen: false),
+        same(fakeProvider),
+      );
+      expect(
+        Provider.of<AppUpdateChecker>(overrideCtx, listen: false),
+        same(fakeChecker),
+      );
+      expect(find.textContaining('v1.7.4 (74)'), findsOneWidget);
     });
   });
 }

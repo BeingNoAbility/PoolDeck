@@ -3404,7 +3404,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get composeRiskSecOptTitle =>
-      '高危：关闭内核安全隔离 (seccomp/apparmor: unconfined)';
+      '高危：关闭内核安全隔离 (seccomp/apparmor/systempaths: unconfined)';
 
   @override
   String get composeRiskDevicesTitle => '高危：直接透传宿主机敏感设备 (devices)';
@@ -13386,4 +13386,117 @@ class AppLocalizationsZh extends AppLocalizations {
   String actOpenDestination(String p0) {
     return '前往$p0';
   }
+
+  @override
+  String get appKeychainDiagnosticHint =>
+      '请确认系统钥匙串服务已解锁且可访问（macOS 钥匙串访问、Linux Secret Service / gnome-keyring 或 Android/Windows 系统凭据库），然后重试。';
+
+  @override
+  String get extStUnsafeSymlinkRejected => '已拒绝商店压缩包：外部应用商店 ZIP 归档中禁止包含符号链接条目。';
+
+  @override
+  String get extStArchiveSecurityRejected =>
+      '商店压缩包未通过安全校验（存在不安全路径、条目过多或超出解压安全上限）。';
+
+  @override
+  String get composeRiskBuildDirectiveTitle => '高危：包含宿主机本地镜像构建指令 (build:)';
+
+  @override
+  String composeRiskBuildDirectiveDesc(Object p0, Object p1) {
+    return '服务「$p0」声明了本地构建上下文$p1，可能在 TrueNAS 宿主机上读取任意文件或执行构建命令。';
+  }
+
+  @override
+  String get composeRiskExtendsDirectiveTitle => '高危：引用外部编排文件继承配置 (extends:)';
+
+  @override
+  String composeRiskExtendsDirectiveDesc(Object p0, Object p1) {
+    return '服务「$p0」使用 extends$p1 继承外部编排配置，部署前无法完整审计其真实权限与挂载路径。';
+  }
+
+  @override
+  String get composeRiskWritableVarLogTitle => '高危：以可写方式挂载宿主机日志目录 (/var/log)';
+
+  @override
+  String composeRiskWritableVarLogDesc(Object p0, Object p1) {
+    return '服务「$p0」未以只读（:ro）方式挂载宿主机日志路径$p1，容器可能篡改或写满 TrueNAS 系统日志。';
+  }
+
+  @override
+  String get appLogsStreamDisconnected => '实时日志流已断开连接。';
+
+  @override
+  String get appLogsReconnect => '重新连接';
+
+  @override
+  String get bioErrCanceled => '已取消生物识别验证。';
+
+  @override
+  String get bioErrNotEnrolled => '当前设备尚未录入生物识别或系统锁屏凭据，请先在系统设置中完成配置。';
+
+  @override
+  String get bioErrLockedOut => '尝试次数过多，生物识别已被系统暂时锁定，请稍后再试或先解锁设备。';
+
+  @override
+  String get bioErrUnavailable => '当前设备的生物识别服务暂不可用。';
+
+  @override
+  String get shortcutReadOnlyLockedNotice => '已切换至只读安全模式。';
+
+  @override
+  String get shortcutServerReadOnlyCannotUnlock =>
+      '当前会话由 TrueNAS 服务端强制限制为只读，请使用管理员账号重新登录以解锁写入操作。';
+
+  @override
+  String get settingsAppVersionLabel => '应用版本';
+
+  @override
+  String get settingsCheckForUpdates => '检查更新';
+
+  @override
+  String get settingsCheckingForUpdates => '正在检查更新…';
+
+  @override
+  String get settingsUpdateZeroTelemetryNote => '仅手动点击时检测 — 绝不后台联网，也不发送任何设备标识。';
+
+  @override
+  String get settingsUpToDate => '当前已是最新版本的 PoolDeck。';
+
+  @override
+  String get settingsUpdateAvailableTitle => '发现 PoolDeck 新版本';
+
+  @override
+  String settingsUpdateAvailableSubtitle(String version) {
+    return 'GitHub Releases 已发布新版本 $version。';
+  }
+
+  @override
+  String get settingsOpenGithubRelease => '前往 GitHub 发布页';
+
+  @override
+  String get settingsUpdatesManagedByPlay => '应用更新由 Google Play 统一管理。';
+
+  @override
+  String get settingsUpdateRateLimited => '已达到 GitHub 请求频率限制，请稍后再试。';
+
+  @override
+  String get settingsUpdateCheckFailed => '检查更新失败，请检查网络连接后重试。';
+
+  @override
+  String settingsUpdateCurrentVersion(String version) {
+    return '当前版本：$version';
+  }
+
+  @override
+  String settingsUpdateLatestVersion(String version) {
+    return '最新版本：$version';
+  }
+
+  @override
+  String settingsUpdatePublishedAt(String date) {
+    return '发布日期：$date';
+  }
+
+  @override
+  String get settingsUpdateReleaseNotes => '版本更新说明';
 }

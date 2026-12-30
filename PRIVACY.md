@@ -22,6 +22,7 @@ All application state remains solely on your local device:
 PoolDeck only performs network requests directly initiated by you:
 - **Your TrueNAS & Scrutiny Servers:** Direct TLS/WSS JSON-RPC connections and HTTPS API calls to the hosts you configure, plus optional local-network mDNS discovery (`ACCESS_WIFI_STATE` / `CHANGE_WIFI_MULTICAST_STATE`) to find TrueNAS appliances on your LAN.
 - **Optional External App Stores & Documentation Links:** If you explicitly subscribe to a third-party Docker Compose catalog (such as community app repositories) or open external documentation/tutorial/privacy links, your device fetches those public URLs directly from their respective hosts.
+- **Optional On-Demand Version Check (Non-Play Builds Only):** On direct GitHub/desktop releases, tapping "Check for updates" sends a single manual, read-only request to the public GitHub Releases API to compare the latest release tag. PoolDeck performs zero background update polling and sends zero telemetry, cookies, account credentials, or device identifiers. Google Play builds omit this check completely and rely solely on Google Play for updates.
 - **Remote Container Management Only:** PoolDeck's App Marketplace and Docker Compose import features only send container configuration payloads to your own TrueNAS server. PoolDeck never downloads, installs, or executes external code or APK packages on your Android device.
 
 ### 4. Permissions (Android)
@@ -51,6 +52,7 @@ PoolDeck 是一款独立开源的 TrueNAS 25.10+ 客户端，用于通过局域�
 ### 3. 仅由您主动触发的网络通信
 - **您的 TrueNAS 与 Scrutiny 主机**：直连您配置的地址，以及在局域网内通过 mDNS 发现 TrueNAS 设备。
 - **可选的外部应用商店索引与文档外链**：仅当您主动订阅社区 Docker Compose 商店源，或点击打开官方文档、安装教程与本隐私政策外链时，设备才会向对应公开地址发起请求。
+- **可选的手动版本更新检测（仅限非 Google Play 渠道）**：在 GitHub 直装版与桌面端中，仅当您手动点击「检查更新」时，应用才会向公开的 GitHub Releases 接口发起一次只读请求以比对最新版本号；全程无后台静默轮询，不携带任何遥测数据、Cookie、账号凭据或设备标识。Google Play 渠道完全不含该检测逻辑，由 Google Play 统一管理更新。
 - **仅远程编排服务端容器**：应用市场与自定义 Compose 功能仅向您自己的 TrueNAS 服务器下发 Docker 容器配置，移动端本地绝不下载、安装或执行任何外部代码或 APK。
 
 ### 4. Android 权限用途说明

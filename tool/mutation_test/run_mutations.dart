@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 /// Zero-dependency sandboxed source-level mutation testing runner for PoolDeck's
-/// 31 highest-stakes security, protocol, concurrency & domain safety modules (93 curated mutants).
+/// highest-stakes security, protocol, concurrency & domain safety modules (105 curated mutants).
 ///
 /// Never mutates the live workspace: stages an isolated temporary sandbox
 /// reusing `.dart_tool/package_config.json` (zero `pub get` overhead) and runs
@@ -935,6 +935,116 @@ const List<_Mutant> _curatedMutants = [
     target: '    if (_digitsOnlyRe.hasMatch(raw)) {',
     replacement: '    if (false && _digitsOnlyRe.hasMatch(raw)) {',
     testFiles: ['test/ui/ui_ergonomics_disabled_colors_and_audit_filter_test.dart'],
+  ),
+
+  // 32. v1.7.4 Remediation & FEAT-01 Guardrails (12 mutants)
+  _Mutant(
+    id: 'WS302-01',
+    module: 'TrueNasRpcClient',
+    filePath: 'lib/data/services/transport/truenas_rpc_client.dart',
+    description: 'Bypass NoRedirectHttpClient wrapping in TrueNasRpcClient.connect() (allows TLS->HTTP 302 WS downgrade)',
+    target: '        customClient: NoRedirectHttpClient(client),',
+    replacement: '        customClient: client,',
+    testFiles: ['test/security/v1_7_4_track_b_transport_and_concurrency_test.dart'],
+  ),
+  _Mutant(
+    id: 'ZIP-01',
+    module: 'ExternalAppStoreService',
+    filePath: 'lib/data/services/apps/external_app_store_service.dart',
+    description: 'Bypass Unix S_IFLNK Central Directory symlink pre-scan check before ZipDecoder',
+    target: '      if (isUnixSymlinkZipHeader(header)) {',
+    replacement: '      if (false && isUnixSymlinkZipHeader(header)) {',
+    testFiles: ['test/security/v1_7_4_track_a_sec_platform_and_update_test.dart'],
+  ),
+  _Mutant(
+    id: 'CMP-04',
+    module: 'HostPathSecurityPolicy',
+    filePath: 'lib/domain/guardrails/host_path_security_policy.dart',
+    description: 'Remove /data (TrueNAS SQLite DB & secret seed) from blocked sensitive host roots',
+    target: "      '/data',\n      '/etc',",
+    replacement: "      '/etc',",
+    testFiles: ['test/security/v1_7_4_track_a_sec_platform_and_update_test.dart'],
+  ),
+  _Mutant(
+    id: 'CMP-05',
+    module: 'HostPathSecurityPolicy',
+    filePath: 'lib/domain/guardrails/host_path_security_policy.dart',
+    description: 'Remove sensitive /var/db & /var/lib/docker host paths from blocked sensitive roots',
+    target: "      '/var/db',\n      '/var/lib/docker',",
+    replacement: "      '/var/run',",
+    testFiles: ['test/security/v1_7_4_track_a_sec_platform_and_update_test.dart'],
+  ),
+  _Mutant(
+    id: 'CMP-06',
+    module: 'ComposeAdapterAnalyzer',
+    filePath: 'lib/domain/use_cases/compose_adapter_analyzer.dart',
+    description: 'Bypass writable /var/log high-risk audit in _auditServiceVolumes',
+    target: '      if (HostPathSecurityPolicy.isWritableVarLogPath(\n        normalizedSrc,\n        isReadOnly: parsed.readOnly,\n      )) {',
+    replacement: '      if (false && HostPathSecurityPolicy.isWritableVarLogPath(\n        normalizedSrc,\n        isReadOnly: parsed.readOnly,\n      )) {',
+    testFiles: ['test/security/v1_7_4_track_a_sec_platform_and_update_test.dart'],
+  ),
+  _Mutant(
+    id: 'CMP-07',
+    module: 'ComposeAdapterAnalyzer',
+    filePath: 'lib/domain/use_cases/compose_adapter_analyzer.dart',
+    description: 'Drop read-only /var/log:ro preservation (falls through into named-volume rewrite)',
+    target: '      if (HostPathSecurityPolicy.isVarLogPath(normalizedSrc) &&\n          parsed.readOnly) {',
+    replacement: '      if (false && HostPathSecurityPolicy.isVarLogPath(normalizedSrc) &&\n          parsed.readOnly) {',
+    testFiles: ['test/security/v1_7_4_track_a_sec_platform_and_update_test.dart'],
+  ),
+  _Mutant(
+    id: 'CMP-08',
+    module: 'ComposeAdapterAnalyzer',
+    filePath: 'lib/domain/use_cases/compose_adapter_analyzer.dart',
+    description: 'Skip build: and extends: high-risk auditing in _auditServiceSecurity',
+    target: '    _auditServiceBuildAndExtends(svcName, svc, risks);',
+    replacement: '    // mutated: skipped _auditServiceBuildAndExtends',
+    testFiles: ['test/security/v1_7_4_track_a_sec_platform_and_update_test.dart'],
+  ),
+  _Mutant(
+    id: 'CMP-09',
+    module: 'ComposeAdapterAnalyzer',
+    filePath: 'lib/domain/use_cases/compose_adapter_analyzer.dart',
+    description: 'Drop systempaths=unconfined detection from security_opt audit',
+    target: "            s.contains('systempaths:unconfined') ||\n            s.contains('systempaths=unconfined') ||",
+    replacement: '',
+    testFiles: ['test/security/v1_7_4_track_a_sec_platform_and_update_test.dart'],
+  ),
+  _Mutant(
+    id: 'REC-01',
+    module: 'SessionRepository',
+    filePath: 'lib/data/repositories/session_repository.dart',
+    description: 'Skip _connectEpoch invalidation in disconnect() (allows in-flight reconnect to resurrect zombie session)',
+    target: '  Future<void> disconnect({bool revokeApiKey = false}) async {\n    _connectEpoch++;',
+    replacement: '  Future<void> disconnect({bool revokeApiKey = false}) async {\n    // mutated: skipped _connectEpoch++',
+    testFiles: ['test/security/v1_7_4_track_b_transport_and_concurrency_test.dart'],
+  ),
+  _Mutant(
+    id: 'APIC-01',
+    module: 'ApiCompatibilityViewModel',
+    filePath: 'lib/ui/shared_view_models/api_compatibility_view_model.dart',
+    description: 'Bypass _inspectSeq monotonic ordering guard in _isCurrentInspect',
+    target: '      isCurrentGeneration(gen) && seq == _inspectSeq;',
+    replacement: '      isCurrentGeneration(gen);',
+    testFiles: ['test/security/v1_7_4_track_b_transport_and_concurrency_test.dart'],
+  ),
+  _Mutant(
+    id: 'UPD-01',
+    module: 'HttpAppUpdateCheckService',
+    filePath: 'lib/data/services/apps/app_update_check_service.dart',
+    description: 'Bypass isPlayStoreBuild zero-network short-circuit in checkForUpdates',
+    target: '    if (runtimeInfo.isPlayStoreBuild) {',
+    replacement: '    if (false && runtimeInfo.isPlayStoreBuild) {',
+    testFiles: ['test/security/v1_7_4_track_a_sec_platform_and_update_test.dart'],
+  ),
+  _Mutant(
+    id: 'UPD-02',
+    module: 'HttpAppUpdateCheckService',
+    filePath: 'lib/data/services/apps/app_update_check_service.dart',
+    description: 'Bypass isAllowedReleaseUrl origin/path allowlist in _evaluateReleasePayload',
+    target: '    if (!isAllowedReleaseUrl(htmlUrl)) {',
+    replacement: '    if (false && !isAllowedReleaseUrl(htmlUrl)) {',
+    testFiles: ['test/security/v1_7_4_track_a_sec_platform_and_update_test.dart'],
   ),
 ];
 

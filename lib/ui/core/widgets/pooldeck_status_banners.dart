@@ -91,18 +91,23 @@ class SoftBadgePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    final effectiveColor =
+        color == theme.colorScheme.outline ? colors.neutralBadge : color;
+    final bgColor = colors.softContainerFor(effectiveColor, fallbackAlpha: 0.14);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
+        color: bgColor,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: color.withValues(alpha: 0.35)),
+        border: Border.all(color: effectiveColor.withValues(alpha: 0.35)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 13, color: color),
+            Icon(icon, size: 13, color: effectiveColor),
             const SizedBox(width: 4),
           ],
           Flexible(
@@ -113,7 +118,7 @@ class SoftBadgePill extends StatelessWidget {
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
-                color: color,
+                color: effectiveColor,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),

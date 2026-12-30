@@ -169,9 +169,14 @@ extension ComposeAdapterAnalyzer on ComposeAdapterAndLinter {
   ) {
     for (final incPath in includedPaths) {
       final norm = incPath.replaceAll(r'\', '/').trim();
+      final expanded = ComposeAdapterAndLinter.expandVarDefaultsForAudit(norm);
+      final posixNorm = expanded.startsWith('/')
+          ? HostPathSecurityPolicy.normalizePosixPath(expanded)
+          : expanded;
       final hasTraversal = norm.split('/').contains('..');
       if (hasTraversal ||
-          ComposeAdapterAndLinter.isSensitiveHostRootPath(norm)) {
+          ComposeAdapterAndLinter.isSensitiveHostRootPath(posixNorm) ||
+          ComposeAdapterAndLinter.containsNonBuiltinComposeVar(norm)) {
         risks.add(ComposeRiskFinding(
           code: ComposeRiskCode.rootOrEtcHostMount,
           severity: ComposeRiskSeverity.high,
@@ -281,6 +286,8 @@ extension ComposeAdapterAnalyzer on ComposeAdapterAndLinter {
             s.contains('seccomp=unconfined') ||
             s.contains('apparmor:unconfined') ||
             s.contains('apparmor=unconfined') ||
+            s.contains('systempaths:unconfined') ||
+            s.contains('systempaths=unconfined') ||
             s.contains('label:disable') ||
             s.contains('label=disable')) {
           unconfined.add(opt.toString().trim());
@@ -295,7 +302,60 @@ extension ComposeAdapterAnalyzer on ComposeAdapterAndLinter {
         ));
       }
     }
+    _auditServiceBuildAndExtends(svcName, svc, risks);
     _auditServiceDevicesAndEnvFiles(svcName, svc, risks);
+  }
+
+  void _auditServiceBuildAndExtends(
+    String svcName,
+    Map<String, dynamic> svc,
+    List<ComposeRiskFinding> risks,
+  ) {
+    final rawBuild = svc['build'];
+    if (rawBuild != null && rawBuild != false) {
+      final String detail;
+      if (rawBuild is String) {
+        detail = rawBuild.trim();
+      } else if (rawBuild is Map) {
+        final ctx = rawBuild['context']?.toString().trim() ?? '';
+        final df = rawBuild['dockerfile']?.toString().trim() ?? '';
+        detail = ctx.isNotEmpty ? ctx : df;
+      } else {
+        detail = rawBuild.toString().trim();
+      }
+      if (detail.isNotEmpty || rawBuild is Map) {
+        risks.add(ComposeRiskFinding(
+          code: ComposeRiskCode.buildDirective,
+          severity: ComposeRiskSeverity.high,
+          serviceName: svcName,
+          detail: detail,
+        ));
+      }
+    }
+
+    final rawExtends = svc['extends'];
+    if (rawExtends != null && rawExtends != false) {
+      final String detail;
+      if (rawExtends is String) {
+        detail = rawExtends.trim();
+      } else if (rawExtends is Map) {
+        final file = rawExtends['file']?.toString().trim() ?? '';
+        final targetSvc = rawExtends['service']?.toString().trim() ?? '';
+        detail = (file.isNotEmpty && targetSvc.isNotEmpty)
+            ? '$file#$targetSvc'
+            : (file.isNotEmpty ? file : targetSvc);
+      } else {
+        detail = rawExtends.toString().trim();
+      }
+      if (detail.isNotEmpty || rawExtends is Map) {
+        risks.add(ComposeRiskFinding(
+          code: ComposeRiskCode.extendsDirective,
+          severity: ComposeRiskSeverity.high,
+          serviceName: svcName,
+          detail: detail,
+        ));
+      }
+    }
   }
 
   void _auditServiceDevicesAndEnvFiles(
@@ -492,6 +552,24 @@ extension ComposeAdapterAnalyzer on ComposeAdapterAndLinter {
           serviceName: svcName,
           detail: resolvedSrc,
         ));
+        continue;
+      }
+      if (HostPathSecurityPolicy.isWritableVarLogPath(
+        normalizedSrc,
+        isReadOnly: parsed.readOnly,
+      )) {
+        risks.add(ComposeRiskFinding(
+          code: ComposeRiskCode.writableVarLogMount,
+          severity: ComposeRiskSeverity.high,
+          serviceName: svcName,
+          detail: resolvedSrc,
+        ));
+        continue;
+      }
+      if (HostPathSecurityPolicy.isVarLogPath(normalizedSrc) &&
+          parsed.readOnly) {
+        // Preserve read-only /var/log:ro host mounts verbatim without rewriting
+        // them into empty Docker named volumes.
         continue;
       }
       if (ComposeAdapterAndLinter.isSystemSafeWhitelist(normalizedSrc) ||

@@ -245,6 +245,212 @@ abstract final class ConnectionProfileHelper {
     return updated;
   }
 
+  /// Resolves volatile RAM-only credentials to keep for the active session so
+  /// session-only profiles can recover silently across Android resume events.
+  static ({String? username, String? password, String? apiKey})
+      resolveVolatileSessionCredentials({
+    required bool hasPersistedCredential,
+    required String? activeSessionApiKey,
+    required String? username,
+    required String? password,
+    required String? apiKey,
+  }) {
+    if (!hasPersistedCredential && apiKey != null && apiKey.trim().isNotEmpty) {
+      return (username: null, password: null, apiKey: apiKey.trim());
+    }
+    if (!hasPersistedCredential &&
+        activeSessionApiKey == null &&
+        username != null &&
+        username.isNotEmpty &&
+        password != null &&
+        password.isNotEmpty) {
+      return (username: username, password: password, apiKey: null);
+    }
+    return (username: null, password: null, apiKey: null);
+  }
+
+  /// Loads saved profiles alongside their persisted API-key / password flags.
+  static Future<
+      ({
+        List<NasServerProfile> profiles,
+        Set<String> withApiKey,
+        Set<String> withPassword,
+      })> loadSavedProfilesWithFlags(SecureVaultService vaultService) async {
+    final profiles = await vaultService.loadProfiles();
+    final withKey = <String>{};
+    final withPwd = <String>{};
+    for (final p in profiles) {
+      final k = await vaultService.getApiKey(p.id);
+      if (k != null && k.isNotEmpty) withKey.add(p.id);
+      final pwd = await vaultService.getSavedPassword(p.id);
+      if (pwd != null && pwd.isNotEmpty) withPwd.add(p.id);
+    }
+    return (profiles: profiles, withApiKey: withKey, withPassword: withPwd);
+  }
+
+  /// Resolves the best credential tuple to retain for a pending TOFU retry
+  /// surfaced during an automatic reconnect attempt.
+  static Future<
+      ({
+        String? username,
+        String? password,
+        String? apiKey,
+      })> resolveRetryCredentialsForReconnect({
+    required SecureVaultService vaultService,
+    required NasServerProfile profile,
+    required String? volatileSessionUsername,
+    required String? volatileSessionPassword,
+    required String? volatileSessionApiKey,
+  }) async {
+    final savedKey = await vaultService.getApiKey(profile.id);
+    final hasKey = savedKey != null && savedKey.isNotEmpty;
+    final savedPwd = await vaultService.getSavedPassword(profile.id);
+    final hasSavedPwd = savedPwd != null && savedPwd.isNotEmpty;
+    return (
+      username: hasKey
+          ? null
+          : (hasSavedPwd ? profile.username : volatileSessionUsername),
+      password: hasKey
+          ? null
+          : (hasSavedPwd ? savedPwd : volatileSessionPassword),
+      apiKey: hasKey ? savedKey : volatileSessionApiKey,
+    );
+  }
+
+  /// Attempts to unlock a TrueNAS 27.0+ `privilege.become_readonly` session
+  /// using the volatile reconnect token first, falling back to stored/volatile
+  /// credentials on auth or JSON-RPC errors (never swallowing TLS/TOFU/network
+  /// failures).
+  static Future<
+      ({
+        bool unlocked,
+        String? nextReconnectToken,
+        ({
+          String? username,
+          String? password,
+          String? apiKey,
+          CredentialPersistenceMode? credentialMode,
+        })? fallbackConnectParams,
+      })> resolveFullAdminUnlock({
+    required SessionRepository repository,
+    required SecureVaultService vaultService,
+    required NasServerProfile profile,
+    required String? volatileReconnectToken,
+    required String? volatileSessionApiKey,
+    required String? volatileSessionUsername,
+    required String? volatileSessionPassword,
+    bool Function()? isCancelled,
+  }) async {
+    var token = volatileReconnectToken;
+    if (token != null && token.isNotEmpty) {
+      try {
+        await repository.connect(
+          profile: profile,
+          reconnectToken: token,
+          readOnlyMode: false,
+        );
+        if ((isCancelled?.call() ?? false) || !repository.isConnected) {
+          return (
+            unlocked: false,
+            nextReconnectToken: null,
+            fallbackConnectParams: null,
+          );
+        }
+        return (
+          unlocked: true,
+          nextReconnectToken: repository.activeSession?.reconnectToken,
+          fallbackConnectParams: null,
+        );
+      } on TrueNasAuthException {
+        token = null;
+      } on TrueNasRpcException {
+        token = null;
+      }
+    }
+    if (isCancelled?.call() ?? false) {
+      return (
+        unlocked: false,
+        nextReconnectToken: null,
+        fallbackConnectParams: null,
+      );
+    }
+
+    final savedKey = await vaultService.getApiKey(profile.id);
+    if (isCancelled?.call() ?? false) {
+      return (
+        unlocked: false,
+        nextReconnectToken: null,
+        fallbackConnectParams: null,
+      );
+    }
+    if (savedKey != null && savedKey.isNotEmpty) {
+      return (
+        unlocked: false,
+        nextReconnectToken: token,
+        fallbackConnectParams: (
+          username: null,
+          password: null,
+          apiKey: savedKey,
+          credentialMode: null,
+        ),
+      );
+    }
+    final savedPwd = await vaultService.getSavedPassword(profile.id);
+    if (isCancelled?.call() ?? false) {
+      return (
+        unlocked: false,
+        nextReconnectToken: null,
+        fallbackConnectParams: null,
+      );
+    }
+    if (savedPwd != null &&
+        savedPwd.isNotEmpty &&
+        (profile.username?.isNotEmpty ?? false)) {
+      return (
+        unlocked: false,
+        nextReconnectToken: token,
+        fallbackConnectParams: (
+          username: profile.username,
+          password: savedPwd,
+          apiKey: null,
+          credentialMode: CredentialPersistenceMode.savePasswordInKeychain,
+        ),
+      );
+    }
+    if (volatileSessionApiKey != null && volatileSessionApiKey.isNotEmpty) {
+      return (
+        unlocked: false,
+        nextReconnectToken: token,
+        fallbackConnectParams: (
+          username: null,
+          password: null,
+          apiKey: volatileSessionApiKey,
+          credentialMode: CredentialPersistenceMode.sessionOnly,
+        ),
+      );
+    }
+    if (volatileSessionUsername != null &&
+        volatileSessionUsername.isNotEmpty &&
+        volatileSessionPassword != null &&
+        volatileSessionPassword.isNotEmpty) {
+      return (
+        unlocked: false,
+        nextReconnectToken: token,
+        fallbackConnectParams: (
+          username: volatileSessionUsername,
+          password: volatileSessionPassword,
+          apiKey: null,
+          credentialMode: CredentialPersistenceMode.sessionOnly,
+        ),
+      );
+    }
+    return (
+      unlocked: false,
+      nextReconnectToken: token,
+      fallbackConnectParams: null,
+    );
+  }
+
   /// Attempts to reconnect [profile] using the strongest available credential
   /// (short-lived TrueNAS 27.0+ reconnect token -> saved API key -> saved
   /// password -> volatile session credentials). Returns whether a connect
@@ -259,10 +465,16 @@ abstract final class ConnectionProfileHelper {
     required String? volatileSessionApiKey,
     required String? volatileSessionUsername,
     required String? volatileSessionPassword,
+    bool Function()? isCancelled,
   }) async {
+    bool aborted() => isCancelled?.call() ?? false;
+    if (aborted()) return (connected: false, nextReconnectToken: null);
+
     final savedKey = await vaultService.getApiKey(profile.id);
+    if (aborted()) return (connected: false, nextReconnectToken: null);
     final hasKey = savedKey != null && savedKey.isNotEmpty;
     final savedPwd = await vaultService.getSavedPassword(profile.id);
+    if (aborted()) return (connected: false, nextReconnectToken: null);
     final hasSavedPwd = savedPwd != null &&
         savedPwd.isNotEmpty &&
         (profile.username?.isNotEmpty ?? false);
@@ -289,16 +501,23 @@ abstract final class ConnectionProfileHelper {
           profile: profile,
           reconnectToken: token,
           readOnlyMode: readOnlyMode,
+          isTransparentReconnect: true,
         );
+        if (aborted() || !repository.isConnected) {
+          return (connected: false, nextReconnectToken: null);
+        }
         return (
           connected: true,
           nextReconnectToken: repository.activeSession?.reconnectToken,
         );
       } on TrueNasAuthException {
         token = null;
+      } on TrueNasRpcException {
+        token = null;
       }
     }
 
+    if (aborted()) return (connected: false, nextReconnectToken: null);
     if (!hasKey && !hasSavedPwd && !hasVolatileKey && !hasVolatilePass) {
       return (connected: false, nextReconnectToken: token);
     }
@@ -307,6 +526,7 @@ abstract final class ConnectionProfileHelper {
         profile: profile,
         apiKey: savedKey,
         readOnlyMode: readOnlyMode,
+        isTransparentReconnect: true,
       );
     } else if (hasSavedPwd) {
       await repository.connect(
@@ -315,6 +535,7 @@ abstract final class ConnectionProfileHelper {
         password: savedPwd,
         readOnlyMode: readOnlyMode,
         credentialMode: CredentialPersistenceMode.savePasswordInKeychain,
+        isTransparentReconnect: true,
       );
     } else if (hasVolatileKey) {
       await repository.connect(
@@ -322,6 +543,7 @@ abstract final class ConnectionProfileHelper {
         apiKey: volatileSessionApiKey,
         readOnlyMode: readOnlyMode,
         credentialMode: CredentialPersistenceMode.sessionOnly,
+        isTransparentReconnect: true,
       );
     } else {
       await repository.connect(
@@ -330,7 +552,11 @@ abstract final class ConnectionProfileHelper {
         password: volatileSessionPassword,
         readOnlyMode: readOnlyMode,
         credentialMode: CredentialPersistenceMode.sessionOnly,
+        isTransparentReconnect: true,
       );
+    }
+    if (aborted() || !repository.isConnected) {
+      return (connected: false, nextReconnectToken: null);
     }
     return (
       connected: true,

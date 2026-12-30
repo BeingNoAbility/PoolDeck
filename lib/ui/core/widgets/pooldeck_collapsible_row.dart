@@ -173,7 +173,9 @@ class _PoolDeckCollapsibleRowState extends State<PoolDeckCollapsibleRow> {
         : const Duration(milliseconds: 160);
     final effectiveAccent = widget.dimmed
         ? theme.colorScheme.onSurfaceVariant
-        : widget.accentColor;
+        : (widget.accentColor == theme.colorScheme.outline
+            ? colors.neutralBadge
+            : widget.accentColor);
 
     final rowRadius = BorderRadius.circular(useFlat ? 8 : (isCompactPro ? 10 : 12));
     final rowSurface = _isExpanded
@@ -382,7 +384,10 @@ class _PoolDeckCollapsibleRowState extends State<PoolDeckCollapsibleRow> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
               decoration: BoxDecoration(
-                color: effectiveAccent.withValues(alpha: 0.11),
+                color: colors.softContainerFor(
+                  effectiveAccent,
+                  fallbackAlpha: 0.11,
+                ),
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Text(

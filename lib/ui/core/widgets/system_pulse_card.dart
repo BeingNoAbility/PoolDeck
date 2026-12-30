@@ -270,40 +270,7 @@ class SystemPulseCard extends StatelessWidget {
                 ),
               ],
             ],
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-              decoration: BoxDecoration(
-                color: refreshPreset!.isAutomatic
-                    ? colors.healthyContainer.withValues(alpha: 0.75)
-                    : theme.colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    refreshPreset!.isAutomatic
-                        ? Icons.autorenew_rounded
-                        : Icons.pause_circle_outline_rounded,
-                    size: 12,
-                    color: refreshPreset!.isAutomatic
-                        ? colors.healthy
-                        : theme.colorScheme.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 3),
-                  Text(
-                    refreshPreset!.shortBadge(l10n),
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: refreshPreset!.isAutomatic
-                          ? colors.healthy
-                          : theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            child: _buildRefreshPresetPill(context, l10n, theme, colors),
           ),
           if (lastUpdatedAt != null)
             Text(
@@ -315,6 +282,57 @@ class SystemPulseCard extends StatelessWidget {
               ),
             ),
         ],
+      );
+
+  Widget _buildRefreshPresetPill(
+    BuildContext context,
+    AppLocalizations l10n,
+    ThemeData theme,
+    PoolDeckSemanticColors colors,
+  ) =>
+      ConstrainedBox(
+        constraints: BoxConstraints(
+          minWidth: 44,
+          minHeight:
+              (compact || MediaQuery.sizeOf(context).width < 900) ? 44 : 32,
+        ),
+        child: Center(
+          widthFactor: 1.0,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: refreshPreset!.isAutomatic
+                  ? colors.healthyContainer
+                  : theme.colorScheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  refreshPreset!.isAutomatic
+                      ? Icons.autorenew_rounded
+                      : Icons.pause_circle_outline_rounded,
+                  size: 12,
+                  color: refreshPreset!.isAutomatic
+                      ? colors.healthy
+                      : theme.colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 3),
+                Text(
+                  refreshPreset!.shortBadge(l10n),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: refreshPreset!.isAutomatic
+                        ? colors.healthy
+                        : theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       );
 
   Widget _buildCpuActivityBox(

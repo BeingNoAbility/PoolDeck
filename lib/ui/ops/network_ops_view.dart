@@ -109,7 +109,12 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
 
     return SingleChildScrollView(
       key: const Key('network_ops_view'),
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        16,
+        20,
+        32 + MediaQuery.paddingOf(context).bottom,
+      ),
       child: PoolDeckFormConstrainedBody(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -562,6 +567,7 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
           children: [
             PoolDeckWriteScope(
               locked: !canEditGlobal,
+              dimWhenLocked: false,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

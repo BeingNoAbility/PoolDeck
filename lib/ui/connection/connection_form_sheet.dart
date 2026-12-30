@@ -318,23 +318,16 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody> {
   }
 
   Future<void> _handlePendingTwoFactor(ConnectionViewModel vm) async {
-    final username = vm.pendingTwoFactorUsername;
-    if (username == null || !mounted) return;
-    final code = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => TwoFactorOtpDialog(username: username),
-    );
-    if (!mounted) return;
-    if (code != null && code.trim().isNotEmpty) {
-      final ok = await vm.submitTwoFactorCode(code.trim());
-      if (ok && mounted) {
-        await _finishConnected();
-      } else if (mounted && vm.pendingTwoFactorChallenge) {
-        await _handlePendingTwoFactor(vm);
-      }
-    } else {
-      vm.dismissTwoFactorChallenge();
+    if (!vm.pendingTwoFactorChallenge ||
+        TwoFactorOtpDialog.isDialogOpen ||
+        !mounted) {
+      return;
+    }
+    final ok = await TwoFactorOtpDialog.resolvePendingChallenge(context, vm);
+    if (ok && mounted) {
+      await _finishConnected();
+    } else if (mounted && vm.pendingTwoFactorChallenge) {
+      await _handlePendingTwoFactor(vm);
     }
   }
 

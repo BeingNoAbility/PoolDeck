@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/connection/truenas_install_resources.dart';
+import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -87,35 +88,43 @@ class _FirstLaunchWelcomeWizardState extends State<FirstLaunchWelcomeWizard> {
     final colors = context.semanticColors;
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
 
-    return Card(
-      key: const Key('first_launch_welcome_card'),
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(context.poolDeckCardRadius),
-        side: BorderSide(
-          color: theme.colorScheme.primary.withValues(alpha: 0.28),
+    return PopScope(
+      canPop: _step == _WelcomeStep.situation,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !widget.isBusy && _step != _WelcomeStep.situation) {
+          _goBack();
+        }
+      },
+      child: Card(
+        key: const Key('first_launch_welcome_card'),
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(context.poolDeckCardRadius),
+          side: BorderSide(
+            color: theme.colorScheme.primary.withValues(alpha: 0.28),
+          ),
         ),
-      ),
-      child: Padding(
-        padding: EdgeInsets.all(widget.compact ? 12 : 20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildHeaderRow(l10n, theme),
-            SizedBox(height: widget.compact ? 6 : 12),
-            AnimatedSize(
-              duration: disableAnimations
-                  ? Duration.zero
-                  : const Duration(milliseconds: 180),
-              curve: Curves.easeOutCubic,
-              alignment: Alignment.topCenter,
-              child: KeyedSubtree(
-                key: ValueKey<_WelcomeStep>(_step),
-                child: _buildStepBody(l10n, theme, colors),
+        child: Padding(
+          padding: EdgeInsets.all(widget.compact ? 12 : 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _buildHeaderRow(l10n, theme),
+              SizedBox(height: widget.compact ? 6 : 12),
+              AnimatedSize(
+                duration: disableAnimations
+                    ? Duration.zero
+                    : const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: KeyedSubtree(
+                  key: ValueKey<_WelcomeStep>(_step),
+                  child: _buildStepBody(l10n, theme, colors),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -152,9 +161,8 @@ class _FirstLaunchWelcomeWizardState extends State<FirstLaunchWelcomeWizard> {
           IconButton(
             key: const Key('welcome_back_btn'),
             tooltip: l10n.appWizBack,
-            visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
             icon: const Icon(Icons.arrow_back_rounded, size: 18),
             onPressed: widget.isBusy ? null : _goBack,
           ),
@@ -564,22 +572,35 @@ class JustInTimeBiometricPromptBanner extends StatelessWidget {
                 FilledButton.tonalIcon(
                   key: const Key('jit_biometric_enable_btn'),
                   onPressed: () async {
-                    final authed = await prefs.vaultService.authenticateBiometric(
-                      AppLocalizations.of(context).onbAuthenticateToEnablePooldeckBiometric,
+                    final l10n = AppLocalizations.of(context);
+                    final result = await prefs.vaultService
+                        .authenticateBiometricDetailed(
+                      l10n.onbAuthenticateToEnablePooldeckBiometric,
                     );
                     if (!context.mounted) return;
-                    if (authed) {
+                    final msgL10n = AppLocalizations.of(context);
+                    if (result.authenticated) {
                       await prefs.setBiometricLockEnabled(true);
                       prefs.dismissBiometricPrompt();
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
-                            content: Text(
-                              AppLocalizations.of(context).onbBiometricLockEnabled,
-                            ),
+                            content: Text(msgL10n.onbBiometricLockEnabled),
                           ),
                         );
                       }
+                    } else {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            localizeBiometricFailure(
+                              msgL10n,
+                              result,
+                              fallback: msgL10n.bioErrUnavailable,
+                            ),
+                          ),
+                        ),
+                      );
                     }
                   },
                   icon: const Icon(Icons.verified_user_rounded, size: 16),

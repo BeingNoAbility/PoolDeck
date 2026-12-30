@@ -7,7 +7,7 @@ import 'package:pooldeck/ui/apps/app_center_hub.dart';
 import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
 import 'package:pooldeck/ui/connection/truenas_install_resources.dart';
-import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_about_and_update_tile.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
@@ -92,11 +92,7 @@ class MobileDevicePage extends StatelessWidget {
             children: [
               const PoolDeckPrivacyPolicyTile(),
               const Divider(height: 1),
-              ListTile(
-                leading: const PoolDeckLogo(size: 32),
-                title: Text(l10n.settingsAbout),
-                subtitle: Text(l10n.settingsAboutBody),
-              ),
+              const PoolDeckAboutAndUpdateTile(),
             ],
           ),
         ),

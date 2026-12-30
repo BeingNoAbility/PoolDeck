@@ -49,7 +49,9 @@ class FamilyPermissionMatrixEditor extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final stackControls = constraints.maxWidth < 560;
+        final textScale =
+            MediaQuery.textScalerOf(context).scale(1.0).clamp(1.0, 3.0);
+        final stackControls = constraints.maxWidth < 560 * textScale;
         return Column(
           children: familyMembers.map((user) {
             final current = accessByUid[user.uid] ?? FamilyAccessLevel.hidden;
@@ -110,6 +112,7 @@ class FamilyPermissionMatrixEditor extends StatelessWidget {
             );
             final guardedControl = PoolDeckWriteScope(
               locked: readOnly,
+              dimWhenLocked: false,
               child: control,
             );
 

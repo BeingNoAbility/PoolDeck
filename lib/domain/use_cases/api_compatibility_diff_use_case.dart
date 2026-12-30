@@ -92,8 +92,7 @@ class ApiCompatibilityDiffUseCase {
     final roles = _parseStringList(meta['roles']);
     final breakingReasons = <String>[];
 
-    if (contract.payloadArgIndex != null &&
-        contract.sentPayloadKeys.isNotEmpty) {
+    if (contract.payloadArgIndex != null) {
       final accepts = meta['accepts'];
       if (accepts is List) {
         final idx = contract.payloadArgIndex!;

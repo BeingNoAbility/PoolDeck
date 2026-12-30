@@ -137,13 +137,45 @@ abstract interface class ConfigVaultService {
   Future<String?> resolveServerVaultDirectoryPath(String serverId) async => null;
 }
 
-/// Builds Windows `icacls` arguments that restrict access to [username] while
-/// keeping Modify `(M)` rights (required for atomic `rename()` / `delete()`)
-/// and `(OI)(CI)(M)` inheritance on directories.
+/// Formats the Windows `icacls` security principal as `USERDOMAIN\USERNAME`
+/// when [userDomain] is non-empty and [username] is not already qualified.
+String resolveWindowsConfigVaultPrincipal({
+  required String username,
+  String? userDomain,
+}) {
+  final cleanUser = username.trim();
+  if (cleanUser.isEmpty) return '';
+  if (cleanUser.contains(r'\')) return cleanUser;
+  final cleanDomain = userDomain?.trim() ?? '';
+  if (cleanDomain.isEmpty) return cleanUser;
+  return '$cleanDomain\\$cleanUser';
+}
+
+/// Builds Windows `icacls` arguments that restrict access to [username] (or
+/// `USERDOMAIN\USERNAME` when [userDomain] is supplied) while keeping minimal
+/// Modify `(M)` rights (required for atomic `rename()` / `delete()`) and
+/// `(OI)(CI)(M)` inheritance on directories.
 List<String> buildWindowsConfigVaultIcaclsArgs(
   String path, {
   required String username,
+  String? userDomain,
   bool isDirectory = false,
+}) {
+  final principal = resolveWindowsConfigVaultPrincipal(
+    username: username,
+    userDomain: userDomain,
+  );
+  return _formatWindowsIcaclsArgs(
+    path,
+    username: principal.isEmpty ? username : principal,
+    isDirectory: isDirectory,
+  );
+}
+
+List<String> _formatWindowsIcaclsArgs(
+  String path, {
+  required String username,
+  required bool isDirectory,
 }) =>
     <String>[
       path,
@@ -186,6 +218,7 @@ Future<void> restrictWindowsAclPath(
       buildWindowsConfigVaultIcaclsArgs(
         path,
         username: user,
+        userDomain: Platform.environment['USERDOMAIN'],
         isDirectory: isDirectory,
       ),
     );

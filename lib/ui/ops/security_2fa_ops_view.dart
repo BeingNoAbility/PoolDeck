@@ -199,7 +199,12 @@ class _Security2faOpsViewState extends State<Security2faOpsView> {
                 (adminUser?.twoFactorConfigured ?? false)));
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 80),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        20,
+        20,
+        80 + MediaQuery.paddingOf(context).bottom,
+      ),
       child: PoolDeckFormConstrainedBody(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -10,7 +10,7 @@ import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
 import 'package:pooldeck/ui/connection/truenas_install_resources.dart';
 import 'package:pooldeck/ui/storage/pool_and_space_wizards.dart';
 import 'package:pooldeck/ui/storage/pool_capacity_bays_card.dart';
-import 'package:pooldeck/ui/core/widgets/pooldeck_logo.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_about_and_update_tile.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
 import 'package:pooldeck/ui/ops/recommended_care_pack_sheet.dart';
 import 'package:pooldeck/ui/protection/data_protection_hub_view.dart';
@@ -401,6 +401,90 @@ class DesktopSettingsPage extends StatelessWidget {
     );
   }
 
+  Widget _buildResponsiveSettingRow(
+    BuildContext context, {
+    Key? key,
+    IconData? leadingIcon,
+    required String title,
+    String? subtitle,
+    FontWeight? titleWeight,
+    required Widget control,
+  }) {
+    final theme = Theme.of(context);
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    return Padding(
+      key: key,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isStacked = constraints.maxWidth < 520 * textScale;
+          final header = Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              if (leadingIcon != null) ...[
+                Icon(
+                  leadingIcon,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 16),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      title,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        fontWeight: titleWeight,
+                      ),
+                    ),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          );
+
+          if (isStacked) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                header,
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: control,
+                  ),
+                ),
+              ],
+            );
+          }
+
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(child: header),
+              const SizedBox(width: 16),
+              control,
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   List<Widget> _buildPreferencesTiles(
     BuildContext context,
     AppLocalizations l10n,
@@ -408,19 +492,16 @@ class DesktopSettingsPage extends StatelessWidget {
     DashboardViewModel dash,
   ) =>
       [
-        ListTile(
+        _buildResponsiveSettingRow(
+          context,
           key: const Key('settings_workspace_mode_tile'),
-          leading: const Icon(Icons.layers_outlined),
-          title: Text(
-            AppLocalizations.of(context).deskWorkspaceMode,
-            style: const TextStyle(fontWeight: FontWeight.w700),
-          ),
-          subtitle: Text(
-            prefs.isProMode
-                ? (AppLocalizations.of(context).deskProModeAllTruenasAdmin)
-                : (AppLocalizations.of(context).deskSimpleModeCalmPlainLanguage),
-          ),
-          trailing: const WorkspaceModeSwitcher(compact: true),
+          leadingIcon: Icons.layers_outlined,
+          title: AppLocalizations.of(context).deskWorkspaceMode,
+          titleWeight: FontWeight.w700,
+          subtitle: prefs.isProMode
+              ? (AppLocalizations.of(context).deskProModeAllTruenasAdmin)
+              : (AppLocalizations.of(context).deskSimpleModeCalmPlainLanguage),
+          control: const WorkspaceModeSwitcher(compact: true),
         ),
         if (prefs.isProMode) ...[
           const Divider(height: 1),
@@ -436,12 +517,13 @@ class DesktopSettingsPage extends StatelessWidget {
           ),
         ],
         const Divider(height: 1),
-        ListTile(
+        _buildResponsiveSettingRow(
+          context,
           key: const Key('settings_refresh_preset_tile'),
-          leading: const Icon(Icons.autorenew_rounded),
-          title: Text(AppLocalizations.of(context).deskAutoRefreshFrequency),
-          subtitle: Text(AppLocalizations.of(context).deskLightPulseRefreshesCpuRam),
-          trailing: DropdownButton<DashboardRefreshPreset>(
+          leadingIcon: Icons.autorenew_rounded,
+          title: AppLocalizations.of(context).deskAutoRefreshFrequency,
+          subtitle: AppLocalizations.of(context).deskLightPulseRefreshesCpuRam,
+          control: DropdownButton<DashboardRefreshPreset>(
             key: const Key('settings_refresh_preset_dropdown'),
             value: prefs.refreshPreset,
             underline: const SizedBox.shrink(),
@@ -463,9 +545,10 @@ class DesktopSettingsPage extends StatelessWidget {
           ),
         ),
         const Divider(height: 1),
-        ListTile(
-          title: Text(l10n.settingsLanguage),
-          trailing: SegmentedButton<String>(
+        _buildResponsiveSettingRow(
+          context,
+          title: l10n.settingsLanguage,
+          control: SegmentedButton<String>(
             segments: [
               ButtonSegment(value: 'system', label: Text(l10n.settingsThemeSystem)),
               const ButtonSegment(value: 'en', label: Text('English')),
@@ -482,9 +565,10 @@ class DesktopSettingsPage extends StatelessWidget {
           ),
         ),
         const Divider(height: 1),
-        ListTile(
-          title: Text(l10n.settingsAppearance),
-          trailing: SegmentedButton<ThemeMode>(
+        _buildResponsiveSettingRow(
+          context,
+          title: l10n.settingsAppearance,
+          control: SegmentedButton<ThemeMode>(
             segments: [
               ButtonSegment(value: ThemeMode.system, label: Text(l10n.settingsThemeSystem)),
               ButtonSegment(value: ThemeMode.light, label: Text(l10n.settingsThemeLight)),
@@ -565,10 +649,6 @@ class DesktopSettingsPage extends StatelessWidget {
         const Divider(height: 1),
         const PoolDeckPrivacyPolicyTile(),
         const Divider(height: 1),
-        ListTile(
-          leading: const PoolDeckLogo(size: 32),
-          title: Text(l10n.settingsAbout),
-          subtitle: Text(l10n.settingsAboutBody),
-        ),
+        const PoolDeckAboutAndUpdateTile(),
       ];
 }

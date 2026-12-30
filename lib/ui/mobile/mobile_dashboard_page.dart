@@ -2,9 +2,11 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
+import 'package:pooldeck/domain/use_cases/alert_destination_resolver.dart';
 import 'package:pooldeck/domain/use_cases/recommended_care_pack_use_case.dart';
 import 'package:pooldeck/domain/use_cases/system_health_aggregator.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/controllers/alert_navigation_coordinator.dart';
 import 'package:pooldeck/ui/core/controllers/dashboard_action_coordinator.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
@@ -33,6 +35,7 @@ class MobileDashboardPage extends StatefulWidget {
 }
 
 class _MobileDashboardPageState extends State<MobileDashboardPage> {
+  final _alertNav = AlertNavigationCoordinator();
 
   Future<void> _previewAndRunUpdate(
     BuildContext context,
@@ -601,9 +604,13 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
         levelUpper == 'EMERGENCY';
     final isWarning = levelUpper == 'WARNING';
     final cleanMsg = PoolDeckFormatters.stripHtml(alert.formatted);
+    final destination = AlertDestinationResolver.resolve(alert);
     return PoolDeckHoverCard(
       key: Key('mobile_alert_card_${alert.uuid}'),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      onTap: destination != null
+          ? () => _alertNav.openDestination(context, destination)
+          : null,
       backgroundColor:
           isCritical ? colors.criticalContainer.withValues(alpha: 0.45) : null,
       borderColor: isCritical
@@ -653,6 +660,39 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
+                    ),
+                  ),
+                if (destination != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 5),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            l10n.actOpenDestination(
+                              AlertNavigationCoordinator.destinationLabel(
+                                l10n,
+                                destination,
+                              ),
+                            ),
+                            key: Key('mobile_alert_dest_${alert.uuid}'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontSize: 11,
+                              color: theme.colorScheme.primary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 3),
+                        Icon(
+                          Icons.arrow_forward_rounded,
+                          size: 12,
+                          color: theme.colorScheme.primary,
+                        ),
+                      ],
                     ),
                   ),
               ],

@@ -3533,7 +3533,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get composeRiskSecOptTitle =>
-      'HIGH RISK: Kernel isolation disabled (seccomp/apparmor: unconfined)';
+      'HIGH RISK: Kernel isolation disabled (seccomp/apparmor/systempaths: unconfined)';
 
   @override
   String get composeRiskDevicesTitle =>
@@ -13871,4 +13871,128 @@ class AppLocalizationsEn extends AppLocalizations {
   String actOpenDestination(String p0) {
     return 'Open $p0';
   }
+
+  @override
+  String get appKeychainDiagnosticHint =>
+      'Ensure your OS keychain service is unlocked and accessible (macOS Keychain Access, Linux Secret Service / gnome-keyring, or Android/Windows credential store), then retry.';
+
+  @override
+  String get extStUnsafeSymlinkRejected =>
+      'Store archive rejected: symbolic links are not permitted in external app store ZIP archives.';
+
+  @override
+  String get extStArchiveSecurityRejected =>
+      'Store archive failed security validation (unsafe path, excessive entries, or decompression limit exceeded).';
+
+  @override
+  String get composeRiskBuildDirectiveTitle =>
+      'HIGH RISK: Local host build directive (build:)';
+
+  @override
+  String composeRiskBuildDirectiveDesc(Object p0, Object p1) {
+    return 'Service \"$p0\" declares a local build context$p1, which can read arbitrary host files or execute build commands on TrueNAS.';
+  }
+
+  @override
+  String get composeRiskExtendsDirectiveTitle =>
+      'HIGH RISK: External Compose file inheritance (extends:)';
+
+  @override
+  String composeRiskExtendsDirectiveDesc(Object p0, Object p1) {
+    return 'Service \"$p0\" uses extends$p1 to inherit external Compose definitions that cannot be fully audited before deployment.';
+  }
+
+  @override
+  String get composeRiskWritableVarLogTitle =>
+      'HIGH RISK: Writable host log directory (/var/log)';
+
+  @override
+  String composeRiskWritableVarLogDesc(Object p0, Object p1) {
+    return 'Service \"$p0\" mounts host log directory$p1 without read-only (:ro), allowing containers to tamper with or fill TrueNAS system logs.';
+  }
+
+  @override
+  String get appLogsStreamDisconnected => 'Live log stream disconnected.';
+
+  @override
+  String get appLogsReconnect => 'Reconnect';
+
+  @override
+  String get bioErrCanceled => 'Biometric authentication was canceled.';
+
+  @override
+  String get bioErrNotEnrolled =>
+      'No biometrics or device screen lock is set up on this device. Configure one in system settings first.';
+
+  @override
+  String get bioErrLockedOut =>
+      'Biometric authentication is temporarily locked after too many attempts. Wait a moment or unlock your device first.';
+
+  @override
+  String get bioErrUnavailable =>
+      'Biometric authentication is currently unavailable on this device.';
+
+  @override
+  String get shortcutReadOnlyLockedNotice => 'Switched to Read-Only Safe Mode.';
+
+  @override
+  String get shortcutServerReadOnlyCannotUnlock =>
+      'This session is enforced read-only by TrueNAS. Sign in with an administrator account to unlock write actions.';
+
+  @override
+  String get settingsAppVersionLabel => 'App Version';
+
+  @override
+  String get settingsCheckForUpdates => 'Check for Updates';
+
+  @override
+  String get settingsCheckingForUpdates => 'Checking for updates…';
+
+  @override
+  String get settingsUpdateZeroTelemetryNote =>
+      'On-demand only — never checks in the background and sends no device identifiers.';
+
+  @override
+  String get settingsUpToDate => 'You are running the latest PoolDeck release.';
+
+  @override
+  String get settingsUpdateAvailableTitle => 'PoolDeck Update Available';
+
+  @override
+  String settingsUpdateAvailableSubtitle(String version) {
+    return 'Version $version is available on GitHub Releases.';
+  }
+
+  @override
+  String get settingsOpenGithubRelease => 'Open GitHub Release';
+
+  @override
+  String get settingsUpdatesManagedByPlay =>
+      'Updates are managed by Google Play.';
+
+  @override
+  String get settingsUpdateRateLimited =>
+      'GitHub rate limit reached. Please try again later.';
+
+  @override
+  String get settingsUpdateCheckFailed =>
+      'Could not check for updates. Verify your network connection and try again.';
+
+  @override
+  String settingsUpdateCurrentVersion(String version) {
+    return 'Installed: $version';
+  }
+
+  @override
+  String settingsUpdateLatestVersion(String version) {
+    return 'Latest: $version';
+  }
+
+  @override
+  String settingsUpdatePublishedAt(String date) {
+    return 'Published: $date';
+  }
+
+  @override
+  String get settingsUpdateReleaseNotes => 'Release Notes';
 }

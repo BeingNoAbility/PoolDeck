@@ -106,63 +106,48 @@ volumes:
     };
   }
 
+  CuratedAppBuildResult _invalid(
+    DomainModelL10nKey key, [
+    Map<String, String> args = const {},
+  ]) {
+    final msg = LocalizedMessage(key, args);
+    return _StructuredCuratedAppBuildResult(msg, errorReason: msg.toString());
+  }
+
   CuratedAppBuildResult? _validateComposeRequest({
     required CuratedAppDeployRequest req,
     required CuratedAppTemplate template,
     required String appName,
     required Set<int> usedPorts,
   }) {
-    if (appName.isEmpty ||
-        appName.length > 40 ||
+    if (appName.isEmpty) return _invalid(DomainModelL10nKey.valErrAppNameEmpty);
+    if (appName.length > 40 ||
         !CuratedAppsUseCase._validAppNameRegex.hasMatch(appName)) {
-      return const CuratedAppBuildResult(
-        isValid: false,
-        errorReason:
-            'App name must be lowercase letters/numbers/hyphens, starting with a letter.',
-      );
+      return _invalid(DomainModelL10nKey.valErrAppNameInvalid);
     }
-    if (template.needsMediaFolder) {
-      final path = (req.dataMountPath ?? '').trim();
-      if (path.isEmpty || !path.startsWith('/mnt/')) {
-        return const CuratedAppBuildResult(
-          isValid: false,
-          errorReason:
-              'Please choose a valid TrueNAS Shared Space folder (/mnt/...).',
-        );
-      }
+    if (template.needsMediaFolder &&
+        !DatasetWritePolicy.isSafeMntPath(req.dataMountPath ?? '')) {
+      return _invalid(DomainModelL10nKey.guardrailReasonInvalidMntPath);
     }
     if (template.defaultPort != null) {
       final port = req.hostPort ?? template.defaultPort!;
       if (port < 1024 || port > 65535) {
-        return const CuratedAppBuildResult(
-          isValid: false,
-          errorReason: 'Host port must be between 1024 and 65535.',
-        );
+        return _invalid(DomainModelL10nKey.valErrHostPortInvalid);
       }
       if (usedPorts.contains(port)) {
-        return CuratedAppBuildResult(
-          isValid: false,
-          errorReason: 'Port $port is already used by another TrueNAS app.',
-        );
+        return _invalid(DomainModelL10nKey.valErrHostPortInUse, {'p0': '$port'});
       }
     }
     if (template.needsAuthKey) {
       final key = (req.tailscaleAuthKey ?? '').trim();
       if (key.isEmpty || key.length < 10) {
-        return const CuratedAppBuildResult(
-          isValid: false,
-          errorReason: 'Please paste a valid Tailscale Auth Key (tskey-auth-...).',
-        );
+        return _invalid(DomainModelL10nKey.valErrTailscaleKeyInvalid);
       }
     }
     if (template.needsZeroTierNetworkId) {
       final netId = (req.zeroTierNetworkId ?? '').trim();
       if (!CuratedAppsUseCase._validZeroTierNetworkRegex.hasMatch(netId)) {
-        return const CuratedAppBuildResult(
-          isValid: false,
-          errorReason:
-              'ZeroTier Network ID must be a 16-character hex ID (e.g. 8056c2e21c000001).',
-        );
+        return _invalid(DomainModelL10nKey.valErrZerotierIdInvalid);
       }
     }
     return null;

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/domain/models/api_compatibility_models.dart';
+import 'package:pooldeck/domain/models/biometric_auth_result.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
@@ -232,16 +233,21 @@ class UnlockFullAdminCoordinator {
     final vault = conn?.vaultService ?? dash?.sessionRepository.vaultService;
     if (vault != null && await vault.isBiometricLockEnabled()) {
       if (!context.mounted) return false;
-      final authed = await vault.authenticateBiometric(
-        AppLocalizations.of(context).vaultAuthenticateToUnlockFullManagement,
+      final l10n = AppLocalizations.of(context);
+      final result = await vault.authenticateBiometricDetailed(
+        l10n.vaultAuthenticateToUnlockFullManagement,
       );
-      if (!authed) {
+      if (!result.authenticated) {
         if (context.mounted) {
+          final msgL10n = AppLocalizations.of(context);
           ScaffoldMessenger.maybeOf(context)?.showSnackBar(
             SnackBar(
               content: Text(
-                AppLocalizations.of(context)
-                    .vaultBiometricAuthenticationFailedStayingIn,
+                localizeBiometricFailure(
+                  msgL10n,
+                  result,
+                  fallback: msgL10n.vaultBiometricAuthenticationFailedStayingIn,
+                ),
               ),
             ),
           );
@@ -276,3 +282,18 @@ class UnlockFullAdminCoordinator {
     return false;
   }
 }
+
+/// Maps a failed [BiometricAuthResult] to a clear, localized message using
+/// the categorized [BiometricAuthFailureReason] reported by local_auth.
+String localizeBiometricFailure(
+  AppLocalizations l10n,
+  BiometricAuthResult result, {
+  required String fallback,
+}) =>
+    switch (result.failureReason) {
+      BiometricAuthFailureReason.canceled => l10n.bioErrCanceled,
+      BiometricAuthFailureReason.notEnrolled => l10n.bioErrNotEnrolled,
+      BiometricAuthFailureReason.lockedOut => l10n.bioErrLockedOut,
+      BiometricAuthFailureReason.unavailable => l10n.bioErrUnavailable,
+      BiometricAuthFailureReason.failed || null => fallback,
+    };

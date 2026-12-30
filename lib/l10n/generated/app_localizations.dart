@@ -5398,7 +5398,7 @@ abstract class AppLocalizations {
   /// No description provided for @composeRiskSecOptTitle.
   ///
   /// In en, this message translates to:
-  /// **'HIGH RISK: Kernel isolation disabled (seccomp/apparmor: unconfined)'**
+  /// **'HIGH RISK: Kernel isolation disabled (seccomp/apparmor/systempaths: unconfined)'**
   String get composeRiskSecOptTitle;
 
   /// No description provided for @composeRiskDevicesTitle.
@@ -22353,6 +22353,198 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Open {p0}'**
   String actOpenDestination(String p0);
+
+  /// No description provided for @appKeychainDiagnosticHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Ensure your OS keychain service is unlocked and accessible (macOS Keychain Access, Linux Secret Service / gnome-keyring, or Android/Windows credential store), then retry.'**
+  String get appKeychainDiagnosticHint;
+
+  /// No description provided for @extStUnsafeSymlinkRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Store archive rejected: symbolic links are not permitted in external app store ZIP archives.'**
+  String get extStUnsafeSymlinkRejected;
+
+  /// No description provided for @extStArchiveSecurityRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Store archive failed security validation (unsafe path, excessive entries, or decompression limit exceeded).'**
+  String get extStArchiveSecurityRejected;
+
+  /// No description provided for @composeRiskBuildDirectiveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'HIGH RISK: Local host build directive (build:)'**
+  String get composeRiskBuildDirectiveTitle;
+
+  /// No description provided for @composeRiskBuildDirectiveDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Service \"{p0}\" declares a local build context{p1}, which can read arbitrary host files or execute build commands on TrueNAS.'**
+  String composeRiskBuildDirectiveDesc(Object p0, Object p1);
+
+  /// No description provided for @composeRiskExtendsDirectiveTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'HIGH RISK: External Compose file inheritance (extends:)'**
+  String get composeRiskExtendsDirectiveTitle;
+
+  /// No description provided for @composeRiskExtendsDirectiveDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Service \"{p0}\" uses extends{p1} to inherit external Compose definitions that cannot be fully audited before deployment.'**
+  String composeRiskExtendsDirectiveDesc(Object p0, Object p1);
+
+  /// No description provided for @composeRiskWritableVarLogTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'HIGH RISK: Writable host log directory (/var/log)'**
+  String get composeRiskWritableVarLogTitle;
+
+  /// No description provided for @composeRiskWritableVarLogDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Service \"{p0}\" mounts host log directory{p1} without read-only (:ro), allowing containers to tamper with or fill TrueNAS system logs.'**
+  String composeRiskWritableVarLogDesc(Object p0, Object p1);
+
+  /// No description provided for @appLogsStreamDisconnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Live log stream disconnected.'**
+  String get appLogsStreamDisconnected;
+
+  /// No description provided for @appLogsReconnect.
+  ///
+  /// In en, this message translates to:
+  /// **'Reconnect'**
+  String get appLogsReconnect;
+
+  /// No description provided for @bioErrCanceled.
+  ///
+  /// In en, this message translates to:
+  /// **'Biometric authentication was canceled.'**
+  String get bioErrCanceled;
+
+  /// No description provided for @bioErrNotEnrolled.
+  ///
+  /// In en, this message translates to:
+  /// **'No biometrics or device screen lock is set up on this device. Configure one in system settings first.'**
+  String get bioErrNotEnrolled;
+
+  /// No description provided for @bioErrLockedOut.
+  ///
+  /// In en, this message translates to:
+  /// **'Biometric authentication is temporarily locked after too many attempts. Wait a moment or unlock your device first.'**
+  String get bioErrLockedOut;
+
+  /// No description provided for @bioErrUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Biometric authentication is currently unavailable on this device.'**
+  String get bioErrUnavailable;
+
+  /// No description provided for @shortcutReadOnlyLockedNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Switched to Read-Only Safe Mode.'**
+  String get shortcutReadOnlyLockedNotice;
+
+  /// No description provided for @shortcutServerReadOnlyCannotUnlock.
+  ///
+  /// In en, this message translates to:
+  /// **'This session is enforced read-only by TrueNAS. Sign in with an administrator account to unlock write actions.'**
+  String get shortcutServerReadOnlyCannotUnlock;
+
+  /// No description provided for @settingsAppVersionLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'App Version'**
+  String get settingsAppVersionLabel;
+
+  /// No description provided for @settingsCheckForUpdates.
+  ///
+  /// In en, this message translates to:
+  /// **'Check for Updates'**
+  String get settingsCheckForUpdates;
+
+  /// No description provided for @settingsCheckingForUpdates.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking for updates…'**
+  String get settingsCheckingForUpdates;
+
+  /// No description provided for @settingsUpdateZeroTelemetryNote.
+  ///
+  /// In en, this message translates to:
+  /// **'On-demand only — never checks in the background and sends no device identifiers.'**
+  String get settingsUpdateZeroTelemetryNote;
+
+  /// No description provided for @settingsUpToDate.
+  ///
+  /// In en, this message translates to:
+  /// **'You are running the latest PoolDeck release.'**
+  String get settingsUpToDate;
+
+  /// No description provided for @settingsUpdateAvailableTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'PoolDeck Update Available'**
+  String get settingsUpdateAvailableTitle;
+
+  /// No description provided for @settingsUpdateAvailableSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Version {version} is available on GitHub Releases.'**
+  String settingsUpdateAvailableSubtitle(String version);
+
+  /// No description provided for @settingsOpenGithubRelease.
+  ///
+  /// In en, this message translates to:
+  /// **'Open GitHub Release'**
+  String get settingsOpenGithubRelease;
+
+  /// No description provided for @settingsUpdatesManagedByPlay.
+  ///
+  /// In en, this message translates to:
+  /// **'Updates are managed by Google Play.'**
+  String get settingsUpdatesManagedByPlay;
+
+  /// No description provided for @settingsUpdateRateLimited.
+  ///
+  /// In en, this message translates to:
+  /// **'GitHub rate limit reached. Please try again later.'**
+  String get settingsUpdateRateLimited;
+
+  /// No description provided for @settingsUpdateCheckFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not check for updates. Verify your network connection and try again.'**
+  String get settingsUpdateCheckFailed;
+
+  /// No description provided for @settingsUpdateCurrentVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'Installed: {version}'**
+  String settingsUpdateCurrentVersion(String version);
+
+  /// No description provided for @settingsUpdateLatestVersion.
+  ///
+  /// In en, this message translates to:
+  /// **'Latest: {version}'**
+  String settingsUpdateLatestVersion(String version);
+
+  /// No description provided for @settingsUpdatePublishedAt.
+  ///
+  /// In en, this message translates to:
+  /// **'Published: {date}'**
+  String settingsUpdatePublishedAt(String date);
+
+  /// No description provided for @settingsUpdateReleaseNotes.
+  ///
+  /// In en, this message translates to:
+  /// **'Release Notes'**
+  String get settingsUpdateReleaseNotes;
 }
 
 class _AppLocalizationsDelegate

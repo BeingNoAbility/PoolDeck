@@ -456,6 +456,14 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
       _ => item.status,
     };
 
+    final isTouch = MediaQuery.sizeOf(context).width < 900;
+    final quickBtnConstraints = BoxConstraints.tightFor(
+      width: isTouch ? 44 : 32,
+      height: isTouch ? 44 : 32,
+    );
+    final quickBtnDensity =
+        isTouch ? VisualDensity.standard : VisualDensity.compact;
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: PoolDeckCollapsibleCard(
@@ -473,9 +481,9 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
             IconButton(
               key: Key('vm_quick_console_btn_${item.id}'),
               tooltip: AppLocalizations.of(context).virtWebConsoleNovnc,
-              visualDensity: VisualDensity.compact,
+              visualDensity: quickBtnDensity,
               padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+              constraints: quickBtnConstraints,
               onPressed: () => _openWebConsole(item),
               icon: Icon(
                 Icons.desktop_windows_rounded,
@@ -489,9 +497,9 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
             tooltip: item.isRunning
                 ? (AppLocalizations.of(context).virtShutdown)
                 : (AppLocalizations.of(context).virtStart),
-            visualDensity: VisualDensity.compact,
+            visualDensity: quickBtnDensity,
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+            constraints: quickBtnConstraints,
             onPressed: !canQuickPower
                 ? null
                 : () => _runPowerAction(item, item.isRunning ? 'stop' : 'start'),
