@@ -1,14 +1,15 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/endpoint_address.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/connection/connection_form_body_view.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
-import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
-import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
@@ -16,8 +17,6 @@ import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
 
 export 'connection_profile_edit_sheets.dart';
-
-part 'connection_form_body_view.dart';
 
 /// Shared helper to display a concise localized credential storage badge label
 /// on saved server cards and switcher menus.
@@ -37,7 +36,7 @@ String credentialBadgeLabel(
 
 /// Modal sheet wrapper for adding or reconnecting a TrueNAS server from Mobile
 /// onboarding or the top-bar Server Switcher.
-class ConnectionFormSheet extends StatelessWidget {
+class ConnectionFormSheet extends StatefulWidget {
   const ConnectionFormSheet({
     super.key,
     this.initialProfile,
@@ -75,30 +74,63 @@ class ConnectionFormSheet extends StatelessWidget {
   }
 
   @override
+  State<ConnectionFormSheet> createState() => _ConnectionFormSheetState();
+}
+
+class _ConnectionFormSheetState extends State<ConnectionFormSheet> {
+  final _formCtrl = ConnectionFormController();
+
+  @override
+  void dispose() {
+    _formCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final isReconnect = initialProfile != null;
-    return PoolDeckSheetScaffold(
-      accessScope: SheetAccessScope.localClientOnly,
-      title: isReconnect
-          ? (AppLocalizations.of(context).connConnectTo((initialProfile!.name).toString()))
-          : (AppLocalizations.of(context).connAddTruenasServer),
-      subtitle: AppLocalizations.of(context).connConnectDirectlyToTruenasWith,
-      icon: Icons.dns_rounded,
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: Text(AppLocalizations.of(context).tofuCancel),
-        ),
-      ],
-      body: ConnectionFormBody(
+    final l10n = AppLocalizations.of(context);
+    final isReconnect = widget.initialProfile != null;
+    return ValueListenableBuilder<bool>(
+      valueListenable: _formCtrl.isBusyListenable,
+      builder: (context, isBusy, bodyChild) => PoolDeckSheetScaffold(
+        accessScope: SheetAccessScope.localClientOnly,
+        title: isReconnect
+            ? l10n.connConnectTo(widget.initialProfile!.name)
+            : l10n.connAddTruenasServer,
+        subtitle: l10n.connConnectDirectlyToTruenasWith,
+        icon: Icons.dns_rounded,
+        isBusy: isBusy,
+        actions: [
+          TextButton(
+            onPressed: isBusy ? null : () => Navigator.of(context).pop(false),
+            child: Text(l10n.tofuCancel),
+          ),
+          FilledButton.icon(
+            key: const Key('connection_submit_btn'),
+            onPressed: isBusy ? null : _formCtrl.submit,
+            icon: isBusy
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.arrow_forward_rounded, size: 18),
+            label: Text(l10n.onboardingConnectButton),
+          ),
+        ],
+        body: bodyChild,
+      ),
+      child: ConnectionFormBody(
         key: const Key('connection_form_sheet_body'),
-        initialProfile: initialProfile,
-        initialReadOnlyMode: initialReadOnlyMode,
-        reconnectNotice: reconnectNotice,
-        autoFocusPassword: autoFocusPassword,
+        controller: _formCtrl,
+        initialProfile: widget.initialProfile,
+        initialReadOnlyMode: widget.initialReadOnlyMode,
+        reconnectNotice: widget.reconnectNotice,
+        autoFocusPassword: widget.autoFocusPassword,
         isCompactMobile: true,
         showInlineLanScan: !isReconnect,
-        autoExpandLanScan: autoExpandLanScan,
+        autoExpandLanScan: widget.autoExpandLanScan,
+        hideInlineSubmitButton: true,
         onConnected: () {
           Provider.of<AppPreferencesViewModel?>(context, listen: false)
               ?.completeWelcomeGuide();
@@ -125,6 +157,7 @@ class ConnectionFormBody extends StatefulWidget {
     this.showInlineLanScan = false,
     this.autoExpandLanScan = false,
     this.showAccessModeToggle = true,
+    this.hideInlineSubmitButton = false,
     this.onReadOnlyChanged,
     this.onConnected,
     this.controller,
@@ -138,6 +171,7 @@ class ConnectionFormBody extends StatefulWidget {
   final bool showInlineLanScan;
   final bool autoExpandLanScan;
   final bool showAccessModeToggle;
+  final bool hideInlineSubmitButton;
   final ValueChanged<bool>? onReadOnlyChanged;
   final VoidCallback? onConnected;
   final ConnectionFormController? controller;
@@ -146,12 +180,17 @@ class ConnectionFormBody extends StatefulWidget {
   State<ConnectionFormBody> createState() => _ConnectionFormBodyState();
 }
 
-/// Optional imperative handle so parent screens (e.g. Desktop split-pane) can
-/// prefill a saved profile or discovered LAN host directly into the form.
+/// Optional imperative handle so parent screens (e.g. Desktop split-pane or
+/// [ConnectionFormSheet] pinned actions) can prefill inputs, observe busy
+/// state, and trigger form submission.
 class ConnectionFormController {
+  final ValueNotifier<bool> _isBusyNotifier = ValueNotifier<bool>(false);
   void Function(NasServerProfile profile, {String? notice})? _prefillProfile;
   void Function(String hostAddress, {bool? useTls})? _prefillHost;
   void Function(bool readOnly)? _setReadOnly;
+  Future<void> Function()? _submitAction;
+
+  ValueListenable<bool> get isBusyListenable => _isBusyNotifier;
 
   void prefillProfile(NasServerProfile profile, {String? notice}) =>
       _prefillProfile?.call(profile, notice: notice);
@@ -160,13 +199,73 @@ class ConnectionFormController {
       _prefillHost?.call(hostAddress, useTls: useTls);
 
   void setReadOnly(bool readOnly) => _setReadOnly?.call(readOnly);
+
+  Future<void> submit() => _submitAction?.call() ?? Future<void>.value();
+
+  void dispose() => _isBusyNotifier.dispose();
 }
 
 class _ConnectionFormBodyState extends State<ConnectionFormBody> {
-  void _rebuild(VoidCallback fn) => setState(fn);
-
   @override
-  Widget build(BuildContext context) => _buildFormBody(context);
+  Widget build(BuildContext context) => ConnectionFormBodyView(
+        hostCtrl: _hostCtrl,
+        remoteCtrl: _remoteCtrl,
+        userCtrl: _userCtrl,
+        passwordCtrl: _passwordCtrl,
+        apiKeyCtrl: _apiKeyCtrl,
+        passwordFocusNode: _passwordFocusNode,
+        isCompactMobile: widget.isCompactMobile,
+        showInlineLanScan: widget.showInlineLanScan,
+        autoExpandLanScan: widget.autoExpandLanScan,
+        showAccessModeToggle: widget.showAccessModeToggle,
+        hideInlineSubmitButton: widget.hideInlineSubmitButton,
+        useTls: _useTls,
+        useApiKey: _useApiKey,
+        readOnlyMode: _readOnlyMode,
+        showPassword: _showPassword,
+        finishingConnect: _finishingConnect,
+        passwordPersistence: _passwordPersistence,
+        rememberApiKey: _rememberApiKey,
+        showPersistenceDetails: _showPersistenceDetails,
+        showRemoteAndTls: _showRemoteAndTls,
+        reconnectNotice: _reconnectNotice,
+        hostError: _hostError,
+        passwordError: _passwordError,
+        apiKeyError: _apiKeyError,
+        onHostChanged: _onHostChanged,
+        onClearVmError: _clearVmError,
+        onUseTlsChanged: (v) => setState(() => _useTls = v),
+        onShowRemoteAndTls: () => setState(() => _showRemoteAndTls = true),
+        onReadOnlyChanged: (ro) {
+          setState(() => _applyReadOnlyMode(ro));
+          widget.onReadOnlyChanged?.call(ro);
+        },
+        onUseApiKeyChanged: (v) {
+          _clearVmError();
+          setState(() {
+            _useApiKey = v;
+            _passwordError = null;
+            _apiKeyError = null;
+          });
+        },
+        onToggleShowPassword: () =>
+            setState(() => _showPassword = !_showPassword),
+        onPasswordChanged: () {
+          _clearVmError();
+          if (_passwordError != null) setState(() => _passwordError = null);
+        },
+        onApiKeyChanged: () {
+          _clearVmError();
+          if (_apiKeyError != null) setState(() => _apiKeyError = null);
+        },
+        onPasswordPersistenceChanged: (m) =>
+            setState(() => _passwordPersistence = m),
+        onRememberApiKeyChanged: (v) => setState(() => _rememberApiKey = v),
+        onTogglePersistenceDetails: () => setState(
+          () => _showPersistenceDetails = !_showPersistenceDetails,
+        ),
+        onSubmit: _submit,
+      );
 
   final _hostCtrl = TextEditingController();
   final _remoteCtrl = TextEditingController();
@@ -178,6 +277,8 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody> {
   bool _useTls = true;
   bool _useApiKey = false;
   bool _readOnlyMode = false;
+  bool _showPassword = false;
+  bool _finishingConnect = false;
   CredentialPersistenceMode _passwordPersistence =
       CredentialPersistenceMode.issueDeviceApiKey;
   bool _rememberApiKey = true;
@@ -185,6 +286,10 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody> {
   bool _showRemoteAndTls = false;
   bool _showingTofuDialog = false;
   String? _reconnectNotice;
+  String? _hostError;
+  String? _passwordError;
+  String? _apiKeyError;
+  ConnectionViewModel? _boundVm;
 
   @override
   void initState() {
@@ -207,14 +312,36 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final vm = Provider.of<ConnectionViewModel?>(context, listen: false);
+    if (!identical(vm, _boundVm)) {
+      _boundVm?.removeListener(_syncControllerBusy);
+      _boundVm = vm;
+      _boundVm?.addListener(_syncControllerBusy);
+      _syncControllerBusy();
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant ConnectionFormBody oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.controller != oldWidget.controller) {
       _attachController();
+      _syncControllerBusy();
     }
     if (widget.initialReadOnlyMode != null &&
         widget.initialReadOnlyMode != oldWidget.initialReadOnlyMode) {
       _applyReadOnlyMode(widget.initialReadOnlyMode!);
+    }
+  }
+
+  void _syncControllerBusy() {
+    final c = widget.controller;
+    if (c == null) return;
+    final busy = (_boundVm?.isConnecting ?? false) || _finishingConnect;
+    if (c._isBusyNotifier.value != busy) {
+      c._isBusyNotifier.value = busy;
     }
   }
 
@@ -232,6 +359,7 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody> {
       if (!mounted) return;
       setState(() {
         _hostCtrl.text = hostAddr;
+        _hostError = null;
         _onHostChanged(hostAddr);
         if (useTls != null && (!Platform.isAndroid || useTls)) {
           _useTls = useTls;
@@ -241,6 +369,11 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody> {
     c._setReadOnly = (ro) {
       if (!mounted) return;
       setState(() => _applyReadOnlyMode(ro));
+    };
+    c._submitAction = () async {
+      if (!mounted) return;
+      final vm = context.read<ConnectionViewModel>();
+      await _submit(vm);
     };
   }
 
@@ -287,6 +420,7 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody> {
 
   @override
   void dispose() {
+    _boundVm?.removeListener(_syncControllerBusy);
     _hostCtrl.dispose();
     _remoteCtrl.dispose();
     _userCtrl.dispose();
@@ -296,20 +430,38 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody> {
     super.dispose();
   }
 
+  void _clearVmError() {
+    final vm = Provider.of<ConnectionViewModel?>(context, listen: false);
+    if (vm != null && vm.errorMessage != null) {
+      vm.clearError();
+    }
+  }
+
   void _onHostChanged(String value) {
+    _clearVmError();
     final lower = value.trim().toLowerCase();
-    if ((lower.startsWith('http://') || lower.startsWith('ws://')) && _useTls) {
-      setState(() => _useTls = false);
-    } else if ((lower.startsWith('https://') || lower.startsWith('wss://')) &&
-        !_useTls) {
-      setState(() => _useTls = true);
+    final nextTls = (lower.startsWith('http://') || lower.startsWith('ws://'))
+        ? false
+        : ((lower.startsWith('https://') || lower.startsWith('wss://'))
+            ? true
+            : _useTls);
+    if (_hostError != null || nextTls != _useTls) {
+      setState(() {
+        _hostError = null;
+        _useTls = nextTls;
+      });
     }
   }
 
   Future<void> _finishConnected() async {
-    if (!mounted) return;
-    await context.read<DashboardViewModel>().refresh();
-    if (!mounted) return;
+    if (!mounted || _finishingConnect) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _finishingConnect = true);
+    _syncControllerBusy();
+    final dash = Provider.of<DashboardViewModel?>(context, listen: false);
+    if (dash != null) {
+      unawaited(dash.refresh());
+    }
     if (widget.onConnected != null) {
       widget.onConnected!();
     } else {
@@ -464,10 +616,34 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody> {
   }
 
   Future<void> _submit(ConnectionViewModel vm) async {
+    if (vm.isConnecting || _finishingConnect) return;
+    final l10n = AppLocalizations.of(context);
     final rawHost = _hostCtrl.text.trim();
-    if (rawHost.isEmpty) return;
-    if (_reconnectNotice != null) {
-      setState(() => _reconnectNotice = null);
+    final hostErr = rawHost.isEmpty ? l10n.connHostRequiredError : null;
+    final pwdErr = (!_useApiKey && _passwordCtrl.text.isEmpty)
+        ? l10n.connPasswordRequiredError
+        : null;
+    final keyErr = (_useApiKey && _apiKeyCtrl.text.trim().isEmpty)
+        ? l10n.connApiKeyRequiredError
+        : null;
+    if (hostErr != null || pwdErr != null || keyErr != null) {
+      setState(() {
+        _hostError = hostErr;
+        _passwordError = pwdErr;
+        _apiKeyError = keyErr;
+      });
+      return;
+    }
+    if (_hostError != null ||
+        _passwordError != null ||
+        _apiKeyError != null ||
+        _reconnectNotice != null) {
+      setState(() {
+        _hostError = null;
+        _passwordError = null;
+        _apiKeyError = null;
+        _reconnectNotice = null;
+      });
     }
 
     var effectiveUseTls = _useTls;
@@ -511,12 +687,20 @@ class _ConnectionFormBodyState extends State<ConnectionFormBody> {
     }
 
     final profileId = _resolveProfileId(vm, lanAddr, enteredUser);
+    final sharesHostWithDifferentPort = vm.savedProfiles.any(
+      (p) =>
+          p.lanHost.toLowerCase() == lanAddr.host.toLowerCase() &&
+          p.lanPort != lanAddr.port,
+    );
+    final hostLabel = sharesHostWithDifferentPort
+        ? '${lanAddr.host}:${lanAddr.port}'
+        : lanAddr.host;
     final defaultDisplayName = widget.initialProfile?.name ??
         (profileId == 'nas-${lanAddr.host.toLowerCase()}-${lanAddr.port}'
-            ? lanAddr.host
+            ? hostLabel
             : (enteredUser.isNotEmpty
-                ? '${lanAddr.host} ($enteredUser)'
-                : '${lanAddr.host} (${_readOnlyMode ? 'RO' : 'Key'})'));
+                ? '$hostLabel ($enteredUser)'
+                : '$hostLabel (${_readOnlyMode ? 'RO' : 'Key'})'));
     final profile = NasServerProfile(
       id: profileId,
       name: defaultDisplayName,

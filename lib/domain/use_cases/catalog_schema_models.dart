@@ -77,6 +77,7 @@ class CatalogLightFormPlan {
     this.primaryWebPort,
     this.storageSlots = const [],
     this.supportsAdditionalHostMount = false,
+    this.requiresAdditionalHostMount = false,
     this.supportsRunAs568 = true,
     this.supportsGpuPassthrough = false,
     this.hasAvailableGpus = false,
@@ -92,6 +93,7 @@ class CatalogLightFormPlan {
   final CatalogPortField? primaryWebPort;
   final List<CatalogStorageSlot> storageSlots;
   final bool supportsAdditionalHostMount;
+  final bool requiresAdditionalHostMount;
   final bool supportsRunAs568;
   final bool supportsGpuPassthrough;
   final bool hasAvailableGpus;

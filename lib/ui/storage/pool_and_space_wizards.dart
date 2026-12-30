@@ -404,7 +404,10 @@ class _PoolCreationWizardDialogState extends State<PoolCreationWizardDialog> {
             const SizedBox(height: 8),
             Text(
               localizedPoolError,
-              style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12),
+              style: TextStyle(
+                color: context.semanticColors.critical,
+                fontSize: 12,
+              ),
             ),
           ],
         ],

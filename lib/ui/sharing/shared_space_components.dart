@@ -27,7 +27,7 @@ class SpaceTechDetailsChips extends StatelessWidget {
     super.key,
     required this.dataset,
     this.showAclType = false,
-    this.useLocalizedLabels = false,
+    this.useLocalizedLabels = true,
     this.runSpacing = 6,
   });
 
@@ -62,7 +62,9 @@ class SpaceTechDetailsChips extends StatelessWidget {
           Chip(
             visualDensity: VisualDensity.compact,
             label: Text(
-              'compression: ${dataset.compression}',
+              useLocalizedLabels
+                  ? l10n.datasetCompressionLabel(dataset.compression)
+                  : 'compression: ${dataset.compression}',
               style: monoStyle,
             ),
           ),

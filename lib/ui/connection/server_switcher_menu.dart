@@ -6,6 +6,7 @@ import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/connection/connection_form_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_status_banners.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -44,6 +45,38 @@ class ServerSwitcherSheet extends StatelessWidget {
     Navigator.of(context).pop();
     if (!context.mounted) return;
     await QuickPasswordReconnectDialog.show(context, profile: target);
+  }
+
+  static String? _shortServerVersion(String? raw) {
+    final trimmed = raw?.trim() ?? '';
+    if (trimmed.isEmpty) return null;
+    final m = RegExp(r'\d+\.\d+(?:\.\d+)?(?:-[A-Za-z0-9.]+)?').firstMatch(trimmed);
+    return m?.group(0) ?? trimmed;
+  }
+
+  Widget _buildServerVersionBadge(BuildContext context, String? rawVersion) {
+    final ver = _shortServerVersion(rawVersion);
+    if (ver == null) return const SizedBox.shrink();
+    final colors = context.semanticColors;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: colors.neutralBadgeContainer,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: colors.cardBorder),
+      ),
+      child: Text(
+        ver,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: colors.neutralBadge,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+      ),
+    );
   }
 
   @override
@@ -100,8 +133,6 @@ class ServerSwitcherSheet extends StatelessWidget {
               context,
               l10n: l10n,
               conn: conn,
-              dash: dash,
-              prefs: prefs,
               active: active,
             ),
           ],
@@ -112,6 +143,16 @@ class ServerSwitcherSheet extends StatelessWidget {
             dash: dash,
             others: others,
           ),
+          if (active != null && dash.snapshot != null) ...[
+            const SizedBox(height: 16),
+            _buildDangerPowerCollapsible(
+              context,
+              l10n: l10n,
+              dash: dash,
+              prefs: prefs,
+              hasOtherServers: others.isNotEmpty,
+            ),
+          ],
         ],
       ),
     );
@@ -121,11 +162,10 @@ class ServerSwitcherSheet extends StatelessWidget {
     BuildContext context, {
     required AppLocalizations l10n,
     required ConnectionViewModel conn,
-    required DashboardViewModel dash,
-    required AppPreferencesViewModel? prefs,
     required NasServerProfile active,
   }) {
     final theme = Theme.of(context);
+    final activeVer = active.lastKnownServerVersion;
     return [
       Text(
         l10n.uiCurrentlyConnected,
@@ -156,11 +196,22 @@ class ServerSwitcherSheet extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    active.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        active.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (activeVer != null && activeVer.trim().isNotEmpty)
+                        _buildServerVersionBadge(context, activeVer),
+                    ],
                   ),
                   const SizedBox(height: 2),
                   Text(
@@ -190,18 +241,16 @@ class ServerSwitcherSheet extends StatelessWidget {
         ),
       ),
       const SizedBox(height: 16),
-      if (dash.snapshot != null)
-        ..._buildHostPowerControlSection(context, l10n: l10n, dash: dash, prefs: prefs),
     ];
   }
 
-  List<Widget> _buildHostPowerControlSection(
+  Widget _buildDangerPowerCollapsible(
     BuildContext context, {
     required AppLocalizations l10n,
     required DashboardViewModel dash,
     required AppPreferencesViewModel? prefs,
+    required bool hasOtherServers,
   }) {
-    final theme = Theme.of(context);
     final colors = context.semanticColors;
     final policy = SessionAccessPolicy.of(context);
     final powerDecision = policy.evaluateWrite(
@@ -209,52 +258,61 @@ class ServerSwitcherSheet extends StatelessWidget {
     );
     final canReboot = policy.canWrite(const ['system.reboot']);
     final canShutdown = policy.canWrite(const ['system.shutdown']);
-    return [
-      Text(
-        l10n.uiHostPowerControl,
-        style: theme.textTheme.labelMedium?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-      const SizedBox(height: 6),
-      if (powerDecision.isLocked)
-        OpsReadOnlyNoticeBanner(decision: powerDecision),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
+    return PoolDeckCollapsibleCard(
+      key: const Key('server_switcher_danger_power_section'),
+      headerKey: const Key('server_switcher_danger_power_header'),
+      embedded: true,
+      rememberExpansion: false,
+      initiallyExpanded: !hasOtherServers || powerDecision.isLocked,
+      title: l10n.serverSwitcherDangerPowerSection,
+      summaryText: l10n.uiHostPowerControl,
+      leadingIcon: Icons.power_settings_new_rounded,
+      accentColor: colors.critical,
+      accentBackgroundColor: colors.criticalContainer,
+      headerPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      contentPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          OutlinedButton.icon(
-            key: const Key('server_switcher_reboot_btn'),
-            onPressed: !canReboot
-                ? null
-                : () => runSystemPowerFlow(
-                      context,
-                      dash,
-                      isShutdown: false,
-                      showTech: prefs?.isProMode ?? false,
-                    ),
-            icon: const Icon(Icons.restart_alt_rounded, size: 17),
-            label: Text(l10n.uiRebootNas),
-          ),
-          OutlinedButton.icon(
-            key: const Key('server_switcher_shutdown_btn'),
-            style: OutlinedButton.styleFrom(foregroundColor: colors.critical),
-            onPressed: !canShutdown
-                ? null
-                : () => runSystemPowerFlow(
-                      context,
-                      dash,
-                      isShutdown: true,
-                      showTech: prefs?.isProMode ?? false,
-                    ),
-            icon: const Icon(Icons.power_settings_new_rounded, size: 17),
-            label: Text(l10n.uiShutDownNas),
+          if (powerDecision.isLocked)
+            OpsReadOnlyNoticeBanner(decision: powerDecision),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                key: const Key('server_switcher_reboot_btn'),
+                onPressed: !canReboot
+                    ? null
+                    : () => runSystemPowerFlow(
+                          context,
+                          dash,
+                          isShutdown: false,
+                          showTech: prefs?.isProMode ?? false,
+                        ),
+                icon: const Icon(Icons.restart_alt_rounded, size: 17),
+                label: Text(l10n.uiRebootNas),
+              ),
+              OutlinedButton.icon(
+                key: const Key('server_switcher_shutdown_btn'),
+                style: OutlinedButton.styleFrom(foregroundColor: colors.critical),
+                onPressed: !canShutdown
+                    ? null
+                    : () => runSystemPowerFlow(
+                          context,
+                          dash,
+                          isShutdown: true,
+                          showTech: prefs?.isProMode ?? false,
+                        ),
+                icon: const Icon(Icons.power_settings_new_rounded, size: 17),
+                label: Text(l10n.uiShutDownNas),
+              ),
+            ],
           ),
         ],
       ),
-      const SizedBox(height: 16),
-    ];
+    );
   }
 
   List<Widget> _buildOtherServersSection(
@@ -297,11 +355,24 @@ class ServerSwitcherSheet extends StatelessWidget {
             child: ListTile(
               key: Key('server_switcher_item_${profile.id}'),
               leading: const Icon(Icons.storage_rounded),
-              title: Text(
-                profile.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w700),
+              title: Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    profile.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  if (profile.lastKnownServerVersion != null &&
+                      profile.lastKnownServerVersion!.trim().isNotEmpty)
+                    _buildServerVersionBadge(
+                      context,
+                      profile.lastKnownServerVersion,
+                    ),
+                ],
               ),
               subtitle: Text(
                 '${profile.lanDisplayAddress} • ${credentialBadgeLabel(conn, profile, l10n: l10n)}',

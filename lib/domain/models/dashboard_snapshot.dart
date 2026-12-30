@@ -1,6 +1,7 @@
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/guardrails/guardrail_evaluator.dart';
+import 'package:pooldeck/domain/models/disk_natural_sort.dart';
 import 'package:pooldeck/domain/models/domain_messages.dart';
 import 'package:pooldeck/domain/models/localized_message.dart';
 import 'package:pooldeck/domain/use_cases/disk_native_health_evaluator.dart';
@@ -522,13 +523,21 @@ class DashboardSnapshot {
   List<AlertDto> get activeAlerts =>
       alerts.where((a) => !a.dismissed).toList(growable: false);
 
-  /// Real storage drives excluding 0 GiB virtual/empty-slot phantom devices.
-  List<DiskDto> get physicalDisks =>
-      disks.where((d) => !d.isPhantomZeroSize).toList(growable: false);
+  /// Real storage drives excluding 0 GiB virtual/empty-slot phantom devices,
+  /// sorted in natural device order (`sda, sdb, ..., nvme0n1, nvme1n1`).
+  List<DiskDto> get physicalDisks {
+    final list = disks.where((d) => !d.isPhantomZeroSize).toList()
+      ..sort((a, b) => compareDiskDeviceNames(a.name, b.name));
+    return List.unmodifiable(list);
+  }
 
-  List<DiskDto> get unusedDisks => disks
-      .where((d) => d.isUnused && !d.isPhantomZeroSize)
-      .toList(growable: false);
+  List<DiskDto> get unusedDisks {
+    final list = disks
+        .where((d) => d.isUnused && !d.isPhantomZeroSize)
+        .toList()
+      ..sort((a, b) => compareDiskDeviceNames(a.name, b.name));
+    return List.unmodifiable(list);
+  }
 
   ScrubTaskDto? scrubTaskForPool(String poolName) {
     for (final t in scrubTasks) {

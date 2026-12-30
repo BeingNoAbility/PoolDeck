@@ -96,9 +96,7 @@ extension _GlobalActivityCenterTabs on _GlobalActivityCenterSheetState {
         ? colors.critical
         : (_isWarning(alert) ? colors.attention : theme.colorScheme.primary);
     final destination = AlertDestinationResolver.resolve(alert);
-    final cleanText = PoolDeckFormatters.stripHtml(
-      alert.formatted.isNotEmpty ? alert.formatted : alert.klass,
-    );
+    final cleanText = l10n.localizeAlertMessage(alert);
 
     return Container(
       key: Key('drawer_alert_card_${alert.uuid}'),
@@ -222,7 +220,7 @@ extension _GlobalActivityCenterTabs on _GlobalActivityCenterSheetState {
                     height: 12,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Icon(Icons.check_rounded, size: 15),
+                : const Icon(Icons.notifications_off_outlined, size: 15),
             label: Text(AppLocalizations.of(context).alertDismiss),
           ),
       ],

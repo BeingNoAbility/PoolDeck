@@ -295,6 +295,7 @@ class ReplicationTaskEditorSheet extends StatefulWidget {
 class _ReplicationTaskEditorSheetState extends State<ReplicationTaskEditorSheet> {
   late TextEditingController _nameCtrl;
   late String _sourceDataset;
+  late String _defaultTargetHint;
   late TextEditingController _targetDatasetCtrl;
   late String _transport;
   late String _direction;
@@ -314,7 +315,9 @@ class _ReplicationTaskEditorSheetState extends State<ReplicationTaskEditorSheet>
   void initState() {
     super.initState();
     final e = widget.existing;
-    final datasets = context.read<DashboardViewModel>().snapshot?.datasets ?? const [];
+    final snap = context.read<DashboardViewModel>().snapshot;
+    final datasets = snap?.datasets ?? const [];
+    final pools = snap?.pools ?? const [];
     final defaultSrc = datasets.isNotEmpty ? datasets.first.dataset.name : '';
     final initialSrc = widget.initialSourceDataset?.trim();
     _nameCtrl = TextEditingController(text: e?.name ?? '');
@@ -323,8 +326,15 @@ class _ReplicationTaskEditorSheetState extends State<ReplicationTaskEditorSheet>
         : ((initialSrc != null && initialSrc.isNotEmpty)
             ? initialSrc
             : defaultSrc);
+    final firstPool = pools.isNotEmpty
+        ? pools.first.dto.name
+        : (_sourceDataset.contains('/')
+            ? _sourceDataset.split('/').first
+            : _sourceDataset);
+    _defaultTargetHint =
+        firstPool.isNotEmpty ? '$firstPool/backups/replica' : '';
     _targetDatasetCtrl = TextEditingController(
-      text: e?.targetDataset ?? 'tank/backups/replica',
+      text: e?.targetDataset ?? _defaultTargetHint,
     );
     _transport = e?.transport ?? 'LOCAL';
     _direction = e?.direction ?? 'PUSH';
@@ -581,7 +591,10 @@ class _ReplicationTaskEditorSheetState extends State<ReplicationTaskEditorSheet>
         TextField(
           key: const Key('repl_target_field'),
           controller: _targetDatasetCtrl,
-          decoration: InputDecoration(labelText: l10n.protTargetDatasetPath),
+          decoration: InputDecoration(
+            labelText: l10n.protTargetDatasetPath,
+            hintText: _defaultTargetHint.isNotEmpty ? _defaultTargetHint : null,
+          ),
         ),
       ],
     );

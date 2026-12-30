@@ -1,3 +1,5 @@
+import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/domain/models/alert_text_sanitizer.dart';
 import 'package:pooldeck/domain/models/domain_messages.dart';
 import 'package:pooldeck/domain/models/transport_models.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
@@ -138,6 +140,9 @@ extension PoolDeckWireStatusL10n on AppLocalizations {
     if (raw.contains('Container mount path must be an absolute path')) {
       return wireValContainerPathAbsolute;
     }
+    if (raw.contains('At least one host folder mount is required')) {
+      return catAdditionalMountRequiredError;
+    }
     final dupMount =
         RegExp(r'^Duplicate container mount path "(.+)"\.$').firstMatch(raw);
     if (dupMount != null) return wireValDuplicateContainerMount(dupMount[1]!);
@@ -227,5 +232,72 @@ extension PoolDeckWireStatusL10n on AppLocalizations {
       return wireScrubDaily(dailyMatch[1]!);
     }
     return trimmed;
+  }
+
+  /// Sanitizes and localizes common TrueNAS & demo alerts cleanly in the UI
+  /// layer so both English and Chinese modes stay readable with zero HTML.
+  String localizeAlertMessage(AlertDto alert) {
+    final raw = alert.formatted.trim().isNotEmpty
+        ? alert.formatted
+        : alert.klass;
+    return localizeAlertText(rawText: raw, klass: alert.klass);
+  }
+
+  String localizeAlertText({
+    required String rawText,
+    String klass = '',
+  }) {
+    final clean = AlertTextSanitizer.toPlainMultiline(rawText);
+    if (clean.isEmpty) return '';
+    final lower = clean.toLowerCase();
+    final upperKlass = klass.trim().toUpperCase();
+
+    if (upperKlass == 'HASUPDATE' ||
+        lower.contains('system update is available') ||
+        lower.contains('a new update is available')) {
+      return alertLocalizedSystemUpdateAvailable;
+    }
+
+    if (upperKlass == 'VOLUMESTATUS' ||
+        (lower.contains('pool') && lower.contains('degraded'))) {
+      final degradedMatch = RegExp(
+        r'''pool\s+['"“]?([A-Za-z0-9._-]+)['"”]?\s+(?:state\s+is|is)\s+DEGRADED''',
+        caseSensitive: false,
+      ).firstMatch(clean);
+      if (degradedMatch != null) {
+        return alertLocalizedPoolDegraded(degradedMatch.group(1)!);
+      }
+    }
+
+    if (upperKlass == 'SCRUBNOTICE' ||
+        (lower.contains('scrub') && lower.contains('has not run'))) {
+      final scrubMatch = RegExp(
+        r'''pool\s+['"“]?([A-Za-z0-9._-]+)['"”]?''',
+        caseSensitive: false,
+      ).firstMatch(clean);
+      if (scrubMatch != null) {
+        return alertLocalizedDemoScrubPending(scrubMatch.group(1)!);
+      }
+    }
+
+    if (upperKlass == 'SMART' ||
+        (lower.contains('drive ') &&
+            (lower.contains('°c') ||
+                lower.contains('temperature') ||
+                lower.contains('smart')))) {
+      final diskMatch = RegExp(
+        r'\b(?:drive|disk)\s+(?:/dev/)?([A-Za-z0-9._-]+)\b',
+        caseSensitive: false,
+      ).firstMatch(clean);
+      if (diskMatch != null &&
+          (lower.contains('°c') ||
+              lower.contains('temperature') ||
+              lower.contains('smart') ||
+              lower.contains('evening backup'))) {
+        return alertLocalizedDemoSmartTemp(diskMatch.group(1)!);
+      }
+    }
+
+    return clean;
   }
 }

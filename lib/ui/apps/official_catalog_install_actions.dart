@@ -64,6 +64,15 @@ extension _OfficialCatalogInstallActions on _OfficialCatalogInstallSheetState {
             mountPath: widget.preferredAdditionalMountPath!,
           ),
         );
+      } else if (plan.requiresAdditionalHostMount &&
+          plan.supportsAdditionalHostMount) {
+        _additionalMounts.add(
+          _AdditionalMountDraft(
+            id: _nextMountId++,
+            hostPath: defaultSpace?.dataset.mountpoint ?? '',
+            mountPath: '/data',
+          ),
+        );
       }
 
       _rebuild(() {
@@ -117,6 +126,14 @@ extension _OfficialCatalogInstallActions on _OfficialCatalogInstallSheetState {
             readOnly: row.readOnly,
           ),
     ];
+
+    if (plan.requiresAdditionalHostMount && extraMounts.isEmpty) {
+      _rebuild(
+        () => _validationError =
+            AppLocalizations.of(context).catAdditionalMountRequiredError,
+      );
+      return;
+    }
 
     final built = vm.catalogSchemaExtractor.buildValues(
       plan: plan,

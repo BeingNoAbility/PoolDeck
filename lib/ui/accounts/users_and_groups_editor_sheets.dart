@@ -258,6 +258,8 @@ class _GroupEditorSheetState extends State<GroupEditorSheet> {
   late bool _smb;
   late Set<int> _memberIds;
   bool _submitting = false;
+  String? _nameError;
+  String? _gidError;
 
   @override
   void initState() {
@@ -278,10 +280,26 @@ class _GroupEditorSheetState extends State<GroupEditorSheet> {
 
   Future<void> _submit() async {
     if (_submitting) return;
+    final l10n = AppLocalizations.of(context);
     final vm = context.read<SharingAndPoolViewModel>();
     final name = _nameCtrl.text.trim();
-    if (name.isEmpty) return;
-    final parsedGid = int.tryParse(_gidCtrl.text.trim());
+    final rawGid = _gidCtrl.text.trim();
+    final nameErr = name.isEmpty ? l10n.acctGroupNameRequiredError : null;
+    int? parsedGid;
+    String? gidErr;
+    if (widget.existing == null && rawGid.isNotEmpty) {
+      parsedGid = int.tryParse(rawGid);
+      if (parsedGid == null || parsedGid <= 0) {
+        gidErr = l10n.acctInvalidGidError;
+      }
+    }
+    if (nameErr != null || gidErr != null) {
+      setState(() {
+        _nameError = nameErr;
+        _gidError = gidErr;
+      });
+      return;
+    }
     final payload = <String, dynamic>{
       'name': name,
       if (widget.existing == null && parsedGid != null) 'gid': parsedGid,
@@ -337,9 +355,14 @@ class _GroupEditorSheetState extends State<GroupEditorSheet> {
               TextField(
                 key: const Key('group_name_field'),
                 controller: _nameCtrl,
+                onChanged: (_) {
+                  if (_nameError != null) setState(() => _nameError = null);
+                },
                 decoration: InputDecoration(
                   labelText: AppLocalizations.of(context).acctGroupName,
                   hintText: AppLocalizations.of(context).acctEGMediaDocker,
+                  errorText: _nameError,
+                  errorStyle: TextStyle(color: context.semanticColors.critical),
                 ),
               ),
               if (widget.existing == null) ...[
@@ -348,8 +371,13 @@ class _GroupEditorSheetState extends State<GroupEditorSheet> {
                   key: const Key('group_gid_field'),
                   controller: _gidCtrl,
                   keyboardType: TextInputType.number,
+                  onChanged: (_) {
+                    if (_gidError != null) setState(() => _gidError = null);
+                  },
                   decoration: InputDecoration(
                     labelText: AppLocalizations.of(context).acctCustomGidOptional,
+                    errorText: _gidError,
+                    errorStyle: TextStyle(color: context.semanticColors.critical),
                   ),
                 ),
               ],
@@ -475,6 +503,9 @@ class _ResetUserPasswordDialogState extends State<_ResetUserPasswordDialog> {
                       decoration: InputDecoration(
                         labelText: AppLocalizations.of(context).acctConfirmNewPassword,
                         errorText: _err,
+                        errorStyle: TextStyle(
+                          color: context.semanticColors.critical,
+                        ),
                       ),
                     ),
                   ],

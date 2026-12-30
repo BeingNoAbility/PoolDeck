@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
@@ -78,6 +79,20 @@ Future<T?> showPoolDeckActionSheet<T>({
     );
   }
 
+  return _showDesktopSideSheet<T>(
+    context: context,
+    builder: builder,
+    desktopWidth: desktopWidth,
+    barrierDismissible: barrierDismissible,
+  );
+}
+
+Future<T?> _showDesktopSideSheet<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  required double desktopWidth,
+  required bool barrierDismissible,
+}) {
   final disableAnimations = MediaQuery.disableAnimationsOf(context);
   final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -125,9 +140,29 @@ Future<T?> showPoolDeckActionSheet<T>({
                   ),
                 ],
               ),
-              child: SafeArea(
-                left: false,
-                child: builder(sheetCtx),
+              child: CallbackShortcuts(
+                bindings: {
+                  if (barrierDismissible)
+                    const SingleActivator(LogicalKeyboardKey.escape): () {
+                      final focusedCtx =
+                          FocusManager.instance.primaryFocus?.context;
+                      final isTextInput = focusedCtx != null &&
+                          (focusedCtx.widget is EditableText ||
+                              focusedCtx.findAncestorWidgetOfExactType<
+                                      EditableText>() !=
+                                  null);
+                      if (!isTextInput) {
+                        Navigator.of(sheetCtx).maybePop();
+                      }
+                    },
+                },
+                child: Focus(
+                  autofocus: true,
+                  child: SafeArea(
+                    left: false,
+                    child: builder(sheetCtx),
+                  ),
+                ),
               ),
             ),
           ),
@@ -266,6 +301,8 @@ class _PoolDeckSheetScaffoldState extends State<PoolDeckSheetScaffold> {
         : const AccessDecision.allowed();
 
     final hasSlivers = widget.bodySlivers != null;
+    final sheetSurface =
+        theme.dialogTheme.backgroundColor ?? theme.colorScheme.surface;
     return PopScope(
       canPop: !widget.isBusy,
       child: Column(
@@ -280,10 +317,32 @@ class _PoolDeckSheetScaffoldState extends State<PoolDeckSheetScaffold> {
             child: Stack(
               children: [
                 _buildScrollBody(hasSlivers, accessDecision, horizontalPad),
-                if (_canScrollDown) _buildScrollDownHint(context, theme),
+                if (_canScrollDown)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: 18,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        key: const Key('sheet_scroll_bottom_fade'),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              sheetSurface.withValues(alpha: 0.0),
+                              sheetSurface.withValues(alpha: 0.92),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
+          if (_canScrollDown) _buildScrollCueRow(context, theme),
           if (widget.footerHint != null) ...[
             const Divider(height: 1),
             Padding(
@@ -459,38 +518,34 @@ class _PoolDeckSheetScaffoldState extends State<PoolDeckSheetScaffold> {
     );
   }
 
-  Widget _buildScrollDownHint(BuildContext context, ThemeData theme) {
-    return Positioned(
-      left: 12,
-      right: 12,
-      bottom: 8,
-      child: Center(
-        child: Material(
-          elevation: 2,
-          borderRadius: BorderRadius.circular(999),
-          color: theme.colorScheme.secondaryContainer,
-          child: InkWell(
-            key: const Key('sheet_scroll_down_pill'),
-            borderRadius: BorderRadius.circular(999),
-            onTap: _scrollToBottom,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+  Widget _buildScrollCueRow(BuildContext context, ThemeData theme) {
+    final l10n = AppLocalizations.of(context);
+    return Tooltip(
+      message: l10n.uiScrollDownForMoreOptions,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: const Key('sheet_scroll_down_pill'),
+          onTap: _scrollToBottom,
+          child: SizedBox(
+            height: 26,
+            child: Center(
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
                     Icons.keyboard_arrow_down_rounded,
-                    size: 16,
-                    color: theme.colorScheme.onSecondaryContainer,
+                    size: 15,
+                    color: theme.colorScheme.primary,
                   ),
                   const SizedBox(width: 4),
                   Flexible(
                     child: Text(
-                      AppLocalizations.of(context).uiScrollDownForMoreOptions,
+                      l10n.uiScrollForMore,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.onSecondaryContainer,
+                        color: theme.colorScheme.primary,
                         fontWeight: FontWeight.w700,
                       ),
                     ),

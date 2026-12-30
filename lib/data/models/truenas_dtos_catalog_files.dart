@@ -135,6 +135,7 @@ class CatalogQuestionDto {
     this.enumValues = const [],
     this.attrs = const [],
     this.hasShowIf = false,
+    this.minItems = 0,
   });
 
   final String variable;
@@ -147,6 +148,7 @@ class CatalogQuestionDto {
   final List<({String value, String description})> enumValues;
   final List<CatalogQuestionDto> attrs;
   final bool hasShowIf;
+  final int minItems;
 
   factory CatalogQuestionDto.fromJson(Map<String, dynamic> json) {
     final schema = json['schema'] is Map
@@ -171,6 +173,10 @@ class CatalogQuestionDto {
 
     final showIf = schema['show_if'] ?? json['show_if'];
     final hasShowIf = showIf is List && showIf.isNotEmpty;
+    final rawMinItems = schema['min_items'] ?? schema['minItems'];
+    final parsedMinItems = (rawMinItems is num && rawMinItems.toInt() > 0)
+        ? rawMinItems.toInt()
+        : (schema['empty'] == false ? 1 : 0);
 
     return CatalogQuestionDto(
       variable: json['variable']?.toString() ?? '',
@@ -183,6 +189,7 @@ class CatalogQuestionDto {
       enumValues: enums,
       attrs: subAttrs,
       hasShowIf: hasShowIf,
+      minItems: parsedMinItems,
     );
   }
 }

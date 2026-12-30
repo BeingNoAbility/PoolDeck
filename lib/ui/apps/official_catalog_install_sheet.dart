@@ -10,6 +10,7 @@ import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/apps/app_deployment_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_dialog_primitives.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/storage/storage_mount_picker.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -96,6 +97,7 @@ class _OfficialCatalogInstallSheetState
   final Map<String, String> _enumInputs = {};
   final Map<String, String> _storageHostPaths = {};
   final List<_AdditionalMountDraft> _additionalMounts = [];
+  final Set<String> _revealedPrivateFields = {};
   int _nextMountId = 1;
 
   CatalogLightFormPlan? _plan;
@@ -126,12 +128,25 @@ class _OfficialCatalogInstallSheetState
     super.dispose();
   }
 
+  bool _isUserFacingLoginPassword(CatalogScalarField f) {
+    final hay = '${f.variable} ${f.label} ${f.description}'.toLowerCase();
+    return hay.contains('admin') ||
+        hay.contains('login') ||
+        hay.contains('webui') ||
+        hay.contains('user');
+  }
+
   String? _friendlyScalarHelper(CatalogScalarField f) {
     final l10n = AppLocalizations.of(context);
     final lowerLabel = f.label.toLowerCase();
     final lowerVar = f.variable.toLowerCase();
-    if (f.isPrivate && f.required) {
-      return l10n.catFieldHintPrivatePwd;
+    if (f.isPrivate) {
+      if (_isUserFacingLoginPassword(f)) {
+        return l10n.catFieldHintAdminPwd;
+      }
+      if (f.required) {
+        return l10n.catFieldHintPrivatePwd;
+      }
     }
     if (lowerLabel.contains('caution') || lowerVar.contains('image')) {
       return l10n.catFieldHintImageVer;
@@ -280,7 +295,14 @@ class _OfficialCatalogInstallSheetState
   }
 
   Widget _buildPlanHeader(BuildContext context, CatalogLightFormPlan plan) {
+    final l10n = AppLocalizations.of(context);
     final summary = plan.details.summary;
+    final usesHostNetwork = summary.risks.any((r) {
+      final norm = r.trim().toLowerCase();
+      return norm == 'host networking' ||
+          norm == 'host_network' ||
+          norm.contains('host network');
+    });
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -293,8 +315,7 @@ class _OfficialCatalogInstallSheetState
               visualDensity: VisualDensity.compact,
               avatar: const Icon(Icons.verified_outlined, size: 15),
               label: Text(
-                AppLocalizations.of(context)
-                    .appHubTruenasOfficialCount(summary.train),
+                l10n.appHubTruenasOfficialCount(summary.train),
                 style: const TextStyle(fontSize: 11),
               ),
             ),
@@ -305,6 +326,42 @@ class _OfficialCatalogInstallSheetState
               ),
           ],
         ),
+        if (usesHostNetwork) ...[
+          const SizedBox(height: 8),
+          Container(
+            key: const Key('official_host_network_hint'),
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: context.semanticColors.attentionContainer
+                  .withValues(alpha: 0.55),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: context.semanticColors.attention.withValues(alpha: 0.4),
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.hub_outlined,
+                  size: 16,
+                  color: context.semanticColors.attention,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    l10n.catHostNetworkingPlainHint,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: context.semanticColors.attention,
+                          fontWeight: FontWeight.w600,
+                        ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         if (summary.description.isNotEmpty) ...[
           const SizedBox(height: 8),
           Text(
@@ -368,10 +425,14 @@ class _OfficialCatalogInstallSheetState
     final advancedScalars = isPro
         ? const <CatalogScalarField>[]
         : plan.scalarFields.where((f) => !f.required).toList(growable: false);
+    final showAdditionalMountsMain = plan.supportsAdditionalHostMount &&
+        (isPro ||
+            plan.requiresAdditionalHostMount ||
+            _additionalMounts.isNotEmpty);
     final hasAdvancedBucket = !isPro &&
         (advancedScalars.isNotEmpty ||
             plan.hasTimezoneQuestion ||
-            (plan.supportsAdditionalHostMount && _additionalMounts.isEmpty));
+            (plan.supportsAdditionalHostMount && !showAdditionalMountsMain));
 
     return [
       if (_validationError != null)
@@ -446,10 +507,9 @@ class _OfficialCatalogInstallSheetState
         const SizedBox(height: 12),
         _buildScalarField(context, f),
       ],
-      if (plan.supportsAdditionalHostMount &&
-          (isPro || _additionalMounts.isNotEmpty)) ...[
+      if (showAdditionalMountsMain) ...[
         const SizedBox(height: 14),
-        _buildAdditionalMountsSection(context, datasets),
+        _buildAdditionalMountsSection(context, plan, datasets),
       ],
       if (isPro && plan.hasTimezoneQuestion) ...[
         const SizedBox(height: 8),
@@ -509,23 +569,66 @@ class _OfficialCatalogInstallSheetState
         },
       );
     }
+    final l10n = AppLocalizations.of(context);
+    final isRevealed = _revealedPrivateFields.contains(f.key);
     return TextField(
       key: Key('official_field_${f.key}'),
       controller: _scalarCtrls[f.key],
-      obscureText: f.isPrivate,
+      obscureText: f.isPrivate && !isRevealed,
       decoration: InputDecoration(
         labelText: f.required ? '${f.label} *' : f.label,
         helperText: helperText,
-        helperMaxLines: 2,
+        helperMaxLines: 3,
         border: const OutlineInputBorder(),
         suffixIcon: f.isPrivate
-            ? IconButton(
-                tooltip: AppLocalizations.of(context).catInGenerateStrongSecret,
-                icon: const Icon(Icons.key_rounded, size: 18),
-                onPressed: () {
-                  _scalarCtrls[f.key]?.text =
-                      CatalogSchemaExtractor.generateStrongSecret();
-                },
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    key: Key('official_field_toggle_${f.key}'),
+                    tooltip: isRevealed
+                        ? l10n.tooltipHidePassword
+                        : l10n.tooltipShowPassword,
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(
+                      isRevealed
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                      size: 18,
+                    ),
+                    onPressed: () => setState(() {
+                      if (isRevealed) {
+                        _revealedPrivateFields.remove(f.key);
+                      } else {
+                        _revealedPrivateFields.add(f.key);
+                      }
+                    }),
+                  ),
+                  IconButton(
+                    key: Key('official_field_copy_${f.key}'),
+                    tooltip: l10n.appWizCopy,
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.copy_rounded, size: 17),
+                    onPressed: () {
+                      final text = _scalarCtrls[f.key]?.text ?? '';
+                      if (text.isNotEmpty) {
+                        copyToClipboardWithFeedback(context, text);
+                      }
+                    },
+                  ),
+                  IconButton(
+                    key: Key('official_field_gen_${f.key}'),
+                    tooltip: l10n.catInGenerateStrongSecret,
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.key_rounded, size: 18),
+                    onPressed: () {
+                      setState(() {
+                        _scalarCtrls[f.key]?.text =
+                            CatalogSchemaExtractor.generateStrongSecret();
+                      });
+                    },
+                  ),
+                ],
               )
             : null,
       ),
@@ -534,6 +637,7 @@ class _OfficialCatalogInstallSheetState
 
   Widget _buildAdditionalMountsSection(
     BuildContext context,
+    CatalogLightFormPlan plan,
     List<DatasetSpaceSummary> datasets,
   ) {
     final l10n = AppLocalizations.of(context);
@@ -559,7 +663,17 @@ class _OfficialCatalogInstallSheetState
             ),
           ],
         ),
-        if (_additionalMounts.isEmpty)
+        if (plan.requiresAdditionalHostMount) ...[
+          const SizedBox(height: 6),
+          Text(
+            l10n.catAdditionalMountRequiredHint,
+            key: const Key('official_additional_mount_required_hint'),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.primary,
+                  fontWeight: FontWeight.w600,
+                ),
+          ),
+        ] else if (_additionalMounts.isEmpty)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
@@ -652,8 +766,10 @@ class _OfficialCatalogInstallSheetState
             _buildScalarField(context, f),
             const SizedBox(height: 12),
           ],
-          if (plan.supportsAdditionalHostMount && _additionalMounts.isEmpty) ...[
-            _buildAdditionalMountsSection(context, datasets),
+          if (plan.supportsAdditionalHostMount &&
+              !plan.requiresAdditionalHostMount &&
+              _additionalMounts.isEmpty) ...[
+            _buildAdditionalMountsSection(context, plan, datasets),
             const SizedBox(height: 12),
           ],
           if (plan.hasTimezoneQuestion)
