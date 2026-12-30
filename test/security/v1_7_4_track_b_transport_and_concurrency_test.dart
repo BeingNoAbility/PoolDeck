@@ -255,6 +255,7 @@ class _ControlledTokenFallbackSessionRepo extends SessionRepository {
     RpcTransport? customTransport,
     bool isTransparentReconnect = false,
     bool isPrivilegeElevation = false,
+    bool persistDefaultReadOnly = true,
   }) async {
     if (reconnectToken != null && reconnectToken.isNotEmpty) {
       tokenAttempts++;
@@ -645,7 +646,7 @@ void main() {
 
   group('ARCH-07: Non-destructive Server A -> Server B switch & TOFU isolation', () {
     test(
-      'Server B untrusted TLS cert keeps Server A connected & untouched; canceling TOFU preserves Server A; post-TOFU auth/2FA failure clears old A ghost session',
+      'Server B untrusted TLS cert, failed auth, and 2FA OTP_REQUIRED all preserve live Server A via Staging Auth Handshake (STAG-01/02)',
       () async {
         final certA = await SelfSignedTestCert.generate();
         final certB = await SelfSignedTestCert.generate();
@@ -732,7 +733,8 @@ void main() {
           expect(await rpc.call('core.ping'), equals('pong'));
 
           // 4. Pin Server B cert, then attempt switch with wrong password ->
-          //    passes TOFU (tearing down A) and fails auth -> old A ghost session cleared!
+          //    Staging Auth Handshake (STAG-01) fails on isolated stagingRpc,
+          //    leaving Server A 100% live & untouched!
           expect(
             await connVm.connectServer(
               profile: profileB,
@@ -756,21 +758,17 @@ void main() {
             ),
             isFalse,
           );
-          expect(connVm.isConnected, isFalse);
-          expect(connVm.hasActiveSession, isFalse);
-          expect(connVm.sessionPhase, equals(SessionPhase.unauthenticated));
-
-          // 5. Reconnect A, then switch to B (pinned) with valid password hitting 2FA ->
-          //    old A ghost session cleared while pendingTwoFactorUsername is preserved for B!
-          expect(
-            await connVm.connectServer(
-              profile: profileA,
-              apiKey: '1-demo-pooldeck-key',
-            ),
-            isTrue,
-          );
+          expect(connVm.isConnected, isTrue);
+          expect(connVm.hasActiveSession, isTrue);
           expect(connVm.activeProfile?.id, equals('srv-a'));
+          expect(connVm.sessionPhase, equals(SessionPhase.connected));
+          expect(connVm.errorMessage, isNotNull);
+          expect(await rpc.call('core.ping'), equals('pong'));
+          expect(serverB.activeClientCount, equals(0));
 
+          // 5. Switch from live A to B (pinned) with valid password hitting 2FA ->
+          //    STAG-02 closes half-authenticated B socket immediately, preserves
+          //    pendingTwoFactorUsername for B, and keeps Server A 100% live!
           expect(
             await connVm.connectServer(
               profile: profileB,
@@ -780,8 +778,11 @@ void main() {
             isFalse,
           );
           expect(connVm.pendingTwoFactorChallenge, isTrue);
-          expect(connVm.isConnected, isFalse);
-          expect(connVm.hasActiveSession, isFalse);
+          expect(connVm.isConnected, isTrue);
+          expect(connVm.hasActiveSession, isTrue);
+          expect(connVm.activeProfile?.id, equals('srv-a'));
+          expect(await rpc.call('core.ping'), equals('pong'));
+          expect(serverB.activeClientCount, equals(0));
         } finally {
           connVm.dispose();
           await rpc.dispose();

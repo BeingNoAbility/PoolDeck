@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math' as math;
 
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
 import 'package:pooldeck/data/services/transport/rpc_transport.dart';
@@ -85,8 +86,10 @@ class TrueNasRpcClient {
   int _transportEpoch = 0;
   int _connectIntentEpoch = 0;
   bool _intentionalDisconnect = false;
+  bool _disposed = false;
 
   RpcTransport? get activeTransport => _transport;
+  bool get isDisposed => _disposed;
 
   int _nextId = 1;
   int _inFlight = 0;
@@ -576,6 +579,22 @@ class TrueNasRpcClient {
   }) =>
       _probeConnectionHealthImpl(timeout: timeout);
 
+  /// Detaches the live authenticated transport and paused single-subscription
+  /// [StreamSubscription] from a staging [TrueNasRpcClient] without closing
+  /// the socket or cancelling the stream, marking this client disposed.
+  LiveTransportHandoff detachLiveTransportForHandoff() =>
+      _detachLiveTransportForHandoffImpl();
+
+  /// Atomically closes any previous transport on this primary client, clears
+  /// incompatible method locks, sets [readOnlyEnforced], rebinds the handed-off
+  /// [StreamSubscription] callbacks, syncs `_nextId`, restarts keepalive, and
+  /// resumes frame delivery.
+  Future<void> adoptLiveTransport(
+    LiveTransportHandoff handoff, {
+    required bool readOnlyEnforced,
+  }) =>
+      _adoptLiveTransportImpl(handoff, readOnlyEnforced: readOnlyEnforced);
+
   void _handleMessage(dynamic raw) {
     if (raw is! String) return;
     if (enableIsolateDecode && raw.length > kIsolateDecodeThresholdBytes) {
@@ -697,8 +716,17 @@ class TrueNasRpcClient {
   }
 
   Future<void> dispose() async {
+    if (_disposed) {
+      if (!_stateController.isClosed) {
+        await _stateController.close();
+      }
+      return;
+    }
+    _disposed = true;
     await disconnect();
-    await _stateController.close();
+    if (!_stateController.isClosed) {
+      await _stateController.close();
+    }
   }
 
   static Future<dynamic> _decodeJsonInIsolate(String raw) =>

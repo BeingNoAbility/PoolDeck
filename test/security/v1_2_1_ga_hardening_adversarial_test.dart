@@ -766,8 +766,9 @@ services:
       expect(repo.activeSession?.profile.id, 'srv-a');
       expect(await repo.rpcClient.call('core.ping'), 'pong');
 
-      // Phase 2 (REL-02 + ARCH-07): Reachable Server B that passes transport
-      // connect and then fails authentication must leave ZERO ghost Server A state!
+      // Phase 2 (STAG-01 Staging Auth Handshake): Reachable Server B that fails
+      // authentication in isolated stagingRpc MUST leave Server A 100% live and
+      // dispose the staging socket cleanly (zero Server B ghost/leak)!
       final demoB = createStrictDemoServer(versionString: 'TrueNAS-25.10.7').server;
       await demoB.start();
       addTearDown(demoB.stop);
@@ -786,10 +787,12 @@ services:
         throwsA(isA<Object>()),
       );
 
-      // Must have ZERO ghost Server A session left behind!
-      expect(repo.isConnected, isFalse);
-      expect(repo.activeSession, isNull);
-      expect(repo.activeProfile, isNull);
+      // Server A MUST remain 100% connected & untouched; Server B socket closed.
+      expect(repo.isConnected, isTrue);
+      expect(repo.activeSession?.profile.id, 'srv-a');
+      expect(repo.activeProfile?.id, 'srv-a');
+      expect(await repo.rpcClient.call('core.ping'), 'pong');
+      expect(demoB.activeClientCount, 0);
     });
 
     test('uploadFileStreamToSpace uses tiered auth and enforces DatasetWritePolicy', () async {

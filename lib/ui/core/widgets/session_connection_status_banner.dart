@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/connection/connection_profile_edit_sheets.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_onboarding_and_session_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/tofu_trust_dialog.dart';
@@ -70,15 +74,34 @@ class _SessionConnectionStatusBannerState
     }
   }
 
+  Future<void> _openUpdateCredentialsSheet(
+    BuildContext context,
+    ConnectionViewModel conn,
+    NasServerProfile profile,
+  ) async {
+    final updated = await EditServerProfileSheet.show(
+      context,
+      profile: profile,
+    );
+    if (updated != null &&
+        mounted &&
+        !conn.isConnected &&
+        conn.hasStoredCredential(updated.id)) {
+      unawaited(conn.triggerReconnectNow());
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final conn = context.watch<ConnectionViewModel>();
     final colors = context.semanticColors;
     final phase = conn.sessionPhase;
     final challenge = conn.pendingCertChallenge;
+    final isBackgroundChallenge =
+        challenge != null && challenge.origin != ChallengeOrigin.manualConnect;
     final isCurrentRoute = _isCurrentRoute;
 
-    if (challenge != null) {
+    if (isBackgroundChallenge) {
       final challengeKey =
           '${challenge.certificate.host}:${challenge.certificate.port}:'
           '${challenge.certificate.sha256Fingerprint}';
@@ -119,12 +142,14 @@ class _SessionConnectionStatusBannerState
     }
 
     final showVolatileWarning = conn.vaultService.isUsingVolatileFallback;
-    final hasPendingSwitchTofu = challenge != null &&
-        phase != SessionPhase.reconnectingNeedsTofu;
+    final hasReconnectAuthFailure = conn.hasReconnectAuthFailure;
+    final hasPendingSwitchTofu =
+        isBackgroundChallenge && phase != SessionPhase.reconnectingNeedsTofu;
     final showPhaseBanner = phase == SessionPhase.reconnecting ||
-        phase == SessionPhase.reconnectingNeedsTofu ||
+        (phase == SessionPhase.reconnectingNeedsTofu && isBackgroundChallenge) ||
         phase == SessionPhase.disconnected ||
-        hasPendingSwitchTofu;
+        hasPendingSwitchTofu ||
+        hasReconnectAuthFailure;
     final activeSessionId = conn.repository.activeSessionId;
     final caps = conn.repository.capabilities;
     final showLegacyVersionNotice = conn.isConnected &&
@@ -227,11 +252,16 @@ class _SessionConnectionStatusBannerState
     PoolDeckSemanticColors colors,
   ) {
     final l10n = AppLocalizations.of(context);
+    final isBackgroundChallenge =
+        challenge != null && challenge.origin != ChallengeOrigin.manualConnect;
     final isSwitchTofu =
-        challenge != null && phase != SessionPhase.reconnectingNeedsTofu;
+        isBackgroundChallenge && phase != SessionPhase.reconnectingNeedsTofu;
     final isTofuBanner =
-        phase == SessionPhase.reconnectingNeedsTofu || isSwitchTofu;
-    final isCritical = phase == SessionPhase.disconnected || isTofuBanner;
+        isBackgroundChallenge &&
+        (phase == SessionPhase.reconnectingNeedsTofu || isSwitchTofu);
+    final isAuthFailedBanner = !isTofuBanner && conn.hasReconnectAuthFailure;
+    final isCritical =
+        phase == SessionPhase.disconnected || isTofuBanner || isAuthFailedBanner;
     final accent = isCritical ? colors.critical : colors.attention;
     final bgColor =
         isCritical ? colors.criticalContainer : colors.attentionContainer;
@@ -242,6 +272,11 @@ class _SessionConnectionStatusBannerState
     if (isTofuBanner) {
       message =
           '${l10n.pdUiUntrustedTlsCertificateEncounteredDuring}$hostSuffix';
+    } else if (isAuthFailedBanner) {
+      final detail = conn.errorMessage?.trim() ?? '';
+      message = detail.isNotEmpty
+          ? '${l10n.bannerAuthFailedTitle} — $detail'
+          : l10n.bannerAuthFailedTitle;
     } else {
       switch (phase) {
         case SessionPhase.reconnecting:
@@ -283,7 +318,9 @@ class _SessionConnectionStatusBannerState
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (phase == SessionPhase.reconnecting && !isSwitchTofu)
+              if (phase == SessionPhase.reconnecting &&
+                  !isSwitchTofu &&
+                  !isAuthFailedBanner)
                 SizedBox(
                   width: 14,
                   height: 14,
@@ -296,7 +333,9 @@ class _SessionConnectionStatusBannerState
                 Icon(
                   isTofuBanner
                       ? Icons.gpp_maybe_rounded
-                      : Icons.wifi_off_rounded,
+                      : (isAuthFailedBanner
+                          ? Icons.key_off_rounded
+                          : Icons.wifi_off_rounded),
                   size: 16,
                   color: accent,
                 ),
@@ -313,12 +352,14 @@ class _SessionConnectionStatusBannerState
             ],
           ),
           _buildPhaseBannerActions(
+            context: context,
             conn: conn,
             l10n: l10n,
             phase: phase,
             challenge: challenge,
             isTofuBanner: isTofuBanner,
             isSwitchTofu: isSwitchTofu,
+            isAuthFailedBanner: isAuthFailedBanner,
           ),
         ],
       ),
@@ -326,50 +367,68 @@ class _SessionConnectionStatusBannerState
   }
 
   Widget _buildPhaseBannerActions({
+    required BuildContext context,
     required ConnectionViewModel conn,
     required AppLocalizations l10n,
     required SessionPhase phase,
     required PendingCertificateChallenge? challenge,
     required bool isTofuBanner,
     required bool isSwitchTofu,
-  }) =>
-      Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (isTofuBanner && challenge != null)
-            TextButton(
-              key: const Key('session_banner_verify_tofu_btn'),
-              onPressed: () => _openReconnectTofuDialog(
-                conn,
-                challenge,
-                requireCurrentRoute: false,
-              ),
-              child: Text(l10n.pdUiVerifyCert),
-            )
-          else if (conn.canAutoReconnect || phase == SessionPhase.reconnecting)
-            TextButton(
-              key: const Key('session_banner_retry_btn'),
-              onPressed: conn.triggerReconnectNow,
-              child: Text(l10n.pdUiRetryNow),
+    required bool isAuthFailedBanner,
+  }) {
+    final authFailedTarget = conn.authFailedProfile ?? conn.activeProfile;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (isTofuBanner && challenge != null)
+          TextButton(
+            key: const Key('session_banner_verify_tofu_btn'),
+            onPressed: () => _openReconnectTofuDialog(
+              conn,
+              challenge,
+              requireCurrentRoute: false,
             ),
-          if (isSwitchTofu)
-            TextButton(
-              key: const Key('session_banner_cancel_switch_btn'),
-              onPressed: conn.dismissPendingCertificate,
-              child: Text(l10n.tofuCancel),
-            )
-          else if (phase == SessionPhase.disconnected && !conn.canAutoReconnect)
-            FilledButton.tonal(
-              key: const Key('session_banner_logout_btn'),
-              onPressed: () => conn.disconnect(),
-              child: Text(l10n.pdUiSignOut),
-            )
-          else
-            TextButton(
-              key: const Key('session_banner_logout_btn'),
-              onPressed: () => conn.disconnect(),
-              child: Text(l10n.pdUiSignOut),
-            ),
-        ],
-      );
+            child: Text(l10n.pdUiVerifyCert),
+          )
+        else if (isAuthFailedBanner)
+          FilledButton.tonal(
+            key: const Key('session_banner_update_credentials_btn'),
+            onPressed: authFailedTarget == null
+                ? null
+                : () => _openUpdateCredentialsSheet(
+                      context,
+                      conn,
+                      authFailedTarget,
+                    ),
+            child: Text(l10n.bannerUpdateCredentialsAction),
+          )
+        else if (conn.canAutoReconnect || phase == SessionPhase.reconnecting)
+          TextButton(
+            key: const Key('session_banner_retry_btn'),
+            onPressed: conn.triggerReconnectNow,
+            child: Text(l10n.pdUiRetryNow),
+          ),
+        if (isSwitchTofu)
+          TextButton(
+            key: const Key('session_banner_cancel_switch_btn'),
+            onPressed: conn.dismissPendingCertificate,
+            child: Text(l10n.tofuCancel),
+          )
+        else if (phase == SessionPhase.disconnected &&
+            !conn.canAutoReconnect &&
+            !isAuthFailedBanner)
+          FilledButton.tonal(
+            key: const Key('session_banner_logout_btn'),
+            onPressed: () => conn.disconnect(),
+            child: Text(l10n.pdUiSignOut),
+          )
+        else
+          TextButton(
+            key: const Key('session_banner_logout_btn'),
+            onPressed: () => conn.disconnect(),
+            child: Text(l10n.pdUiSignOut),
+          ),
+      ],
+    );
+  }
 }

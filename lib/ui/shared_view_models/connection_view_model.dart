@@ -58,6 +58,13 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
   bool _reconnectInFlight = false;
   int _reconnectAttempt = 0;
   int _reconnectEpoch = 0;
+  // Process-memory only: tracks profiles the user manually locked to Read-Only
+  // during this app session so switching A -> B -> A preserves the RO lock
+  // without poisoning `defaultReadOnly` on disk (`PRIV-04`).
+  final Set<String> _sessionLockedReadOnlyProfileIds = <String>{};
+
+  bool isSessionLockedReadOnly(String profileId) =>
+      _sessionLockedReadOnlyProfileIds.contains(profileId);
 
   bool _isStaleReconnectEpoch(int epoch) => isDisposed || epoch != _reconnectEpoch;
 
@@ -69,8 +76,8 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
   }
 
   void _clearGhostSessionOnFailedSwitch(NasServerProfile targetProfile) {
-    if (!repository.isConnected &&
-        _lastAutoReconnectProfile?.id != targetProfile.id) {
+    if (repository.isConnected) return;
+    if (_lastAutoReconnectProfile?.id != targetProfile.id) {
       _hasEstablishedSession = false;
       _lastAutoReconnectProfile = null;
       _clearVolatileCredentials();
@@ -177,12 +184,28 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
   String? _errorMessage;
   String? get errorMessage => _errorMessage;
 
+  String? _authFailedProfileId;
+
   /// Profile ID whose automatic reconnect failed due to rejected credentials.
-  String? get authFailedProfileId => null;
+  String? get authFailedProfileId => _authFailedProfileId;
 
   /// True when automatic reconnect halted because TrueNAS rejected saved
   /// credentials (0-retry stop-loss; prompts user to update credentials).
-  bool get hasReconnectAuthFailure => false;
+  bool get hasReconnectAuthFailure =>
+      _authFailedProfileId != null && !repository.isConnected;
+
+  /// Resolves the [NasServerProfile] associated with [authFailedProfileId] so
+  /// the status banner can open `EditServerProfileSheet` directly.
+  NasServerProfile? get authFailedProfile {
+    final id = _authFailedProfileId;
+    if (id == null) return null;
+    for (final p in _savedProfiles) {
+      if (p.id == id) return p;
+    }
+    if (_lastAutoReconnectProfile?.id == id) return _lastAutoReconnectProfile;
+    if (repository.activeProfile?.id == id) return repository.activeProfile;
+    return null;
+  }
 
   PendingCertificateChallenge? _pendingCertChallenge;
   PendingCertificateChallenge? get pendingCertChallenge =>
@@ -207,6 +230,9 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
   String? _retryApiKey;
   bool _retryReadOnlyMode = false;
   CredentialPersistenceMode? _retryCredentialMode;
+  bool _retryIsPrivilegeElevation = false;
+  bool _retryPersistDefaultReadOnly = true;
+  ChallengeOrigin _retryChallengeOrigin = ChallengeOrigin.manualConnect;
 
   @visibleForTesting
   bool get hasRetainedRetryCredentials =>
@@ -254,8 +280,9 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
   }
 
   void clearError() {
-    if (_errorMessage != null) {
+    if (_errorMessage != null || _authFailedProfileId != null) {
       _errorMessage = null;
+      _authFailedProfileId = null;
       notifyListeners();
     }
   }
@@ -271,6 +298,8 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
     bool readOnlyMode = false,
     CredentialPersistenceMode? credentialMode,
     bool isPrivilegeElevation = false,
+    bool persistDefaultReadOnly = true,
+    ChallengeOrigin challengeOrigin = ChallengeOrigin.manualConnect,
   }) async {
     final epoch = ++_reconnectEpoch;
     _launchAutoReconnectConsumed = true;
@@ -278,6 +307,7 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
     _isConnecting = true;
     _isElevatingPrivilege = isPrivilegeElevation;
     _errorMessage = null;
+    _authFailedProfileId = null;
     _pendingCertChallenge = null;
     _pendingTwoFactorUsername = null;
     notifyListeners();
@@ -292,6 +322,7 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
         readOnlyMode: readOnlyMode,
         credentialMode: credentialMode,
         isPrivilegeElevation: isPrivilegeElevation,
+        persistDefaultReadOnly: persistDefaultReadOnly,
       );
       if (_isStaleReconnectEpoch(epoch) || !repository.isConnected) {
         return _finishStaleConnect();
@@ -303,6 +334,10 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
       _clearRetryCredentials();
       await _reloadSavedProfiles();
       if (_isStaleReconnectEpoch(epoch)) return _finishStaleConnect();
+      if (repository.accessMode == SessionAccessMode.fullAdmin) {
+        final activeId = repository.activeProfile?.id;
+        if (activeId != null) _sessionLockedReadOnlyProfileIds.remove(activeId);
+      }
       _recordConnectedSessionState(
         username: username,
         password: password,
@@ -315,8 +350,15 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
       return true;
     } on TwoFactorRequiredException catch (e) {
       if (_isStaleReconnectEpoch(epoch)) return _finishStaleConnect();
-      _retainRetryCredentials(profile, username, password, apiKey, readOnlyMode, credentialMode);
-      _clearGhostSessionOnFailedSwitch(profile);
+      _retainRetryCredentials(
+        profile, username, password, apiKey, readOnlyMode, credentialMode,
+        isPrivilegeElevation: isPrivilegeElevation,
+        persistDefaultReadOnly: persistDefaultReadOnly,
+        challengeOrigin: challengeOrigin,
+      );
+      if (!repository.isConnected) {
+        _clearGhostSessionOnFailedSwitch(profile);
+      }
       _pendingTwoFactorUsername = e.username;
       _isConnecting = false;
       _isElevatingPrivilege = false;
@@ -325,19 +367,37 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
     } catch (e) {
       if (_isStaleReconnectEpoch(epoch)) return _finishStaleConnect();
       final classified = ConnectionProfileHelper.classifyConnectError(
-        e, profile: profile, username: username, otpToken: otpToken,
+        e,
+        profile: profile,
+        username: username,
+        otpToken: otpToken,
+        origin: challengeOrigin,
       );
       if (classified.certChallenge != null) {
-        _retainRetryCredentials(profile, username, password, apiKey, readOnlyMode, credentialMode);
+        _retainRetryCredentials(
+          profile, username, password, apiKey, readOnlyMode, credentialMode,
+          isPrivilegeElevation: isPrivilegeElevation,
+          persistDefaultReadOnly: persistDefaultReadOnly,
+          challengeOrigin: challengeOrigin,
+        );
         _pendingCertChallenge = classified.certChallenge;
       } else if (classified.retryTwoFactorUser != null) {
-        _retainRetryCredentials(profile, username, password, apiKey, readOnlyMode, credentialMode);
-        _clearGhostSessionOnFailedSwitch(profile);
+        _retainRetryCredentials(
+          profile, username, password, apiKey, readOnlyMode, credentialMode,
+          isPrivilegeElevation: isPrivilegeElevation,
+          persistDefaultReadOnly: persistDefaultReadOnly,
+          challengeOrigin: challengeOrigin,
+        );
+        if (!repository.isConnected) {
+          _clearGhostSessionOnFailedSwitch(profile);
+        }
         _pendingTwoFactorUsername = classified.retryTwoFactorUser;
         _errorMessage = classified.errorMessage;
       } else {
         _clearRetryCredentials();
-        _clearGhostSessionOnFailedSwitch(profile);
+        if (!repository.isConnected) {
+          _clearGhostSessionOnFailedSwitch(profile);
+        }
         _errorMessage = classified.errorMessage;
       }
       _isConnecting = false;
@@ -354,6 +414,7 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
   }) {
     final active = repository.activeProfile;
     _hasEstablishedSession = true;
+    _authFailedProfileId = null;
     _volatileReconnectToken = repository.activeSession?.reconnectToken;
     if (active != null && !active.isDemo) {
       _lastAutoReconnectProfile = active;
@@ -395,6 +456,7 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
         certificate: challenge.certificate,
         wsUri: challenge.wsUri,
         isKeychainUnavailable: true,
+        origin: challenge.origin,
       );
       _errorMessage = e.message;
       notifyListeners();
@@ -439,6 +501,9 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
       apiKey: _retryApiKey,
       readOnlyMode: _retryReadOnlyMode,
       credentialMode: CredentialPersistenceMode.sessionOnly,
+      isPrivilegeElevation: _retryIsPrivilegeElevation,
+      persistDefaultReadOnly: _retryPersistDefaultReadOnly,
+      challengeOrigin: _retryChallengeOrigin,
     );
   }
 
@@ -479,6 +544,11 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
   ///   transparently re-authenticates the WebSocket session to restore Full Admin.
   Future<bool> setClientReadOnly(bool enabled) async {
     if (enabled) {
+      final activeId =
+          repository.activeProfile?.id ?? _lastAutoReconnectProfile?.id;
+      if (activeId != null && activeId.isNotEmpty) {
+        _sessionLockedReadOnlyProfileIds.add(activeId);
+      }
       repository.setClientReadOnly(true);
       _lastAutoReconnectReadOnly = repository.isReadOnlySession;
       _volatileReconnectToken = null;
@@ -500,6 +570,11 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
     if (!repository.isServerDowngradedReadOnly) {
       repository.setClientReadOnly(false);
       _lastAutoReconnectReadOnly = repository.isReadOnlySession;
+      if (repository.accessMode == SessionAccessMode.fullAdmin) {
+        final activeId =
+            repository.activeProfile?.id ?? _lastAutoReconnectProfile?.id;
+        if (activeId != null) _sessionLockedReadOnlyProfileIds.remove(activeId);
+      }
       notifyListeners();
       return true;
     }
@@ -507,11 +582,15 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
     final active = repository.activeProfile;
     if (active == null) return false;
     if (active.isDemo && _demoSandbox.isRunning) {
-      return connectDemoSandbox(
+      final ok = await connectDemoSandbox(
         readOnlyMode: false,
         versionString: _demoSandbox.versionString,
         isPrivilegeElevation: true,
       );
+      if (ok && repository.accessMode == SessionAccessMode.fullAdmin) {
+        _sessionLockedReadOnlyProfileIds.remove(active.id);
+      }
+      return ok;
     }
 
     _isElevatingPrivilege = true;
@@ -535,6 +614,9 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
       if (unlock.unlocked) {
         _isElevatingPrivilege = false;
         _lastAutoReconnectReadOnly = repository.isReadOnlySession;
+        if (repository.accessMode == SessionAccessMode.fullAdmin) {
+          _sessionLockedReadOnlyProfileIds.remove(active.id);
+        }
         notifyListeners();
         return true;
       }
@@ -544,8 +626,14 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
           profile: active, username: fallback.username, password: fallback.password,
           apiKey: fallback.apiKey, readOnlyMode: false,
           credentialMode: fallback.credentialMode, isPrivilegeElevation: true,
+          persistDefaultReadOnly: false,
+          challengeOrigin: ChallengeOrigin.autoReconnect,
         );
-        return ok && repository.isConnected && repository.accessMode == SessionAccessMode.fullAdmin;
+        final verified = ok &&
+            repository.isConnected &&
+            repository.accessMode == SessionAccessMode.fullAdmin;
+        if (verified) _sessionLockedReadOnlyProfileIds.remove(active.id);
+        return verified;
       }
       _isElevatingPrivilege = false;
       _errorMessage = null;
@@ -565,9 +653,12 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
     _cancelAutoReconnect();
     _clearRetryCredentials();
     _clearVolatileCredentials();
+    _sessionLockedReadOnlyProfileIds.clear();
     _isConnecting = false;
     _isElevatingPrivilege = false;
     _hasEstablishedSession = false;
+    _errorMessage = null;
+    _authFailedProfileId = null;
     _pendingCertChallenge = null;
     _pendingTwoFactorUsername = null;
     _lastAutoReconnectProfile = null;
@@ -578,14 +669,20 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
 
   void _retainRetryCredentials(
     NasServerProfile profile, String? username, String? password,
-    String? apiKey, bool readOnlyMode, CredentialPersistenceMode? credentialMode,
-  ) {
+    String? apiKey, bool readOnlyMode, CredentialPersistenceMode? credentialMode, {
+    bool isPrivilegeElevation = false,
+    bool persistDefaultReadOnly = true,
+    ChallengeOrigin challengeOrigin = ChallengeOrigin.manualConnect,
+  }) {
     _retryProfile = profile;
     _retryUsername = username;
     _retryPassword = password;
     _retryApiKey = apiKey;
     _retryReadOnlyMode = readOnlyMode;
     _retryCredentialMode = credentialMode;
+    _retryIsPrivilegeElevation = isPrivilegeElevation;
+    _retryPersistDefaultReadOnly = persistDefaultReadOnly;
+    _retryChallengeOrigin = challengeOrigin;
   }
 
   void _clearRetryCredentials() {
@@ -595,6 +692,9 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
     _retryApiKey = null;
     _retryReadOnlyMode = false;
     _retryCredentialMode = null;
+    _retryIsPrivilegeElevation = false;
+    _retryPersistDefaultReadOnly = true;
+    _retryChallengeOrigin = ChallengeOrigin.manualConnect;
   }
 
   Future<bool> _retryWithRetainedCredentials({
@@ -611,6 +711,9 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
       apiKey: _retryApiKey,
       readOnlyMode: _retryReadOnlyMode,
       credentialMode: credentialModeOverride ?? _retryCredentialMode,
+      isPrivilegeElevation: _retryIsPrivilegeElevation,
+      persistDefaultReadOnly: _retryPersistDefaultReadOnly,
+      challengeOrigin: _retryChallengeOrigin,
     );
   }
 
@@ -642,6 +745,8 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
       _lastAutoReconnectReadOnly =
           repository.isReadOnlySession || _lastAutoReconnectReadOnly ? true : updated.defaultReadOnly;
     }
+    _errorMessage = null;
+    _authFailedProfileId = null;
     await _reloadSavedProfiles();
     notifyListeners();
     return updated;
@@ -662,6 +767,8 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
       await repository.revokeActiveDeviceApiKey();
     }
     await vaultService.deleteProfile(profileId);
+    _sessionLockedReadOnlyProfileIds.remove(profileId);
+    if (_authFailedProfileId == profileId) _authFailedProfileId = null;
     if (deletingActive) {
       _reconnectEpoch++;
       _cancelAutoReconnect();
@@ -703,6 +810,7 @@ class ConnectionViewModel extends ChangeNotifier with SafeChangeNotifier {
     _isConnecting = true;
     _isElevatingPrivilege = isPrivilegeElevation;
     _errorMessage = null;
+    _authFailedProfileId = null;
     notifyListeners();
 
     try {

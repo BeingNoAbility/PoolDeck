@@ -7,6 +7,7 @@ import 'package:pooldeck/data/adapters/truenas_session_client.dart';
 import 'package:pooldeck/data/models/active_session.dart';
 import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/data/repositories/session_staging_helper.dart';
 import 'package:pooldeck/data/services/os_bridge/config_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/secure_vault_service.dart';
 import 'package:pooldeck/data/services/os_bridge/vault_read_result.dart';
@@ -187,6 +188,7 @@ class SessionRepository {
     RpcTransport? customTransport,
     bool isTransparentReconnect = false,
     bool isPrivilegeElevation = false,
+    bool persistDefaultReadOnly = true,
   }) async {
     final epoch = ++_connectEpoch;
     final previousSession = _session;
@@ -198,34 +200,47 @@ class SessionRepository {
         previousSession != null &&
         previousSession.profile.id == profile.id &&
         customTransport == null;
-    final deferDisconnect = isSwitchingServer || isSameServerElevation;
+    final useStaging =
+        (isSwitchingServer || isSameServerElevation) && customTransport == null;
+
+    if (useStaging) {
+      await _connectViaStaging(
+        epoch: epoch,
+        profile: profile,
+        username: username,
+        password: password,
+        otpToken: otpToken,
+        apiKey: apiKey,
+        reconnectToken: reconnectToken,
+        deviceLabel: deviceLabel,
+        readOnlyMode: readOnlyMode,
+        credentialMode: credentialMode,
+        isTransparentReconnect: isTransparentReconnect,
+        isSameServerElevation: isSameServerElevation,
+        persistDefaultReadOnly: persistDefaultReadOnly,
+      );
+      return;
+    }
+
     final prevOwner = _lastSubscriptionOwner;
     final preserveTransportSubs = isTransparentReconnect &&
-        !deferDisconnect &&
         prevOwner != null &&
         prevOwner.profileId == profile.id &&
         (prevOwner.requestedReadOnly == readOnlyMode ||
             prevOwner.effectiveReadOnly == readOnlyMode);
 
-    if (!deferDisconnect) {
-      _session = null;
-      if (!preserveTransportSubs) _lastSubscriptionOwner = null;
-      rpcClient.readOnlyEnforced = readOnlyMode;
-    }
+    _session = null;
+    if (!preserveTransportSubs) _lastSubscriptionOwner = null;
+    rpcClient.readOnlyEnforced = readOnlyMode;
 
     final resolved = await _openTransport(
       profile,
       customTransport,
       epoch: epoch,
       preserveSubscriptions: preserveTransportSubs,
-      deferDisconnectUntilConnected: deferDisconnect,
+      deferDisconnectUntilConnected: false,
     );
     if (resolved == null || await _abortIfStale(epoch)) return;
-    if (deferDisconnect) {
-      _session = null;
-      _lastSubscriptionOwner = null;
-      rpcClient.readOnlyEnforced = isSameServerElevation ? true : readOnlyMode;
-    }
 
     final bootstrapClient = TrueNasSessionClient(
       rpcClient: rpcClient,
@@ -280,8 +295,187 @@ class SessionRepository {
       otpToken: otpToken,
       readOnlyMode: readOnlyMode,
       isTransparentReconnect: isTransparentReconnect,
+      persistDefaultReadOnly: persistDefaultReadOnly,
       preserveTransportSubs: preserveTransportSubs,
       prevOwner: prevOwner,
+    );
+  }
+
+  /// Runs full isolated TOFU connect, auth, negotiation, and privilege setup on
+  /// a temporary staging [TrueNasRpcClient] before atomically handing off the
+  /// live transport to [rpcClient], enforcing `STAG-01`, `STAG-02`, & `STAG-03`.
+  Future<void> _connectViaStaging({
+    required int epoch,
+    required NasServerProfile profile,
+    required String? username,
+    required String? password,
+    required String? otpToken,
+    required String? apiKey,
+    required String? reconnectToken,
+    required String deviceLabel,
+    required bool readOnlyMode,
+    required CredentialPersistenceMode? credentialMode,
+    required bool isTransparentReconnect,
+    required bool isSameServerElevation,
+    required bool persistDefaultReadOnly,
+  }) async {
+    final resolved = await endpointResolver.resolve(profile);
+    if (epoch != _connectEpoch) return;
+    final pinState = profile.useTls
+        ? await resolvePinnedFingerprintForUri(resolved.wsUri)
+        : (pin: null, forceStrictNoRoots: false);
+    if (epoch != _connectEpoch) return;
+
+    final stagingRpc = createStagingRpcClient(
+      primary: rpcClient,
+      readOnlyEnforced: isSameServerElevation ? true : readOnlyMode,
+    );
+    TrueNasSessionClient? bootstrapClient;
+    _AuthBootstrapOutcome? auth;
+    var handedOff = false;
+
+    try {
+      await stagingRpc.connect(
+        resolved.wsUri,
+        pinnedCertFingerprint: pinState.pin,
+        forceStrictNoSystemRoots: pinState.forceStrictNoRoots,
+      );
+      if (epoch != _connectEpoch) return;
+
+      bootstrapClient = TrueNasSessionClient(
+        rpcClient: stagingRpc,
+        version: TrueNasVersion.minimumSupported,
+      );
+      final hintVersion =
+          TrueNasVersion.tryParse(profile.lastKnownServerVersion);
+      final requestReconnectToken =
+          !readOnlyMode && hintVersion != null && hintVersion.isAtLeast(27, 0);
+
+      auth = await _authenticateBootstrap(
+        bootstrapClient,
+        profile,
+        username: username,
+        password: password,
+        otpToken: otpToken,
+        apiKey: apiKey,
+        reconnectToken: reconnectToken,
+        deviceLabel: deviceLabel,
+        readOnlyMode: readOnlyMode,
+        credentialMode: credentialMode,
+        requestReconnectToken: requestReconnectToken,
+      );
+      if (epoch != _connectEpoch) return;
+
+      final stagedClient = await TrueNasSessionClient.negotiate(stagingRpc);
+      if (epoch != _connectEpoch) return;
+
+      await _maybeMintV27ReconnectToken(
+        bootstrapClient,
+        stagedClient,
+        profile,
+        effectiveKey: auth.effectiveKey,
+        username: username,
+        password: password,
+        otpToken: otpToken,
+        readOnlyMode: readOnlyMode,
+      );
+      if (epoch != _connectEpoch) return;
+
+      final privilege = await _applyPrivilegeMode(
+        stagedClient,
+        auth.user,
+        readOnlyMode: readOnlyMode,
+      );
+      if (epoch != _connectEpoch) return;
+
+      final updatedProfile = await _persistProfileAndCredentials(
+        bootstrapClient,
+        profile,
+        stagedClient,
+        auth,
+        readOnlyMode: readOnlyMode,
+        isTransparentReconnect: isTransparentReconnect,
+        persistDefaultReadOnly: persistDefaultReadOnly,
+        epoch: epoch,
+        isStaging: true,
+      );
+      if (epoch != _connectEpoch) return;
+
+      final handoff = stagingRpc.detachLiveTransportForHandoff();
+      handedOff = true;
+      await rpcClient.adoptLiveTransport(
+        handoff,
+        readOnlyEnforced: privilege.mode.isReadOnly,
+      );
+      if (epoch != _connectEpoch || !rpcClient.isConnected) return;
+
+      _commitStagedSession(
+        epoch: epoch,
+        stagedClient: stagedClient,
+        bootstrapClient: bootstrapClient,
+        updatedProfile: updatedProfile,
+        resolved: resolved,
+        auth: auth,
+        privilege: privilege,
+        readOnlyMode: readOnlyMode,
+      );
+    } catch (_) {
+      if (epoch != _connectEpoch) return;
+      rethrow;
+    } finally {
+      if (!handedOff) {
+        await revokeAndDisposeStagingRpc(
+          stagingRpc: stagingRpc,
+          bootstrapClient: bootstrapClient,
+          provisionedApiKeyId: auth?.provisionedApiKeyId,
+          stage: 'staging cleanup',
+          onLog: _log,
+        );
+      } else {
+        await stagingRpc.dispose();
+      }
+    }
+  }
+
+  void _commitStagedSession({
+    required int epoch,
+    required TrueNasSessionClient stagedClient,
+    required TrueNasSessionClient bootstrapClient,
+    required NasServerProfile updatedProfile,
+    required ResolvedEndpoint resolved,
+    required _AuthBootstrapOutcome auth,
+    required ({SessionAccessMode mode, bool serverDowngradedReadOnly}) privilege,
+    required bool readOnlyMode,
+  }) {
+    final liveClient = TrueNasSessionClient(
+      rpcClient: rpcClient,
+      version: stagedClient.version,
+      dialect: stagedClient.dialect,
+    );
+    final newPrivFp = computePrivilegeFingerprint(
+      user: auth.user,
+      accessMode: privilege.mode,
+      serverDowngradedReadOnly: privilege.serverDowngradedReadOnly,
+    );
+    _activeTransportOwnerEpoch = epoch;
+    _lastSubscriptionOwner = (
+      profileId: updatedProfile.id,
+      privilegeFingerprint: newPrivFp,
+      requestedReadOnly: readOnlyMode,
+      effectiveReadOnly: privilege.mode.isReadOnly,
+    );
+    _session = ActiveSession(
+      sessionId: ++_nextSessionId,
+      client: liveClient,
+      profile: updatedProfile,
+      endpoint: resolved,
+      currentUser: auth.user,
+      sessionApiKey: auth.effectiveKey,
+      accessMode: privilege.mode,
+      serverDowngradedReadOnly: privilege.serverDowngradedReadOnly,
+      reconnectToken: privilege.serverDowngradedReadOnly
+          ? null
+          : bootstrapClient.lastReconnectToken,
     );
   }
 
@@ -297,6 +491,7 @@ class SessionRepository {
     required String? otpToken,
     required bool readOnlyMode,
     required bool isTransparentReconnect,
+    required bool persistDefaultReadOnly,
     required bool preserveTransportSubs,
     required _SubscriptionOwner? prevOwner,
   }) async {
@@ -323,6 +518,7 @@ class SessionRepository {
       auth,
       readOnlyMode: readOnlyMode,
       isTransparentReconnect: isTransparentReconnect,
+      persistDefaultReadOnly: persistDefaultReadOnly,
       epoch: epoch,
     );
     if (await isStale()) return;

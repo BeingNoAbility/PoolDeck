@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:pooldeck/data/adapters/server_capabilities.dart';
 import 'package:pooldeck/data/adapters/truenas_api_dialect.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
@@ -260,6 +262,33 @@ class TrueNasSessionClient {
     return _fetchCurrentUser();
   }
 
+  /// Builds a clean TrueNAS device API key name without duplicate
+  /// `PoolDeck-PoolDeck-*` prefixes when [deviceLabel] is empty or defaults to
+  /// `PoolDeck`.
+  static String buildDeviceApiKeyName(String deviceLabel, {int? suffix}) {
+    var safeLabel =
+        deviceLabel.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '').trim();
+    if (safeLabel.toLowerCase().startsWith('pooldeck')) {
+      safeLabel = safeLabel
+          .substring('pooldeck'.length)
+          .replaceFirst(RegExp(r'^[-_]+'), '');
+    }
+    final platformFallback = Platform.isAndroid
+        ? 'Android'
+        : Platform.isIOS
+            ? 'iOS'
+            : Platform.isMacOS
+                ? 'macOS'
+                : Platform.isWindows
+                    ? 'Windows'
+                    : Platform.isLinux
+                        ? 'Linux'
+                        : 'Desktop';
+    final effectiveLabel = safeLabel.isEmpty ? platformFallback : safeLabel;
+    final tag = suffix ?? (DateTime.now().millisecondsSinceEpoch % 100000);
+    return 'PoolDeck-$effectiveLabel-$tag';
+  }
+
   /// Authenticates with admin credentials (optionally completing 2FA), mints
   /// a dedicated device-scoped API key via `api_key.create`, and returns it.
   Future<ProvisionedApiKeyResult> authenticateWithPasswordAndIssueKey({
@@ -284,10 +313,7 @@ class TrueNasSessionClient {
       );
     }
 
-    final safeLabel =
-        deviceLabel.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '').trim();
-    final keyName =
-        'PoolDeck-${safeLabel.isEmpty ? 'Device' : safeLabel}-${DateTime.now().millisecondsSinceEpoch % 100000}';
+    final keyName = buildDeviceApiKeyName(deviceLabel);
 
     final created = await rpcClient.call('api_key.create', [
       {

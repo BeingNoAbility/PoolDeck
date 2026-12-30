@@ -277,21 +277,22 @@ extension _SessionRepositoryAuth on SessionRepository {
     AuthUserDto user, {
     required bool readOnlyMode,
   }) async {
+    final targetRpc = negotiatedClient.rpcClient;
     if (user.isServerReadOnly) {
-      rpcClient.readOnlyEnforced = true;
+      targetRpc.readOnlyEnforced = true;
       return (
         mode: SessionAccessMode.serverReadOnly,
         serverDowngradedReadOnly: false,
       );
     }
     if (!readOnlyMode) {
-      rpcClient.readOnlyEnforced = false;
+      targetRpc.readOnlyEnforced = false;
       return (
         mode: SessionAccessMode.fullAdmin,
         serverDowngradedReadOnly: false,
       );
     }
-    rpcClient.readOnlyEnforced = true;
+    targetRpc.readOnlyEnforced = true;
     var downgraded = false;
     if (negotiatedClient.capabilities.supportsPrivilegeBecomeReadOnly) {
       try {
@@ -317,6 +318,8 @@ extension _SessionRepositoryAuth on SessionRepository {
     _AuthBootstrapOutcome auth, {
     required bool readOnlyMode,
     required bool isTransparentReconnect,
+    bool persistDefaultReadOnly = true,
+    bool isStaging = false,
     required int epoch,
   }) async {
     var effectiveCredentialMode = auth.effectiveCredentialMode;
@@ -342,11 +345,13 @@ extension _SessionRepositoryAuth on SessionRepository {
     }
     final incomingScrutiny = profile.scrutinyBaseUrl?.trim() ?? '';
     final incomingRemote = profile.remoteHost?.trim() ?? '';
+    final persistedDefaultReadOnly =
+        persistedProfile?.defaultReadOnly ?? profile.defaultReadOnly;
     final updatedProfile = profile.copyWith(
       username: auth.user.username,
       apiKeyId: auth.provisionedApiKeyId ?? profile.apiKeyId,
-      defaultReadOnly: isTransparentReconnect
-          ? (persistedProfile?.defaultReadOnly ?? profile.defaultReadOnly)
+      defaultReadOnly: (!persistDefaultReadOnly || isTransparentReconnect)
+          ? persistedDefaultReadOnly
           : readOnlyMode,
       credentialMode: effectiveCredentialMode,
       lastConnectedAt: DateTime.now(),
@@ -380,21 +385,25 @@ extension _SessionRepositoryAuth on SessionRepository {
           vaultErr,
         );
       } else {
+        if (!isStaging) {
+          await _abortConnectCleanup(
+            bootstrapClient,
+            auth.provisionedApiKeyId,
+            'Keychain save error',
+            epoch: epoch,
+          );
+        }
+        rethrow;
+      }
+    } catch (_) {
+      if (!isStaging) {
         await _abortConnectCleanup(
           bootstrapClient,
           auth.provisionedApiKeyId,
           'Keychain save error',
           epoch: epoch,
         );
-        rethrow;
       }
-    } catch (_) {
-      await _abortConnectCleanup(
-        bootstrapClient,
-        auth.provisionedApiKeyId,
-        'Keychain save error',
-        epoch: epoch,
-      );
       rethrow;
     }
     return updatedProfile;

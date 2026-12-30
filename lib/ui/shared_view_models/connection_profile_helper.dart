@@ -117,8 +117,9 @@ abstract final class ConnectionProfileHelper {
   /// [error] is not a certificate challenge.
   static PendingCertificateChallenge? buildCertChallenge(
     Object error,
-    NasServerProfile profile,
-  ) {
+    NasServerProfile profile, {
+    ChallengeOrigin origin = ChallengeOrigin.autoReconnect,
+  }) {
     if (error is UntrustedCertificateException) {
       final actualWsUri = error.wsUri ??
           Uri(
@@ -130,6 +131,7 @@ abstract final class ConnectionProfileHelper {
       return PendingCertificateChallenge(
         certificate: error.certificate,
         wsUri: actualWsUri,
+        origin: origin,
       );
     }
     if (error is CertificateMismatchException) {
@@ -144,6 +146,7 @@ abstract final class ConnectionProfileHelper {
         certificate: error.certificate,
         wsUri: actualWsUri,
         expectedFingerprint: error.expectedFingerprint,
+        origin: origin,
       );
     }
     if (error is KeychainPinLookupUnavailableException) {
@@ -164,6 +167,7 @@ abstract final class ConnectionProfileHelper {
         certificate: cert,
         wsUri: actualWsUri,
         isKeychainUnavailable: true,
+        origin: origin,
       );
     }
     return null;
@@ -181,8 +185,9 @@ abstract final class ConnectionProfileHelper {
     required NasServerProfile profile,
     String? username,
     String? otpToken,
+    ChallengeOrigin origin = ChallengeOrigin.manualConnect,
   }) {
-    final challenge = buildCertChallenge(error, profile);
+    final challenge = buildCertChallenge(error, profile, origin: origin);
     if (challenge != null) {
       return (certChallenge: challenge, retryTwoFactorUser: null, errorMessage: null);
     }

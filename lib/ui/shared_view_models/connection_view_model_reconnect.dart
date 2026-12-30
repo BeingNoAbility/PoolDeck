@@ -9,7 +9,8 @@ extension _ConnectionViewModelReconnect on ConnectionViewModel {
         _lastAutoReconnectProfile == null ||
         _lastAutoReconnectProfile!.isDemo ||
         _isConnecting ||
-        _pendingCertChallenge != null) {
+        _pendingCertChallenge != null ||
+        _authFailedProfileId != null) {
       return;
     }
     final epoch = _reconnectEpoch;
@@ -31,6 +32,8 @@ extension _ConnectionViewModelReconnect on ConnectionViewModel {
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     _reconnectAttempt = 0;
+    _authFailedProfileId = null;
+    _errorMessage = null;
     _isReconnecting = true;
     notifyListeners();
     await _attemptAutoReconnectOnce();
@@ -71,7 +74,9 @@ extension _ConnectionViewModelReconnect on ConnectionViewModel {
       if (!_isConnecting && !_reconnectInFlight) notifyListeners();
       return;
     }
-    if (_pendingCertChallenge != null || _reconnectAttempt >= 5) {
+    if (_pendingCertChallenge != null ||
+        _authFailedProfileId != null ||
+        _reconnectAttempt >= 5) {
       _isReconnecting = false;
       notifyListeners();
       return;
@@ -89,9 +94,13 @@ extension _ConnectionViewModelReconnect on ConnectionViewModel {
 
   Future<bool> _handleSwitchToSavedProfile(NasServerProfile profile) async {
     if (!hasStoredCredential(profile.id)) return false;
+    final effectiveReadOnly = profile.defaultReadOnly ||
+        _sessionLockedReadOnlyProfileIds.contains(profile.id);
     return connectServer(
       profile: profile,
-      readOnlyMode: profile.defaultReadOnly,
+      readOnlyMode: effectiveReadOnly,
+      persistDefaultReadOnly: false,
+      challengeOrigin: ChallengeOrigin.serverSwitch,
     );
   }
 
@@ -125,6 +134,8 @@ extension _ConnectionViewModelReconnect on ConnectionViewModel {
         return;
       }
       _cancelAutoReconnect();
+      _errorMessage = null;
+      _authFailedProfileId = null;
       _pendingCertChallenge = null;
       notifyListeners();
     } on TwoFactorRequiredException catch (e) {
@@ -133,9 +144,23 @@ extension _ConnectionViewModelReconnect on ConnectionViewModel {
       _volatileSessionPassword = null;
       _pendingTwoFactorUsername = e.username;
       notifyListeners();
+    } on TrueNasAuthException catch (e) {
+      if (_isStaleReconnectEpoch(epoch)) return;
+      _cancelAutoReconnect();
+      _errorMessage = unwrapPoolDeckErrorMessage(e);
+      _authFailedProfileId = profile.id;
+      _volatileReconnectToken = null;
+      _volatileSessionPassword = null;
+      _volatileSessionApiKey = null;
+      notifyListeners();
+      return;
     } catch (e) {
       if (_isStaleReconnectEpoch(epoch)) return;
-      final challenge = ConnectionProfileHelper.buildCertChallenge(e, profile);
+      final challenge = ConnectionProfileHelper.buildCertChallenge(
+        e,
+        profile,
+        origin: ChallengeOrigin.autoReconnect,
+      );
       if (challenge != null) {
         _isReconnecting = false;
         await _retainReconnectCredentials(profile);
@@ -172,6 +197,8 @@ extension _ConnectionViewModelReconnect on ConnectionViewModel {
       retry.apiKey,
       _lastAutoReconnectReadOnly,
       profile.credentialMode,
+      persistDefaultReadOnly: false,
+      challengeOrigin: ChallengeOrigin.autoReconnect,
     );
   }
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/domain/models/transport_models.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
@@ -228,6 +229,18 @@ class TofuTrustDialog extends StatelessWidget {
                     : l10n.pdUiSeeingThisOnceOnYour(l10n.tofuBody.toString())),
             style: theme.textTheme.bodySmall?.copyWith(height: 1.4),
           ),
+          if (isMismatch) ...[
+            const SizedBox(height: 8),
+            Text(
+              l10n.tofuMismatchMitmRisk,
+              key: const Key('tofu_mismatch_mitm_risk_text'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.critical,
+                fontWeight: FontWeight.w700,
+                height: 1.4,
+              ),
+            ),
+          ],
           if (isKeychainUnavailable &&
               defaultTargetPlatform == TargetPlatform.linux) ...[
             const SizedBox(height: 6),
@@ -316,71 +329,15 @@ class TofuTrustDialog extends StatelessWidget {
     ThemeData theme,
     PoolDeckSemanticColors colors, {
     required bool hasFingerprint,
-  }) {
-    const monoStyle = TextStyle(
-      fontFamily: 'monospace',
-      fontFamilyFallback: ['Roboto', 'DejaVu Sans Mono', 'sans-serif'],
-      fontSize: 11.5,
-      height: 1.45,
-    );
-    return [
-      if (isMismatch) ...[
-        const SizedBox(height: 12),
-        Text(
-          l10n.pdUiPreviouslyTrustedFingerprintSha256,
-          style: theme.textTheme.labelMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
+  }) =>
+      [
+        _TofuFingerprintSection(
+          isMismatch: isMismatch,
+          previousFingerprint: previousFingerprint,
+          presentedFingerprint:
+              hasFingerprint ? certificate.sha256Fingerprint : null,
         ),
-        const SizedBox(height: 4),
-        Container(
-          key: const Key('tofu_previous_fingerprint_box'),
-          width: double.infinity,
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: SelectableText(
-            formatFingerprintLines(previousFingerprint!),
-            style: monoStyle,
-          ),
-        ),
-      ],
-      const SizedBox(height: 10),
-      Text(
-        isMismatch
-            ? l10n.pdUiPresentedNewFingerprintSha256
-            : l10n.tofuFingerprintLabel,
-        style: theme.textTheme.labelMedium?.copyWith(
-          fontWeight: FontWeight.w700,
-          color: isMismatch ? colors.critical : null,
-        ),
-      ),
-      const SizedBox(height: 4),
-      Container(
-        key: const Key('tofu_new_fingerprint_box'),
-        width: double.infinity,
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: isMismatch
-              ? colors.criticalContainer.withValues(alpha: 0.45)
-              : theme.colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(10),
-          border: isMismatch
-              ? Border.all(color: colors.critical.withValues(alpha: 0.45))
-              : null,
-        ),
-        child: SelectableText(
-          hasFingerprint
-              ? formatFingerprintLines(certificate.sha256Fingerprint)
-              : '—',
-          style: monoStyle,
-        ),
-      ),
-    ];
-  }
+      ];
 
   List<Widget> _buildDialogActions(
     BuildContext context,
@@ -426,5 +383,179 @@ class TofuTrustDialog extends StatelessWidget {
         child: Text(l10n.tofuTrustAndContinue),
       ),
     ];
+  }
+}
+
+class _TofuFingerprintSection extends StatefulWidget {
+  const _TofuFingerprintSection({
+    required this.isMismatch,
+    required this.previousFingerprint,
+    required this.presentedFingerprint,
+  });
+
+  final bool isMismatch;
+  final String? previousFingerprint;
+  final String? presentedFingerprint;
+
+  @override
+  State<_TofuFingerprintSection> createState() =>
+      _TofuFingerprintSectionState();
+}
+
+class _TofuFingerprintSectionState extends State<_TofuFingerprintSection> {
+  String? _copiedSlot;
+
+  Future<void> _copy(String slot, String fingerprint) async {
+    await Clipboard.setData(ClipboardData(text: fingerprint.trim()));
+    if (!mounted) return;
+    setState(() => _copiedSlot = slot);
+  }
+
+  Widget _buildHeaderRow({
+    required BuildContext context,
+    required AppLocalizations l10n,
+    required String title,
+    required Color? titleColor,
+    required String? fingerprint,
+    required String slot,
+    required Key buttonKey,
+  }) {
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    final copied = _copiedSlot == slot;
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            title,
+            style: theme.textTheme.labelMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: titleColor,
+            ),
+          ),
+        ),
+        if (fingerprint != null && fingerprint.trim().isNotEmpty)
+          TextButton.icon(
+            key: buttonKey,
+            style: TextButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
+            onPressed: () => _copy(slot, fingerprint),
+            icon: Icon(
+              copied ? Icons.check_rounded : Icons.copy_rounded,
+              size: 15,
+              color: copied ? colors.healthy : null,
+            ),
+            label: Text(
+              l10n.devOpsCopyFingerprint,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: copied ? colors.healthy : null,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    const monoStyle = TextStyle(
+      fontFamily: 'monospace',
+      fontFamilyFallback: ['Roboto', 'DejaVu Sans Mono', 'sans-serif'],
+      fontSize: 11.5,
+      height: 1.45,
+    );
+    final prev = widget.previousFingerprint;
+    final presented = widget.presentedFingerprint;
+    final hasPresented = presented != null && presented.trim().isNotEmpty;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (widget.isMismatch && prev != null) ...[
+          const SizedBox(height: 12),
+          _buildHeaderRow(
+            context: context,
+            l10n: l10n,
+            title: l10n.pdUiPreviouslyTrustedFingerprintSha256,
+            titleColor: theme.colorScheme.onSurfaceVariant,
+            fingerprint: prev,
+            slot: 'previous',
+            buttonKey: const Key('tofu_copy_previous_fingerprint_btn'),
+          ),
+          const SizedBox(height: 4),
+          Container(
+            key: const Key('tofu_previous_fingerprint_box'),
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: SelectableText(
+              TofuTrustDialog.formatFingerprintLines(prev),
+              style: monoStyle,
+            ),
+          ),
+        ],
+        const SizedBox(height: 10),
+        _buildHeaderRow(
+          context: context,
+          l10n: l10n,
+          title: widget.isMismatch
+              ? l10n.pdUiPresentedNewFingerprintSha256
+              : l10n.tofuFingerprintLabel,
+          titleColor: widget.isMismatch ? colors.critical : null,
+          fingerprint: presented,
+          slot: 'presented',
+          buttonKey: const Key('tofu_copy_new_fingerprint_btn'),
+        ),
+        const SizedBox(height: 4),
+        Container(
+          key: const Key('tofu_new_fingerprint_box'),
+          width: double.infinity,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: widget.isMismatch
+                ? colors.criticalContainer.withValues(alpha: 0.45)
+                : theme.colorScheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(10),
+            border: widget.isMismatch
+                ? Border.all(color: colors.critical.withValues(alpha: 0.45))
+                : null,
+          ),
+          child: SelectableText(
+            hasPresented
+                ? TofuTrustDialog.formatFingerprintLines(presented)
+                : '—',
+            style: monoStyle,
+          ),
+        ),
+        if (_copiedSlot != null) ...[
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Icon(Icons.check_circle_outline_rounded,
+                  size: 14, color: colors.healthy),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  l10n.tofuFingerprintCopied,
+                  key: const Key('tofu_fingerprint_copied_feedback'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.healthy,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
   }
 }

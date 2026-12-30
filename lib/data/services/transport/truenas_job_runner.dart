@@ -100,7 +100,7 @@ class TrueNasJobRunner {
   Future<int?> dispatchBackgroundJob(
     String method, [
     List<dynamic> params = const [],
-    Duration initialGrace = const Duration(milliseconds: 600),
+    Duration initialGrace = const Duration(milliseconds: 350),
   ]) async {
     final raw = await rpcClient.call(method, params);
     if (raw is! num) return null;

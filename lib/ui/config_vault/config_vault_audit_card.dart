@@ -14,6 +14,10 @@ import 'package:pooldeck/ui/config_vault/config_vault_actions.dart';
 
 typedef _AuditDomainSpec = ({String id, String label, IconData icon});
 
+/// Full home safety baseline checklist size defined in
+/// `ConfigAuditUseCase.evaluateBaselineChecklist` (`config_audit_baseline_checklist.dart`).
+const int _kTotalBaselineAuditChecks = 21;
+
 extension ConfigVaultAuditCardExtension on ConfigVaultPageState {
   Widget buildAuditDiffCard({
     required BuildContext context,
@@ -45,8 +49,14 @@ extension ConfigVaultAuditCardExtension on ConfigVaultPageState {
             segments: [
               ButtonSegment(
                 value: 1,
+                tooltip: l10n.configVaultTabBaseline,
                 label: Text(
-                  '${l10n.configVaultTabBaseline} (${baselineItems.length})',
+                  l10n.auditBaselineApplicableCount(
+                    baselineItems.length,
+                    baselineItems.length > _kTotalBaselineAuditChecks
+                        ? baselineItems.length
+                        : _kTotalBaselineAuditChecks,
+                  ),
                 ),
               ),
               ButtonSegment(

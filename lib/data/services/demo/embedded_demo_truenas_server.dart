@@ -102,6 +102,7 @@ class EmbeddedDemoTrueNasServer {
     this.simulateReadOnlyUser = false,
     this.requireTwoFactor = false,
     this.validOtpCode = '123456',
+    this.simulateRevokedApiKeys = false,
     this.simulatedMethodSchemaOverrides = const {},
     this.simulatedRemovedMethods = const {},
     this.onBeforeDispatch,
@@ -124,6 +125,7 @@ class EmbeddedDemoTrueNasServer {
   final bool simulateReadOnlyUser;
   final bool requireTwoFactor;
   final String validOtpCode;
+  bool simulateRevokedApiKeys;
   final Map<String, dynamic> simulatedMethodSchemaOverrides;
   final Set<String> simulatedRemovedMethods;
 
@@ -143,6 +145,7 @@ class EmbeddedDemoTrueNasServer {
       TrueNasVersion.tryParse(versionString)?.isAtLeast(27, 0) ?? false;
 
   int get downgradedReadOnlyCount => state.downgradedReadOnlySockets.length;
+  int get activeClientCount => state.clients.length;
   int lastBulkUpgradeCount = 0;
   int lastReconnectTokenAuthCount = 0;
 
@@ -291,6 +294,19 @@ class EmbeddedDemoTrueNasServer {
     state.downgradedReadOnlySockets.clear();
   }
 
+  /// Simulates server-side API key revocation in tests. When [apiKey] is null,
+  /// rejects all API key auth attempts (`auth.login_with_api_key` and
+  /// `API_KEY_PLAIN`) with a TrueNAS authentication error; otherwise revokes
+  /// only [apiKey].
+  void revokeApiKeyForTest([String? apiKey]) {
+    if (apiKey == null) {
+      simulateRevokedApiKeys = true;
+      state.apiKeys.clear();
+    } else {
+      state.apiKeys.remove(apiKey);
+    }
+  }
+
   void addDemoSmbShare(Map<String, dynamic> share) {
     state.smbShares.add(Map<String, dynamic>.from(share));
   }
@@ -432,6 +448,24 @@ class EmbeddedDemoTrueNasServer {
     replyErr(-32601, 'Method not found: $method');
   }
 
+  Map<String, dynamic> _buildAuthSuccessResp(
+    DemoPeerChannel socket, {
+    required bool wantsReconnectToken,
+  }) {
+    final resp = <String, dynamic>{'response_type': 'SUCCESS'};
+    if (isV27OrNewer && wantsReconnectToken) {
+      final rt = 'v27-rt-${state.nextTokenSeq++}';
+      state.reconnectTokens.add(rt);
+      state.reconnectTokenOwners[rt] = socket;
+      if (simulateReadOnlyUser ||
+          state.downgradedReadOnlySockets.contains(socket)) {
+        state.taintedReadOnlyReconnectTokens.add(rt);
+      }
+      resp['reconnect_token'] = rt;
+    }
+    return resp;
+  }
+
   bool _tryHandleUnauthenticatedRpc({
     required DemoPeerChannel socket,
     required String method,
@@ -464,7 +498,9 @@ class EmbeddedDemoTrueNasServer {
     }
     if (method == 'auth.login_with_api_key') {
       final key = params.isNotEmpty ? params.first.toString() : '';
-      if (state.apiKeys.contains(key)) {
+      if (simulateRevokedApiKeys) {
+        replyErr(-32001, 'Invalid API key (revoked)');
+      } else if (state.apiKeys.contains(key)) {
         markAuthenticated();
         replyOk(true);
       } else {
@@ -479,21 +515,10 @@ class EmbeddedDemoTrueNasServer {
         ? payload['login_options'] as Map
         : const <dynamic, dynamic>{};
     final wantsReconnectToken = loginOpts['reconnect_token'] == true;
-
-    Map<String, dynamic> buildSuccessResp() {
-      final resp = <String, dynamic>{'response_type': 'SUCCESS'};
-      if (isV27OrNewer && wantsReconnectToken) {
-        final rt = 'v27-rt-${state.nextTokenSeq++}';
-        state.reconnectTokens.add(rt);
-        state.reconnectTokenOwners[rt] = socket;
-        if (simulateReadOnlyUser ||
-            state.downgradedReadOnlySockets.contains(socket)) {
-          state.taintedReadOnlyReconnectTokens.add(rt);
-        }
-        resp['reconnect_token'] = rt;
-      }
-      return resp;
-    }
+    Map<String, dynamic> buildSuccessResp() => _buildAuthSuccessResp(
+          socket,
+          wantsReconnectToken: wantsReconnectToken,
+        );
 
     if (method == 'auth.login_ex_continue') {
       final otp = payload['otp_token']?.toString().trim() ?? '';
@@ -528,7 +553,8 @@ class EmbeddedDemoTrueNasServer {
         replyOk(buildSuccessResp());
       }
     } else if (mech == 'API_KEY_PLAIN') {
-      if (state.apiKeys.contains(payload['api_key']?.toString())) {
+      if (!simulateRevokedApiKeys &&
+          state.apiKeys.contains(payload['api_key']?.toString())) {
         markAuthenticated();
         state.downgradedReadOnlySockets.remove(socket);
         replyOk(buildSuccessResp());

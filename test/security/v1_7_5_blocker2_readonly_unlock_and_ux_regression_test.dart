@@ -557,7 +557,13 @@ void main() {
         await _pumpAppReady(tester, ticks: 12);
 
         expect(connVm.pendingTwoFactorChallenge, isTrue);
-        expect(connVm.sessionPhase, SessionPhase.reconnecting);
+        // STAG-02 + STAG-03: Staging elevation keeps the original Read-Only
+        // session 100% live (`SessionPhase.connected`) while still surfacing
+        // TwoFactorOtpDialog cleanly in SessionConnectionStatusBanner!
+        expect(connVm.isConnected, isTrue);
+        expect(connVm.isReadOnlySession, isTrue);
+        expect(rpc.readOnlyEnforced, isTrue);
+        expect(connVm.sessionPhase, SessionPhase.connected);
         expect(find.byKey(const Key('otp_code_input')), findsOneWidget);
         expect(
           find.text(
