@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/data/models/sharing_and_accounts_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
+import 'package:pooldeck/ui/core/widgets/session_scoped_loader.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
 import 'package:provider/provider.dart';
@@ -12,31 +16,20 @@ import 'package:pooldeck/l10n/generated/app_localizations.dart';
 /// Architectural contract:
 /// - Automatically renders [SizedBox.shrink] on TrueNAS 25.10 (zero UI
 ///   clutter, zero grey locks).
-class SmbLiveSessionsCard extends StatefulWidget {
+class SmbLiveSessionsCard extends StatelessWidget {
   const SmbLiveSessionsCard({super.key});
-
-  @override
-  State<SmbLiveSessionsCard> createState() => _SmbLiveSessionsCardState();
-}
-
-class _SmbLiveSessionsCardState extends State<SmbLiveSessionsCard> {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final vm = Provider.of<SharingAndPoolViewModel?>(context, listen: false);
-      if (vm != null && vm.supportsSmbStatus) {
-        vm.loadSmbStatus();
-      }
-    });
-  }
 
   @override
   Widget build(BuildContext context) {
     final vm = Provider.of<SharingAndPoolViewModel?>(context);
-    if (vm == null || !vm.supportsSmbStatus) {
-      return const SizedBox.shrink();
+    final enabled = vm != null && vm.supportsSmbStatus;
+    if (!enabled) {
+      return SessionScopedLoader<SharingAndPoolViewModel>(
+        isEnabled: false,
+        shouldLoad: (v) => v.smbLiveStatus == null && !v.loadingSmbStatus,
+        onLoad: (_, v) => unawaited(v.loadSmbStatus()),
+        child: const SizedBox.shrink(),
+      );
     }
 
     final theme = Theme.of(context);
@@ -49,8 +42,12 @@ class _SmbLiveSessionsCardState extends State<SmbLiveSessionsCard> {
         ? (AppLocalizations.of(context).shrLoadingLiveSmbStatus)
         : (AppLocalizations.of(context).shrActiveClientSOpenFile((sessions.length).toString(), (locks.length).toString()));
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+    return SessionScopedLoader<SharingAndPoolViewModel>(
+      isEnabled: true,
+      shouldLoad: (v) => v.smbLiveStatus == null && !v.loadingSmbStatus,
+      onLoad: (_, v) => unawaited(v.loadSmbStatus()),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 12),
       child: PoolDeckCollapsibleCard(
         key: const Key('smb_live_sessions_card'),
         headerKey: const Key('smb_live_sessions_card_header'),
@@ -107,61 +104,7 @@ class _SmbLiveSessionsCardState extends State<SmbLiveSessionsCard> {
                   style: theme.textTheme.bodySmall,
                 )
               else
-                for (final s in sessions)
-                  Container(
-                    width: double.infinity,
-                    margin: const EdgeInsets.only(bottom: 6),
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: theme.colorScheme.surfaceContainerLowest,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: colors.cardBorder),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              s.remoteMachine.isNotEmpty
-                                  ? '${s.remoteMachine} (${s.clientHost})'
-                                  : s.clientHost,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            SoftBadgePill(
-                              label: s.username,
-                              color: theme.colorScheme.primary,
-                            ),
-                            if (s.dialect.isNotEmpty)
-                              SoftBadgePill(
-                                label: s.dialect,
-                                color: colors.healthy,
-                              ),
-                          ],
-                        ),
-                        if (s.shareNames.isNotEmpty ||
-                            s.encryptionCipher.isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            [
-                              if (s.shareNames.isNotEmpty)
-                                '${AppLocalizations.of(context).uiShares}: ${s.shareNames.join(", ")}',
-                              if (s.encryptionCipher.isNotEmpty)
-                                '${AppLocalizations.of(context).shrCipher}: ${s.encryptionCipher}',
-                            ].join(' · '),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
+                for (final s in sessions) _buildSessionTile(context, s),
               const SizedBox(height: 8),
               Text(
                 AppLocalizations.of(context).shrOpenFilesLocks((locks.length).toString()),
@@ -186,6 +129,59 @@ class _SmbLiveSessionsCardState extends State<SmbLiveSessionsCard> {
             ],
           ],
         ),
+      ),
+      ),
+    );
+  }
+
+  Widget _buildSessionTile(BuildContext context, SmbLiveSessionDto s) {
+    final theme = Theme.of(context);
+    final colors = context.semanticColors;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colors.cardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                s.remoteMachine.isNotEmpty
+                    ? '${s.remoteMachine} (${s.clientHost})'
+                    : s.clientHost,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              SoftBadgePill(label: s.username, color: theme.colorScheme.primary),
+              if (s.dialect.isNotEmpty)
+                SoftBadgePill(label: s.dialect, color: colors.healthy),
+            ],
+          ),
+          if (s.shareNames.isNotEmpty || s.encryptionCipher.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              [
+                if (s.shareNames.isNotEmpty)
+                  '${AppLocalizations.of(context).uiShares}: ${s.shareNames.join(", ")}',
+                if (s.encryptionCipher.isNotEmpty)
+                  '${AppLocalizations.of(context).shrCipher}: ${s.encryptionCipher}',
+              ].join(' · '),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

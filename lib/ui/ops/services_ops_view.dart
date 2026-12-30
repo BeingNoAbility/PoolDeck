@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
+import 'package:pooldeck/ui/core/widgets/session_scoped_loader.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/ops/service_config_sheets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -31,16 +34,6 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
     'iscsitarget',
     'nvmet',
   ];
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        context.read<SystemOpsViewModel>().loadServices();
-      }
-    });
-  }
 
   ({String title, String desc, IconData icon}) _metaFor(
     String service,
@@ -434,8 +427,11 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
       ],
     );
 
-    return ListView(
-      padding: EdgeInsets.fromLTRB(
+    return SessionScopedLoader<SystemOpsViewModel>(
+      shouldLoad: (v) => !v.servicesLoaded && !v.loadingServices,
+      onLoad: (_, v) => unawaited(v.loadServices()),
+      child: ListView(
+        padding: EdgeInsets.fromLTRB(
         20,
         20,
         20,
@@ -522,6 +518,7 @@ class _ServicesOpsViewState extends State<ServicesOpsView> {
           ),
         ],
       ],
+      ),
     );
   }
 }

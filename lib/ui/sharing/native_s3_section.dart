@@ -6,6 +6,7 @@ import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_dialog_primitives.dart';
+import 'package:pooldeck/ui/core/widgets/session_scoped_loader.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
@@ -19,41 +20,36 @@ part 'native_s3_editor_sheets.dart';
 /// [NfsAndBlockSharesView].
 ///
 /// Renders [SizedBox.shrink] on TrueNAS 25.10 (zero lock clutter).
-class NativeS3Section extends StatefulWidget {
+class NativeS3Section extends StatelessWidget {
   const NativeS3Section({super.key});
-
-  @override
-  State<NativeS3Section> createState() => _NativeS3SectionState();
-}
-
-class _NativeS3SectionState extends State<NativeS3Section> {
-  bool _initialLoadRequested = false;
 
   @override
   Widget build(BuildContext context) {
     final vm = Provider.of<SharingAndPoolViewModel?>(context);
     if (vm == null || !vm.supportsNativeS3) {
-      return const SizedBox.shrink();
-    }
-
-    if (!_initialLoadRequested) {
-      _initialLoadRequested = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        unawaited(vm.loadS3());
-      });
+      return SessionScopedLoader<SharingAndPoolViewModel>(
+        isEnabled: false,
+        shouldLoad: (v) => !v.s3Loaded && !v.loadingS3,
+        onLoad: (_, v) => unawaited(v.loadS3()),
+        child: const SizedBox.shrink(),
+      );
     }
 
     final policy = SessionAccessPolicy.of(context);
-    return Column(
-      key: const Key('native_s3_section'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const SizedBox(height: 14),
-        _buildBucketsCard(context, vm, policy),
-        const SizedBox(height: 12),
-        _buildAccessKeysCard(context, vm, policy),
-      ],
+    return SessionScopedLoader<SharingAndPoolViewModel>(
+      isEnabled: true,
+      shouldLoad: (v) => !v.s3Loaded && !v.loadingS3,
+      onLoad: (_, v) => unawaited(v.loadS3()),
+      child: Column(
+        key: const Key('native_s3_section'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 14),
+          _buildBucketsCard(context, vm, policy),
+          const SizedBox(height: 12),
+          _buildAccessKeysCard(context, vm, policy),
+        ],
+      ),
     );
   }
 

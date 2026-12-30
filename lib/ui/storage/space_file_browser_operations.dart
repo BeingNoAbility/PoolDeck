@@ -54,6 +54,7 @@ extension SpaceFileBrowserOperationsExtension on SpaceFileBrowserSheetState {
         busyTransfer = false;
         busyMessage = null;
       });
+      FocusManager.instance.primaryFocus?.unfocus();
       if (isImage) {
         await _showImagePreviewDialog(entry, bytes);
       } else {
@@ -63,6 +64,7 @@ extension SpaceFileBrowserOperationsExtension on SpaceFileBrowserSheetState {
           onOpenUrl: vm.openExternalUrl,
         );
       }
+      clearFocusAfterDialog();
     } catch (e) {
       if (!mounted) return;
       rebuild(() {
@@ -202,6 +204,7 @@ extension SpaceFileBrowserOperationsExtension on SpaceFileBrowserSheetState {
           Platform.environment['USERPROFILE'] ??
           Directory.systemTemp.path;
       final defaultPath = '$home/Downloads/$filename';
+      FocusManager.instance.primaryFocus?.unfocus();
       chosenPath = await showDialog<String>(
         context: context,
         builder: (dialogCtx) {
@@ -214,6 +217,7 @@ extension SpaceFileBrowserOperationsExtension on SpaceFileBrowserSheetState {
           );
         },
       );
+      clearFocusAfterDialog();
     }
     if (chosenPath == null || chosenPath.trim().isEmpty || !mounted) return;
     try {
@@ -241,10 +245,12 @@ extension SpaceFileBrowserOperationsExtension on SpaceFileBrowserSheetState {
       return;
     }
 
+    FocusManager.instance.primaryFocus?.unfocus();
     final folderName = await showDialog<String>(
       context: context,
       builder: (_) => _MkdirDialog(),
     );
+    clearFocusAfterDialog();
     if (folderName == null || folderName.trim().isEmpty || !mounted) return;
 
     rebuild(() {
@@ -317,6 +323,7 @@ extension SpaceFileBrowserOperationsExtension on SpaceFileBrowserSheetState {
     }
 
     if (!mounted) return null;
+    FocusManager.instance.primaryFocus?.unfocus();
     final localPath = await showDialog<String>(
       context: context,
       builder: (dialogCtx) {
@@ -332,6 +339,7 @@ extension SpaceFileBrowserOperationsExtension on SpaceFileBrowserSheetState {
         );
       },
     );
+    clearFocusAfterDialog();
     if (localPath == null || localPath.trim().isEmpty || !mounted) return null;
     final file = File(localPath.trim());
     if (!await file.exists()) {

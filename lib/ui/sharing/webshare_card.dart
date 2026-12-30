@@ -5,6 +5,7 @@ import 'package:pooldeck/data/models/sharing_and_accounts_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
+import 'package:pooldeck/ui/core/widgets/session_scoped_loader.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
@@ -14,29 +15,19 @@ import 'package:pooldeck/l10n/generated/app_localizations.dart';
 /// Capability-gated collapsible WebShare management card for TrueNAS 27.0+.
 ///
 /// Renders [SizedBox.shrink] on TrueNAS 25.10 (zero lock clutter).
-class WebShareCard extends StatefulWidget {
+class WebShareCard extends StatelessWidget {
   const WebShareCard({super.key});
-
-  @override
-  State<WebShareCard> createState() => _WebShareCardState();
-}
-
-class _WebShareCardState extends State<WebShareCard> {
-  bool _initialLoadRequested = false;
 
   @override
   Widget build(BuildContext context) {
     final vm = Provider.of<SharingAndPoolViewModel?>(context);
     if (vm == null || !vm.supportsWebShare) {
-      return const SizedBox.shrink();
-    }
-
-    if (!_initialLoadRequested) {
-      _initialLoadRequested = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        unawaited(vm.loadWebShare());
-      });
+      return SessionScopedLoader<SharingAndPoolViewModel>(
+        isEnabled: false,
+        shouldLoad: (v) => !v.webShareLoaded && !v.loadingWebShare,
+        onLoad: (_, v) => unawaited(v.loadWebShare()),
+        child: const SizedBox.shrink(),
+      );
     }
 
     final theme = Theme.of(context);
@@ -63,8 +54,12 @@ class _WebShareCardState extends State<WebShareCard> {
             cfg?.mcpEnabled == true ? l10n.webshareMcpTag : '',
           );
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+    return SessionScopedLoader<SharingAndPoolViewModel>(
+      isEnabled: true,
+      shouldLoad: (v) => !v.webShareLoaded && !v.loadingWebShare,
+      onLoad: (_, v) => unawaited(v.loadWebShare()),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 12),
       child: PoolDeckCollapsibleCard(
         key: const Key('webshare_card'),
         headerKey: const Key('webshare_card_header'),
@@ -129,6 +124,7 @@ class _WebShareCardState extends State<WebShareCard> {
             _buildCardActions(context, l10n, cfg, policy),
           ],
         ),
+      ),
       ),
     );
   }

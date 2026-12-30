@@ -614,6 +614,18 @@ class _LxcGlobalConfigSheetState extends State<LxcGlobalConfigSheet> {
     return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
   }
 
+  String _formatBridgeChoiceLabel(
+    BuildContext context,
+    VirtualizationViewModel vm,
+    String key,
+  ) {
+    final rawLabel = vm.lxcBridgeChoices[key]?.trim() ?? key;
+    if (vm.isAutoLxcBridgeKey(key) || vm.isAutoLxcBridgeKey(rawLabel)) {
+      return AppLocalizations.of(context).lxcBridgeAutoLabel;
+    }
+    return rawLabel.isEmpty ? key : rawLabel;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -730,7 +742,13 @@ class _LxcGlobalConfigSheetState extends State<LxcGlobalConfigSheet> {
                 child: Text(AppLocalizations.of(context).virtAutoUnset),
               ),
               for (final b in bridges)
-                DropdownMenuItem<String?>(value: b, child: Text(b)),
+                DropdownMenuItem<String?>(
+                  value: b,
+                  child: Text(
+                    _formatBridgeChoiceLabel(context, vm, b),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
             ],
             onChanged: (v) => setState(() => _bridge = _normalizeOptional(v)),
           ),

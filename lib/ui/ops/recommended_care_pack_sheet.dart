@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/domain/models/smart_test_models.dart';
 import 'package:pooldeck/domain/use_cases/recommended_care_pack_use_case.dart';
@@ -5,6 +7,7 @@ import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/session_scoped_loader.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
@@ -38,18 +41,6 @@ class _RecommendedCarePackSheetState extends State<RecommendedCarePackSheet> {
   final Set<CarePackItemId> _selected = <CarePackItemId>{};
   bool _initializedSelection = false;
   bool _applying = false;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      Provider.of<SystemOpsViewModel?>(context, listen: false)
-          ?.loadGeneralAndKeys();
-      Provider.of<NetworkAndAutomationViewModel?>(context, listen: false)
-          ?.loadAutomation();
-    });
-  }
 
   Future<void> _applySelected(CarePackAssessment assessment) async {
     final plan = _useCase.buildExecutionPlan(
@@ -170,7 +161,15 @@ class _RecommendedCarePackSheetState extends State<RecommendedCarePackSheet> {
     final snap = dash.snapshot;
 
     if (snap == null) {
-      return const SizedBox.shrink();
+      return SessionScopedLoader<SystemOpsViewModel>(
+        shouldLoad: (v) => !v.generalLoaded && !v.loadingGeneral,
+        onLoad: (_, v) => unawaited(v.loadGeneralAndKeys()),
+        child: SessionScopedLoader<NetworkAndAutomationViewModel>(
+          shouldLoad: (v) => !v.automationLoaded && !v.loadingAutomation,
+          onLoad: (_, v) => unawaited(v.loadAutomation()),
+          child: const SizedBox.shrink(),
+        ),
+      );
     }
 
     final assessment = _useCase.assess(
@@ -209,7 +208,13 @@ class _RecommendedCarePackSheetState extends State<RecommendedCarePackSheet> {
         selectedPending.isNotEmpty &&
         policy.canWrite(selectedMethods);
 
-    return PoolDeckSheetScaffold(
+    return SessionScopedLoader<SystemOpsViewModel>(
+      shouldLoad: (v) => !v.generalLoaded && !v.loadingGeneral,
+      onLoad: (_, v) => unawaited(v.loadGeneralAndKeys()),
+      child: SessionScopedLoader<NetworkAndAutomationViewModel>(
+        shouldLoad: (v) => !v.automationLoaded && !v.loadingAutomation,
+        onLoad: (_, v) => unawaited(v.loadAutomation()),
+        child: PoolDeckSheetScaffold(
       title: AppLocalizations.of(context).opsOneClickRecommendedCarePack,
       accessScope: SheetAccessScope.inspectableWithWrites,
       requiredRpcMethods: sheetRequiredMethods,
@@ -271,6 +276,8 @@ class _RecommendedCarePackSheetState extends State<RecommendedCarePackSheet> {
               ),
             ),
         ],
+      ),
+      ),
       ),
     );
   }

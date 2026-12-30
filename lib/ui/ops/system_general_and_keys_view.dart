@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/system_ops_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
@@ -5,6 +7,7 @@ import 'package:pooldeck/ui/core/widgets/device_ops_sheets.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_dialog_primitives.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
+import 'package:pooldeck/ui/core/widgets/session_scoped_loader.dart';
 import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
@@ -38,17 +41,6 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
     'America/New_York',
     'Europe/London',
   ];
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final vm = context.read<SystemOpsViewModel>();
-      vm.loadGeneralAndKeys();
-      vm.ensureTimezoneChoicesLoaded();
-    });
-  }
 
   @override
   void dispose() {
@@ -220,8 +212,16 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
 
     _hydrateIfNeeded(vm);
 
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
+    return SessionScopedLoader<SystemOpsViewModel>(
+      shouldLoad: (v) =>
+          (!v.generalLoaded && !v.loadingGeneral) || v.timezoneChoices.isEmpty,
+      onLoad: (_, v) {
+        _hydrated = false;
+        unawaited(v.loadGeneralAndKeys());
+        unawaited(v.ensureTimezoneChoicesLoaded());
+      },
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
         20,
         20,
         20,
@@ -264,6 +264,7 @@ class _SystemGeneralAndKeysViewState extends State<SystemGeneralAndKeysView> {
             ],
           ],
         ),
+      ),
       ),
     );
   }

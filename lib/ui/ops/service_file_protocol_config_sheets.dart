@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/session_scoped_loader.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:provider/provider.dart';
@@ -391,11 +394,6 @@ class _FtpGlobalConfigSheetState extends State<FtpGlobalConfigSheet> {
     _onlyLocal = cfg.onlyLocal;
     _sslTlsCertificateId =
         cfg.sslTlsCertificateId ?? vm.generalConfig.uiCertificateId ?? vm.certificates.firstOrNull?.id;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && context.read<SystemOpsViewModel>().certificates.isEmpty) {
-        context.read<SystemOpsViewModel>().loadSecurity();
-      }
-    });
   }
 
   @override
@@ -444,8 +442,11 @@ class _FtpGlobalConfigSheetState extends State<FtpGlobalConfigSheet> {
     final writeDecision = SessionAccessPolicy.of(context)
         .evaluateWrite(requiredMethods: const ['ftp.update']);
     final isLocked = writeDecision.isLocked;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
+    return SessionScopedLoader<SystemOpsViewModel>(
+      shouldLoad: (v) => v.certificates.isEmpty && !v.loadingSecurity,
+      onLoad: (_, v) => unawaited(v.loadSecurity()),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -576,6 +577,7 @@ class _FtpGlobalConfigSheetState extends State<FtpGlobalConfigSheet> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

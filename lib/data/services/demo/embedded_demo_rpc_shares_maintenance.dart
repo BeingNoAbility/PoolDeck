@@ -163,6 +163,7 @@ extension DemoRpcSharesMaintenanceExtension on EmbeddedDemoTrueNasServer {
             'creation': {
               'parsed': {r'$date': DateTime.now().millisecondsSinceEpoch},
             },
+            'createtxg': {'parsed': 10000 + state.snapshots.length},
           },
         });
         replyOk(
@@ -172,21 +173,7 @@ extension DemoRpcSharesMaintenanceExtension on EmbeddedDemoTrueNasServer {
           ),
         );
       case 'pool.snapshot.query':
-        var snaps = List<Map<String, dynamic>>.from(state.snapshots);
-        if (params.isNotEmpty && params.first is List) {
-          for (final f in params.first as List) {
-            if (f is List && f.length == 3 && f[0] == 'dataset' && f[1] == '=') {
-              snaps = snaps.where((s) => s['dataset'] == f[2]).toList();
-            }
-          }
-        }
-        if (params.length >= 2 && params[1] is Map) {
-          final lim = ((params[1] as Map)['limit'] as num?)?.toInt();
-          if (lim != null && lim > 0 && snaps.length > lim) {
-            snaps = snaps.take(lim).toList();
-          }
-        }
-        replyOk(snaps);
+        replyOk(_handleSnapshotQuery(params));
       case 'pool.update':
         final pid = (params.first as num).toInt();
         final patch = Map<String, dynamic>.from(params[1] as Map);
@@ -252,6 +239,71 @@ extension DemoRpcSharesMaintenanceExtension on EmbeddedDemoTrueNasServer {
         return false;
     }
     return true;
+  }
+
+  List<Map<String, dynamic>> _handleSnapshotQuery(List<dynamic> params) {
+    var snaps = <Map<String, dynamic>>[
+      for (final s in state.snapshots) Map<String, dynamic>.from(s),
+    ];
+    if (params.isNotEmpty && params.first is List) {
+      for (final f in params.first as List) {
+        if (f is List && f.length == 3 && f[0] == 'dataset' && f[1] == '=') {
+          snaps = snaps.where((s) => s['dataset'] == f[2]).toList();
+        }
+      }
+    }
+    final opts = params.length >= 2 && params[1] is Map
+        ? Map<String, dynamic>.from(params[1] as Map)
+        : const <String, dynamic>{};
+    final orderBy = opts['order_by'];
+    if (orderBy is List && orderBy.contains('-id')) {
+      snaps.sort(
+        (a, b) => (b['id']?.toString() ?? '')
+            .compareTo(a['id']?.toString() ?? ''),
+      );
+    }
+    final lim = (opts['limit'] as num?)?.toInt();
+    if (lim != null && lim > 0 && snaps.length > lim) {
+      snaps = snaps.take(lim).toList();
+    }
+    if (!isV27OrNewer) return snaps;
+    final extra = opts['extra'];
+    final requestedProps = (extra is Map && extra['properties'] is List)
+        ? (extra['properties'] as List)
+            .map((p) => p.toString().trim().toLowerCase())
+            .toSet()
+        : const <String>{};
+    return [
+      for (var i = 0; i < snaps.length; i++)
+        _filterV27SnapshotProperties(
+          snaps[i],
+          requestedProps,
+          fallbackTxg: 10000 - i,
+        ),
+    ];
+  }
+
+  Map<String, dynamic> _filterV27SnapshotProperties(
+    Map<String, dynamic> snap,
+    Set<String> requestedProps, {
+    required int fallbackTxg,
+  }) {
+    final copy = Map<String, dynamic>.from(snap);
+    final rawProps = snap['properties'] is Map
+        ? Map<String, dynamic>.from(snap['properties'] as Map)
+        : const <String, dynamic>{};
+    final filtered = <String, dynamic>{};
+    for (final entry in rawProps.entries) {
+      if (requestedProps.contains(entry.key.toLowerCase())) {
+        filtered[entry.key] = entry.value;
+      }
+    }
+    if (requestedProps.contains('createtxg') &&
+        !filtered.containsKey('createtxg')) {
+      filtered['createtxg'] = {'parsed': fallbackTxg};
+    }
+    copy['properties'] = filtered;
+    return copy;
   }
 
   bool _tryHandleDatasetLockAndMailRpc(

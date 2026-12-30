@@ -1,6 +1,8 @@
 import 'dart:developer' as developer;
 import 'dart:math';
 
+import 'package:pooldeck/data/adapters/truenas_virt_choices_parser.dart'
+    as virt_choices;
 import 'package:pooldeck/data/models/virtualization_dtos.dart';
 import 'package:pooldeck/data/repositories/nas_operation.dart';
 import 'package:pooldeck/data/repositories/session_repository.dart';
@@ -25,6 +27,8 @@ class VirtualizationRepository {
   bool get isConnected => sessionRepository.isConnected;
   bool get supportsLxcContainers =>
       sessionRepository.capabilities.supportsLxcContainers;
+
+  bool isAutoLxcBridgeKey(String key) => virt_choices.isAutoLxcBridgeKey(key);
 
   TrueNasJobRunner get _jobRunner => TrueNasJobRunner(rpcClient);
 
@@ -84,7 +88,7 @@ class VirtualizationRepository {
       safeCall<Map<String, String>>(
         'vm.device.nic_attach_choices',
         const {},
-        (r) => r is Map ? r.map((k, v) => MapEntry(k.toString(), v.toString())) : const {},
+        virt_choices.parseNicAttachChoices,
       ),
     ]);
 

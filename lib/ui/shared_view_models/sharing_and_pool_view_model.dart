@@ -20,6 +20,10 @@ class SharingAndPoolViewModel extends SessionScopedViewModel {
   bool _smbPresetsLoaded = false;
   SmbLiveStatusDto? _smbLiveStatus;
   bool _loadingSmbStatus = false;
+  bool? _loadedSupportsSmbStatus;
+  bool? _loadedSupportsTrueSearch;
+  bool? _loadedSupportsWebShare;
+  bool? _loadedSupportsNativeS3;
 
   // NFS & Block Storage
   bool _loadingNfsAndBlock = false;
@@ -60,10 +64,14 @@ class SharingAndPoolViewModel extends SessionScopedViewModel {
   bool get isReadOnlySession => repository.isReadOnlySession;
 
   List<SmbPresetDto> get smbPresets => _smbPresets;
-  bool get supportsSmbStatus => repository.supportsSmbStatus;
-  bool get supportsTrueSearch => repository.supportsTrueSearch;
-  bool get supportsWebShare => repository.supportsWebShare;
-  bool get supportsNativeS3 => repository.supportsNativeS3;
+  bool get supportsSmbStatus =>
+      _loadedSupportsSmbStatus ?? repository.supportsSmbStatus;
+  bool get supportsTrueSearch =>
+      _loadedSupportsTrueSearch ?? repository.supportsTrueSearch;
+  bool get supportsWebShare =>
+      _loadedSupportsWebShare ?? repository.supportsWebShare;
+  bool get supportsNativeS3 =>
+      _loadedSupportsNativeS3 ?? repository.supportsNativeS3;
   SmbLiveStatusDto? get smbLiveStatus => _smbLiveStatus;
   bool get loadingSmbStatus => _loadingSmbStatus;
 
@@ -102,6 +110,10 @@ class SharingAndPoolViewModel extends SessionScopedViewModel {
     _smbPresetsLoaded = false;
     _smbLiveStatus = null;
     _loadingSmbStatus = false;
+    _loadedSupportsSmbStatus = null;
+    _loadedSupportsTrueSearch = null;
+    _loadedSupportsWebShare = null;
+    _loadedSupportsNativeS3 = null;
     _loadingNfsAndBlock = false;
     _nfsAndBlockLoaded = false;
     _nfsError = null;
@@ -196,6 +208,7 @@ class SharingAndPoolViewModel extends SessionScopedViewModel {
       final status = await repository.fetchSmbStatus();
       if (!isCurrentGeneration(gen)) return;
       _smbLiveStatus = status;
+      _loadedSupportsSmbStatus = true;
     } finally {
       if (isCurrentGeneration(gen)) {
         _loadingSmbStatus = false;
@@ -302,6 +315,7 @@ class SharingAndPoolViewModel extends SessionScopedViewModel {
     final status = await repository.webShareAndS3.fetchTrueSearchStatus();
     if (!isCurrentGeneration(gen)) return null;
     _trueSearchStatus = status;
+    _loadedSupportsTrueSearch = true;
     safeNotifyListeners();
     return status;
   }
@@ -325,17 +339,20 @@ class SharingAndPoolViewModel extends SessionScopedViewModel {
     _webShareError = null;
     safeNotifyListeners();
     try {
+      final includeTrueSearch = supportsTrueSearch;
       final results = await Future.wait<dynamic>([
         repository.webShareAndS3.fetchWebShareConfig(),
         repository.webShareAndS3.fetchWebShares(),
-        if (supportsTrueSearch) repository.webShareAndS3.fetchTrueSearchStatus(),
+        if (includeTrueSearch) repository.webShareAndS3.fetchTrueSearchStatus(),
       ]);
       if (!isCurrentGeneration(gen)) return;
       _webShareConfig = results[0] as WebShareConfigDto?;
       _webShares = results[1] as List<WebShareEntryDto>;
-      if (supportsTrueSearch && results.length > 2) {
+      if (includeTrueSearch && results.length > 2) {
         _trueSearchStatus = results[2] as TrueSearchStatusDto?;
+        _loadedSupportsTrueSearch = true;
       }
+      _loadedSupportsWebShare = true;
       _webShareLoaded = true;
     } catch (e) {
       if (!isCurrentGeneration(gen)) return;
@@ -365,6 +382,7 @@ class SharingAndPoolViewModel extends SessionScopedViewModel {
       _s3Config = results[0] as S3GlobalConfigDto?;
       _s3Buckets = results[1] as List<S3BucketDto>;
       _s3AccessKeys = results[2] as List<S3AccessKeyDto>;
+      _loadedSupportsNativeS3 = true;
       _s3Loaded = true;
     } catch (e) {
       if (!isCurrentGeneration(gen)) return;

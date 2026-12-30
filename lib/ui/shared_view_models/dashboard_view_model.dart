@@ -412,13 +412,20 @@ class DashboardViewModel extends SessionScopedViewModel {
     if (active != null && !forceUpdateCheck && !forceRefresh) {
       return active;
     }
+    final gen = sessionGeneration;
     Future<void> run() async {
       if (active != null) {
         try {
           await active;
         } catch (_) {}
       }
-      if (!sessionRepository.isConnected) return;
+      if (!sessionRepository.isConnected) {
+        if (_isLoading && isCurrentGeneration(gen)) {
+          _isLoading = false;
+          safeNotifyListeners();
+        }
+        return;
+      }
       await _runRefresh(forceUpdateCheck: forceUpdateCheck);
     }
 
@@ -665,11 +672,17 @@ class DashboardViewModel extends SessionScopedViewModel {
   }
 
   /// Called when an interrupted session automatically reconnects: resets stale
-  /// `core.subscribe` listeners bound to the previous socket and silently
-  /// refreshes telemetry & alerts without wiping the visible screen.
-  Future<void> onSessionReconnected() async {
+  /// `core.subscribe` listeners bound to the previous socket, immediately marks
+  /// the refreshing indicator synchronously so UI does not show stale metrics
+  /// without feedback, and refreshes telemetry & alerts without wiping the screen.
+  Future<void> onSessionReconnected() {
     _stopRealtimeListeners();
-    await refresh(forceRefresh: true);
+    if (sessionRepository.isConnected && !_isLoading) {
+      _isLoading = true;
+      _error = null;
+      safeNotifyListeners();
+    }
+    return refresh(forceRefresh: true);
   }
 
   void _ensureRealtimeListeners() {

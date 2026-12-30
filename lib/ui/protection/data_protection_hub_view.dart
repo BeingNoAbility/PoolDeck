@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/data_protection_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
@@ -7,6 +9,7 @@ import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
+import 'package:pooldeck/ui/core/widgets/session_scoped_loader.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/protection/protection_credentials_card.dart';
@@ -73,10 +76,6 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
   void initState() {
     super.initState();
     _applyFocusIntent();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      context.read<DataProtectionViewModel>().loadAll();
-    });
   }
 
   @override
@@ -168,24 +167,19 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
     // Smart Presence Auto-Reveal: even in Simple Mode, never hide existing
     // Restic / ZFS Replication / Rsync tasks already configured on the server,
     // or a section explicitly focused from an Activity Center alert.
-    final showRestic = isPro ||
-        vm.cloudBackupTasks.isNotEmpty ||
-        normFocusSection == 'cloudbackup';
-    final showReplication = isPro ||
-        vm.replicationTasks.isNotEmpty ||
-        normFocusSection == 'replication';
+    final showRestic =
+        isPro || vm.cloudBackupTasks.isNotEmpty || normFocusSection == 'cloudbackup';
+    final showReplication =
+        isPro || vm.replicationTasks.isNotEmpty || normFocusSection == 'replication';
     final showRsync =
         isPro || vm.rsyncTasks.isNotEmpty || normFocusSection == 'rsync';
-
-    if (!vm.loaded && vm.loadError == null) {
-      return const Center(child: CircularProgressIndicator());
-    }
-
-    final matchedTaskId = _resolveMatchedTaskId(vm, normFocusSection);
+    final isLoadingInitial = !vm.loaded && vm.loadError == null;
+    final matchedTaskId =
+        isLoadingInitial ? null : _resolveMatchedTaskId(vm, normFocusSection);
     final focusSig = normFocusSection == null
         ? null
         : '$normFocusSection|${widget.focusTask ?? ''}|${widget.focusNonce ?? ''}';
-    if (vm.loaded) {
+    if (!isLoadingInitial && vm.loaded) {
       if (focusSig != null && _appliedRowFocusSig != focusSig) {
         _appliedRowFocusSig = focusSig;
         if (matchedTaskId != null) {
@@ -195,49 +189,48 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
       _scheduleFocusScrollIfPending();
     }
     final credExpanded = _sectionExpandedOverrides['credentials'];
-    final credCard = ProtectionCredentialsCard(
-      vm: vm,
-      isPro: isPro,
-      policy: policy,
-      expanded: credExpanded,
-      onExpansionChanged: credExpanded != null
-          ? (v) => setState(() => _sectionExpandedOverrides['credentials'] = v)
-          : null,
-    );
+    final credCard = isLoadingInitial
+        ? null
+        : ProtectionCredentialsCard(
+            vm: vm, isPro: isPro, policy: policy, expanded: credExpanded,
+            onExpansionChanged: credExpanded != null
+                ? (v) => setState(() => _sectionExpandedOverrides['credentials'] = v)
+                : null,
+          );
 
-    return SingleChildScrollView(
-      key: const Key('data_protection_hub_list'),
-      controller: _scrollController,
-      padding: EdgeInsets.fromLTRB(
-        20,
-        16,
-        20,
-        80 + MediaQuery.paddingOf(context).bottom,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (pageDecision.isLocked)
-            OpsReadOnlyNoticeBanner(decision: pageDecision),
-          if (vm.loadError != null)
-            Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: colors.criticalContainer,
-                borderRadius: BorderRadius.circular(12),
-                border:
-                    Border.all(color: colors.critical.withValues(alpha: 0.35)),
+    return SessionScopedLoader<DataProtectionViewModel>(
+      shouldLoad: (v) => !v.loaded && !v.loading,
+      onLoad: (_, v) => unawaited(v.loadAll()),
+      child: isLoadingInitial
+          ? const Center(child: CircularProgressIndicator())
+          : SingleChildScrollView(
+              key: const Key('data_protection_hub_list'),
+              controller: _scrollController,
+              padding: EdgeInsets.fromLTRB(
+                20, 16, 20, 80 + MediaQuery.paddingOf(context).bottom,
               ),
-              child: Text(
-                vm.loadError!,
-                style: TextStyle(color: colors.critical, fontSize: 12),
-              ),
-            ),
-          ProtectionPostureStrip(
-            vm: vm,
-            isPro: isPro,
-            policy: policy,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (pageDecision.isLocked)
+                    OpsReadOnlyNoticeBanner(decision: pageDecision),
+                  if (vm.loadError != null)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: colors.criticalContainer,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: colors.critical.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Text(
+                        vm.loadError!,
+                        style: TextStyle(color: colors.critical, fontSize: 12),
+                      ),
+                    ),
+                  ProtectionPostureStrip(vm: vm, isPro: isPro, policy: policy,
             showReplication: showReplication,
             showRsync: showRsync,
             onOpenWizard: () => _openWizard(context),
@@ -261,15 +254,16 @@ class _DataProtectionHubViewState extends State<DataProtectionHubView> {
             focusSection: normFocusSection,
             matchedTaskId: matchedTaskId,
           ),
-          normFocusSection == 'credentials'
-              ? KeyedSubtree(key: _focusTargetKey, child: credCard)
-              : credCard,
-          ProModeSignpostBanner(
-            signpostId: 'protection_pro',
-            message: l10n.signpostProtectionPro,
-          ),
-        ],
-      ),
+                  normFocusSection == 'credentials'
+                      ? KeyedSubtree(key: _focusTargetKey, child: credCard!)
+                      : credCard!,
+                  ProModeSignpostBanner(
+                    signpostId: 'protection_pro',
+                    message: l10n.signpostProtectionPro,
+                  ),
+                ],
+              ),
+            ),
     );
   }
 

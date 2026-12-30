@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/network_and_automation_dtos.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
@@ -5,6 +7,7 @@ import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_dialog_primitives.dart';
+import 'package:pooldeck/ui/core/widgets/session_scoped_loader.dart';
 import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
@@ -24,15 +27,6 @@ class AutomationAndBootView extends StatefulWidget {
 }
 
 class _AutomationAndBootViewState extends State<AutomationAndBootView> {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      context.read<NetworkAndAutomationViewModel>().loadAutomation();
-    });
-  }
-
   String _formatBytes(int bytes) {
     if (bytes <= 0) return '--';
     const gib = 1024 * 1024 * 1024;
@@ -57,52 +51,60 @@ class _AutomationAndBootViewState extends State<AutomationAndBootView> {
     );
 
     if (!vm.automationLoaded && vm.automationError == null) {
-      return const Center(child: CircularProgressIndicator());
+      return SessionScopedLoader<NetworkAndAutomationViewModel>(
+        shouldLoad: (v) => !v.automationLoaded && !v.loadingAutomation,
+        onLoad: (_, v) => unawaited(v.loadAutomation()),
+        child: const Center(child: CircularProgressIndicator()),
+      );
     }
 
-    return ListView(
-      key: const Key('automation_and_boot_view'),
-      padding: EdgeInsets.fromLTRB(
-        20,
-        16,
-        20,
-        32 + MediaQuery.paddingOf(context).bottom,
-      ),
-      children: [
-        if (pageDecision.isLocked)
-          OpsReadOnlyNoticeBanner(decision: pageDecision),
-        const ApiCompatLockBanner(
-          domain: 'automation',
-          nativeWebUiPath: '/system/cron',
+    return SessionScopedLoader<NetworkAndAutomationViewModel>(
+      shouldLoad: (v) => !v.automationLoaded && !v.loadingAutomation,
+      onLoad: (_, v) => unawaited(v.loadAutomation()),
+      child: ListView(
+        key: const Key('automation_and_boot_view'),
+        padding: EdgeInsets.fromLTRB(
+          20,
+          16,
+          20,
+          32 + MediaQuery.paddingOf(context).bottom,
         ),
-        if (vm.automationError != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Card(
-              color: theme.colorScheme.errorContainer.withValues(alpha: 0.45),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Row(
-                  children: [
-                    Icon(Icons.error_outline, color: theme.colorScheme.error),
-                    const SizedBox(width: 10),
-                    Expanded(child: Text(vm.automationError!)),
-                    TextButton(
-                      onPressed: () => vm.loadAutomation(force: true),
-                      child: Text(AppLocalizations.of(context).opsRetry),
-                    ),
-                  ],
+        children: [
+          if (pageDecision.isLocked)
+            OpsReadOnlyNoticeBanner(decision: pageDecision),
+          const ApiCompatLockBanner(
+            domain: 'automation',
+            nativeWebUiPath: '/system/cron',
+          ),
+          if (vm.automationError != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Card(
+                color: theme.colorScheme.errorContainer.withValues(alpha: 0.45),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Row(
+                    children: [
+                      Icon(Icons.error_outline, color: theme.colorScheme.error),
+                      const SizedBox(width: 10),
+                      Expanded(child: Text(vm.automationError!)),
+                      TextButton(
+                        onPressed: () => vm.loadAutomation(force: true),
+                        child: Text(AppLocalizations.of(context).opsRetry),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-        _buildOverviewSummaryStrip(context, vm),
-        _buildCronJobsCard(context, vm, policy),
-        const SizedBox(height: 12),
-        _buildInitScriptsCard(context, vm, policy),
-        const SizedBox(height: 12),
-        _buildBootEnvironmentsCard(context, vm, policy),
-      ],
+          _buildOverviewSummaryStrip(context, vm),
+          _buildCronJobsCard(context, vm, policy),
+          const SizedBox(height: 12),
+          _buildInitScriptsCard(context, vm, policy),
+          const SizedBox(height: 12),
+          _buildBootEnvironmentsCard(context, vm, policy),
+        ],
+      ),
     );
   }
 

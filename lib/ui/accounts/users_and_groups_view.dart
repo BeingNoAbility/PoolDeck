@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/sharing_and_accounts_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
@@ -5,6 +7,7 @@ import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/storage/pool_and_space_wizards.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
+import 'package:pooldeck/ui/core/widgets/session_scoped_loader.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
@@ -31,15 +34,6 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
   bool _showBuiltin = false;
 
   @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      context.read<SharingAndPoolViewModel>().loadAccounts();
-    });
-  }
-
-  @override
   Widget build(BuildContext context) {
     final dashVm = context.watch<DashboardViewModel>();
     final vm = context.watch<SharingAndPoolViewModel>();
@@ -55,7 +49,11 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
     final canCreateGroup = policy.canWrite(const ['group.create']);
 
     if (!vm.accountsLoaded && vm.accountsError == null) {
-      return const Center(child: CircularProgressIndicator());
+      return SessionScopedLoader<SharingAndPoolViewModel>(
+        shouldLoad: (v) => !v.accountsLoaded && !v.loadingAccounts,
+        onLoad: (_, v) => unawaited(v.loadAccounts()),
+        child: const Center(child: CircularProgressIndicator()),
+      );
     }
 
     final allUsers = dashVm.snapshot?.localUsers ?? const <NasUserDto>[];
@@ -67,10 +65,13 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
         ? vm.groups
         : vm.groups.where((g) => !g.builtin).toList();
 
-    return ListView(
-      key: const Key('users_and_groups_view_list'),
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 80),
-      children: [
+    return SessionScopedLoader<SharingAndPoolViewModel>(
+      shouldLoad: (v) => !v.accountsLoaded && !v.loadingAccounts,
+      onLoad: (_, v) => unawaited(v.loadAccounts()),
+      child: ListView(
+        key: const Key('users_and_groups_view_list'),
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 80),
+        children: [
         if (pageDecision.isLocked)
           OpsReadOnlyNoticeBanner(decision: pageDecision),
         if (vm.accountsError != null)
@@ -149,7 +150,8 @@ class _UsersAndGroupsViewState extends State<UsersAndGroupsView> {
             ),
           ),
         ],
-      ],
+        ],
+      ),
     );
   }
 

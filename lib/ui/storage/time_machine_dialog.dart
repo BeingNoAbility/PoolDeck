@@ -36,9 +36,13 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
   bool _loading = true;
   bool _busy = false;
   bool _shareRecoveryOverSmb = true;
+  bool _hasNonAsciiLabel = false;
   String? _error;
   String? _bannerMessage;
   ExecutionPlan? _bannerAuditPlan;
+
+  static bool _containsNonAscii(String text) =>
+      text.runes.any((r) => r > 0x7F);
 
   String _presetLabel(AppLocalizations l10n, TimeMachinePreset preset) =>
       switch (preset) {
@@ -168,6 +172,7 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
           );
           if (!mounted) return;
           _labelCtrl.clear();
+          _hasNonAsciiLabel = false;
           await _load();
           if (mounted) {
             setState(() {
@@ -671,6 +676,76 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
         ),
       );
 
+  Widget _buildManualSnapshotBar(
+    BuildContext context,
+    AppLocalizations l10n,
+    bool canCreateSnapshot,
+  ) {
+    final colors = context.semanticColors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                key: const Key('tm_label_input'),
+                controller: _labelCtrl,
+                enabled: !_busy && canCreateSnapshot,
+                onChanged: (value) {
+                  final next = _containsNonAscii(value);
+                  if (next != _hasNonAsciiLabel) {
+                    setState(() => _hasNonAsciiLabel = next);
+                  }
+                },
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: l10n.tmLabelAsciiHint,
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            FilledButton.icon(
+              key: const Key('tm_take_snapshot_btn'),
+              onPressed: (_busy || !canCreateSnapshot)
+                  ? null
+                  : _takeManualSnapshot,
+              icon: const Icon(Icons.add_a_photo_outlined, size: 18),
+              label: Text(l10n.timeMachineTakeNowAction),
+            ),
+          ],
+        ),
+        if (_hasNonAsciiLabel) ...[
+          const SizedBox(height: 6),
+          Row(
+            key: const Key('tm_label_non_ascii_notice'),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: Icon(
+                  Icons.info_outline_rounded,
+                  size: 14,
+                  color: colors.attention,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  l10n.tmLabelNonAsciiNotice,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: colors.attention,
+                      ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -733,31 +808,7 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
                     const SizedBox(height: 8),
                     _buildPresetChips(l10n, state, canEditPolicy),
                     const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            key: const Key('tm_label_input'),
-                            controller: _labelCtrl,
-                            enabled: !_busy && canCreateSnapshot,
-                            decoration: InputDecoration(
-                              isDense: true,
-                              hintText: l10n.timeMachineLabelHint,
-                              border: const OutlineInputBorder(),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        FilledButton.icon(
-                          key: const Key('tm_take_snapshot_btn'),
-                          onPressed: (_busy || !canCreateSnapshot)
-                              ? null
-                              : _takeManualSnapshot,
-                          icon: const Icon(Icons.add_a_photo_outlined, size: 18),
-                          label: Text(l10n.timeMachineTakeNowAction),
-                        ),
-                      ],
-                    ),
+                    _buildManualSnapshotBar(context, l10n, canCreateSnapshot),
                     const Divider(height: 24),
                     Text(
                       l10n.timeMachineSnapshotsTitle(

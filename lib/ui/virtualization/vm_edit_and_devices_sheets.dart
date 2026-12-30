@@ -343,8 +343,12 @@ class _VmDevicesSheetState extends State<VmDevicesSheet> {
         attrs['path'] = _pathCtrl.text.trim();
       case 'NIC':
         attrs['type'] = _deviceSubtype;
-        if (_selectedNicAttach.isNotEmpty) {
-          attrs['nic_attach'] = _selectedNicAttach;
+        final nicChoices = virtVm.capabilities.nicAttachChoices;
+        final effectiveNicAttach = _selectedNicAttach.isNotEmpty
+            ? _selectedNicAttach
+            : (nicChoices.isNotEmpty ? nicChoices.keys.first : '');
+        if (effectiveNicAttach.isNotEmpty) {
+          attrs['nic_attach'] = effectiveNicAttach;
         }
         if (_macCtrl.text.trim().isNotEmpty) {
           attrs['mac'] = _macCtrl.text.trim();
@@ -647,15 +651,22 @@ class _VmDevicesSheetState extends State<VmDevicesSheet> {
       ];
     }
     if (_dtype == 'NIC') {
+      final nicItems = <String, String>{
+        if (_selectedNicAttach.isNotEmpty &&
+            !caps.nicAttachChoices.containsKey(_selectedNicAttach))
+          _selectedNicAttach: _selectedNicAttach,
+        ...caps.nicAttachChoices,
+      };
       return [
-        if (caps.nicAttachChoices.isNotEmpty) ...[
+        if (nicItems.isNotEmpty) ...[
           DropdownButtonFormField<String>(
-            initialValue: caps.nicAttachChoices.containsKey(_selectedNicAttach)
+            key: const Key('vm_device_nic_attach_dropdown'),
+            initialValue: nicItems.containsKey(_selectedNicAttach)
                 ? _selectedNicAttach
-                : caps.nicAttachChoices.keys.first,
+                : nicItems.keys.first,
             isExpanded: true,
             decoration: InputDecoration(labelText: l10n.virtHostNicBridge),
-            items: caps.nicAttachChoices.entries
+            items: nicItems.entries
                 .map(
                   (e) => DropdownMenuItem<String>(
                     value: e.key,

@@ -6,6 +6,7 @@ import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
+import 'package:pooldeck/ui/core/widgets/session_scoped_loader.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/sharing_and_pool_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
@@ -55,16 +56,9 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
     _guestOk = s.guestOk;
     _abe = s.accessBasedShareEnumeration;
     _browsable = s.browsable;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadExtras());
   }
 
-  Future<void> _loadExtras() async {
-    if (!mounted) return;
-    final vm = context.read<SharingAndPoolViewModel>();
-    final opsVm = context.read<SystemOpsViewModel?>();
-    if (opsVm != null && !opsVm.servicesLoaded) {
-      unawaited(opsVm.loadServices());
-    }
+  Future<void> _loadPresetsAndAcl(SharingAndPoolViewModel vm) async {
     await vm.loadSmbPresets();
     final acl = await vm.fetchSmbShareAcl(widget.share.name);
     if (!mounted) return;
@@ -154,7 +148,12 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
         ? _purpose
         : presets.first.key;
 
-    return PoolDeckSheetScaffold(
+    return SessionScopedLoader<SystemOpsViewModel>(
+      shouldLoad: (v) => !v.servicesLoaded && !v.loadingServices,
+      onLoad: (_, v) => unawaited(v.loadServices()),
+      child: SessionScopedLoader<SharingAndPoolViewModel>(
+        onLoad: (_, v) => unawaited(_loadPresetsAndAcl(v)),
+        child: PoolDeckSheetScaffold(
       icon: Icons.folder_shared_rounded,
       title: l10n.shrEditSmbShare(widget.share.name),
       accessScope: SheetAccessScope.inspectableWithWrites,
@@ -261,6 +260,8 @@ class _SmbShareEditSheetState extends State<SmbShareEditSheet> {
           child: Text(l10n.shrReviewSave),
         ),
       ],
+      ),
+      ),
     );
   }
 

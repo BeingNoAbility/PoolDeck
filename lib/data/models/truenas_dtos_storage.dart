@@ -370,7 +370,7 @@ class NasUserDto {
   }
 }
 
-/// A ZFS snapshot returned by TrueNAS 25.10 `pool.snapshot.query`.
+/// A ZFS snapshot returned by TrueNAS `pool.snapshot.query` (25.10 & 27.0+).
 class SnapshotDto {
   const SnapshotDto({
     required this.id,
@@ -379,6 +379,7 @@ class SnapshotDto {
     this.usedBytes = 0,
     this.referencedBytes = 0,
     this.createdAt,
+    this.createTxg,
   });
 
   final String id; // e.g. "tank/photos@manual-2026-12-08"
@@ -387,33 +388,82 @@ class SnapshotDto {
   final int usedBytes;
   final int referencedBytes;
   final DateTime? createdAt;
+  final int? createTxg;
+
+  static int? _parseNullableInt(dynamic raw) {
+    if (raw is num) return raw.toInt();
+    if (raw is String) return int.tryParse(raw.trim());
+    return null;
+  }
 
   static int _parsePropInt(Map<String, dynamic> props, String key) {
     final field = props[key];
-    if (field is num) return field.toInt();
-    if (field is Map && field['parsed'] is num) {
-      return (field['parsed'] as num).toInt();
+    final direct = _parseNullableInt(field);
+    if (direct != null) return direct;
+    if (field is Map) {
+      return _parseNullableInt(field['parsed']) ??
+          _parseNullableInt(field['rawvalue']) ??
+          _parseNullableInt(field['value']) ??
+          0;
     }
     return 0;
   }
 
+  static int? _parsePropNullableInt(Map<String, dynamic> props, String key) {
+    final field = props[key];
+    final direct = _parseNullableInt(field);
+    if (direct != null) return direct;
+    if (field is Map) {
+      return _parseNullableInt(field['parsed']) ??
+          _parseNullableInt(field['rawvalue']) ??
+          _parseNullableInt(field['value']);
+    }
+    return null;
+  }
+
+  static DateTime? _parseEpochOrIso(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is Map && raw[r'$date'] is num) {
+      return DateTime.fromMillisecondsSinceEpoch((raw[r'$date'] as num).toInt());
+    }
+    if (raw is num) {
+      final n = raw.toInt();
+      if (n <= 0) return null;
+      return n.abs() >= 1000000000000
+          ? DateTime.fromMillisecondsSinceEpoch(n)
+          : DateTime.fromMillisecondsSinceEpoch(n * 1000);
+    }
+    if (raw is String) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) return null;
+      final asInt = int.tryParse(trimmed);
+      if (asInt != null && asInt > 0) {
+        return asInt.abs() >= 1000000000000
+            ? DateTime.fromMillisecondsSinceEpoch(asInt)
+            : DateTime.fromMillisecondsSinceEpoch(asInt * 1000);
+      }
+      return DateTime.tryParse(trimmed);
+    }
+    return null;
+  }
+
+  static DateTime? _parseCreation(dynamic creation) {
+    if (creation is Map) {
+      return _parseEpochOrIso(creation['parsed']) ??
+          _parseEpochOrIso(creation['rawvalue']) ??
+          _parseEpochOrIso(creation['value']);
+    }
+    return _parseEpochOrIso(creation);
+  }
+
   factory SnapshotDto.fromJson(Map<String, dynamic> json) {
     final id = json['id']?.toString() ?? json['name']?.toString() ?? '';
-    final props = json['properties'] is Map<String, dynamic>
-        ? json['properties'] as Map<String, dynamic>
+    final props = json['properties'] is Map
+        ? Map<String, dynamic>.from(json['properties'] as Map)
         : const <String, dynamic>{};
 
-    DateTime? created;
-    final creation = props['creation'];
-    if (creation is Map) {
-      final parsed = creation['parsed'];
-      if (parsed is Map && parsed[r'$date'] is num) {
-        created =
-            DateTime.fromMillisecondsSinceEpoch((parsed[r'$date'] as num).toInt());
-      } else if (parsed is num) {
-        created = DateTime.fromMillisecondsSinceEpoch(parsed.toInt() * 1000);
-      }
-    }
+    final created = _parseCreation(props['creation']);
+    final createTxg = _parsePropNullableInt(props, 'createtxg');
 
     final parts = id.split('@');
     final dataset = json['dataset']?.toString() ?? parts.first;
@@ -427,6 +477,7 @@ class SnapshotDto {
       usedBytes: _parsePropInt(props, 'used'),
       referencedBytes: _parsePropInt(props, 'referenced'),
       createdAt: created,
+      createTxg: createTxg,
     );
   }
 }

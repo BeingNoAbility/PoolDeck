@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/network_and_automation_dtos.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
+import 'package:pooldeck/ui/core/widgets/session_scoped_loader.dart';
 import 'package:pooldeck/ui/ops/api_compat_widgets.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
@@ -39,16 +42,7 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
   final _dns2Ctrl = TextEditingController();
   final _dns3Ctrl = TextEditingController();
   final _proxyCtrl = TextEditingController();
-  bool _globalSynced = false;
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      context.read<NetworkAndAutomationViewModel>().loadNetwork();
-    });
-  }
+  int? _syncedSessionGen;
 
   @override
   void dispose() {
@@ -63,7 +57,7 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
     super.dispose();
   }
 
-  void _syncGlobalFields(NetworkGlobalConfigDto cfg) {
+  void _syncGlobalFields(NetworkGlobalConfigDto cfg, int sessionGen) {
     _hostnameCtrl.text = cfg.hostname;
     _domainCtrl.text = cfg.domain;
     _gw4Ctrl.text = cfg.ipv4Gateway;
@@ -72,7 +66,17 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
     _dns2Ctrl.text = cfg.nameserver2;
     _dns3Ctrl.text = cfg.nameserver3;
     _proxyCtrl.text = cfg.httpProxy;
-    _globalSynced = true;
+    _syncedSessionGen = sessionGen;
+  }
+
+  String _formatActiveMedia(AppLocalizations l10n, String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    final lower = trimmed.toLowerCase();
+    if (lower == 'unknown other' || lower == 'unknown') {
+      return l10n.nicLinkStateUnknown;
+    }
+    return trimmed;
   }
 
   @override
@@ -96,10 +100,14 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
         false;
 
     if (!vm.networkLoaded && vm.networkError == null) {
-      return const Center(child: CircularProgressIndicator());
+      return SessionScopedLoader<NetworkAndAutomationViewModel>(
+        shouldLoad: (v) => !v.networkLoaded && !v.loadingNetwork,
+        onLoad: (_, v) => unawaited(v.loadNetwork()),
+        child: const Center(child: CircularProgressIndicator()),
+      );
     }
-    if (vm.networkLoaded && !_globalSynced) {
-      _syncGlobalFields(vm.globalConfig);
+    if (vm.networkLoaded && _syncedSessionGen != vm.sessionGeneration) {
+      _syncGlobalFields(vm.globalConfig, vm.sessionGeneration);
     }
 
     final countdown = vm.checkinCountdownSeconds;
@@ -107,8 +115,11 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
         vm.pendingState.isWaitingCheckin || (countdown != null && countdown > 0);
     final hasPendingDraft = vm.pendingState.hasPendingChanges && !isTestingWindow;
 
-    return SingleChildScrollView(
-      key: const Key('network_ops_view'),
+    return SessionScopedLoader<NetworkAndAutomationViewModel>(
+      shouldLoad: (v) => !v.networkLoaded && !v.loadingNetwork,
+      onLoad: (_, v) => unawaited(v.loadNetwork()),
+      child: SingleChildScrollView(
+        key: const Key('network_ops_view'),
       padding: EdgeInsets.fromLTRB(
         20,
         16,
@@ -164,6 +175,7 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
               _buildStaticRoutesCard(context, vm),
           ],
         ),
+      ),
       ),
     );
   }
@@ -436,10 +448,11 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
     final ipSummary = iface.displayIps.isNotEmpty
         ? iface.displayIps.join(', ')
         : (iface.ipv4Dhcp ? 'DHCP' : l10n.opsNoIp);
+    final mediaLabel = _formatActiveMedia(l10n, iface.activeMedia);
     final statusLabel = isWsNic
         ? l10n.opsMgmtNicLabel
         : (iface.isLinkUp
-            ? (iface.activeMedia.isNotEmpty ? iface.activeMedia : 'UP')
+            ? (mediaLabel.isNotEmpty ? mediaLabel : 'UP')
             : l10n.opsServiceDown);
     final policy = SessionAccessPolicy.of(context);
     final canUpdateIface = policy.canWrite(const ['interface.update']);
@@ -490,8 +503,8 @@ class _NetworkOpsViewState extends State<NetworkOpsView> {
                 label: iface.ipv4Dhcp ? l10n.opsIpv4Dhcp : l10n.opsStaticIp,
                 color: theme.colorScheme.primary,
               ),
-              if (iface.activeMedia.isNotEmpty)
-                SoftBadgePill(label: iface.activeMedia, color: colors.healthy),
+              if (mediaLabel.isNotEmpty)
+                SoftBadgePill(label: mediaLabel, color: colors.healthy),
               if (iface.bridgeMembers.isNotEmpty)
                 SoftBadgePill(
                   label: l10n.opsMembers(iface.bridgeMembers.join(', ')),
