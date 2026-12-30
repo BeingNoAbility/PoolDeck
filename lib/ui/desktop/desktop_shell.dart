@@ -49,9 +49,17 @@ class DesktopShell extends StatefulWidget {
 class _DesktopShellState extends State<DesktopShell> {
   void _rebuild(VoidCallback fn) => setState(fn);
 
+  final ScrollController _sidebarScrollCtrl = ScrollController();
+
   /// `null` follows viewport auto-collapse (`width < 1080`); explicit bool
   /// honors the user's manual toggle.
   bool? _manualCollapsed;
+
+  @override
+  void dispose() {
+    _sidebarScrollCtrl.dispose();
+    super.dispose();
+  }
 
   void _selectBranch(int index) {
     widget.navigationShell.goBranch(
@@ -71,7 +79,10 @@ class _DesktopShellState extends State<DesktopShell> {
     final isPro = prefs.isProMode;
     final theme = Theme.of(context);
     final colors = context.semanticColors;
-    final screenWidth = MediaQuery.sizeOf(context).width;
+    final mediaSize = MediaQuery.sizeOf(context);
+    final screenWidth = mediaSize.width;
+    final mediaPad = MediaQuery.paddingOf(context);
+    final isCompactHeight = mediaSize.height < 520;
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final persistedCollapsed = prefs.desktopSidebarCollapsed;
     final isCollapsed =
@@ -130,6 +141,8 @@ class _DesktopShellState extends State<DesktopShell> {
                 colors: colors,
                 disableAnimations: disableAnimations,
                 isCollapsed: isCollapsed,
+                isCompactHeight: isCompactHeight,
+                mediaPad: mediaPad,
                 navItems: navItems,
                 sidebarSurface: sidebarSurface,
               ),
@@ -144,6 +157,7 @@ class _DesktopShellState extends State<DesktopShell> {
                       theme: theme,
                       colors: colors,
                       topbarSurface: topbarSurface,
+                      mediaPad: mediaPad,
                       currentTitle: currentTitle,
                       searchShortcut: searchShortcut,
                     ),
@@ -169,6 +183,8 @@ class _DesktopShellState extends State<DesktopShell> {
     required PoolDeckSemanticColors colors,
     required bool disableAnimations,
     required bool isCollapsed,
+    required bool isCompactHeight,
+    required EdgeInsets mediaPad,
     required List<PoolDeckNavItem> navItems,
     required Color sidebarSurface,
   }) =>
@@ -177,59 +193,82 @@ class _DesktopShellState extends State<DesktopShell> {
         duration:
             disableAnimations ? Duration.zero : const Duration(milliseconds: 200),
         curve: Curves.easeOutCubic,
-        width: isCollapsed ? 76 : 204,
+        width: (isCollapsed ? 76 : 204) + mediaPad.left,
         decoration: BoxDecoration(
           color: sidebarSurface,
           border: Border(right: BorderSide(color: colors.cardBorder)),
         ),
         child: Material(
           type: MaterialType.transparency,
-          child: LayoutBuilder(
-            builder: (context, sidebarConstraints) {
-              final compactView = sidebarConstraints.maxWidth < 188;
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildSidebarHeader(
-                    context,
-                    l10n: l10n,
-                    conn: conn,
-                    prefs: prefs,
-                    theme: theme,
-                    colors: colors,
-                    compactView: compactView,
-                  ),
-                  if (compactView && conn.activeEndpoint != null)
-                    _buildCompactEndpointIndicator(conn, theme, colors),
-                  const Divider(height: 1),
-                  Expanded(
-                    child: ListView.builder(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 12,
+          child: Padding(
+            key: const Key('desktop_sidebar_safe_padding'),
+            padding: EdgeInsets.only(
+              top: mediaPad.top,
+              left: mediaPad.left,
+              bottom: mediaPad.bottom,
+            ),
+            child: LayoutBuilder(
+              builder: (context, sidebarConstraints) {
+                final compactView = sidebarConstraints.maxWidth < 188;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildSidebarHeader(
+                      context,
+                      l10n: l10n,
+                      conn: conn,
+                      prefs: prefs,
+                      theme: theme,
+                      colors: colors,
+                      compactView: compactView,
+                      isCompactHeight: isCompactHeight,
+                    ),
+                    if (compactView && conn.activeEndpoint != null)
+                      _buildCompactEndpointIndicator(
+                        conn,
+                        theme,
+                        colors,
+                        isCompactHeight: isCompactHeight,
                       ),
-                      itemCount: navItems.length,
-                      itemBuilder: (context, index) => _buildSidebarNavItem(
-                        item: navItems[index],
-                        compactView: compactView,
-                        theme: theme,
-                        colors: colors,
+                    const Divider(height: 1),
+                    Expanded(
+                      child: Scrollbar(
+                        key: const Key('desktop_sidebar_scrollbar'),
+                        controller: _sidebarScrollCtrl,
+                        thumbVisibility: true,
+                        child: ListView.builder(
+                          key: const Key('desktop_sidebar_nav_list'),
+                          controller: _sidebarScrollCtrl,
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: isCompactHeight ? 6 : 12,
+                          ),
+                          itemCount: navItems.length,
+                          itemBuilder: (context, index) => _buildSidebarNavItem(
+                            item: navItems[index],
+                            compactView: compactView,
+                            isCompactHeight: isCompactHeight,
+                            theme: theme,
+                            colors: colors,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                  const Divider(height: 1),
-                  _buildSidebarFooter(
-                    context,
-                    l10n: l10n,
-                    conn: conn,
-                    prefs: prefs,
-                    isPro: isPro,
-                    theme: theme,
-                    compactView: compactView,
-                  ),
-                ],
-              );
-            },
+                    const Divider(height: 1),
+                    _buildSidebarFooter(
+                      context,
+                      l10n: l10n,
+                      conn: conn,
+                      prefs: prefs,
+                      isPro: isPro,
+                      theme: theme,
+                      compactView: compactView,
+                      isCompactHeight: isCompactHeight,
+                    ),
+                  ],
+                );
+              },
+            ),
           ),
         ),
       );
@@ -242,17 +281,33 @@ class _DesktopShellState extends State<DesktopShell> {
     required ThemeData theme,
     required PoolDeckSemanticColors colors,
     required bool compactView,
+    required bool isCompactHeight,
   }) =>
       Padding(
-        padding: EdgeInsets.fromLTRB(compactView ? 12 : 18, 18, 12, 12),
+        padding: EdgeInsets.fromLTRB(
+          compactView ? 12 : 18,
+          isCompactHeight ? 8 : 18,
+          12,
+          isCompactHeight ? 6 : 12,
+        ),
         child: compactView
             ? Column(
                 children: [
-                  _BrandLogoMark(colors: colors, size: 36),
-                  const SizedBox(height: 10),
+                  _BrandLogoMark(
+                    colors: colors,
+                    size: isCompactHeight ? 28 : 36,
+                  ),
+                  SizedBox(height: isCompactHeight ? 4 : 10),
                   IconButton(
                     key: const Key('desktop_sidebar_toggle_btn'),
                     tooltip: l10n.sidebarExpandTooltip,
+                    visualDensity: isCompactHeight
+                        ? VisualDensity.compact
+                        : VisualDensity.standard,
+                    constraints: isCompactHeight
+                        ? const BoxConstraints(minWidth: 34, minHeight: 34)
+                        : null,
+                    padding: isCompactHeight ? EdgeInsets.zero : null,
                     onPressed: () => _toggleSidebar(prefs, true),
                     icon: const Icon(
                       Icons.keyboard_double_arrow_right_rounded,
@@ -266,7 +321,10 @@ class _DesktopShellState extends State<DesktopShell> {
                 children: [
                   Row(
                     children: [
-                      _BrandLogoMark(colors: colors, size: 28),
+                      _BrandLogoMark(
+                        colors: colors,
+                        size: isCompactHeight ? 24 : 28,
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -297,74 +355,90 @@ class _DesktopShellState extends State<DesktopShell> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 14),
-                  InkWell(
-                    key: const Key('desktop_server_switcher_btn'),
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () => ServerSwitcherSheet.show(context),
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.baySurface,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: colors.cardBorder),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  conn.activeProfile?.name ?? 'TrueNAS',
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.labelMedium?.copyWith(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    height: 1.25,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                              Icon(
-                                Icons.unfold_more_rounded,
-                                size: 16,
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          if (conn.activeEndpoint != null)
-                            ConnectionBadgePill(
-                              endpointType: conn.activeEndpoint!.type,
-                              compact: true,
-                            ),
-                        ],
-                      ),
-                    ),
+                  SizedBox(height: isCompactHeight ? 8 : 14),
+                  _buildSidebarServerSwitcherCard(
+                    context,
+                    conn: conn,
+                    theme: theme,
+                    colors: colors,
+                    isCompactHeight: isCompactHeight,
                   ),
                 ],
               ),
       );
 
+  Widget _buildSidebarServerSwitcherCard(
+    BuildContext context, {
+    required ConnectionViewModel conn,
+    required ThemeData theme,
+    required PoolDeckSemanticColors colors,
+    required bool isCompactHeight,
+  }) =>
+      InkWell(
+        key: const Key('desktop_server_switcher_btn'),
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => ServerSwitcherSheet.show(context),
+        child: Container(
+          width: double.infinity,
+          padding: EdgeInsets.symmetric(
+            horizontal: 10,
+            vertical: isCompactHeight ? 6 : 10,
+          ),
+          decoration: BoxDecoration(
+            color: colors.baySurface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: colors.cardBorder),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      conn.activeProfile?.name ?? 'TrueNAS',
+                      maxLines: isCompactHeight ? 1 : 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        height: 1.25,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(
+                    Icons.unfold_more_rounded,
+                    size: 16,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ],
+              ),
+              SizedBox(height: isCompactHeight ? 4 : 6),
+              if (conn.activeEndpoint != null)
+                ConnectionBadgePill(
+                  endpointType: conn.activeEndpoint!.type,
+                  compact: true,
+                ),
+            ],
+          ),
+        ),
+      );
+
   Widget _buildCompactEndpointIndicator(
     ConnectionViewModel conn,
     ThemeData theme,
-    PoolDeckSemanticColors colors,
-  ) =>
+    PoolDeckSemanticColors colors, {
+    required bool isCompactHeight,
+  }) =>
       Padding(
-        padding: const EdgeInsets.only(bottom: 10),
+        padding: EdgeInsets.only(bottom: isCompactHeight ? 6 : 10),
         child: Center(
           child: Tooltip(
             message: conn.activeProfile?.name ?? 'TrueNAS',
             child: Container(
               width: 40,
-              height: 30,
+              height: isCompactHeight ? 26 : 30,
               decoration: BoxDecoration(
                 color: colors.baySurface,
                 borderRadius: BorderRadius.circular(10),
@@ -391,6 +465,7 @@ class _DesktopShellState extends State<DesktopShell> {
   Widget _buildSidebarNavItem({
     required PoolDeckNavItem item,
     required bool compactView,
+    required bool isCompactHeight,
     required ThemeData theme,
     required PoolDeckSemanticColors colors,
   }) {
@@ -402,7 +477,7 @@ class _DesktopShellState extends State<DesktopShell> {
 
     if (compactView) {
       return Padding(
-        padding: const EdgeInsets.only(bottom: 6),
+        padding: EdgeInsets.only(bottom: isCompactHeight ? 3 : 6),
         child: Tooltip(
           message: item.label,
           child: Semantics(
@@ -417,7 +492,7 @@ class _DesktopShellState extends State<DesktopShell> {
                 borderRadius: BorderRadius.circular(10),
                 onTap: () => _selectBranch(item.branchIndex),
                 child: SizedBox(
-                  height: 42,
+                  height: isCompactHeight ? 34 : 42,
                   child: Center(
                     child: Icon(item.icon, size: 20, color: fgColor),
                   ),
@@ -430,7 +505,7 @@ class _DesktopShellState extends State<DesktopShell> {
     }
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+      padding: EdgeInsets.only(bottom: isCompactHeight ? 2 : 4),
       child: Semantics(
         button: true,
         selected: selected,
@@ -443,7 +518,10 @@ class _DesktopShellState extends State<DesktopShell> {
             borderRadius: BorderRadius.circular(10),
             onTap: () => _selectBranch(item.branchIndex),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9.5),
+              padding: EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: isCompactHeight ? 6 : 9.5,
+              ),
               child: Row(
                 children: [
                   Icon(item.icon, size: 19, color: fgColor),
@@ -478,9 +556,12 @@ class _DesktopShellState extends State<DesktopShell> {
     required bool isPro,
     required ThemeData theme,
     required bool compactView,
+    required bool isCompactHeight,
   }) =>
       Padding(
-        padding: EdgeInsets.all(compactView ? 10 : 12),
+        padding: isCompactHeight
+            ? EdgeInsets.symmetric(horizontal: compactView ? 8 : 10, vertical: 6)
+            : EdgeInsets.all(compactView ? 10 : 12),
         child: compactView
             ? Column(
                 children: [
@@ -489,20 +570,36 @@ class _DesktopShellState extends State<DesktopShell> {
                     tooltip: isPro
                         ? (AppLocalizations.of(context).deskProModeClickForSimple)
                         : (AppLocalizations.of(context).deskSimpleModeClickForPro),
+                    visualDensity: isCompactHeight
+                        ? VisualDensity.compact
+                        : VisualDensity.standard,
+                    constraints: isCompactHeight
+                        ? const BoxConstraints(minWidth: 34, minHeight: 34)
+                        : null,
+                    padding: isCompactHeight ? EdgeInsets.zero : null,
                     onPressed: () => prefs.setWorkspaceMode(
                       isPro ? WorkspaceMode.simple : WorkspaceMode.pro,
                     ),
                     icon: Icon(
-                      isPro ? Icons.tune_rounded : Icons.auto_awesome_outlined,
+                      isPro
+                          ? Icons.layers_outlined
+                          : Icons.auto_awesome_outlined,
                       color: isPro
                           ? theme.colorScheme.primary
                           : theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
-                  const SizedBox(height: 4),
+                  SizedBox(height: isCompactHeight ? 2 : 4),
                   IconButton(
                     key: const Key('desktop_disconnect_compact_btn'),
                     tooltip: l10n.dashboardDisconnect,
+                    visualDensity: isCompactHeight
+                        ? VisualDensity.compact
+                        : VisualDensity.standard,
+                    constraints: isCompactHeight
+                        ? const BoxConstraints(minWidth: 34, minHeight: 34)
+                        : null,
+                    padding: isCompactHeight ? EdgeInsets.zero : null,
                     onPressed: () => runDisconnectFlow(
                       context,
                       conn,
@@ -516,10 +613,10 @@ class _DesktopShellState extends State<DesktopShell> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const WorkspaceModeSwitcher(compact: true),
-                  const SizedBox(height: 8),
+                  SizedBox(height: isCompactHeight ? 6 : 8),
                   SizedBox(
                     width: double.infinity,
-                    height: 36,
+                    height: isCompactHeight ? 32 : 36,
                     child: OutlinedButton.icon(
                       key: const Key('desktop_disconnect_btn'),
                       style: OutlinedButton.styleFrom(
@@ -552,12 +649,14 @@ class _DesktopShellState extends State<DesktopShell> {
     required ThemeData theme,
     required PoolDeckSemanticColors colors,
     required Color topbarSurface,
+    required EdgeInsets mediaPad,
     required String currentTitle,
     required String searchShortcut,
   }) =>
       Container(
-        height: 56,
-        padding: const EdgeInsets.symmetric(horizontal: 24),
+        key: const Key('desktop_topbar'),
+        height: 56 + mediaPad.top,
+        padding: EdgeInsets.fromLTRB(24, mediaPad.top, 24 + mediaPad.right, 0),
         decoration: BoxDecoration(
           color: topbarSurface,
           border: Border(bottom: BorderSide(color: colors.cardBorder)),

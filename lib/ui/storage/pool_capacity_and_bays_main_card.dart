@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
+import 'package:pooldeck/domain/models/disk_natural_sort.dart';
 import 'package:pooldeck/domain/use_cases/disk_native_health_evaluator.dart';
 import 'package:pooldeck/domain/use_cases/disk_replacement_use_case.dart';
 import 'package:pooldeck/domain/use_cases/system_health_aggregator.dart';
@@ -137,6 +138,12 @@ class PoolCapacityAndBaysCard extends StatelessWidget {
         );
       }
     }
+
+    entries.sort((a, b) {
+      final roleCmp = a.role.index.compareTo(b.role.index);
+      if (roleCmp != 0) return roleCmp;
+      return compareDiskDeviceNames(a.deviceName, b.deviceName);
+    });
 
     return entries;
   }

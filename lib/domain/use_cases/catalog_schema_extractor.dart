@@ -119,6 +119,7 @@ class CatalogSchemaExtractor {
       primaryWebPort: primaryWebPort,
       storageSlots: storage.slots,
       supportsAdditionalHostMount: storage.supportsAdditionalHostMount,
+      requiresAdditionalHostMount: storage.requiresAdditionalHostMount,
       supportsRunAs568: supportsRunAs568,
       supportsGpuPassthrough: supportsGpu,
       hasAvailableGpus: gpuChoices.isNotEmpty,
@@ -253,13 +254,17 @@ class CatalogSchemaExtractor {
     );
   }
 
-  ({List<CatalogStorageSlot> slots, bool supportsAdditionalHostMount})
-      _extractStorageSlots({
+  ({
+    List<CatalogStorageSlot> slots,
+    bool supportsAdditionalHostMount,
+    bool requiresAdditionalHostMount,
+  }) _extractStorageSlots({
     required Map<String, CatalogQuestionDto> byVar,
     required Map<String, dynamic> defaultValues,
   }) {
     final slots = <CatalogStorageSlot>[];
     var supportsAdditionalHostMount = false;
+    var requiresAdditionalHostMount = false;
     final storageQ = byVar['storage'];
     final storageDefaults = defaultValues['storage'] is Map
         ? Map<String, dynamic>.from(defaultValues['storage'] as Map)
@@ -268,6 +273,9 @@ class CatalogSchemaExtractor {
       for (final attr in storageQ.attrs) {
         if (attr.variable == 'additional_storage' && attr.type == 'list') {
           supportsAdditionalHostMount = true;
+          if (attr.required || attr.minItems > 0) {
+            requiresAdditionalHostMount = true;
+          }
           continue;
         }
         if (attr.type != 'dict') continue;
@@ -304,6 +312,7 @@ class CatalogSchemaExtractor {
     return (
       slots: slots,
       supportsAdditionalHostMount: supportsAdditionalHostMount,
+      requiresAdditionalHostMount: requiresAdditionalHostMount,
     );
   }
 
@@ -362,6 +371,9 @@ class CatalogSchemaExtractor {
       for (final m in additionalMounts)
         if (m.hostPath.trim().isNotEmpty) m,
     ];
+    if (plan.requiresAdditionalHostMount && allAdditionalMounts.isEmpty) {
+      return invalid('At least one host folder mount is required.');
+    }
     final aclPaths = <String>[];
     if (storageHostPaths.isNotEmpty || allAdditionalMounts.isNotEmpty) {
       final storageMap = values['storage'] is Map
@@ -591,9 +603,17 @@ class CatalogSchemaExtractor {
         {'p0': summary.title},
       ),
       steps: steps,
-      warningMessages: summary.risks
-          .map(LocalizedMessage.literal)
-          .toList(growable: false),
+      warningMessages: summary.risks.map((raw) {
+        final norm = raw.trim().toLowerCase();
+        if (norm == 'host networking' ||
+            norm == 'host_network' ||
+            norm.contains('host network')) {
+          return const LocalizedMessage(
+            DomainModelL10nKey.catHostNetworkingPlainHint,
+          );
+        }
+        return LocalizedMessage.literal(raw);
+      }).toList(growable: false),
     );
   }
 

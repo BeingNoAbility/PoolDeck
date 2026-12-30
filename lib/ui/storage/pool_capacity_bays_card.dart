@@ -59,6 +59,7 @@ class PoolCapacityRing extends StatelessWidget {
               );
 
     final trackColor = theme.colorScheme.surfaceContainerHighest;
+    final targetPct = (clamped * 100).round();
 
     return SizedBox(
       width: size,
@@ -69,7 +70,6 @@ class PoolCapacityRing extends StatelessWidget {
             disableAnimations ? Duration.zero : const Duration(milliseconds: 450),
         curve: Curves.easeOutCubic,
         builder: (context, animatedValue, _) {
-          final pct = (animatedValue * 100).round();
           return CustomPaint(
             painter: _PoolRingPainter(
               progress: animatedValue,
@@ -87,7 +87,7 @@ class PoolCapacityRing extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        '$pct%',
+                        '$targetPct%',
                         maxLines: 1,
                         style: (size >= 96
                                 ? theme.textTheme.titleLarge

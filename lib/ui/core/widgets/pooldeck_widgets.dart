@@ -3,6 +3,7 @@ import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/domain/guardrails/guardrail_evaluator.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 
@@ -150,7 +151,6 @@ class _PoolDeckHoverCardState extends State<PoolDeckHoverCard> {
             ? Matrix4.translationValues(0, -1.5, 0)
             : Matrix4.identity(),
         decoration: BoxDecoration(
-          color: surface,
           borderRadius: radius,
           border: Border.all(color: activeBorder),
           boxShadow: isCompactPro
@@ -172,7 +172,8 @@ class _PoolDeckHoverCardState extends State<PoolDeckHoverCard> {
                 ],
         ),
         child: Material(
-          type: MaterialType.transparency,
+          color: surface,
+          surfaceTintColor: Colors.transparent,
           borderRadius: radius,
           clipBehavior: Clip.antiAlias,
           child: widget.onTap != null
@@ -376,6 +377,7 @@ class HealthStatusBanner extends StatelessWidget {
     this.driveCriticalCount = 0,
     this.driveAttentionCount = 0,
     this.hasNoPools = false,
+    this.isOfflineStale = false,
     this.trailing,
     this.onTapAlerts,
   });
@@ -385,6 +387,7 @@ class HealthStatusBanner extends StatelessWidget {
   final int driveCriticalCount;
   final int driveAttentionCount;
   final bool hasNoPools;
+  final bool isOfflineStale;
   final Widget? trailing;
   final VoidCallback? onTapAlerts;
 
@@ -394,41 +397,56 @@ class HealthStatusBanner extends StatelessWidget {
     final colors = context.semanticColors;
     final theme = Theme.of(context);
 
-    final (title, subtitle, accentColor, icon) = switch (level) {
-      OverallHealthLevel.healthy => (
-          l10n.healthAllGoodTitle,
-          l10n.healthAllGoodSubtitle,
-          colors.healthy,
-          Icons.verified_user_rounded,
-        ),
-      OverallHealthLevel.attention when hasNoPools && alertCount == 0 => (
-          AppLocalizations.of(context).pdUiReadyToSetUpYour,
-          AppLocalizations.of(context).pdUiFollowThe3StepSetup,
-          theme.colorScheme.primary,
-          Icons.rocket_launch_rounded,
-        ),
-      OverallHealthLevel.attention => (
-          l10n.healthAttentionTitle,
-          alertCount > 0
-              ? l10n.healthAttentionSubtitle(alertCount)
-              : (driveAttentionCount > 0
-                  ? (AppLocalizations.of(context).pdUiDriveSReportedSmartOr((driveAttentionCount).toString()))
-                  : l10n.healthAttentionSubtitle(1)),
-          colors.attention,
-          Icons.warning_amber_rounded,
-        ),
-      OverallHealthLevel.critical => (
-          l10n.healthCriticalTitle,
-          driveCriticalCount > 0 && alertCount == 0
-              ? (AppLocalizations.of(context).pdUiDriveSReportedCriticalSmart((driveCriticalCount).toString()))
-              : l10n.healthCriticalSubtitle,
-          colors.critical,
-          Icons.gpp_maybe_rounded,
-        ),
-    };
+    final (title, subtitle, accentColor, icon) = isOfflineStale
+        ? (
+            l10n.healthOfflineStaleTitle,
+            l10n.healthOfflineStaleSubtitle,
+            colors.neutralBadge,
+            Icons.cloud_off_rounded,
+          )
+        : switch (level) {
+            OverallHealthLevel.healthy => (
+                l10n.healthAllGoodTitle,
+                alertCount > 0
+                    ? l10n.healthAllGoodWithInfoSubtitle(alertCount)
+                    : l10n.healthAllGoodSubtitle,
+                colors.healthy,
+                Icons.verified_user_rounded,
+              ),
+            OverallHealthLevel.attention when hasNoPools && alertCount == 0 => (
+                AppLocalizations.of(context).pdUiReadyToSetUpYour,
+                AppLocalizations.of(context).pdUiFollowThe3StepSetup,
+                theme.colorScheme.primary,
+                Icons.rocket_launch_rounded,
+              ),
+            OverallHealthLevel.attention => (
+                l10n.healthAttentionTitle,
+                alertCount > 0
+                    ? l10n.healthAttentionSubtitle(alertCount)
+                    : (driveAttentionCount > 0
+                        ? (AppLocalizations.of(context).pdUiDriveSReportedSmartOr(
+                            (driveAttentionCount).toString(),
+                          ))
+                        : l10n.healthAttentionSubtitle(1)),
+                colors.attention,
+                Icons.warning_amber_rounded,
+              ),
+            OverallHealthLevel.critical => (
+                l10n.healthCriticalTitle,
+                driveCriticalCount > 0 && alertCount == 0
+                    ? (AppLocalizations.of(context).pdUiDriveSReportedCriticalSmart(
+                        (driveCriticalCount).toString(),
+                      ))
+                    : l10n.healthCriticalSubtitle,
+                colors.critical,
+                Icons.gpp_maybe_rounded,
+              ),
+          };
 
-    final canTapAlerts = onTapAlerts != null && alertCount > 0;
-    final surface = theme.cardTheme.color ?? theme.colorScheme.surface;
+    final canTapAlerts = !isOfflineStale && onTapAlerts != null && alertCount > 0;
+    final surface = isOfflineStale
+        ? colors.neutralBadgeContainer.withValues(alpha: 0.55)
+        : (theme.cardTheme.color ?? theme.colorScheme.surface);
     final radius = BorderRadius.circular(context.isCompactProTheme ? 10 : 12);
 
     final innerContent = Padding(
@@ -453,7 +471,7 @@ class HealthStatusBanner extends StatelessWidget {
         color: surface,
         borderRadius: radius,
         border: Border.all(
-          color: level == OverallHealthLevel.healthy
+          color: (isOfflineStale || level == OverallHealthLevel.healthy)
               ? colors.cardBorder
               : accentColor.withValues(alpha: 0.32),
         ),
@@ -704,6 +722,7 @@ class GuardrailBadge extends StatelessWidget {
     }
     final l10n = AppLocalizations.of(context);
     final colors = context.semanticColors;
+    final isReadOnlySession = SessionAccessPolicy.of(context).isReadOnlySession;
 
     final (label, fg, bg, icon) = switch (assessment.status) {
       GuardrailStatus.managed => (
@@ -712,12 +731,19 @@ class GuardrailBadge extends StatelessWidget {
           colors.healthyContainer,
           Icons.check_circle_outline_rounded,
         ),
-      GuardrailStatus.standardEditable => (
-          l10n.guardrailEditableLabel,
-          colors.neutralBadge,
-          colors.neutralBadgeContainer,
-          Icons.tune_rounded,
-        ),
+      GuardrailStatus.standardEditable => isReadOnlySession
+          ? (
+              l10n.guardrailSessionReadOnlyLabel,
+              colors.neutralBadge,
+              colors.neutralBadgeContainer,
+              Icons.visibility_outlined,
+            )
+          : (
+              l10n.guardrailEditableLabel,
+              colors.neutralBadge,
+              colors.neutralBadgeContainer,
+              Icons.tune_rounded,
+            ),
       GuardrailStatus.readOnlyProtected => (
           l10n.guardrailReadOnlyLabel,
           colors.guardrail,

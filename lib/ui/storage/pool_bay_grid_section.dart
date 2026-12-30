@@ -351,55 +351,70 @@ class _DriveBaySlot extends StatelessWidget {
       };
 
   Widget _buildSlotHeader(
+    BuildContext context,
     ThemeData theme,
     PoolDeckSemanticColors colors, {
     required Color ledColor,
     required String roleLabel,
     required Color roleFg,
-  }) =>
-      Row(
-        children: [
-          Container(
-            width: 7,
-            height: 7,
-            decoration: BoxDecoration(color: ledColor, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 5),
-          Expanded(
-            child: Text(
-              bay.deviceName,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelMedium?.copyWith(
-                fontWeight: FontWeight.w800,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
+  }) {
+    final wrapRoleToSecondLine =
+        MediaQuery.textScalerOf(context).scale(1.0) > 1.3;
+    final roleChip = Container(
+      key: Key('drive_bay_role_chip_${bay.deviceName}'),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: bay.needsReplacement
+            ? colors.critical.withValues(alpha: 0.16)
+            : theme.colorScheme.surface.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(5),
+      ),
+      child: Text(
+        roleLabel,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.labelSmall?.copyWith(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: bay.needsReplacement ? colors.critical : roleFg,
+        ),
+      ),
+    );
+    final nameRow = Row(
+      children: [
+        Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(color: ledColor, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 5),
+        Expanded(
+          child: Text(
+            bay.deviceName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
+        ),
+        if (!wrapRoleToSecondLine) ...[
           const SizedBox(width: 4),
-          Flexible(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-              decoration: BoxDecoration(
-                color: bay.needsReplacement
-                    ? colors.critical.withValues(alpha: 0.16)
-                    : theme.colorScheme.surface.withValues(alpha: 0.72),
-                borderRadius: BorderRadius.circular(5),
-              ),
-              child: Text(
-                roleLabel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: bay.needsReplacement ? colors.critical : roleFg,
-                ),
-              ),
-            ),
-          ),
+          Flexible(child: roleChip),
         ],
-      );
+      ],
+    );
+    if (!wrapRoleToSecondLine) return nameRow;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        nameRow,
+        const SizedBox(height: 3),
+        roleChip,
+      ],
+    );
+  }
 
   Widget _buildSlotStatusLine(
     AppLocalizations l10n,
@@ -450,7 +465,13 @@ class _DriveBaySlot extends StatelessWidget {
     }
     if (hasIoErrors) {
       return Text(
-        'ERR R:${bay.readErrors} W:${bay.writeErrors} C:${bay.checksumErrors}',
+        isProMode
+            ? 'ERR R:${bay.readErrors} W:${bay.writeErrors} C:${bay.checksumErrors}'
+            : l10n.bayIoErrorsCompact(
+                bay.readErrors,
+                bay.writeErrors,
+                bay.checksumErrors,
+              ),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: theme.textTheme.labelSmall?.copyWith(
@@ -656,6 +677,7 @@ class _DriveBaySlot extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 _buildSlotHeader(
+                  context,
                   theme,
                   colors,
                   ledColor: tierColors.led,

@@ -8,7 +8,6 @@ import 'package:pooldeck/domain/use_cases/system_health_aggregator.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/controllers/alert_navigation_coordinator.dart';
 import 'package:pooldeck/ui/core/controllers/dashboard_action_coordinator.dart';
-import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/connection/first_launch_welcome_view.dart';
@@ -20,6 +19,7 @@ import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/ops/recommended_care_pack_sheet.dart';
 import 'package:pooldeck/ui/ops/system_update_status_sheet.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
+import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/pulse_metrics_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/network_and_automation_view_model.dart';
@@ -61,6 +61,8 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final vm = context.watch<DashboardViewModel>();
+    final conn = Provider.of<ConnectionViewModel?>(context);
+    final isOfflineStale = conn != null && !conn.isConnected;
     final prefs = context.watch<AppPreferencesViewModel>();
     final snapshot = vm.snapshot;
     final theme = Theme.of(context);
@@ -129,6 +131,7 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
               driveCriticalCount: healthReport.criticalDiskCount,
               driveAttentionCount: healthReport.attentionDiskCount,
               hasNoPools: snapshot.pools.isEmpty,
+              isOfflineStale: isOfflineStale,
               onTapAlerts: snapshot.activeAlerts.isNotEmpty
                   ? () => GlobalAlertsDrawerSheet.show(context)
                   : null,
@@ -603,7 +606,7 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
         levelUpper == 'ERROR' ||
         levelUpper == 'EMERGENCY';
     final isWarning = levelUpper == 'WARNING';
-    final cleanMsg = PoolDeckFormatters.stripHtml(alert.formatted);
+    final cleanMsg = l10n.localizeAlertMessage(alert);
     final destination = AlertDestinationResolver.resolve(alert);
     return PoolDeckHoverCard(
       key: Key('mobile_alert_card_${alert.uuid}'),

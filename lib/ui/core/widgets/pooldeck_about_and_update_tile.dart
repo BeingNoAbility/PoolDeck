@@ -78,6 +78,18 @@ class _PoolDeckAboutAndUpdateTileState
     }
   }
 
+  void _ensureTileVisible() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Scrollable.ensureVisible(
+        context,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      );
+    });
+  }
+
   Future<void> _runManualUpdateCheck(
     AppRuntimeInfo info,
     AppUpdateChecker checker,
@@ -91,6 +103,7 @@ class _PoolDeckAboutAndUpdateTileState
         _lastResult = result;
         _checking = false;
       });
+      _ensureTileVisible();
       if (result.hasUpdate && result.latestRelease != null) {
         await _openReleaseNotesSheet(
           context,
@@ -106,6 +119,7 @@ class _PoolDeckAboutAndUpdateTileState
         );
         _checking = false;
       });
+      _ensureTileVisible();
     }
   }
 

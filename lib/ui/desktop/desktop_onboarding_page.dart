@@ -51,6 +51,26 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
     });
   }
 
+  @override
+  void dispose() {
+    _formCtrl.dispose();
+    super.dispose();
+  }
+
+  static String? _shortVersionLabel(String? raw) {
+    final trimmed = raw?.trim() ?? '';
+    if (trimmed.isEmpty) return null;
+    final m =
+        RegExp(r'\d+\.\d+(?:\.\d+)?(?:-[A-Za-z0-9.]+)?').firstMatch(trimmed);
+    return m?.group(0) ?? trimmed;
+  }
+
+  NasServerProfile? _authFailedProfile(ConnectionViewModel vm) {
+    final id = vm.authFailedProfileId;
+    if (id == null) return null;
+    return vm.savedProfiles.where((p) => p.id == id).firstOrNull;
+  }
+
   Future<void> _connectSaved(
     ConnectionViewModel vm,
     NasServerProfile profile,
@@ -159,6 +179,16 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
               const SizedBox(height: 10),
               for (final profile in vm.savedProfiles)
                 _buildSavedProfileCard(context, l10n, vm, profile, colors),
+              if (vm.errorMessage != null && _authFailedProfile(vm) != null) ...[
+                const SizedBox(height: 6),
+                _buildAuthErrorShortcutBanner(
+                  context,
+                  l10n,
+                  vm,
+                  _authFailedProfile(vm)!,
+                  colors,
+                ),
+              ],
               const SizedBox(height: 6),
               Material(
                 type: MaterialType.transparency,
@@ -314,6 +344,53 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
         ),
       );
 
+  Widget _buildAuthErrorShortcutBanner(
+    BuildContext context,
+    AppLocalizations l10n,
+    ConnectionViewModel vm,
+    NasServerProfile failedProfile,
+    PoolDeckSemanticColors colors,
+  ) =>
+      Container(
+        key: const Key('onboarding_auth_error_banner'),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: colors.criticalContainer.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: colors.critical.withValues(alpha: 0.45)),
+        ),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          alignment: WrapAlignment.spaceBetween,
+          children: [
+            Text(
+              l10n.localizeConnectionError(vm.errorMessage!),
+              style: TextStyle(
+                color: colors.critical,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            OutlinedButton.icon(
+              key: const Key('onboarding_update_credentials_btn'),
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                foregroundColor: colors.critical,
+                side: BorderSide(color: colors.critical.withValues(alpha: 0.5)),
+              ),
+              onPressed: () => EditServerProfileSheet.show(
+                context,
+                profile: failedProfile,
+              ),
+              icon: const Icon(Icons.key_rounded, size: 15),
+              label: Text(l10n.bannerUpdateCredentialsAction),
+            ),
+          ],
+        ),
+      );
+
   List<Widget> _buildSavedProfileActionWidgets(
     BuildContext context,
     AppLocalizations l10n,
@@ -322,7 +399,7 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
     PoolDeckSemanticColors colors,
   ) =>
       [
-        FilledButton.tonal(
+        FilledButton(
           key: Key('desktop_connect_saved_${profile.id}'),
           onPressed: vm.isConnecting ? null : () => _connectSaved(vm, profile),
           child: Text(l10n.onboardingConnectButton),
@@ -375,6 +452,7 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
       colors,
     );
 
+    final versionTag = _shortVersionLabel(profile.lastKnownServerVersion);
     final infoHeader = Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -385,13 +463,42 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                profile.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    profile.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (versionTag != null)
+                    Container(
+                      key: Key('desktop_saved_version_${profile.id}'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.neutralBadgeContainer,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: colors.cardBorder),
+                      ),
+                      child: Text(
+                        versionTag,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: colors.neutralBadge,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                ],
               ),
               const SizedBox(height: 2),
               Text(
@@ -497,7 +604,10 @@ class _DesktopOnboardingPageState extends State<DesktopOnboardingPage> {
                   Text(
                     l10n.localizeConnectionError(vm.errorMessage!),
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: theme.colorScheme.error, fontSize: 13),
+                    style: TextStyle(
+                      color: context.semanticColors.critical,
+                      fontSize: 13,
+                    ),
                   ),
                 ],
               ] else ...[

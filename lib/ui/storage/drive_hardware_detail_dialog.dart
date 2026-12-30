@@ -2,7 +2,9 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/use_cases/disk_native_health_evaluator.dart';
+import 'package:pooldeck/domain/use_cases/disk_replacement_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
@@ -13,6 +15,7 @@ import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/scrutiny_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/system_ops_view_model.dart';
 import 'package:pooldeck/ui/storage/scrutiny_fusion_widgets.dart';
+import 'package:pooldeck/ui/storage/time_machine_and_replace_wizards.dart';
 import 'package:provider/provider.dart';
 import 'package:pooldeck/ui/storage/pool_capacity_bays_card.dart';
 
@@ -543,7 +546,10 @@ class _DriveHardwareDetailDialogState
                   for (final msg in combinedAlerts)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 3),
-                      child: Text('• $msg', style: theme.textTheme.bodySmall),
+                      child: Text(
+                        '• ${l10n.localizeAlertText(rawText: msg)}',
+                        style: theme.textTheme.bodySmall,
+                      ),
                     ),
                 ],
               ),
@@ -608,6 +614,28 @@ class _DriveHardwareDetailDialogState
         ),
       );
 
+  FaultyDiskCandidate? _findReplacementCandidate(DashboardViewModel? vm) {
+    if (!widget.needsReplacement || vm == null) return null;
+    final targetDev = widget.deviceName.trim().toLowerCase();
+    final targetSerial = widget.disk?.serial.trim().toUpperCase() ?? '';
+    for (final pool in vm.snapshot?.pools ?? const []) {
+      for (final c in vm.faultyDisksForPool(pool.dto.id)) {
+        final cDev = c.displayDeviceName.trim().toLowerCase();
+        final cDiskName = (c.member.diskName ?? '').trim().toLowerCase();
+        final cGuid = c.member.guid.trim().toLowerCase();
+        if (cDev == targetDev ||
+            cDiskName == targetDev ||
+            cGuid == targetDev ||
+            (targetSerial.isNotEmpty &&
+                c.serialLast6.isNotEmpty &&
+                targetSerial.endsWith(c.serialLast6.toUpperCase()))) {
+          return c;
+        }
+      }
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -615,7 +643,11 @@ class _DriveHardwareDetailDialogState
     final theme = Theme.of(context);
     final colors = context.semanticColors;
 
+    final dashVm = Provider.of<DashboardViewModel?>(context);
     final scrutinyVm = Provider.of<ScrutinyViewModel?>(context);
+    final replacementCandidate = _findReplacementCandidate(dashVm);
+    final canReplace =
+        SessionAccessPolicy.of(context).canWrite(const ['pool.replace']);
     final scrutinySummary = scrutinyVm?.matchSummaryForDisk(
       deviceName: widget.deviceName,
       disk: disk,
@@ -676,6 +708,49 @@ class _DriveHardwareDetailDialogState
           ],
         ),
         actions: [
+          if (widget.needsReplacement && replacementCandidate != null)
+            if (replacementCandidate.poolIsReadOnly)
+              OutlinedButton.icon(
+                key: const Key('drive_detail_replace_native_btn'),
+                onPressed: () => dashVm?.openNativeWebUi(
+                  replacementCandidate.nativeWebUiUri,
+                ),
+                icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                label: Text(l10n.actionOpenNative),
+              )
+            else
+              FilledButton.icon(
+                key: const Key('drive_detail_replace_btn'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: colors.criticalFill,
+                  foregroundColor: colors.onCriticalFill,
+                ),
+                onPressed: !canReplace
+                    ? null
+                    : () async {
+                        final rootNav = Navigator.of(context, rootNavigator: true);
+                        final hostCtx = rootNav.context;
+                        final messenger = ScaffoldMessenger.maybeOf(hostCtx);
+                        final successMsg = l10n.replaceSuccessBanner(
+                          replacementCandidate.poolName,
+                        );
+                        Navigator.of(context).pop();
+                        final replaced = await showPoolDeckActionSheet<bool>(
+                          context: hostCtx,
+                          desktopWidth: 580,
+                          builder: (_) => DiskReplacementWizardDialog(
+                            candidate: replacementCandidate,
+                          ),
+                        );
+                        if (replaced == true && hostCtx.mounted) {
+                          messenger?.showSnackBar(
+                            SnackBar(content: Text(successMsg)),
+                          );
+                        }
+                      },
+                icon: const Icon(Icons.build_circle_outlined, size: 18),
+                label: Text(l10n.faultyDriveReplaceAction),
+              ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(),
             child: Text(l10n.uiClose),

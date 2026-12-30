@@ -84,6 +84,8 @@ String resolveDomainModelL10n(
     DomainModelL10nKey.smartTargetSelectedEmpty => l10n.smartTargetSelectedEmpty,
     DomainModelL10nKey.smartTargetSelectedCount => l10n.smartTargetSelectedCount(args['p0'] ?? '', args['p1'] ?? ''),
     DomainModelL10nKey.diskHealthBadgeFaulted => l10n.diskHealthBadgeFaulted,
+    DomainModelL10nKey.diskHealthBadgeRemoved => l10n.diskHealthBadgeRemoved,
+    DomainModelL10nKey.diskHealthBadgeOffline => l10n.diskHealthBadgeOffline,
     DomainModelL10nKey.diskHealthBadgeSmartAlert => l10n.diskHealthBadgeSmartAlert,
     DomainModelL10nKey.diskHealthBadgeOverheat => l10n.diskHealthBadgeOverheat,
     DomainModelL10nKey.diskHealthBadgeDriveAlert => l10n.diskHealthBadgeDriveAlert,
@@ -185,5 +187,6 @@ String resolveDomainModelL10n(
     DomainModelL10nKey.jobDescPublishingSmb => l10n.wireJobDescPublishingSmb(args['p0'] ?? ''),
     DomainModelL10nKey.jobDescEnablingSmb => l10n.wireJobDescEnablingSmb,
     DomainModelL10nKey.jobDescConfiguringSnaps => l10n.wireJobDescConfiguringSnaps,
+    DomainModelL10nKey.catHostNetworkingPlainHint => l10n.catHostNetworkingPlainHint,
   };
 }

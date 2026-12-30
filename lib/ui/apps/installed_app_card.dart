@@ -433,6 +433,8 @@ class InstalledAppCard extends StatelessWidget {
     required SessionAccessPolicy policy,
     required bool hasCustomUrl,
   }) {
+    final isNarrow = MediaQuery.sizeOf(context).width < 600;
+    final canStart = !app.isDeploying && policy.canWrite(const ['app.start']);
     final canStop = !app.isDeploying && policy.canWrite(const ['app.stop']);
     final canRedeploy =
         !app.isDeploying && policy.canWrite(const ['app.redeploy']);
@@ -451,15 +453,30 @@ class InstalledAppCard extends StatelessWidget {
       spacing: 8,
       runSpacing: 8,
       children: [
-        if (MediaQuery.sizeOf(context).width < 600 && app.isRunning)
+        if (isNarrow)
           OutlinedButton.icon(
-            key: Key('app_toggle_${app.name}'),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: context.semanticColors.attention,
+            key: Key(
+              app.isRunning
+                  ? 'app_toggle_${app.name}'
+                  : 'app_expanded_toggle_${app.name}',
             ),
-            onPressed: !canStop ? null : () => _toggle(context, vm, false),
-            icon: const Icon(Icons.stop_circle_outlined, size: 16),
-            label: Text(l10n.appsStopAction),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: app.isRunning
+                  ? context.semanticColors.attention
+                  : context.semanticColors.healthy,
+            ),
+            onPressed: app.isRunning
+                ? (!canStop ? null : () => _toggle(context, vm, false))
+                : (!canStart ? null : () => _toggle(context, vm, true)),
+            icon: Icon(
+              app.isRunning
+                  ? Icons.stop_circle_outlined
+                  : Icons.play_arrow_rounded,
+              size: 16,
+            ),
+            label: Text(
+              app.isRunning ? l10n.appsStopAction : l10n.appsStartAction,
+            ),
           ),
         OutlinedButton.icon(
           key: Key('app_bind_url_${app.name}'),

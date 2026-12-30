@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
@@ -219,20 +221,19 @@ class AppCenterHubState extends State<AppCenterHub> {
     }
   }
 
-  void openScenarioInstall(
+  Future<void> openScenarioInstall(
     BuildContext context,
     CuratedAppTemplate template,
-  ) {
+  ) async {
+    bool? installed;
     if (template.id == CuratedAppId.tailscale) {
-      showPoolDeckActionSheet<void>(
+      installed = await showPoolDeckActionSheet<bool>(
         context: context,
         desktopWidth: 560,
         builder: (_) => const TailscaleRemoteWizardDialog(),
       );
-      return;
-    }
-    if (template.prefersOfficialCatalog) {
-      OfficialCatalogInstallSheet.show(
+    } else if (template.prefersOfficialCatalog) {
+      installed = await OfficialCatalogInstallSheet.show(
         context,
         catalogAppName: template.officialCatalogName!,
         train: template.officialCatalogTrain,
@@ -241,13 +242,25 @@ class AppCenterHubState extends State<AppCenterHub> {
         preferredAdditionalMountPath: template.officialAdditionalMountPath,
         offlineFallbackTemplate: template,
       );
-      return;
+    } else {
+      installed = await showPoolDeckActionSheet<bool>(
+        context: context,
+        desktopWidth: 560,
+        builder: (_) => InstallCuratedAppDialog(template: template),
+      );
     }
-    showPoolDeckActionSheet<void>(
-      context: context,
-      desktopWidth: 560,
-      builder: (_) => InstallCuratedAppDialog(template: template),
-    );
+    if (installed == true && mounted) {
+      selectTab(AppCenterTab.installed);
+      if (widget.isCompactMobile && _mobilePageController.hasClients) {
+        unawaited(
+          _mobilePageController.animateToPage(
+            0,
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+          ),
+        );
+      }
+    }
   }
 
   @override
@@ -338,6 +351,7 @@ class AppCenterHubState extends State<AppCenterHub> {
                     installedApps: installedApps,
                     dockerReady: dockerReady,
                     hasVirtVm: hasVirtVm,
+                    showVmsTab: showVmsTab,
                     bodyPad: bodyPad,
                     controller: null,
                   ),
@@ -350,6 +364,7 @@ class AppCenterHubState extends State<AppCenterHub> {
                   installedApps: installedApps,
                   dockerReady: dockerReady,
                   hasVirtVm: hasVirtVm,
+                  showVmsTab: showVmsTab,
                   bodyPad: bodyPad,
                   controller: _scrollCtrl,
                 ),
@@ -573,6 +588,7 @@ class AppCenterHubState extends State<AppCenterHub> {
     required List<InstalledAppDto> installedApps,
     required bool dockerReady,
     required bool hasVirtVm,
+    required bool showVmsTab,
     required EdgeInsets bodyPad,
     required ScrollController? controller,
   }) {
@@ -652,7 +668,7 @@ class AppCenterHubState extends State<AppCenterHub> {
                       vm: vm,
                       dockerReady: dockerReady,
                     ),
-                  if (tab != AppCenterTab.vms)
+                  if (tab != AppCenterTab.vms && !showVmsTab)
                     ProModeSignpostBanner(
                       signpostId: 'apps_pro',
                       message: AppLocalizations.of(context).signpostAppsPro,

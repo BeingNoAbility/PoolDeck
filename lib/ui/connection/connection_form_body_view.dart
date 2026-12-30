@@ -1,7 +1,99 @@
-part of 'connection_form_sheet.dart';
+import 'dart:io';
 
-extension _ConnectionFormBodyView on _ConnectionFormBodyState {
-  Widget _buildFormBody(BuildContext context) {
+import 'package:material_ui/material_ui.dart';
+import 'package:pooldeck/data/models/server_profile.dart';
+import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
+import 'package:pooldeck/ui/core/theme/app_theme.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_collapsible.dart';
+import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
+import 'package:provider/provider.dart';
+
+/// Stateless presentation layer for [ConnectionFormBody], extracted as a
+/// standalone collaborator library to keep form state and UI rendering cleanly
+/// separated.
+class ConnectionFormBodyView extends StatelessWidget {
+  const ConnectionFormBodyView({
+    super.key,
+    required this.hostCtrl,
+    required this.remoteCtrl,
+    required this.userCtrl,
+    required this.passwordCtrl,
+    required this.apiKeyCtrl,
+    required this.passwordFocusNode,
+    required this.isCompactMobile,
+    required this.showInlineLanScan,
+    required this.autoExpandLanScan,
+    required this.showAccessModeToggle,
+    required this.hideInlineSubmitButton,
+    required this.useTls,
+    required this.useApiKey,
+    required this.readOnlyMode,
+    required this.showPassword,
+    required this.finishingConnect,
+    required this.passwordPersistence,
+    required this.rememberApiKey,
+    required this.showPersistenceDetails,
+    required this.showRemoteAndTls,
+    required this.reconnectNotice,
+    required this.hostError,
+    required this.passwordError,
+    required this.apiKeyError,
+    required this.onHostChanged,
+    required this.onClearVmError,
+    required this.onUseTlsChanged,
+    required this.onShowRemoteAndTls,
+    required this.onReadOnlyChanged,
+    required this.onUseApiKeyChanged,
+    required this.onToggleShowPassword,
+    required this.onPasswordChanged,
+    required this.onApiKeyChanged,
+    required this.onPasswordPersistenceChanged,
+    required this.onRememberApiKeyChanged,
+    required this.onTogglePersistenceDetails,
+    required this.onSubmit,
+  });
+
+  final TextEditingController hostCtrl;
+  final TextEditingController remoteCtrl;
+  final TextEditingController userCtrl;
+  final TextEditingController passwordCtrl;
+  final TextEditingController apiKeyCtrl;
+  final FocusNode passwordFocusNode;
+  final bool isCompactMobile;
+  final bool showInlineLanScan;
+  final bool autoExpandLanScan;
+  final bool showAccessModeToggle;
+  final bool hideInlineSubmitButton;
+  final bool useTls;
+  final bool useApiKey;
+  final bool readOnlyMode;
+  final bool showPassword;
+  final bool finishingConnect;
+  final CredentialPersistenceMode passwordPersistence;
+  final bool rememberApiKey;
+  final bool showPersistenceDetails;
+  final bool showRemoteAndTls;
+  final String? reconnectNotice;
+  final String? hostError;
+  final String? passwordError;
+  final String? apiKeyError;
+  final ValueChanged<String> onHostChanged;
+  final VoidCallback onClearVmError;
+  final ValueChanged<bool> onUseTlsChanged;
+  final VoidCallback onShowRemoteAndTls;
+  final ValueChanged<bool> onReadOnlyChanged;
+  final ValueChanged<bool> onUseApiKeyChanged;
+  final VoidCallback onToggleShowPassword;
+  final VoidCallback onPasswordChanged;
+  final VoidCallback onApiKeyChanged;
+  final ValueChanged<CredentialPersistenceMode> onPasswordPersistenceChanged;
+  final ValueChanged<bool> onRememberApiKeyChanged;
+  final VoidCallback onTogglePersistenceDetails;
+  final Future<void> Function(ConnectionViewModel vm) onSubmit;
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final vm = context.watch<ConnectionViewModel>();
     final theme = Theme.of(context);
@@ -9,21 +101,21 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
     final keychainUnavailable = vm.vaultService.isUsingVolatileFallback;
     final effectivePasswordMode = keychainUnavailable
         ? CredentialPersistenceMode.sessionOnly
-        : (_readOnlyMode &&
-                _passwordPersistence ==
+        : (readOnlyMode &&
+                passwordPersistence ==
                     CredentialPersistenceMode.issueDeviceApiKey)
             ? CredentialPersistenceMode.sessionOnly
-            : _passwordPersistence;
+            : passwordPersistence;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (widget.showInlineLanScan) ...[
+        if (showInlineLanScan) ...[
           _buildLanScanSection(context, l10n, vm),
           const SizedBox(height: 14),
         ],
-        if (widget.showAccessModeToggle) ...[
+        if (showAccessModeToggle) ...[
           _buildAccessModeToggle(l10n),
           const SizedBox(height: 14),
         ],
@@ -42,11 +134,11 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
               label: Text(l10n.onboardingAuthModeApiKey),
             ),
           ],
-          selected: {_useApiKey},
-          onSelectionChanged: (s) => _rebuild(() => _useApiKey = s.first),
+          selected: {useApiKey},
+          onSelectionChanged: (s) => onUseApiKeyChanged(s.first),
         ),
         const SizedBox(height: 14),
-        if (!_useApiKey)
+        if (!useApiKey)
           ..._buildPasswordAuthSection(
             context,
             l10n,
@@ -81,11 +173,8 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
             label: Text(l10n.vaultReadOnly),
           ),
         ],
-        selected: {_readOnlyMode},
-        onSelectionChanged: (s) {
-          _rebuild(() => _applyReadOnlyMode(s.first));
-          widget.onReadOnlyChanged?.call(s.first);
-        },
+        selected: {readOnlyMode},
+        onSelectionChanged: (s) => onReadOnlyChanged(s.first),
       );
 
   List<Widget> _buildFormFooter(
@@ -95,11 +184,11 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
     PoolDeckSemanticColors colors,
   ) =>
       [
-        if (_reconnectNotice != null) ...[
+        if (reconnectNotice != null) ...[
           const SizedBox(height: 12),
           Container(
             key: Key(
-              widget.isCompactMobile
+              isCompactMobile
                   ? 'mobile_onboarding_reconnect_notice'
                   : 'onboarding_reconnect_notice',
             ),
@@ -108,10 +197,12 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
             decoration: BoxDecoration(
               color: colors.guardrailContainer.withValues(alpha: 0.65),
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: colors.guardrail.withValues(alpha: 0.35)),
+              border: Border.all(
+                color: colors.guardrail.withValues(alpha: 0.35),
+              ),
             ),
             child: Text(
-              _reconnectNotice!,
+              reconnectNotice!,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colors.guardrail,
                 fontWeight: FontWeight.w600,
@@ -123,25 +214,29 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
           const SizedBox(height: 12),
           Text(
             l10n.localizeConnectionError(vm.errorMessage!),
-            style: TextStyle(color: theme.colorScheme.error, fontSize: 13),
+            style: TextStyle(color: colors.critical, fontSize: 13),
           ),
         ],
-        const SizedBox(height: 16),
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton.icon(
-            key: const Key('connection_submit_btn'),
-            onPressed: vm.isConnecting ? null : () => _submit(vm),
-            icon: vm.isConnecting
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.arrow_forward_rounded, size: 18),
-            label: Text(l10n.onboardingConnectButton),
+        if (!hideInlineSubmitButton) ...[
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              key: const Key('connection_submit_btn'),
+              onPressed: (vm.isConnecting || finishingConnect)
+                  ? null
+                  : () => onSubmit(vm),
+              icon: (vm.isConnecting || finishingConnect)
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.arrow_forward_rounded, size: 18),
+              label: Text(l10n.onboardingConnectButton),
+            ),
           ),
-        ),
+        ],
       ];
 
   Widget _buildLanScanSection(
@@ -161,7 +256,7 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
               : l10n.connTapToScanLocalLan)
           : l10n.connFoundDeviceS(vm.discoveredDevices.length.toString()),
       leadingIcon: Icons.radar_rounded,
-      initiallyExpanded: widget.autoExpandLanScan ||
+      initiallyExpanded: autoExpandLanScan ||
           vm.isScanning ||
           vm.discoveredDevices.isNotEmpty,
       forceExpandWhenAlerting:
@@ -219,10 +314,10 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
                             d.port > 0 && d.port != 443 && d.port != 80;
                         final addr =
                             hasCustomPort ? '${d.host}:${d.port}' : d.host;
-                        _hostCtrl.text = addr;
-                        _onHostChanged(addr);
+                        hostCtrl.text = addr;
+                        onHostChanged(addr);
                         if (!Platform.isAndroid || d.recommendedUseTls) {
-                          _rebuild(() => _useTls = d.recommendedUseTls);
+                          onUseTlsChanged(d.recommendedUseTls);
                         }
                       },
                     ),
@@ -243,28 +338,34 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
     return [
       TextField(
         key: const Key('connection_host_field'),
-        controller: _hostCtrl,
-        onChanged: _onHostChanged,
+        controller: hostCtrl,
+        onChanged: onHostChanged,
         decoration: InputDecoration(
           labelText: l10n.onboardingHostLabel,
           hintText: l10n.onboardingHostHint,
+          errorText: hostError,
+          errorStyle: TextStyle(color: colors.critical),
           prefixIcon: const Icon(Icons.lan_rounded),
         ),
       ),
       const SizedBox(height: 8),
-      if (!widget.isCompactMobile &&
-          !_showRemoteAndTls &&
-          _remoteCtrl.text.trim().isEmpty &&
-          _useTls)
+      if (!isCompactMobile &&
+          !showRemoteAndTls &&
+          remoteCtrl.text.trim().isEmpty &&
+          useTls)
         InkWell(
           key: const Key('connection_advanced_endpoint_toggle'),
           borderRadius: BorderRadius.circular(8),
-          onTap: () => _rebuild(() => _showRemoteAndTls = true),
+          onTap: onShowRemoteAndTls,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
             child: Row(
               children: [
-                Icon(Icons.lock_outline_rounded, size: 15, color: colors.healthy),
+                Icon(
+                  Icons.lock_outline_rounded,
+                  size: 15,
+                  color: colors.healthy,
+                ),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
@@ -290,7 +391,7 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
         const SizedBox(height: 4),
         TextField(
           key: const Key('connection_remote_field'),
-          controller: _remoteCtrl,
+          controller: remoteCtrl,
           decoration: InputDecoration(
             labelText: l10n.connRemoteAddressOptionalVpnIp,
             hintText: l10n.connEG100XX,
@@ -302,8 +403,8 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
           contentPadding: EdgeInsets.zero,
           dense: true,
           title: Text(l10n.onboardingUseHttps, style: theme.textTheme.bodySmall),
-          value: _useTls,
-          onChanged: (v) => _rebuild(() => _useTls = v),
+          value: useTls,
+          onChanged: onUseTlsChanged,
         ),
       ],
     ];
@@ -317,9 +418,11 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
     required CredentialPersistenceMode effectivePasswordMode,
   }) {
     final theme = Theme.of(context);
+    final colors = context.semanticColors;
     final userField = TextField(
       key: const Key('connection_username_field'),
-      controller: _userCtrl,
+      controller: userCtrl,
+      onChanged: (_) => onClearVmError(),
       decoration: InputDecoration(
         labelText: l10n.onboardingUsernameLabel,
         prefixIcon: const Icon(Icons.person_outline_rounded),
@@ -327,21 +430,34 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
     );
     final passField = TextField(
       key: Key(
-        widget.isCompactMobile
-            ? 'mobile_password_field'
-            : 'desktop_password_field',
+        isCompactMobile ? 'mobile_password_field' : 'desktop_password_field',
       ),
-      controller: _passwordCtrl,
-      focusNode: _passwordFocusNode,
-      obscureText: true,
-      onSubmitted: (_) => _submit(vm),
+      controller: passwordCtrl,
+      focusNode: passwordFocusNode,
+      obscureText: !showPassword,
+      onChanged: (_) => onPasswordChanged(),
+      onSubmitted: (_) => onSubmit(vm),
       decoration: InputDecoration(
         labelText: l10n.onboardingPasswordLabel,
+        errorText: passwordError,
+        errorStyle: TextStyle(color: colors.critical),
         prefixIcon: const Icon(Icons.lock_outline_rounded),
+        suffixIcon: IconButton(
+          key: const Key('connection_password_visibility_btn'),
+          tooltip: showPassword
+              ? l10n.tooltipHidePassword
+              : l10n.tooltipShowPassword,
+          icon: Icon(
+            showPassword
+                ? Icons.visibility_off_outlined
+                : Icons.visibility_outlined,
+          ),
+          onPressed: onToggleShowPassword,
+        ),
       ),
     );
     return [
-      if (widget.isCompactMobile) ...[
+      if (isCompactMobile) ...[
         userField,
         const SizedBox(height: 12),
         passField,
@@ -371,11 +487,9 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
               padding: const EdgeInsets.symmetric(horizontal: 6),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
-            onPressed: () => _rebuild(
-              () => _showPersistenceDetails = !_showPersistenceDetails,
-            ),
+            onPressed: onTogglePersistenceDetails,
             child: Text(
-              _showPersistenceDetails ? l10n.connHideDetails : l10n.connCompare,
+              showPersistenceDetails ? l10n.connHideDetails : l10n.connCompare,
               style: theme.textTheme.labelSmall?.copyWith(
                 color: theme.colorScheme.primary,
                 fontWeight: FontWeight.w600,
@@ -400,7 +514,7 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
                 ? l10n.connActivePolicyPasswordEncryptedIn
                 : l10n.connActivePolicyInMemorySession),
         key: Key(
-          widget.isCompactMobile
+          isCompactMobile
               ? 'mobile_onboarding_password_mode_note'
               : 'onboarding_password_mode_note',
         ),
@@ -417,7 +531,7 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
     required bool keychainUnavailable,
     required CredentialPersistenceMode effectivePasswordMode,
   }) {
-    if (!widget.isCompactMobile && !_showPersistenceDetails) {
+    if (!isCompactMobile && !showPersistenceDetails) {
       return [
         Wrap(
           spacing: 6,
@@ -428,12 +542,13 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
               visualDensity: VisualDensity.compact,
               selected: effectivePasswordMode ==
                   CredentialPersistenceMode.issueDeviceApiKey,
-              label: Text(l10n.connDeviceKeyRec,
-                  style: const TextStyle(fontSize: 12)),
-              onSelected: (!_readOnlyMode && !keychainUnavailable)
-                  ? (_) => _rebuild(
-                        () => _passwordPersistence =
-                            CredentialPersistenceMode.issueDeviceApiKey,
+              label: Text(
+                l10n.connDeviceKeyRec,
+                style: const TextStyle(fontSize: 12),
+              ),
+              onSelected: (!readOnlyMode && !keychainUnavailable)
+                  ? (_) => onPasswordPersistenceChanged(
+                        CredentialPersistenceMode.issueDeviceApiKey,
                       )
                   : null,
             ),
@@ -442,12 +557,13 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
               visualDensity: VisualDensity.compact,
               selected: effectivePasswordMode ==
                   CredentialPersistenceMode.savePasswordInKeychain,
-              label: Text(l10n.connSavePassword,
-                  style: const TextStyle(fontSize: 12)),
+              label: Text(
+                l10n.connSavePassword,
+                style: const TextStyle(fontSize: 12),
+              ),
               onSelected: !keychainUnavailable
-                  ? (_) => _rebuild(
-                        () => _passwordPersistence =
-                            CredentialPersistenceMode.savePasswordInKeychain,
+                  ? (_) => onPasswordPersistenceChanged(
+                        CredentialPersistenceMode.savePasswordInKeychain,
                       )
                   : null,
             ),
@@ -456,11 +572,12 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
               visualDensity: VisualDensity.compact,
               selected: effectivePasswordMode ==
                   CredentialPersistenceMode.sessionOnly,
-              label: Text(l10n.connSessionOnly,
-                  style: const TextStyle(fontSize: 12)),
-              onSelected: (_) => _rebuild(
-                () => _passwordPersistence =
-                    CredentialPersistenceMode.sessionOnly,
+              label: Text(
+                l10n.connSessionOnly,
+                style: const TextStyle(fontSize: 12),
+              ),
+              onSelected: (_) => onPasswordPersistenceChanged(
+                CredentialPersistenceMode.sessionOnly,
               ),
             ),
           ],
@@ -472,9 +589,9 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
         context,
         mode: CredentialPersistenceMode.issueDeviceApiKey,
         effectivePasswordMode: effectivePasswordMode,
-        enabled: !_readOnlyMode && !keychainUnavailable,
+        enabled: !readOnlyMode && !keychainUnavailable,
         title: l10n.connIssueDeviceApiKeyRecommended,
-        subtitle: _readOnlyMode
+        subtitle: readOnlyMode
             ? l10n.connFullAdminOnlyReadOnly
             : l10n.connMintsARevocableDeviceKey,
       ),
@@ -520,9 +637,7 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
         child: InkWell(
           key: Key('cred_mode_${mode.name}'),
           borderRadius: BorderRadius.circular(12),
-          onTap: enabled
-              ? () => _rebuild(() => _passwordPersistence = mode)
-              : null,
+          onTap: enabled ? () => onPasswordPersistenceChanged(mode) : null,
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             decoration: BoxDecoration(
@@ -559,7 +674,7 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
                           color: enabled ? null : theme.disabledColor,
                         ),
                       ),
-                      if (_showPersistenceDetails || !enabled) ...[
+                      if (showPersistenceDetails || !enabled) ...[
                         const SizedBox(height: 2),
                         Text(
                           subtitle,
@@ -589,14 +704,18 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
     required bool keychainUnavailable,
   }) {
     final theme = Theme.of(context);
+    final colors = context.semanticColors;
     return [
       TextField(
         key: const Key('connection_apikey_field'),
-        controller: _apiKeyCtrl,
-        onSubmitted: (_) => _submit(vm),
+        controller: apiKeyCtrl,
+        onChanged: (_) => onApiKeyChanged(),
+        onSubmitted: (_) => onSubmit(vm),
         decoration: InputDecoration(
           labelText: l10n.onboardingApiKeyLabel,
           hintText: l10n.onboardingApiKeyHint,
+          errorText: apiKeyError,
+          errorStyle: TextStyle(color: colors.critical),
           prefixIcon: const Icon(Icons.key_rounded),
         ),
       ),
@@ -607,20 +726,20 @@ extension _ConnectionFormBodyView on _ConnectionFormBodyState {
         dense: true,
         title: Text(
           l10n.connRememberThisApiKeyIn,
-          style: theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600),
+          style: theme.textTheme.bodySmall?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
         ),
         subtitle: Text(
           keychainUnavailable
               ? l10n.connOsKeychainUnavailableSessionOnly
-              : (_rememberApiKey
+              : (rememberApiKey
                   ? l10n.connSavedSecurelyFor1Tap
                   : l10n.connVolatileSessionOnlyWipedOn),
           style: theme.textTheme.labelSmall,
         ),
-        value: !keychainUnavailable && _rememberApiKey,
-        onChanged: keychainUnavailable
-            ? null
-            : (v) => _rebuild(() => _rememberApiKey = v),
+        value: !keychainUnavailable && rememberApiKey,
+        onChanged: keychainUnavailable ? null : onRememberApiKeyChanged,
       ),
     ];
   }

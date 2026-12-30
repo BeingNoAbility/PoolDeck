@@ -1,5 +1,6 @@
 import 'package:pooldeck/data/models/scrutiny_dtos.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/domain/models/alert_text_sanitizer.dart';
 import 'package:pooldeck/domain/models/localized_message.dart';
 
 /// Aggregated Layer-1 native drive health tier derived strictly from official
@@ -92,6 +93,7 @@ class DiskNativeHealthSummary {
     required this.hasSmartAlert,
     required this.matchedAlerts,
     required this.matchedAlertMessages,
+    this.vdevStatus = 'ONLINE',
     this.temperatureCelsius,
     this.thermalThresholds = DiskThermalThresholds.hdd,
     this.scrutinySummary,
@@ -109,6 +111,7 @@ class DiskNativeHealthSummary {
   final bool hasSmartAlert;
   final List<AlertDto> matchedAlerts;
   final List<String> matchedAlertMessages;
+  final String vdevStatus;
   final int? temperatureCelsius;
   final DiskThermalThresholds thermalThresholds;
   final ScrutinyDeviceSummaryDto? scrutinySummary;
@@ -121,6 +124,13 @@ class DiskNativeHealthSummary {
 
   LocalizedMessage get shortBadgeMessage {
     if (isFaultedOrUnavailable) {
+      final upper = vdevStatus.trim().toUpperCase();
+      if (upper == 'REMOVED') {
+        return const LocalizedMessage(DomainModelL10nKey.diskHealthBadgeRemoved);
+      }
+      if (upper == 'OFFLINE') {
+        return const LocalizedMessage(DomainModelL10nKey.diskHealthBadgeOffline);
+      }
       return const LocalizedMessage(DomainModelL10nKey.diskHealthBadgeFaulted);
     }
     if (hasSmartAlert) {
@@ -211,7 +221,7 @@ class DiskNativeHealthEvaluator {
 
     final messages = <String>[];
     for (final msg in extraThermalAlertMessages) {
-      final clean = msg.trim();
+      final clean = AlertTextSanitizer.toPlainInline(msg);
       if (clean.isNotEmpty && !messages.contains(clean)) {
         messages.add(clean);
       }
@@ -219,9 +229,10 @@ class DiskNativeHealthEvaluator {
     var hasSmartAlert = false;
     var hasCriticalAlert = false;
     for (final alert in matchedAlerts) {
-      final msg = alert.formatted.trim().isNotEmpty
-          ? alert.formatted.trim()
+      final rawMsg = alert.formatted.trim().isNotEmpty
+          ? alert.formatted
           : alert.klass;
+      final msg = AlertTextSanitizer.toPlainInline(rawMsg);
       if (msg.isNotEmpty && !messages.contains(msg)) {
         messages.add(msg);
       }
@@ -285,6 +296,7 @@ class DiskNativeHealthEvaluator {
       hasSmartAlert: hasSmartAlert,
       matchedAlerts: matchedAlerts,
       matchedAlertMessages: messages,
+      vdevStatus: upperStatus,
       temperatureCelsius: temp,
       thermalThresholds: thresholds,
       scrutinySummary: scrutinySummary,

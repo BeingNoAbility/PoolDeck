@@ -78,6 +78,8 @@ enum DomainModelL10nKey implements L10nKey {
   smartTargetSelectedEmpty,
   smartTargetSelectedCount,
   diskHealthBadgeFaulted,
+  diskHealthBadgeRemoved,
+  diskHealthBadgeOffline,
   diskHealthBadgeSmartAlert,
   diskHealthBadgeOverheat,
   diskHealthBadgeDriveAlert,
@@ -179,4 +181,5 @@ enum DomainModelL10nKey implements L10nKey {
   jobDescPublishingSmb,
   jobDescEnablingSmb,
   jobDescConfiguringSnaps,
+  catHostNetworkingPlainHint,
 }

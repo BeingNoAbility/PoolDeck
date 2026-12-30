@@ -74,6 +74,20 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
         },
       );
 
+  static String? _shortVersionLabel(String? raw) {
+    final trimmed = raw?.trim() ?? '';
+    if (trimmed.isEmpty) return null;
+    final m =
+        RegExp(r'\d+\.\d+(?:\.\d+)?(?:-[A-Za-z0-9.]+)?').firstMatch(trimmed);
+    return m?.group(0) ?? trimmed;
+  }
+
+  NasServerProfile? _authFailedProfile(ConnectionViewModel vm) {
+    final id = vm.authFailedProfileId;
+    if (id == null) return null;
+    return vm.savedProfiles.where((p) => p.id == id).firstOrNull;
+  }
+
   Future<void> _connectDemo(ConnectionViewModel vm) =>
       _flow.connectDemo(context, vm, readOnlyMode: false);
 
@@ -168,8 +182,29 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
                 Text(
                   l10n.localizeConnectionError(vm.errorMessage!),
                   textAlign: TextAlign.center,
-                  style: TextStyle(color: theme.colorScheme.error, fontSize: 13),
+                  style: TextStyle(color: colors.critical, fontSize: 13),
                 ),
+                if (_authFailedProfile(vm) != null) ...[
+                  const SizedBox(height: 8),
+                  Center(
+                    child: OutlinedButton.icon(
+                      key: const Key('onboarding_update_credentials_btn'),
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        foregroundColor: colors.critical,
+                        side: BorderSide(
+                          color: colors.critical.withValues(alpha: 0.5),
+                        ),
+                      ),
+                      onPressed: () => EditServerProfileSheet.show(
+                        context,
+                        profile: _authFailedProfile(vm)!,
+                      ),
+                      icon: const Icon(Icons.key_rounded, size: 15),
+                      label: Text(l10n.bannerUpdateCredentialsAction),
+                    ),
+                  ),
+                ],
               ],
               const SizedBox(height: 14),
               const Center(child: PoolDeckVersionFooterBadge()),
@@ -309,6 +344,7 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
       profile,
       l10n: AppLocalizations.of(context),
     );
+    final versionTag = _shortVersionLabel(profile.lastKnownServerVersion);
     return ListTile(
       contentPadding: EdgeInsets.zero,
       leading: SquircleIconBadge(
@@ -317,11 +353,37 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
         size: 38,
       ),
       onTap: vm.isConnecting ? null : () => _connectSaved(vm, profile),
-      title: Text(
-        profile.name,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontWeight: FontWeight.w700),
+      title: Wrap(
+        spacing: 6,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            profile.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          if (versionTag != null)
+            Container(
+              key: Key('mobile_saved_version_${profile.id}'),
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: colors.neutralBadgeContainer,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: colors.cardBorder),
+              ),
+              child: Text(
+                versionTag,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: colors.neutralBadge,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+        ],
       ),
       subtitle: Text(
         '$addr • $badge',
@@ -331,7 +393,7 @@ class _MobileOnboardingPageState extends State<MobileOnboardingPage> {
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          FilledButton.tonal(
+          FilledButton(
             key: Key('mobile_connect_saved_${profile.id}'),
             style: FilledButton.styleFrom(
               visualDensity: VisualDensity.compact,

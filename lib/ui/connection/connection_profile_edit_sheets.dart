@@ -46,6 +46,7 @@ class _QuickPasswordReconnectDialogState
         : 'truenas_admin',
   );
   final _passCtrl = TextEditingController();
+  bool _showPassword = false;
   bool _saveInKeychain = false;
   bool _submitting = false;
   String? _error;
@@ -155,12 +156,25 @@ class _QuickPasswordReconnectDialogState
                 key: const Key('quick_reconnect_password_input'),
                 controller: _passCtrl,
                 autofocus: true,
-                obscureText: true,
+                obscureText: !_showPassword,
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _submitting ? null : _connect(),
                 decoration: InputDecoration(
                   labelText: AppLocalizations.of(context).onboardingPasswordLabel,
                   prefixIcon: const Icon(Icons.lock_outline_rounded),
+                  suffixIcon: IconButton(
+                    key: const Key('quick_reconnect_password_visibility_btn'),
+                    tooltip: _showPassword
+                        ? AppLocalizations.of(context).tooltipHidePassword
+                        : AppLocalizations.of(context).tooltipShowPassword,
+                    icon: Icon(
+                      _showPassword
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                    ),
+                    onPressed: () =>
+                        setState(() => _showPassword = !_showPassword),
+                  ),
                 ),
               ),
               const SizedBox(height: 8),
@@ -182,7 +196,7 @@ class _QuickPasswordReconnectDialogState
                 Text(
                   AppLocalizations.of(context).localizeConnectionError(_error!),
                   style: TextStyle(
-                    color: Theme.of(context).colorScheme.error,
+                    color: context.semanticColors.critical,
                     fontSize: 12.5,
                   ),
                 ),
@@ -246,6 +260,8 @@ class _EditServerProfileSheetState extends State<EditServerProfileSheet> {
 
   late bool _useTls;
   late bool _defaultReadOnly;
+  bool _showNewPassword = false;
+  bool _showNewApiKey = false;
   ProfileCredentialEditAction _credAction = ProfileCredentialEditAction.keep;
   bool _saving = false;
   String? _error;
@@ -608,30 +624,28 @@ class _EditServerProfileSheetState extends State<EditServerProfileSheet> {
       ),
       if (_credAction == ProfileCredentialEditAction.updatePassword) ...[
         const SizedBox(height: 10),
-        TextField(
-          key: const Key('edit_profile_new_password_input'),
+        _buildSecretField(
+          l10n: l10n,
+          fieldKey: const Key('edit_profile_new_password_input'),
+          toggleKey: const Key('edit_profile_password_visibility_btn'),
           controller: _passwordCtrl,
-          obscureText: true,
-          decoration: InputDecoration(
-            isDense: true,
-            labelText: l10n.connNewPasswordOsKeychain,
-            prefixIcon: const Icon(Icons.lock_outline_rounded),
-            border: const OutlineInputBorder(),
-          ),
+          labelText: l10n.connNewPasswordOsKeychain,
+          prefixIcon: Icons.lock_outline_rounded,
+          visible: _showNewPassword,
+          onToggle: () => setState(() => _showNewPassword = !_showNewPassword),
         ),
       ],
       if (_credAction == ProfileCredentialEditAction.updateApiKey) ...[
         const SizedBox(height: 10),
-        TextField(
-          key: const Key('edit_profile_new_apikey_input'),
+        _buildSecretField(
+          l10n: l10n,
+          fieldKey: const Key('edit_profile_new_apikey_input'),
+          toggleKey: const Key('edit_profile_apikey_visibility_btn'),
           controller: _apiKeyCtrl,
-          obscureText: true,
-          decoration: InputDecoration(
-            isDense: true,
-            labelText: l10n.connNewApiKeyEG,
-            prefixIcon: const Icon(Icons.vpn_key_outlined),
-            border: const OutlineInputBorder(),
-          ),
+          labelText: l10n.connNewApiKeyEG,
+          prefixIcon: Icons.vpn_key_outlined,
+          visible: _showNewApiKey,
+          onToggle: () => setState(() => _showNewApiKey = !_showNewApiKey),
         ),
       ],
       if (isActive) ...[
@@ -652,4 +666,37 @@ class _EditServerProfileSheetState extends State<EditServerProfileSheet> {
       ],
     ];
   }
+
+  Widget _buildSecretField({
+    required AppLocalizations l10n,
+    required Key fieldKey,
+    required Key toggleKey,
+    required TextEditingController controller,
+    required String labelText,
+    required IconData prefixIcon,
+    required bool visible,
+    required VoidCallback onToggle,
+  }) =>
+      TextField(
+        key: fieldKey,
+        controller: controller,
+        obscureText: !visible,
+        decoration: InputDecoration(
+          isDense: true,
+          labelText: labelText,
+          prefixIcon: Icon(prefixIcon),
+          suffixIcon: IconButton(
+            key: toggleKey,
+            tooltip:
+                visible ? l10n.tooltipHidePassword : l10n.tooltipShowPassword,
+            icon: Icon(
+              visible
+                  ? Icons.visibility_off_outlined
+                  : Icons.visibility_outlined,
+            ),
+            onPressed: onToggle,
+          ),
+          border: const OutlineInputBorder(),
+        ),
+      );
 }

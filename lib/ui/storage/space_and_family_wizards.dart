@@ -208,6 +208,7 @@ class _CreateSpaceWizardDialogState extends State<CreateSpaceWizardDialog> {
             errorText: (validationError != null && _nameCtrl.text.isNotEmpty)
                 ? l10n.localizeValidationError(validationError)
                 : null,
+            errorStyle: TextStyle(color: context.semanticColors.critical),
             errorMaxLines: 2,
           ),
         ),
@@ -295,6 +296,7 @@ class _CreateSpaceWizardDialogState extends State<CreateSpaceWizardDialog> {
                 isDense: true,
                 labelText: l10n.spaceQuickPwdHint,
                 errorText: _inlineMemberError,
+                errorStyle: TextStyle(color: context.semanticColors.critical),
               ),
             ),
             const SizedBox(height: 8),
@@ -421,7 +423,10 @@ class _CreateSpaceWizardDialogState extends State<CreateSpaceWizardDialog> {
             const SizedBox(height: 8),
             Text(
               l10n.localizeValidationError(validationError),
-              style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 12),
+              style: TextStyle(
+                color: context.semanticColors.critical,
+                fontSize: 12,
+              ),
             ),
           ],
         ],
@@ -609,6 +614,7 @@ class _AddFamilyMemberDialogState extends State<AddFamilyMemberDialog> {
               labelText: l10n.familyUsernameLabel,
               hintText: AppLocalizations.of(context).psWizEGAlexLowercaseAscii,
               errorText: _usernameError,
+              errorStyle: TextStyle(color: context.semanticColors.critical),
               errorMaxLines: 2,
               prefixIcon: const Icon(Icons.alternate_email_rounded),
             ),
@@ -665,8 +671,9 @@ class _AddFamilyMemberDialogState extends State<AddFamilyMemberDialog> {
             Text(
               _error!,
               style: TextStyle(
-                color: Theme.of(context).colorScheme.error,
+                color: context.semanticColors.critical,
                 fontSize: 12,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ],
