@@ -150,6 +150,7 @@ extension _OfficialCatalogInstallActions on _OfficialCatalogInstallSheetState {
         context,
         plan: execPlan,
         initiallyExpanded: showTech,
+        detachStreamOnBackground: true,
         startJob: () => vm.installCatalogApp(
           appName: built.appName,
           catalogApp: plan.details.summary.name,

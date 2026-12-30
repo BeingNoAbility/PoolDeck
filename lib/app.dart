@@ -255,6 +255,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
   bool _careHydrationTriggeredForSession = false;
 
   void _clearAllDomainViewModels() {
+    _actionRunner.cancelAllDetachedJobs();
     _careHydrationTriggeredForSession = false;
     for (final vm in _sessionViewModels) {
       vm.clear();
@@ -307,6 +308,12 @@ class _PoolDeckAppState extends State<PoolDeckApp>
         nowServerId != null &&
         _lastConnectedServerId != null &&
         nowServerId != _lastConnectedServerId;
+
+    if ((nowReadOnly && !_wasReadOnly) ||
+        (nowServerReadOnly && !_wasServerReadOnly) ||
+        privilegeChanged) {
+      _actionRunner.cancelAllDetachedJobs();
+    }
 
     if (switchedServer) {
       // Switching Server A -> Server B while staying inside the app: wipe ALL
@@ -568,6 +575,7 @@ class _PoolDeckAppState extends State<PoolDeckApp>
     _prefsVm.removeListener(_onPrefsChanged);
     _dashboardVm.removeListener(_onDashboardUpdated);
     _connectionVm.removeListener(_onConnectionChanged);
+    _actionRunner.dispose();
     _router.dispose();
     _formFactorNotifier.dispose();
     for (final vm in _sessionViewModels.reversed) {

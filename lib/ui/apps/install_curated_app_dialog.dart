@@ -128,6 +128,7 @@ class _InstallCuratedAppDialogState extends State<InstallCuratedAppDialog> {
         context,
         plan: plan,
         initiallyExpanded: showTech,
+        detachStreamOnBackground: true,
         startJob: () => vm.deployCustomComposeApp(
           appName: built.sanitizedAppName,
           composeYaml: built.composeYaml,

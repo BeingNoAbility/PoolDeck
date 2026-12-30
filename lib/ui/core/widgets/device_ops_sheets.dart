@@ -15,22 +15,37 @@ import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
 import 'package:provider/provider.dart';
 
-/// Shared Dry-Run -> JobProgress flow to start an online ZFS pool scrub.
+/// Shared Dry-Run -> non-blocking background dispatch flow to start an online
+/// ZFS pool scrub (matching `boot.scrub` `isBackgroundJob: true` semantics).
 Future<void> runPoolScrubFlow(
   BuildContext context,
   DashboardViewModel vm,
   PoolDto pool,
   bool showTech,
 ) async {
-  final plan = vm.buildPoolScrubPlan(pool);
-  final ok = await PoolDeckActionRunner.of(context).runJob(
+  final l10n = AppLocalizations.of(context);
+  final runner = PoolDeckActionRunner.of(context);
+  final rootNav = Navigator.of(context, rootNavigator: true);
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final screenWidth = MediaQuery.maybeSizeOf(context)?.width;
+  final op = vm.scrubPoolOp(pool);
+  final ok = await runner.runOperationAction<void>(
     context,
-    plan: plan,
+    operation: op,
+    execute: vm.runStorageOperation,
     initiallyExpanded: showTech,
-    startJob: () => vm.startPoolScrub(pool.id),
   );
-  if (ok && context.mounted) {
-    await vm.refresh(forceRefresh: true);
+  if (ok) {
+    runner.showBackgroundJobSnackBar(
+      messenger: messenger,
+      rootNav: rootNav,
+      l10n: l10n,
+      screenWidth: screenWidth,
+      message: l10n.jobScrubDispatchedToast(pool.name),
+    );
+    if (context.mounted) {
+      await vm.refresh(forceRefresh: true);
+    }
   }
 }
 

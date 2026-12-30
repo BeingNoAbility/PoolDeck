@@ -1820,6 +1820,57 @@ Object buildToolbar(dynamic colors, VoidCallback onTap) => OutlinedButton.icon(
       expect(ag25eCallSiteOk.where((v) => v.ruleId == 'AG-25'), isEmpty);
     });
 
+    test('26b. AG-26 bans any SnackBar with non-null action: missing explicit persist: false', () {
+      final ag26Bad = arch_guard.checkLibSourceForTesting(
+        path: 'lib/ui/core/fake_snackbar.dart',
+        content: '''
+Object buildSticky(bool cond) => [
+  SnackBar(
+    content: const Text('Sticky 1'),
+    action: SnackBarAction(label: 'View', onPressed: () {}),
+  ),
+  SnackBar(
+    content: const Text('Sticky 2'),
+    persist: true,
+    action: SnackBarAction(label: 'View', onPressed: () {}),
+  ),
+  SnackBar(
+    content: const Text('Sticky conditional'),
+    action: cond ? SnackBarAction(label: 'View', onPressed: () {}) : null,
+  ),
+];
+''',
+      );
+      expect(ag26Bad.where((v) => v.ruleId == 'AG-26').length, 3);
+
+      final ag26Good = arch_guard.checkLibSourceForTesting(
+        path: 'lib/ui/core/fake_snackbar.dart',
+        content: '''
+Object buildAutoDismiss(bool cond) => [
+  SnackBar(
+    content: const Text('Auto dismiss'),
+    persist: false,
+    duration: const Duration(seconds: 4),
+    action: SnackBarAction(label: 'View', onPressed: () {}),
+  ),
+  SnackBar(
+    content: const Text('Conditional auto dismiss'),
+    persist: false,
+    action: cond ? SnackBarAction(label: 'View', onPressed: () {}) : null,
+  ),
+  const SnackBar(
+    content: Text('No action'),
+  ),
+  const SnackBar(
+    content: Text('Explicit null action'),
+    action: null,
+  ),
+];
+''',
+      );
+      expect(ag26Good.where((v) => v.ruleId == 'AG-26'), isEmpty);
+    });
+
     test(
         '27. SEC-01 macOS entitlements omit app-sandbox (keeping user-selected RW) and KeychainSecureVaultService defaults Data Protection Keychain false',
         () {
@@ -1889,7 +1940,9 @@ Object buildToolbar(dynamic colors, VoidCallback onTap) => OutlinedButton.icon(
     test(
         '30. SEC-07 release.yml scopes top-level permissions to contents: read (write only in publish_release) and wires POOLDECK_DIST_CHANNEL',
         () {
-      final yml = File('.github/workflows/release.yml').readAsStringSync();
+      final yml = File('.github/workflows/release.yml')
+          .readAsStringSync()
+          .replaceAll('\r\n', '\n');
       // Top-level permissions must be read-only.
       expect(
         RegExp(r'^permissions:\r?\n  contents: read\b', multiLine: true)

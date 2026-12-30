@@ -1,6 +1,6 @@
 #!/usr/bin/env dart
 // Permanent zero-allowlist, zero-ratchet AST Architecture, Security, A11y,
-// Test-Honesty & Design-System Guardrail Gate (AG-01 .. AG-25) for PoolDeck v1.7.0+.
+// Test-Honesty & Design-System Guardrail Gate (AG-01 .. AG-26) for PoolDeck v1.7.0+.
 //
 // Powered by `package:analyzer` `parseString()` syntactic AST visitors.
 //
@@ -877,6 +877,25 @@ class _LibFileAstChecker extends RecursiveAstVisitor<void> {
     // AG-25: Disabled-state color hygiene on buttons, outlined borders, menus & chips
     _checkDisabledButtonColors(node, recv, name, args);
 
+    // AG-26: Any SnackBar with a non-null `action:` MUST explicitly pass `persist: false`
+    // because Flutter 3.38+ Material 3 defaults `persist = action != null` (infinite sticky bar).
+    if (recv == null && name == 'SnackBar') {
+      final actionArg = _findNamedArg(args, 'action');
+      if (actionArg != null && actionArg.argumentExpression is! NullLiteral) {
+        final persistArg = _findNamedArg(args, 'persist');
+        final hasExplicitFalse = persistArg != null &&
+            persistArg.argumentExpression is BooleanLiteral &&
+            (persistArg.argumentExpression as BooleanLiteral).value == false;
+        if (!hasExplicitFalse) {
+          _add(
+            'AG-26',
+            node.offset,
+            'SnackBar with a non-null `action:` defaults to `persist: true` (never auto-dismisses) in Flutter Material 3; explicitly pass `persist: false`.',
+          );
+        }
+      }
+    }
+
     // AG-19: showDialog builder must use its builder parameter context, not outer `context`
     if (recv == null && name == 'showDialog') {
       final builderArg = _findNamedArg(args, 'builder');
@@ -1361,7 +1380,7 @@ class _TestFileAstChecker extends RecursiveAstVisitor<void> {
   }
 }
 
-/// Exposes single-file AST linting for unit tests verifying AG-01..AG-25 rules
+/// Exposes single-file AST linting for unit tests verifying AG-01..AG-26 rules
 /// against synthetic regressions without spawning a subprocess.
 List<GuardViolation> checkLibSourceForTesting({
   required String path,
@@ -1557,7 +1576,7 @@ void main() {
       .length;
   if (violations.isEmpty) {
     stdout.writeln(
-      'PASS: PoolDeck AST Architecture Guardrail Gate (AG-01..AG-25) — '
+      'PASS: PoolDeck AST Architecture Guardrail Gate (AG-01..AG-26) — '
       '$checkedCount hand-written lib/*.dart files + ${testFiles.length} test files verified, 0 violations, 0 allowlists.',
     );
     exit(0);

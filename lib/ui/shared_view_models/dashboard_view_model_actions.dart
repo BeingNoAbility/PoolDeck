@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:pooldeck/data/models/endpoint_address.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/data/repositories/nas_operation.dart';
 import 'package:pooldeck/data/services/apps/external_app_store_service.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
@@ -518,6 +519,12 @@ extension DashboardViewModelActions on DashboardViewModel {
       grantAclMountPaths: grantAclMountPaths,
     );
   }
+
+  SingleRpcCommand<void> scrubPoolOp(PoolDto pool) =>
+      storageRepository.scrubPoolOp(pool);
+
+  Future<T> runStorageOperation<T>(NasOperation<T> op) =>
+      storageRepository.runOperation(op);
 
   ExecutionPlan buildPoolScrubPlan(PoolDto pool) =>
       storageRepository.buildPoolScrubPlan(pool);

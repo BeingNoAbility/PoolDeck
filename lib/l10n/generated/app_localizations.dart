@@ -22545,6 +22545,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Release Notes'**
   String get settingsUpdateReleaseNotes;
+
+  /// No description provided for @wireJobStateDetached.
+  ///
+  /// In en, this message translates to:
+  /// **'HANDED OFF'**
+  String get wireJobStateDetached;
+
+  /// No description provided for @jobProgressRunInBackground.
+  ///
+  /// In en, this message translates to:
+  /// **'Run in Background'**
+  String get jobProgressRunInBackground;
+
+  /// No description provided for @jobProgressViewBackgroundJobs.
+  ///
+  /// In en, this message translates to:
+  /// **'View Background Jobs'**
+  String get jobProgressViewBackgroundJobs;
+
+  /// No description provided for @jobProgressCopyErrorDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy error detail'**
+  String get jobProgressCopyErrorDetail;
+
+  /// No description provided for @jobProgressFailedGenericDetail.
+  ///
+  /// In en, this message translates to:
+  /// **'TrueNAS reported a failure without additional details. Open Background Jobs for full task logs.'**
+  String get jobProgressFailedGenericDetail;
+
+  /// No description provided for @jobProgressDetachedNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'This task was handed off to TrueNAS in the background (or finished quickly). Check Activity Center → Background Jobs to confirm the final outcome.'**
+  String get jobProgressDetachedNotice;
+
+  /// No description provided for @jobMovedToBackgroundToast.
+  ///
+  /// In en, this message translates to:
+  /// **'\"{title}\" is running in the TrueNAS background. Check Activity Center → Background Jobs for progress.'**
+  String jobMovedToBackgroundToast(String title);
+
+  /// No description provided for @jobBackgroundCompletedToast.
+  ///
+  /// In en, this message translates to:
+  /// **'Background task \"{title}\" completed.'**
+  String jobBackgroundCompletedToast(String title);
+
+  /// No description provided for @jobBackgroundFinishedCheckToast.
+  ///
+  /// In en, this message translates to:
+  /// **'Background task \"{title}\" finished or was handed off. Check Background Jobs for details.'**
+  String jobBackgroundFinishedCheckToast(String title);
+
+  /// No description provided for @jobScrubDispatchedToast.
+  ///
+  /// In en, this message translates to:
+  /// **'Started online ZFS scrub on pool \"{poolName}\" in the background.'**
+  String jobScrubDispatchedToast(String poolName);
 }
 
 class _AppLocalizationsDelegate

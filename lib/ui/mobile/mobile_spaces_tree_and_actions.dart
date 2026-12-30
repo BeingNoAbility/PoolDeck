@@ -85,6 +85,7 @@ extension _MobileSpacesTreeAndActions on _MobileSpacesPageState {
       context,
       plan: plan,
       initiallyExpanded: showTech,
+      detachStreamOnBackground: true,
       startJob: () => vm.updateSpacePermissions(
         space: space,
         accessByUid: draft,

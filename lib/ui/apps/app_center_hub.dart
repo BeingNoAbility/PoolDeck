@@ -1,11 +1,12 @@
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/domain/models/execution_plan.dart';
+import 'package:pooldeck/domain/models/localized_message.dart';
 import 'package:pooldeck/domain/use_cases/app_fingerprint_detector.dart';
 import 'package:pooldeck/domain/use_cases/curated_apps_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
-import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
-import 'package:pooldeck/ui/core/widgets/pooldeck_status_banners.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/apps/compose_import_and_adapt_sheet.dart';
 import 'package:pooldeck/ui/apps/external_store_manager_sheet.dart';
@@ -15,7 +16,6 @@ import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_horizontal_scroller.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_swipe_tab_bar.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_swipeable_tabs.dart';
-import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/widgets/workspace_mode_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
@@ -194,15 +194,27 @@ class AppCenterHubState extends State<AppCenterHub> {
       await vm.loadOfficialCatalog(forceRefresh: true);
       return;
     }
-    await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogCtx) => JobProgressDialog(
-        title: AppLocalizations.of(dialogCtx).appHubSyncOfficialTruenasCatalog,
-        startJob: () => vm.syncOfficialCatalog(),
-      ),
+    final title = AppLocalizations.of(context).appHubSyncOfficialTruenasCatalog;
+    final plan = ExecutionPlan(
+      titleMessage: LocalizedMessage.literal(title),
+      summaryMessage: LocalizedMessage.literal(title),
+      steps: [
+        ExecutionStep(
+          plainTitleMessage: LocalizedMessage.literal(title),
+          rpcMethod: 'catalog.sync',
+          rpcParamsPreview: const [],
+          isJob: true,
+        ),
+      ],
     );
-    if (mounted) {
+    final ok = await PoolDeckActionRunner.of(context).runJob(
+      context,
+      plan: plan,
+      riskTier: OperationRiskTier.low,
+      detachStreamOnBackground: true,
+      startJob: () => vm.syncOfficialCatalog(),
+    );
+    if (ok && mounted) {
       await vm.loadOfficialCatalog(forceRefresh: true);
     }
   }

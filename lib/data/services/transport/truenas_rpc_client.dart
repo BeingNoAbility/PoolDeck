@@ -52,6 +52,7 @@ class TrueNasRpcClient {
     stateStream: () => stateStream,
     call: (method, [params = const []]) => call(method, params),
     subscribe: subscribe,
+    ensureSubscribed: _awaitSubscriptionReady,
   );
 
   final TofuCertVerifier certVerifier;
@@ -529,6 +530,15 @@ class TrueNasRpcClient {
 
     _subscribeInFlight[eventName] = future;
     return future;
+  }
+
+  Future<void> _awaitSubscriptionReady(String eventName) async {
+    final pending = _subscribeInFlight[eventName];
+    if (pending == null) return;
+    await pending.then<void>(
+      (_) {},
+      onError: (Object e) => developer.log('core.subscribe($eventName) failed.', name: 'pooldeck.rpc', error: e),
+    );
   }
 
   /// Subscribes to a TrueNAS middleware event collection via `core.subscribe`.

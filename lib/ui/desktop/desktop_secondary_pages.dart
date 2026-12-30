@@ -135,6 +135,7 @@ class DesktopSpacesPageState extends State<DesktopSpacesPage> {
       context,
       plan: plan,
       initiallyExpanded: showTech,
+      detachStreamOnBackground: true,
       startJob: () => vm.updateSpacePermissions(
         space: space,
         accessByUid: access,

@@ -62,12 +62,14 @@ class InstalledAppCard extends StatelessWidget {
     required ExecutionPlan plan,
     required Stream<TrueNasJobProgress> Function() startJob,
     bool pollDeployingSettling = false,
+    bool detachStreamOnBackground = false,
     Widget? extraOptions,
   }) async {
     final ok = await PoolDeckActionRunner.of(context).runJob(
       context,
       plan: plan,
       startJob: startJob,
+      detachStreamOnBackground: detachStreamOnBackground,
       extraOptions: extraOptions,
     );
     if (!ok || !context.mounted) return;
@@ -212,6 +214,7 @@ class InstalledAppCard extends StatelessWidget {
         appName: app.name,
         outdatedImages: outdated,
       ),
+      detachStreamOnBackground: true,
       startJob: () => vm.pullAppImagesAndRedeploy(app.name, redeploy: true),
     );
   }

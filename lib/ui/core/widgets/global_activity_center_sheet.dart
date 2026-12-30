@@ -45,7 +45,8 @@ class _ActivityJobRow {
   String friendlyTitle(AppLocalizations l10n) {
     final m = method.trim().toLowerCase();
     return switch (m) {
-      'pool.scrub' => l10n.actPoolScrubCheck,
+      'pool.scrub' || 'pool.scrub.scrub' || 'zpool.scrub.run' =>
+        l10n.actPoolScrubCheck,
       'pool.create' => l10n.actCreateStoragePool,
       'pool.replace' => l10n.actReplaceFaultyDrive,
       'pool.import_pool' => l10n.actImportExistingPool,
@@ -58,7 +59,7 @@ class _ActivityJobRow {
       'catalog.sync' => l10n.actSyncOfficialCatalog,
       'cloudsync.sync' => l10n.actCloudSyncTask,
       'replication.run' => l10n.actZfsReplicationTask,
-      'update.update' => l10n.actTruenasSystemUpdate,
+      'update.update' || 'update.run' => l10n.actTruenasSystemUpdate,
       'config.save' => l10n.actExportConfigBackup,
       'config.upload' => l10n.actRestoreConfigBackup,
       'vm.start' => l10n.actStartVirtualMachine,

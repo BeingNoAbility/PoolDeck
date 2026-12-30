@@ -1,6 +1,7 @@
 import 'dart:developer' as developer;
 
 import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/data/repositories/nas_operation.dart';
 import 'package:pooldeck/data/repositories/session_repository.dart';
 import 'package:pooldeck/data/repositories/snapshot_time_machine_repository.dart';
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
@@ -303,31 +304,38 @@ class StorageAndSpacesRepository {
 
   // --- Pools, Disks & Scrub ---
 
-  ExecutionPlan buildPoolScrubPlan(PoolDto pool) {
-    return ExecutionPlan(
-      titleMessage: LocalizedMessage(
-        UseCasePlanL10nKey.ucPlanPoolScrubTitle,
-        {'p0': pool.name},
-      ),
-      summaryMessage: LocalizedMessage(
-        UseCasePlanL10nKey.ucPlanPoolScrubSummary,
-        {'p0': pool.name},
-      ),
-      steps: [
-        ExecutionStep(
-          plainTitleMessage: LocalizedMessage(
-            UseCasePlanL10nKey.ucPlanPoolScrubStep,
-            {'p0': pool.name},
-          ),
-          rpcMethod: 'pool.scrub',
-          rpcParamsPreview: [pool.id, 'START'],
+  /// Builds the single-source-of-truth background-dispatched `pool.scrub`
+  /// command matching `boot.scrub` (`isBackgroundJob: true`), preserving exact
+  /// `pool.scrub [poolId, 'START']` wire compatibility across TrueNAS 25.10 & 27.0.
+  SingleRpcCommand<void> scrubPoolOp(PoolDto pool) => SingleRpcCommand<void>(
+        titleMessage: LocalizedMessage(
+          UseCasePlanL10nKey.ucPlanPoolScrubTitle,
+          {'p0': pool.name},
         ),
-      ],
-      warningMessages: const [
-        LocalizedMessage(UseCasePlanL10nKey.ucPlanPoolScrubWarn),
-      ],
-    );
+        summaryMessage: LocalizedMessage(
+          UseCasePlanL10nKey.ucPlanPoolScrubSummary,
+          {'p0': pool.name},
+        ),
+        stepTitleMessage: LocalizedMessage(
+          UseCasePlanL10nKey.ucPlanPoolScrubStep,
+          {'p0': pool.name},
+        ),
+        rpcMethod: 'pool.scrub',
+        rpcParams: [pool.id, 'START'],
+        warningMessages: const [
+          LocalizedMessage(UseCasePlanL10nKey.ucPlanPoolScrubWarn),
+        ],
+        isBackgroundJob: true,
+        parseResult: (_) {},
+      );
+
+  Future<T> runOperation<T>(NasOperation<T> op) {
+    sessionRepository.requireClient();
+    return op.execute(_rpc, TrueNasJobRunner(_rpc));
   }
+
+  ExecutionPlan buildPoolScrubPlan(PoolDto pool) =>
+      scrubPoolOp(pool).toExecutionPlan();
 
   Stream<TrueNasJobProgress> startPoolScrub(int poolId) {
     if (sessionRepository.client == null) {

@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 
 import 'package:pooldeck/data/services/transport/json_rpc_models.dart';
 
 /// Standalone collaborator tracking long-running TrueNAS background jobs
 /// (`callJob` and `trackJobById`) via pre-subscribed `core.get_jobs` push
 /// updates, concurrency-guarded fallback polling, single-flight deduplication,
-/// and instant disconnect failure propagation.
+/// transient-job eviction termination, and instant disconnect propagation.
 class TrueNasRpcJobTracker {
   TrueNasRpcJobTracker({
     required this.assertMethodAllowed,
@@ -14,6 +15,8 @@ class TrueNasRpcJobTracker {
     required this.stateStream,
     required this.call,
     required this.subscribe,
+    this.ensureSubscribed,
+    this.subscribeReadyTimeout = const Duration(milliseconds: 1500),
   });
 
   final void Function(String method, List<dynamic> params) assertMethodAllowed;
@@ -21,8 +24,12 @@ class TrueNasRpcJobTracker {
   final Stream<RpcConnectionState> Function() stateStream;
   final Future<dynamic> Function(String method, [List<dynamic> params]) call;
   final Stream<Map<String, dynamic>> Function(String eventName) subscribe;
+  final Future<void> Function(String eventName)? ensureSubscribed;
+  final Duration subscribeReadyTimeout;
 
   final Set<String> _activeSingleFlightJobs = {};
+
+  static const int _maxConsecutiveMissingPolls = 3;
 
   static const Set<String> _singleFlightJobMethods = {
     'disk.wipe',
@@ -31,6 +38,7 @@ class TrueNasRpcJobTracker {
     'pool.replace',
     'pool.scrub',
     'update.update',
+    'update.run',
     'app.create',
     'app.delete',
     'app.upgrade',
@@ -102,125 +110,61 @@ class TrueNasRpcJobTracker {
     required Duration? maxWait,
     int? initialJobId,
     Future<int> Function()? resolveJobId,
-  }) async* {
-    final controller = StreamController<TrueNasJobProgress>();
-    var finished = false;
-    var pollInFlight = false;
-    int? targetJobId = initialJobId;
-    DateTime? lastPushAt;
-    final bufferedEvents = <Map<String, dynamic>>[];
-    Timer? pollTimer;
-    Timer? maxWaitTimer;
-
-    void failAndClose(Object error) {
-      if (finished) return;
-      finished = true;
-      pollTimer?.cancel();
-      maxWaitTimer?.cancel();
-      if (!controller.isClosed) {
-        // Single-subscription StreamController buffers errors until `await for`
-        // attaches; NEVER drop errors when `!controller.hasListener`.
-        controller.addError(error);
-        unawaited(controller.close());
-      }
-    }
-
-    void emitJobMap(Map<String, dynamic> map, {bool fromPush = false}) {
-      if (finished) return;
-      final jobId = targetJobId;
-      if (jobId == null) {
-        bufferedEvents.add(map);
-        return;
-      }
-      final progress = TrueNasJobProgress.fromJson(map);
-      if (progress.jobId != jobId) return;
-      if (fromPush) lastPushAt = DateTime.now();
-      if (!controller.isClosed) controller.add(progress);
-      if (progress.isTerminal) {
-        finished = true;
-        pollTimer?.cancel();
-        maxWaitTimer?.cancel();
-        unawaited(controller.close());
-      }
-    }
-
-    String jobTag() =>
-        targetJobId != null ? '#$targetJobId ($methodLabel)' : methodLabel;
-
-    final connSub = _listenDisconnect(
-      isFinished: () => finished,
-      jobTag: jobTag,
-      failAndClose: failAndClose,
+  }) {
+    final session = _JobStreamSession(
+      tracker: this,
+      methodLabel: methodLabel,
+      pollInterval: pollInterval,
+      maxWait: maxWait,
+      initialJobId: initialJobId,
+      resolveJobId: resolveJobId,
     );
-    final eventSub = _listenJobUpdates(
-      onMap: (map) => emitJobMap(map, fromPush: true),
-      isFinished: () => finished,
-      jobTag: jobTag,
-      failAndClose: failAndClose,
-    );
+    return session.run();
+  }
 
-    Future<void> pollOnce({bool isPeriodic = false}) async {
-      if (finished || pollInFlight) return;
-      if (!isConnected()) {
-        failAndClose(TrueNasConnectionException(
-          'WebSocket disconnected while polling TrueNAS job ${jobTag()}.',
-        ));
-        return;
-      }
-      if (isPeriodic &&
-          lastPushAt != null &&
-          DateTime.now().difference(lastPushAt!) < pollInterval) {
-        return;
-      }
-      pollInFlight = true;
-      try {
-        final jobMap = await _fetchSingleJob(targetJobId);
-        if (jobMap != null) emitJobMap(jobMap);
-      } catch (e) {
-        if (!finished && !controller.isClosed) failAndClose(e);
-      } finally {
-        pollInFlight = false;
-      }
-    }
-
+  Future<void> _waitForJobSubscriptionReady() async {
+    final waiter = ensureSubscribed;
+    if (waiter == null || !isConnected()) return;
     try {
-      if (targetJobId == null && resolveJobId != null) {
-        targetJobId = await resolveJobId();
-        for (final m in List<Map<String, dynamic>>.from(bufferedEvents)) {
-          emitJobMap(m, fromPush: true);
-        }
-        bufferedEvents.clear();
-      }
-      if (!finished && !isConnected()) {
-        failAndClose(TrueNasConnectionException(
-          'WebSocket disconnected before polling job ${jobTag()}.',
-        ));
-      }
-      if (maxWait != null && !finished) {
-        maxWaitTimer = Timer(maxWait, () {
-          failAndClose(TrueNasConnectionException(
-            'Timed out after ${maxWait.inSeconds}s waiting for job ${jobTag()}.',
-          ));
-        });
-      }
-      if (!finished) {
-        unawaited(pollOnce());
-        pollTimer = Timer.periodic(
-          pollInterval,
-          (_) => unawaited(pollOnce(isPeriodic: true)),
-        );
-      }
-      await for (final progress in controller.stream) {
-        yield progress;
-      }
-    } finally {
-      finished = true;
-      pollTimer?.cancel();
-      maxWaitTimer?.cancel();
-      await connSub.cancel();
-      await eventSub.cancel();
-      if (!controller.isClosed) await controller.close();
+      await waiter('core.get_jobs').timeout(
+        subscribeReadyTimeout,
+        onTimeout: () {},
+      );
+    } catch (e) {
+      developer.log(
+        'core.subscribe(core.get_jobs) readiness wait failed; falling back to polling.',
+        name: 'pooldeck.job_tracker',
+        error: e,
+      );
     }
+  }
+
+  /// Extracts a valid job payload map from a `core.get_jobs` push frame.
+  ///
+  /// Explicitly drops `msg == 'removed'` frames and wrapper maps lacking a
+  /// non-empty `state` field so evicted/transient updates are NEVER coerced
+  /// into a bogus `RUNNING • 0%` progress frame.
+  static Map<String, dynamic>? _extractValidJobMap(Map<String, dynamic> event) {
+    final msg = event['msg']?.toString().trim().toLowerCase();
+    if (msg == 'removed') return null;
+
+    final rawFields = event['fields'];
+    final Map<String, dynamic>? candidate;
+    if (rawFields is Map) {
+      candidate = Map<String, dynamic>.from(rawFields);
+      if (candidate['id'] == null && event['id'] is num) {
+        candidate['id'] = event['id'];
+      }
+    } else if (!event.containsKey('msg') && !event.containsKey('collection')) {
+      candidate = event;
+    } else {
+      candidate = null;
+    }
+
+    if (candidate == null) return null;
+    final state = candidate['state'];
+    if (state is! String || state.trim().isEmpty) return null;
+    return candidate;
   }
 
   StreamSubscription<RpcConnectionState> _listenDisconnect({
@@ -244,8 +188,8 @@ class TrueNasRpcJobTracker {
   }) =>
       subscribe('core.get_jobs').listen(
         (event) {
-          final fields = event['fields'];
-          onMap(fields is Map<String, dynamic> ? fields : event);
+          final validMap = _extractValidJobMap(event);
+          if (validMap != null) onMap(validMap);
         },
         onError: (Object e) {
           if (!isConnected() && !isFinished()) {
@@ -274,5 +218,181 @@ class TrueNasRpcJobTracker {
       return Map<String, dynamic>.from(jobs.first as Map);
     }
     return null;
+  }
+}
+
+class _JobStreamSession {
+  _JobStreamSession({
+    required this.tracker,
+    required this.methodLabel,
+    required this.pollInterval,
+    required this.maxWait,
+    this.initialJobId,
+    this.resolveJobId,
+  }) : targetJobId = initialJobId;
+
+  final TrueNasRpcJobTracker tracker;
+  final String methodLabel;
+  final Duration pollInterval;
+  final Duration? maxWait;
+  final int? initialJobId;
+  final Future<int> Function()? resolveJobId;
+
+  final StreamController<TrueNasJobProgress> controller =
+      StreamController<TrueNasJobProgress>();
+  final List<Map<String, dynamic>> _bufferedEvents = <Map<String, dynamic>>[];
+
+  bool _finished = false;
+  bool _pollInFlight = false;
+  int _consecutiveMisses = 0;
+  int? targetJobId;
+  TrueNasJobProgress? _lastProgress;
+  DateTime? _lastPushAt;
+  Timer? _pollTimer;
+  Timer? _maxWaitTimer;
+
+  String _jobTag() =>
+      targetJobId != null ? '#$targetJobId ($methodLabel)' : methodLabel;
+
+  void _stopTimers() {
+    _pollTimer?.cancel();
+    _maxWaitTimer?.cancel();
+  }
+
+  void _failAndClose(Object error) {
+    if (_finished) return;
+    _finished = true;
+    _stopTimers();
+      if (!controller.isClosed) {
+        // Single-subscription StreamController buffers errors until `await for`
+        // attaches; NEVER drop errors when `!controller.hasListener`.
+        controller.addError(error);
+        unawaited(controller.close());
+      }
+  }
+
+  void _finishDetached() {
+    if (_finished) return;
+    _finished = true;
+    _stopTimers();
+    if (!controller.isClosed) {
+      controller.add(
+        TrueNasJobProgress(
+          jobId: targetJobId ?? 0,
+          method: methodLabel,
+          state: TrueNasJobProgress.detachedState,
+          percent: _lastProgress?.percent ?? 0,
+        ),
+      );
+      unawaited(controller.close());
+    }
+  }
+
+  void _emitJobMap(Map<String, dynamic> map, {bool fromPush = false}) {
+    if (_finished) return;
+    final rawState = map['state'];
+    if (rawState is! String || rawState.trim().isEmpty) return;
+    final jobId = targetJobId;
+    if (jobId == null) {
+      _bufferedEvents.add(map);
+      return;
+    }
+    final progress = TrueNasJobProgress.fromJson(map);
+    if (progress.jobId != jobId) return;
+    _consecutiveMisses = 0;
+    _lastProgress = progress;
+    if (fromPush) _lastPushAt = DateTime.now();
+    if (!controller.isClosed) controller.add(progress);
+    if (progress.isTerminal) {
+      _finished = true;
+      _stopTimers();
+      unawaited(controller.close());
+    }
+  }
+
+  Future<void> _pollOnce({bool isPeriodic = false}) async {
+    if (_finished || _pollInFlight) return;
+    if (!tracker.isConnected()) {
+      _failAndClose(TrueNasConnectionException(
+        'WebSocket disconnected while polling TrueNAS job ${_jobTag()}.',
+      ));
+      return;
+    }
+    if (isPeriodic &&
+        _lastPushAt != null &&
+        DateTime.now().difference(_lastPushAt!) < pollInterval) {
+      return;
+    }
+    _pollInFlight = true;
+    try {
+      final jobMap = await tracker._fetchSingleJob(targetJobId);
+      if (jobMap != null) {
+        _consecutiveMisses = 0;
+        _emitJobMap(jobMap);
+      } else if (!_finished && targetJobId != null) {
+        _consecutiveMisses++;
+        if (_consecutiveMisses >=
+            TrueNasRpcJobTracker._maxConsecutiveMissingPolls) {
+          _finishDetached();
+        }
+      }
+    } catch (e) {
+      if (!_finished && !controller.isClosed) _failAndClose(e);
+    } finally {
+      _pollInFlight = false;
+    }
+  }
+
+  Stream<TrueNasJobProgress> run() async* {
+    final connSub = tracker._listenDisconnect(
+      isFinished: () => _finished,
+      jobTag: _jobTag,
+      failAndClose: _failAndClose,
+    );
+    final eventSub = tracker._listenJobUpdates(
+      onMap: (map) => _emitJobMap(map, fromPush: true),
+      isFinished: () => _finished,
+      jobTag: _jobTag,
+      failAndClose: _failAndClose,
+    );
+
+    try {
+      if (targetJobId == null && resolveJobId != null) {
+        await tracker._waitForJobSubscriptionReady();
+        targetJobId = await resolveJobId!();
+        for (final m in List<Map<String, dynamic>>.from(_bufferedEvents)) {
+          _emitJobMap(m, fromPush: true);
+        }
+        _bufferedEvents.clear();
+      }
+      if (!_finished && !tracker.isConnected()) {
+        _failAndClose(TrueNasConnectionException(
+          'WebSocket disconnected before polling job ${_jobTag()}.',
+        ));
+      }
+      if (maxWait != null && !_finished) {
+        _maxWaitTimer = Timer(maxWait!, () {
+          _failAndClose(TrueNasConnectionException(
+            'Timed out after ${maxWait!.inSeconds}s waiting for job ${_jobTag()}.',
+          ));
+        });
+      }
+      if (!_finished) {
+        unawaited(_pollOnce());
+        _pollTimer = Timer.periodic(
+          pollInterval,
+          (_) => unawaited(_pollOnce(isPeriodic: true)),
+        );
+      }
+      await for (final progress in controller.stream) {
+        yield progress;
+      }
+    } finally {
+      _finished = true;
+      _stopTimers();
+      await connSub.cancel();
+      await eventSub.cancel();
+      if (!controller.isClosed) await controller.close();
+    }
   }
 }

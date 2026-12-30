@@ -82,6 +82,7 @@ class _TailscaleRemoteWizardDialogState
       context,
       plan: plan,
       initiallyExpanded: showTech,
+      detachStreamOnBackground: true,
       startJob: () => vm.deployCustomComposeApp(
         appName: built.sanitizedAppName,
         composeYaml: built.composeYaml,

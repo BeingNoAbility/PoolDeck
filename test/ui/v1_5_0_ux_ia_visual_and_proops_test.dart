@@ -680,31 +680,41 @@ void main() {
           ],
         );
 
+        final proPrefs = AppPreferencesViewModel(
+          vaultService: InMemorySecureVaultService(),
+          initialWorkspaceMode: WorkspaceMode.pro,
+        );
+        addTearDown(proPrefs.dispose);
+
         await tester.pumpWidget(
-          MaterialApp(
-            locale: const Locale('zh'),
-            theme: PoolDeckTheme.light(),
-            localizationsDelegates: const [
-              AppLocalizations.delegate,
-              ...GlobalMaterialLocalizations.delegates,
-            ],
-            supportedLocales: AppLocalizations.supportedLocales,
-            home: Scaffold(
-              body: Builder(
-                builder: (ctx) => Center(
-                  child: FilledButton(
-                    key: const Key('trigger_l1_op_btn'),
-                    onPressed: () {
-                      PoolDeckActionRunner.of(ctx).runAction(ctx,
-                        plan: lowPlan,
-                        riskTier: OperationRiskTier.low,
-                        action: () async {
-                          actionExecuted = true;
-                        },
-                        successMessage: '已触发定时任务',
-                      );
-                    },
-                    child: const Text('Run L1'),
+          ChangeNotifierProvider<AppPreferencesViewModel>.value(
+            value: proPrefs,
+            child: MaterialApp(
+              locale: const Locale('zh'),
+              theme: PoolDeckTheme.light(),
+              localizationsDelegates: const [
+                AppLocalizations.delegate,
+                ...GlobalMaterialLocalizations.delegates,
+              ],
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Scaffold(
+                body: Builder(
+                  builder: (ctx) => Center(
+                    child: FilledButton(
+                      key: const Key('trigger_l1_op_btn'),
+                      onPressed: () {
+                        PoolDeckActionRunner.of(ctx).runAction(
+                          ctx,
+                          plan: lowPlan,
+                          riskTier: OperationRiskTier.low,
+                          action: () async {
+                            actionExecuted = true;
+                          },
+                          successMessage: '已触发定时任务',
+                        );
+                      },
+                      child: const Text('Run L1'),
+                    ),
                   ),
                 ),
               ),

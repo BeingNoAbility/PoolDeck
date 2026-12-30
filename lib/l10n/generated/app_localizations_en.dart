@@ -13995,4 +13995,44 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsUpdateReleaseNotes => 'Release Notes';
+
+  @override
+  String get wireJobStateDetached => 'HANDED OFF';
+
+  @override
+  String get jobProgressRunInBackground => 'Run in Background';
+
+  @override
+  String get jobProgressViewBackgroundJobs => 'View Background Jobs';
+
+  @override
+  String get jobProgressCopyErrorDetail => 'Copy error detail';
+
+  @override
+  String get jobProgressFailedGenericDetail =>
+      'TrueNAS reported a failure without additional details. Open Background Jobs for full task logs.';
+
+  @override
+  String get jobProgressDetachedNotice =>
+      'This task was handed off to TrueNAS in the background (or finished quickly). Check Activity Center → Background Jobs to confirm the final outcome.';
+
+  @override
+  String jobMovedToBackgroundToast(String title) {
+    return '\"$title\" is running in the TrueNAS background. Check Activity Center → Background Jobs for progress.';
+  }
+
+  @override
+  String jobBackgroundCompletedToast(String title) {
+    return 'Background task \"$title\" completed.';
+  }
+
+  @override
+  String jobBackgroundFinishedCheckToast(String title) {
+    return 'Background task \"$title\" finished or was handed off. Check Background Jobs for details.';
+  }
+
+  @override
+  String jobScrubDispatchedToast(String poolName) {
+    return 'Started online ZFS scrub on pool \"$poolName\" in the background.';
+  }
 }

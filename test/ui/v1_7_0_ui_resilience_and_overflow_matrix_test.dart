@@ -87,7 +87,7 @@ void main() {
                     child: FilledButton(
                       key: const Key('open_job_btn'),
                       onPressed: () {
-                        showDialog<bool>(
+                        showDialog<JobDialogOutcome>(
                           context: ctx,
                           barrierDismissible: false,
                           builder: (_) => JobProgressDialog(
@@ -113,6 +113,15 @@ void main() {
         await tester.pump(const Duration(milliseconds: 250));
         expect(startJobInvocations, 1);
 
+        // Before first job frame & before 8s fallback, system back stays blocked
+        expect(
+          find.byKey(const Key('job_progress_run_in_background_btn')),
+          findsNothing,
+        );
+        await tester.binding.handlePopRoute();
+        await tester.pump();
+        expect(find.byType(JobProgressDialog), findsOneWidget);
+
         // Emit progress and toggle Light <-> Dark 5 times while dialog is mounted
         jobCtrl.add(
           const TrueNasJobProgress(
@@ -134,17 +143,20 @@ void main() {
           reason: 'Theme rebuilds MUST NOT re-invoke startJob()!',
         );
 
-        // PopScope blocks dismissal while job is active
-        final popScopeRunning = tester.widget<PopScope>(find.byType(PopScope).last);
-        expect(popScopeRunning.canPop, isFalse);
+        // Once job arrives, Run in Background button unlocks without blocking forever
+        expect(
+          find.byKey(const Key('job_progress_run_in_background_btn')),
+          findsOneWidget,
+        );
 
-        // Premature stream close without terminal state MUST unblock dialog
+        // Premature stream close without terminal state MUST unblock dialog with OK
         unawaited(jobCtrl.close());
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
-        final popScopeDone = tester.widget<PopScope>(find.byType(PopScope).last);
-        expect(popScopeDone.canPop, isTrue);
-        expect(find.byType(FilledButton), findsWidgets);
+        expect(find.byKey(const Key('job_progress_ok_btn')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('job_progress_ok_btn')));
+        await tester.pumpAndSettle();
+        expect(find.byType(JobProgressDialog), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );

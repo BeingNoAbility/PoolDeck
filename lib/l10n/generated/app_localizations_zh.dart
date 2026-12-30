@@ -13499,4 +13499,44 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsUpdateReleaseNotes => '版本更新说明';
+
+  @override
+  String get wireJobStateDetached => '已转交后台';
+
+  @override
+  String get jobProgressRunInBackground => '转后台运行';
+
+  @override
+  String get jobProgressViewBackgroundJobs => '查看后台任务';
+
+  @override
+  String get jobProgressCopyErrorDetail => '复制错误详情';
+
+  @override
+  String get jobProgressFailedGenericDetail =>
+      'TrueNAS 返回了任务失败，但未附带更多错误说明。请前往「后台任务」查看完整日志。';
+
+  @override
+  String get jobProgressDetachedNotice =>
+      '该任务已由 TrueNAS 后台接管或已快速结束，请前往「活动中心 → 后台任务」查看最终结果。';
+
+  @override
+  String jobMovedToBackgroundToast(String title) {
+    return '「$title」已在 TrueNAS 后台运行，可在「活动中心 → 后台任务」查看进度。';
+  }
+
+  @override
+  String jobBackgroundCompletedToast(String title) {
+    return '后台任务「$title」已完成。';
+  }
+
+  @override
+  String jobBackgroundFinishedCheckToast(String title) {
+    return '后台任务「$title」已结束或转交服务端，请在「后台任务」查看详情。';
+  }
+
+  @override
+  String jobScrubDispatchedToast(String poolName) {
+    return '已在后台启动存储池「$poolName」的 ZFS 在线校验（Scrub）。';
+  }
 }

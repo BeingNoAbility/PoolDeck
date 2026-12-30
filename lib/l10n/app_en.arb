@@ -10852,5 +10852,43 @@
       }
     }
   },
-  "settingsUpdateReleaseNotes": "Release Notes"
+  "settingsUpdateReleaseNotes": "Release Notes",
+  "wireJobStateDetached": "HANDED OFF",
+  "jobProgressRunInBackground": "Run in Background",
+  "jobProgressViewBackgroundJobs": "View Background Jobs",
+  "jobProgressCopyErrorDetail": "Copy error detail",
+  "jobProgressFailedGenericDetail": "TrueNAS reported a failure without additional details. Open Background Jobs for full task logs.",
+  "jobProgressDetachedNotice": "This task was handed off to TrueNAS in the background (or finished quickly). Check Activity Center → Background Jobs to confirm the final outcome.",
+  "jobMovedToBackgroundToast": "\"{title}\" is running in the TrueNAS background. Check Activity Center → Background Jobs for progress.",
+  "@jobMovedToBackgroundToast": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "jobBackgroundCompletedToast": "Background task \"{title}\" completed.",
+  "@jobBackgroundCompletedToast": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "jobBackgroundFinishedCheckToast": "Background task \"{title}\" finished or was handed off. Check Background Jobs for details.",
+  "@jobBackgroundFinishedCheckToast": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "jobScrubDispatchedToast": "Started online ZFS scrub on pool \"{poolName}\" in the background.",
+  "@jobScrubDispatchedToast": {
+    "placeholders": {
+      "poolName": {
+        "type": "String"
+      }
+    }
+  }
 }

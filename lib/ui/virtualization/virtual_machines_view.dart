@@ -77,6 +77,8 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
     final launched = uri != null &&
         await context.read<DashboardViewModel>().openNativeWebUi(uri);
     if (!mounted) return;
+    final rootNav = Navigator.of(context, rootNavigator: true);
+    final screenWidth = MediaQuery.maybeSizeOf(context)?.width;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
@@ -85,9 +87,16 @@ class _VirtualMachinesViewState extends State<VirtualMachinesView> {
               : (AppLocalizations.of(context).virtCouldNotOpenBrowserAutomatically((url).toString())),
         ),
         behavior: SnackBarBehavior.floating,
+        width: (screenWidth != null && screenWidth >= 720.0) ? 520.0 : null,
+        duration: const Duration(seconds: 4),
+        persist: false,
+        showCloseIcon: true,
         action: SnackBarAction(
           label: AppLocalizations.of(context).virtCopyUrl,
-          onPressed: () => copyToClipboardWithFeedback(context, url),
+          onPressed: () {
+            if (!rootNav.mounted) return;
+            copyToClipboardWithFeedback(rootNav.context, url);
+          },
         ),
       ),
     );

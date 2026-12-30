@@ -776,7 +776,9 @@ services:
     });
 
     test('release.yml narrows permissions and injects POOLDECK_DIST_CHANNEL across all targets & build_release.sh', () {
-      final workflow = File('.github/workflows/release.yml').readAsStringSync();
+      final workflow = File('.github/workflows/release.yml')
+          .readAsStringSync()
+          .replaceAll('\r\n', '\n');
       expect(workflow, contains('permissions:\n  contents: read'));
       expect(
         workflow,
@@ -803,7 +805,9 @@ services:
         1,
       );
 
-      final script = File('tool/release/build_release.sh').readAsStringSync();
+      final script = File('tool/release/build_release.sh')
+          .readAsStringSync()
+          .replaceAll('\r\n', '\n');
       expect(
         RegExp(r'--dart-define=POOLDECK_DIST_CHANNEL=github')
             .allMatches(script)

@@ -66,6 +66,8 @@ String unwrapPoolDeckErrorMessage(Object error) {
 
 /// Normalized TrueNAS middleware async job progress snapshot.
 class TrueNasJobProgress {
+  static const String detachedState = 'DETACHED';
+
   const TrueNasJobProgress({
     required this.jobId,
     required this.method,
@@ -79,15 +81,24 @@ class TrueNasJobProgress {
 
   final int jobId;
   final String method;
-  final String state; // WAITING, RUNNING, SUCCESS, FAILED, ABORTED
+  final String state; // WAITING, RUNNING, SUCCESS, FAILED, ABORTED, DETACHED
   final double percent;
   final String? description;
   final LocalizedMessage? descriptionMessage;
   final dynamic result;
   final String? error;
 
+  /// True when TrueNAS evicted a transient job from `core.get_jobs` (which
+  /// happens for BOTH `SUCCESS` and `FAILED` transient jobs in `job.py`) and
+  /// the tracker stopped polling with an honest neutral handoff state rather
+  /// than forging `SUCCESS` or hanging indefinitely.
+  bool get isEvictedOrDetached => state == detachedState;
+
   bool get isTerminal =>
-      state == 'SUCCESS' || state == 'FAILED' || state == 'ABORTED';
+      state == 'SUCCESS' ||
+      state == 'FAILED' ||
+      state == 'ABORTED' ||
+      isEvictedOrDetached;
   bool get isSuccess => state == 'SUCCESS';
   bool get isFailed => state == 'FAILED' || state == 'ABORTED';
 

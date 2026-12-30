@@ -81,6 +81,7 @@ class _CreateSpaceWizardDialogState extends State<CreateSpaceWizardDialog> {
       plan: plan,
       initiallyExpanded: false,
       requireDestructiveAck: true,
+      detachStreamOnBackground: true,
       startJob: () => vm.createSharedSpace(req),
     );
 

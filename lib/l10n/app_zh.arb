@@ -3737,5 +3737,15 @@
   "settingsUpdateCurrentVersion": "当前版本：{version}",
   "settingsUpdateLatestVersion": "最新版本：{version}",
   "settingsUpdatePublishedAt": "发布日期：{date}",
-  "settingsUpdateReleaseNotes": "版本更新说明"
+  "settingsUpdateReleaseNotes": "版本更新说明",
+  "wireJobStateDetached": "已转交后台",
+  "jobProgressRunInBackground": "转后台运行",
+  "jobProgressViewBackgroundJobs": "查看后台任务",
+  "jobProgressCopyErrorDetail": "复制错误详情",
+  "jobProgressFailedGenericDetail": "TrueNAS 返回了任务失败，但未附带更多错误说明。请前往「后台任务」查看完整日志。",
+  "jobProgressDetachedNotice": "该任务已由 TrueNAS 后台接管或已快速结束，请前往「活动中心 → 后台任务」查看最终结果。",
+  "jobMovedToBackgroundToast": "「{title}」已在 TrueNAS 后台运行，可在「活动中心 → 后台任务」查看进度。",
+  "jobBackgroundCompletedToast": "后台任务「{title}」已完成。",
+  "jobBackgroundFinishedCheckToast": "后台任务「{title}」已结束或转交服务端，请在「后台任务」查看详情。",
+  "jobScrubDispatchedToast": "已在后台启动存储池「{poolName}」的 ZFS 在线校验（Scrub）。"
 }

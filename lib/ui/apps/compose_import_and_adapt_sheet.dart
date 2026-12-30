@@ -262,6 +262,7 @@ class _ComposeImportAndAdaptSheetState
       context,
       plan: plan,
       initiallyExpanded: showTech,
+      detachStreamOnBackground: true,
       startJob: () => vm.deployAdaptedComposeApp(
         appName: finalBundle.sanitizedAppName,
         composeYaml: finalBundle.adaptedYaml,

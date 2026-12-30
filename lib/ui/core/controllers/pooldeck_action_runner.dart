@@ -5,8 +5,10 @@ import 'package:pooldeck/data/repositories/nas_operation.dart';
 import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/domain/models/transport_models.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/controllers/pooldeck_detached_job_tracker.dart';
 import 'package:pooldeck/ui/core/controllers/session_access_policy.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
+import 'package:pooldeck/ui/core/widgets/global_activity_center_sheet.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:provider/provider.dart';
@@ -17,7 +19,7 @@ export 'package:pooldeck/ui/core/widgets/pooldeck_status_banners.dart';
 /// Risk-graded execution policy for TrueNAS JSON-RPC operations:
 /// - [low]: Reversible/safe actions execute directly without a blocking dialog
 ///   (unless `alwaysPreviewLowRiskRpc` is enabled) and display a SnackBar with
-///   a "View RPC" audit trigger.
+///   a "View RPC" audit trigger in Pro Mode.
 /// - [medium]: Configuration writes show a single Dry-Run dialog with raw JSON
 ///   collapsed in Simple Mode and expanded in Pro Mode.
 /// - [high]: Destructive/irreversible actions show a single red Dry-Run dialog
@@ -43,14 +45,20 @@ bool isPoolDeckReadOnly(BuildContext context, {bool listen = true}) =>
 /// 3. Risk-graded Dry-Run confirmation honoring `prefs.isProMode` and
 ///    `prefs.alwaysPreviewLowRiskRpc`;
 /// 4. Strongly-typed return values [run<T>], void/bool mutations [runAction],
-///    and streaming TrueNAS `@job` modals [runJob];
-/// 5. Safe `context.mounted` / `ScaffoldMessenger.maybeOf` error & audit
-///    SnackBar handling immune to `--obfuscate`.
+///    and background-capable streaming TrueNAS `@job` modals [runJob];
+/// 5. Session-scoped detached multi-step workflow tracking cancelled on
+///    disconnect, server switch, read-only transition, or disposal;
+/// 6. Safe root-navigator, responsive-width, non-sticky SnackBar feedback.
 class PoolDeckActionRunner {
   PoolDeckActionRunner({Set<String>? inFlightStore})
-      : _inFlight = inFlightStore ?? <String>{};
+      : _inFlight = inFlightStore ?? <String>{} {
+    _detachedTracker = PoolDeckDetachedJobTracker(inFlightStore: _inFlight);
+  }
 
   final Set<String> _inFlight;
+  late final PoolDeckDetachedJobTracker _detachedTracker;
+
+  static const Duration _defaultToastDuration = Duration(seconds: 4);
 
   /// Resolves the app-scoped [PoolDeckActionRunner] from [Provider], falling
   /// back to an ephemeral instance in isolated widget tests without [PoolDeckApp].
@@ -61,6 +69,54 @@ class PoolDeckActionRunner {
 
   /// Active in-flight deduplication keys (exposed read-only for unit tests).
   Set<String> get inFlightKeys => Set<String>.unmodifiable(_inFlight);
+
+  /// Active detached multi-step background workflows (exposed for unit tests).
+  int get detachedJobCount => _detachedTracker.activeCount;
+
+  /// Immediately cancels all detached multi-step background workflows and
+  /// advances the session epoch so stale Server A steps or completion toasts
+  /// can never leak across disconnect, server switch, or read-only lock.
+  void cancelAllDetachedJobs() => _detachedTracker.cancelAll();
+
+  /// Releases all detached background streams when [PoolDeckApp] disposes.
+  void dispose() => cancelAllDetachedJobs();
+
+  static double? _resolveSnackBarWidth(double? screenWidth) =>
+      (screenWidth != null && screenWidth >= 720.0) ? 520.0 : null;
+
+  /// Displays a floating, auto-dismissing (`persist: false`) 4-second Toast
+  /// with a root-navigator `[View Background Jobs]` action opening Activity
+  /// Center directly on the Background Jobs tab (`initialTab: 1`).
+  void showBackgroundJobSnackBar({
+    required ScaffoldMessengerState? messenger,
+    required NavigatorState rootNav,
+    required AppLocalizations l10n,
+    required String message,
+    double? screenWidth,
+  }) {
+    if (messenger == null || !messenger.mounted || message.isEmpty) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          behavior: SnackBarBehavior.floating,
+          width: _resolveSnackBarWidth(screenWidth),
+          duration: _defaultToastDuration,
+          persist: false,
+          showCloseIcon: true,
+          action: SnackBarAction(
+            label: l10n.jobProgressViewBackgroundJobs,
+            onPressed: () {
+              if (!rootNav.mounted) return;
+              unawaited(
+                GlobalActivityCenterSheet.show(rootNav.context, initialTab: 1),
+              );
+            },
+          ),
+        ),
+      );
+  }
 
   /// Presents a dialog guarded against abnormal [Navigator] teardown (where
   /// Flutter disposes the dialog widget tree without completing `showDialog`'s
@@ -139,6 +195,7 @@ class PoolDeckActionRunner {
         .evaluateWrite(requiredMethods: plan.steps.map((s) => s.rpcMethod));
     if (decision.isAllowed) return false;
     final l10n = AppLocalizations.of(context);
+    final screenWidth = MediaQuery.maybeSizeOf(context)?.width;
     final messenger = ScaffoldMessenger.maybeOf(context);
     messenger
       ?..hideCurrentSnackBar()
@@ -146,6 +203,9 @@ class PoolDeckActionRunner {
         SnackBar(
           content: Text(decision.localizedBannerMessage(l10n)),
           behavior: SnackBarBehavior.floating,
+          width: _resolveSnackBarWidth(screenWidth),
+          duration: _defaultToastDuration,
+          showCloseIcon: true,
         ),
       );
     return true;
@@ -199,39 +259,143 @@ class PoolDeckActionRunner {
     if (message == null || message.isEmpty || !context.mounted) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (messenger == null) return;
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text(message),
-        behavior: SnackBarBehavior.floating,
-        action: showAuditAction
-            ? SnackBarAction(
-                label: AppLocalizations.of(context).opsViewRpc,
-                onPressed: () {
-                  if (!context.mounted) return;
-                  showDialog<void>(
-                    context: context,
-                    builder: (_) => DryRunPreviewDialog(
-                      plan: plan,
-                      initiallyExpanded: true,
-                      readOnlyPreview: true,
-                    ),
-                  );
-                },
-              )
-            : null,
-      ),
-    );
+    final prefs = Provider.of<AppPreferencesViewModel?>(context, listen: false);
+    final canShowRpcAudit = showAuditAction && (prefs?.isProMode == true);
+    final rootNav = Navigator.of(context, rootNavigator: true);
+    final screenWidth = MediaQuery.maybeSizeOf(rootNav.context)?.width ??
+        MediaQuery.maybeSizeOf(context)?.width;
+    final l10n = AppLocalizations.of(context);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          behavior: SnackBarBehavior.floating,
+          width: _resolveSnackBarWidth(screenWidth),
+          duration: _defaultToastDuration,
+          persist: false,
+          showCloseIcon: true,
+          action: canShowRpcAudit
+              ? SnackBarAction(
+                  label: l10n.opsViewRpc,
+                  onPressed: () {
+                    if (!rootNav.mounted) return;
+                    showDialog<void>(
+                      context: rootNav.context,
+                      builder: (_) => DryRunPreviewDialog(
+                        plan: plan,
+                        initiallyExpanded: true,
+                        readOnlyPreview: true,
+                      ),
+                    );
+                  },
+                )
+              : null,
+        ),
+      );
   }
 
   void _showErrorSnackBar(BuildContext context, Object error) {
     if (!context.mounted) return;
     final l10n = AppLocalizations.of(context);
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(
-        content: Text(l10n.opsOperationFailed(l10n.formatUserError(error))),
-        backgroundColor: Theme.of(context).colorScheme.error,
-        behavior: SnackBarBehavior.floating,
-      ),
+    final scheme = Theme.of(context).colorScheme;
+    final screenWidth = MediaQuery.maybeSizeOf(context)?.width;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            l10n.opsOperationFailed(l10n.formatUserError(error)),
+            style: TextStyle(color: scheme.onError),
+          ),
+          backgroundColor: scheme.error,
+          closeIconColor: scheme.onError,
+          behavior: SnackBarBehavior.floating,
+          width: _resolveSnackBarWidth(screenWidth),
+          duration: _defaultToastDuration,
+          showCloseIcon: true,
+        ),
+      );
+  }
+
+  void _notifyDetachedOutcome({
+    required int epochAtStart,
+    required NavigatorState rootNav,
+    required ScaffoldMessengerState? messenger,
+    required String title,
+    required String? successMessage,
+    required double? screenWidth,
+    TrueNasJobProgress? lastProgress,
+    Object? streamError,
+  }) {
+    if (_detachedTracker.sessionEpoch != epochAtStart || !rootNav.mounted) {
+      return;
+    }
+    final activeMessenger = (messenger != null && messenger.mounted)
+        ? messenger
+        : ScaffoldMessenger.maybeOf(rootNav.context);
+    if (activeMessenger == null || !activeMessenger.mounted) return;
+    final l10n = AppLocalizations.of(rootNav.context);
+    final isFailed = streamError != null || lastProgress?.isFailed == true;
+    if (isFailed) {
+      final scheme = Theme.of(rootNav.context).colorScheme;
+      final detail = streamError != null
+          ? l10n.formatUserError(streamError)
+          : (lastProgress?.error?.trim().isNotEmpty == true
+              ? l10n.formatUserError(lastProgress!.error!.trim())
+              : l10n.jobProgressFailedGenericDetail);
+      activeMessenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              l10n.opsOperationFailed(detail),
+              style: TextStyle(color: scheme.onError),
+            ),
+            backgroundColor: scheme.error,
+            closeIconColor: scheme.onError,
+            behavior: SnackBarBehavior.floating,
+            width: _resolveSnackBarWidth(screenWidth),
+            duration: _defaultToastDuration,
+            persist: false,
+            showCloseIcon: true,
+            action: SnackBarAction(
+              label: l10n.jobProgressViewBackgroundJobs,
+              textColor: scheme.onError,
+              onPressed: () {
+                if (!rootNav.mounted) return;
+                unawaited(
+                  GlobalActivityCenterSheet.show(rootNav.context, initialTab: 1),
+                );
+              },
+            ),
+          ),
+        );
+      return;
+    }
+    if (lastProgress?.isSuccess == true) {
+      final msg = (successMessage != null && successMessage.isNotEmpty)
+          ? successMessage
+          : l10n.jobBackgroundCompletedToast(title);
+      activeMessenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(msg),
+            behavior: SnackBarBehavior.floating,
+            width: _resolveSnackBarWidth(screenWidth),
+            duration: _defaultToastDuration,
+            showCloseIcon: true,
+          ),
+        );
+      return;
+    }
+    showBackgroundJobSnackBar(
+      messenger: activeMessenger,
+      rootNav: rootNav,
+      l10n: l10n,
+      screenWidth: screenWidth,
+      message: l10n.jobBackgroundFinishedCheckToast(title),
     );
   }
 
@@ -504,7 +668,12 @@ class PoolDeckActionRunner {
 
   /// Executes a streaming TrueNAS `@job` operation:
   /// pre-flight read-only check -> Dry-Run confirmation -> lazy
-  /// [JobProgressDialog] -> optional success SnackBar.
+  /// [JobProgressDialog] (with Run-in-Background escape) -> optional Toast.
+  ///
+  /// Set [detachStreamOnBackground] to `true` for client-orchestrated
+  /// multi-step `async*` workflows so backgrounding the modal hands the live
+  /// stream subscription to [_detachedTracker] and finishes remaining steps
+  /// and post-success hooks safely.
   Future<bool> runJob(
     BuildContext context, {
     required ExecutionPlan plan,
@@ -517,13 +686,18 @@ class PoolDeckActionRunner {
     String? dedupeKey,
     bool? initiallyExpanded,
     bool allowInReadOnly = false,
+    bool detachStreamOnBackground = false,
     Future<bool> Function()? beforeExecute,
+    VoidCallback? onBackgrounded,
   }) async {
     if (_blockIfUnauthorized(context, plan, allowInReadOnly: allowInReadOnly)) {
       return false;
     }
     final opKey = _resolveDedupeKey(plan, dedupeKey, confirmationTextTarget);
     if (!_inFlight.add(opKey)) return false;
+
+    var keepInFlightAfterReturn = false;
+    DetachableJobBridge? bridge;
     try {
       final gate = await _confirmPlan(
         context,
@@ -547,15 +721,60 @@ class PoolDeckActionRunner {
         return false;
       }
 
-      final ok = await _showGuardedDialog<bool>(
+      final rootNav = Navigator.of(context, rootNavigator: true);
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      final screenWidth = MediaQuery.maybeSizeOf(context)?.width;
+      final l10n = AppLocalizations.of(context);
+      final planTitle = l10n.resolvePlan(plan).title;
+      final epochAtStart = _detachedTracker.sessionEpoch;
+
+      if (detachStreamOnBackground) {
+        bridge = _detachedTracker.createBridge(
+          opKey: opKey,
+          startJob: startJob,
+          onDetachedCompleted: (lastProgress, streamError) {
+            _notifyDetachedOutcome(
+              epochAtStart: epochAtStart,
+              rootNav: rootNav,
+              messenger: messenger,
+              title: planTitle,
+              successMessage: successMessage,
+              screenWidth: screenWidth,
+              lastProgress: lastProgress,
+              streamError: streamError,
+            );
+          },
+        );
+      }
+
+      final outcome = await _showGuardedDialog<JobDialogOutcome>(
         context: context,
         barrierDismissible: false,
         builder: (dialogCtx) => JobProgressDialog(
           title: AppLocalizations.of(dialogCtx).resolvePlan(plan).title,
-          startJob: startJob,
+          startJob: bridge != null ? bridge.attach : startJob,
         ),
       );
-      if (ok == true && context.mounted) {
+
+      if (outcome == JobDialogOutcome.backgrounded) {
+        onBackgrounded?.call();
+        showBackgroundJobSnackBar(
+          messenger: messenger,
+          rootNav: rootNav,
+          l10n: l10n,
+          screenWidth: screenWidth,
+          message: l10n.jobMovedToBackgroundToast(planTitle),
+        );
+        if (bridge != null) {
+          keepInFlightAfterReturn = _detachedTracker.adoptIfRunning(
+            bridge: bridge,
+            epochAtStart: epochAtStart,
+          );
+        }
+        return false;
+      }
+
+      if (outcome == JobDialogOutcome.completedSuccess && context.mounted) {
         _showSuccessSnackBar(
           context,
           plan: plan,
@@ -563,9 +782,12 @@ class PoolDeckActionRunner {
           showAuditAction: false,
         );
       }
-      return ok == true;
+      return outcome == JobDialogOutcome.completedSuccess;
     } finally {
-      _inFlight.remove(opKey);
+      if (!keepInFlightAfterReturn) {
+        bridge?.dispose();
+        _inFlight.remove(opKey);
+      }
     }
   }
 }

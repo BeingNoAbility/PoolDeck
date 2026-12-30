@@ -569,6 +569,10 @@ class PoolDeckTheme {
           borderRadius: BorderRadius.vertical(top: Radius.circular(dialogRadius)),
         ),
       ),
+      snackBarTheme: _buildSnackBarTheme(
+        isDark: scheme.brightness == Brightness.dark,
+        controlRadius: controlRadius,
+      ),
       chipTheme: ChipThemeData(
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(compactPro ? 8 : 999),
@@ -620,6 +624,39 @@ class PoolDeckTheme {
       dividerTheme: DividerThemeData(color: dividerColor),
     );
   }
+
+  /// High-contrast floating SnackBar styling for both Light and Dark modes.
+  ///
+  /// Deliberately omits `width:` at the Theme level so narrow 360px phones
+  /// never hit Flutter's `assert(width == null || margin == null)` or clip
+  /// horizontally; callers apply responsive desktop width when `screenWidth >= 720`.
+  static SnackBarThemeData _buildSnackBarTheme({
+    required bool isDark,
+    required double controlRadius,
+  }) =>
+      SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        showCloseIcon: true,
+        elevation: 6,
+        backgroundColor: const Color(0xFF1E293B),
+        contentTextStyle: TextStyle(
+          color: isDark ? const Color(0xFFF8FAFC) : const Color(0xFFFFFFFF),
+          fontSize: 13.5,
+          fontWeight: FontWeight.w500,
+        ),
+        actionTextColor:
+            isDark ? const Color(0xFF38BDF8) : const Color(0xFF7DD3FC),
+        disabledActionTextColor:
+            isDark ? const Color(0xFF64748B) : const Color(0xFF94A3B8),
+        closeIconColor:
+            isDark ? const Color(0xFFCBD5E1) : const Color(0xFFE2E8F0),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(controlRadius),
+          side: isDark
+              ? const BorderSide(color: Color(0xFF334155))
+              : BorderSide.none,
+        ),
+      );
 
   static SystemUiOverlayStyle _buildSystemOverlayStyle(Brightness brightness) {
     final isDark = brightness == Brightness.dark;

@@ -45,6 +45,7 @@ extension PoolDeckWireStatusL10n on AppLocalizations {
       'SUCCESS' => wireJobStateSuccess,
       'FAILED' => wireJobStateFailed,
       'ABORTED' => wireJobStateAborted,
+      'DETACHED' => wireJobStateDetached,
       _ => state,
     };
   }
