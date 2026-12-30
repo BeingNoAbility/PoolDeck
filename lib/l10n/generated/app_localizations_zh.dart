@@ -5385,7 +5385,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get vaultNoteThisBacksUpTruenas =>
-      '说明：此处备份的是 TrueNAS 系统设置与账号配置（仅数 MB），不含您的照片与文档；如需备份文件请前往「存储 → 备份保护」。';
+      '说明：此处备份的是 TrueNAS 系统设置与账号配置（仅数 MB），不含您的照片与文档；如需备份文件请前往「存储 → 数据保护」。';
 
   @override
   String get vaultBackUpYourPoolsShared =>
@@ -5826,7 +5826,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get devOpsAuthenticateToManageSavedServers => '请验证身份以管理已保存的服务器与受信任证书';
 
   @override
-  String get devOpsSavedServersTrustedTlsCertificates => '已保存的服务器与受信任证书 (TOFU)';
+  String get devOpsSavedServersTrustedTlsCertificates => '已保存的服务器与受信任证书';
 
   @override
   String get devOpsSavedServersTrustedCertificates => '已保存的服务器与受信任证书';
@@ -6760,7 +6760,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get bayAdvPowerMgmt => '高级电源管理';
 
   @override
-  String get bay24HourThermalTelemetry => '24 小时温控统计（disk.temperature_agg）';
+  String get bay24HourThermalTelemetry => '24 小时温控统计';
 
   @override
   String get bay24hMin => '24h 最低';
@@ -7133,7 +7133,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get fbrQuickViewerUploaderPreviewDownload =>
-      '轻量文件速览与上传（看图/看文本/下载/新建目录/≤50MB 上传，不改原生 ACL）。说明：TrueNAS 官方接口刻意未提供远程改名与删除，批量删改或传大视频请使用下方一键 FileBrowser 或电脑 SMB 挂载。';
+      '轻量文件速览与上传（看图/看文本/下载/新建目录/≤50MB 上传，不改原生 ACL）。说明：TrueNAS 官方接口刻意未提供远程改名与删除，批量删改或传大视频可前往「应用」安装 FileBrowser，或使用下方电脑 SMB 挂载卡片。';
 
   @override
   String get fbrReadOnlySafeModeBrowse =>
@@ -7709,11 +7709,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mobReady => '已就绪';
 
   @override
-  String mobPending(String p0) {
-    return '$p0 项待开';
-  }
-
-  @override
   String get mobAudit => '安全体检';
 
   @override
@@ -7867,7 +7862,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mobPausesInBackgroundToSave => '切后台自动暂停省电，实时告警推送始终开启';
 
   @override
-  String get mobSavedServersTrustedCertificatesTofu => '已保存的服务器与受信任证书 (TOFU)';
+  String get mobSavedServersTrustedCertificatesTofu => '已保存的服务器与受信任证书';
 
   @override
   String get mobRestoreAllPoolShareApp => '恢复所有存储池、共享与应用卡片为默认折叠';
@@ -13547,4 +13542,124 @@ class AppLocalizationsZh extends AppLocalizations {
   String jobScrubDispatchedToast(String poolName) {
     return '已在后台启动存储池「$poolName」的 ZFS 在线校验（Scrub）。';
   }
+
+  @override
+  String get uiScrollForMore => '向下滚动查看更多';
+
+  @override
+  String get bannerAuthFailedTitle => '保存的凭据已被 TrueNAS 拒绝';
+
+  @override
+  String get bannerUpdateCredentialsAction => '更新凭据';
+
+  @override
+  String get tofuMismatchMitmRisk =>
+      '如果刚才不是你本人重装了系统或更换了证书，切勿点击继续——局域网内可能存在冒充你 NAS 的中间人风险。';
+
+  @override
+  String get tofuFingerprintCopied => '已复制证书指纹。';
+
+  @override
+  String get connHostRequiredError => '请输入局域网 IP 或主机名。';
+
+  @override
+  String get connPasswordRequiredError => '请输入登录密码。';
+
+  @override
+  String get connApiKeyRequiredError => '请输入 API 密钥。';
+
+  @override
+  String get acctGroupNameRequiredError => '请输入用户组名称。';
+
+  @override
+  String get acctInvalidGidError => '自定义 GID 必须为正整数（例如 3000）。';
+
+  @override
+  String get catFieldHintAdminPwd => '已自动生成初始登录密码，请点击小眼睛查看并复制保存，或改为你自己的密码。';
+
+  @override
+  String get catAdditionalMountRequiredHint => '此应用安装前至少需要挂载 1 个宿主机共享目录。';
+
+  @override
+  String get catAdditionalMountRequiredError => '请至少添加 1 个共享目录挂载。';
+
+  @override
+  String get healthOfflineStaleTitle => '当前展示离线缓存快照';
+
+  @override
+  String get healthOfflineStaleSubtitle => '重新连接后将自动刷新实时存储池、硬盘与告警状态。';
+
+  @override
+  String healthAllGoodWithInfoSubtitle(int count) {
+    return '存储池与硬盘状态正常 · 有 $count 条一般提醒待查看。';
+  }
+
+  @override
+  String get guardrailSessionReadOnlyLabel => '当前会话只读';
+
+  @override
+  String get diskHealthBadgeRemoved => '硬盘已移除';
+
+  @override
+  String get diskHealthBadgeOffline => '硬盘已离线';
+
+  @override
+  String bayIoErrorsCompact(int r, int w, int c) {
+    return '读:$r 写:$w 校验:$c';
+  }
+
+  @override
+  String datasetCompressionLabel(String val) {
+    return '压缩: $val';
+  }
+
+  @override
+  String get lxcBridgeAutoLabel => '自动（系统托管网桥）';
+
+  @override
+  String get tmLabelAsciiHint => '可选英文备注（例如 before-cleanup）';
+
+  @override
+  String get tmLabelNonAsciiNotice =>
+      'ZFS 快照名仅支持英文字母、数字、\'-\' 与 \'_\'，中文或符号会被自动忽略。';
+
+  @override
+  String auditBaselineApplicableCount(int applicable, int total) {
+    return '家用安全基线（适用 $applicable/$total 项）';
+  }
+
+  @override
+  String get nicLinkStateUnknown => '状态未知';
+
+  @override
+  String get sec2faStep2PlaceholderTitle => '第 2 步：扫描二维码并核验 6 位动态码';
+
+  @override
+  String get sec2faStep2PlaceholderBody =>
+      '请先完成第 1 步生成个人密钥，随后用验证器 App 扫码并核对动态码，再开启全局双因素认证。';
+
+  @override
+  String get serverSwitcherDangerPowerSection => '主机电源操作（重启 / 关机）';
+
+  @override
+  String get alertLocalizedSystemUpdateAvailable =>
+      '检测到 TrueNAS 系统更新可用，可前往「系统」查看更新详情并安装。';
+
+  @override
+  String alertLocalizedPoolDegraded(String pool) {
+    return '存储池「$pool」处于降级状态（有硬盘缺失或异常）。当前数据仍可读写，但容错保护已下降，请尽快核对序列号并更换硬盘。';
+  }
+
+  @override
+  String alertLocalizedDemoScrubPending(String pool) {
+    return '存储池「$pool」已超过 30 天未执行月度数据校验（ZFS Scrub），建议开启自动定期校验。';
+  }
+
+  @override
+  String alertLocalizedDemoSmartTemp(String disk) {
+    return '硬盘 $disk 检测到高温或健康预警，请点开硬盘详情核查并做好重要数据备份。';
+  }
+
+  @override
+  String get catHostNetworkingPlainHint => '直接使用宿主机网络（与 NAS 共用 IP 和端口）';
 }

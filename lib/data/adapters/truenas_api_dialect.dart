@@ -113,7 +113,7 @@ class TrueNasDialectV2510 extends TrueNasApiDialect {
   String get id => 'v25_10';
 
   @override
-  String get displayName => 'TrueNAS 25.10 JSON-RPC Dialect';
+  String get displayName => 'TrueNAS 25.10';
 
   @override
   ServerCapabilities buildCapabilities(
@@ -452,7 +452,7 @@ class TrueNasDialectV270 extends TrueNasDialectV2510 {
   String get id => 'v27_0';
 
   @override
-  String get displayName => 'TrueNAS 27.0+ JSON-RPC Dialect';
+  String get displayName => 'TrueNAS 27.0+';
 
   @override
   ServerCapabilities buildCapabilities(

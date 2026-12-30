@@ -11419,7 +11419,7 @@ abstract class AppLocalizations {
   /// No description provided for @fbrQuickViewerUploaderPreviewDownload.
   ///
   /// In en, this message translates to:
-  /// **'Quick viewer & uploader (preview, download, new folder, <=50 MB upload without altering ACLs). Note: TrueNAS official API intentionally omits remote rename/delete — use FileBrowser or SMB mount below for bulk file management.'**
+  /// **'Quick viewer & uploader (preview, download, new folder, <=50 MB upload without altering ACLs). Note: TrueNAS official API intentionally omits remote rename/delete — install FileBrowser in Apps, or use the SMB mount guide below for bulk edits & large videos.'**
   String get fbrQuickViewerUploaderPreviewDownload;
 
   /// No description provided for @fbrReadOnlySafeModeBrowse.
@@ -12393,12 +12393,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Ready'**
   String get mobReady;
-
-  /// No description provided for @mobPending.
-  ///
-  /// In en, this message translates to:
-  /// **'{p0} pending'**
-  String mobPending(String p0);
 
   /// No description provided for @mobAudit.
   ///
@@ -22617,6 +22611,210 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Started online ZFS scrub on pool \"{poolName}\" in the background.'**
   String jobScrubDispatchedToast(String poolName);
+
+  /// No description provided for @uiScrollForMore.
+  ///
+  /// In en, this message translates to:
+  /// **'Scroll for more'**
+  String get uiScrollForMore;
+
+  /// No description provided for @bannerAuthFailedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved credentials rejected by TrueNAS'**
+  String get bannerAuthFailedTitle;
+
+  /// No description provided for @bannerUpdateCredentialsAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Update Credentials'**
+  String get bannerUpdateCredentialsAction;
+
+  /// No description provided for @tofuMismatchMitmRisk.
+  ///
+  /// In en, this message translates to:
+  /// **'If you did NOT just reinstall TrueNAS or replace its certificate, do NOT continue — someone on the network may be impersonating your NAS.'**
+  String get tofuMismatchMitmRisk;
+
+  /// No description provided for @tofuFingerprintCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Certificate fingerprint copied.'**
+  String get tofuFingerprintCopied;
+
+  /// No description provided for @connHostRequiredError.
+  ///
+  /// In en, this message translates to:
+  /// **'Please enter the LAN IP or hostname.'**
+  String get connHostRequiredError;
+
+  /// No description provided for @connPasswordRequiredError.
+  ///
+  /// In en, this message translates to:
+  /// **'Please enter your password.'**
+  String get connPasswordRequiredError;
+
+  /// No description provided for @connApiKeyRequiredError.
+  ///
+  /// In en, this message translates to:
+  /// **'Please enter an API key.'**
+  String get connApiKeyRequiredError;
+
+  /// No description provided for @acctGroupNameRequiredError.
+  ///
+  /// In en, this message translates to:
+  /// **'Please enter a group name.'**
+  String get acctGroupNameRequiredError;
+
+  /// No description provided for @acctInvalidGidError.
+  ///
+  /// In en, this message translates to:
+  /// **'GID must be a positive integer (e.g. 3000).'**
+  String get acctInvalidGidError;
+
+  /// No description provided for @catFieldHintAdminPwd.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto-generated login password — reveal and copy it now, or enter your own password.'**
+  String get catFieldHintAdminPwd;
+
+  /// No description provided for @catAdditionalMountRequiredHint.
+  ///
+  /// In en, this message translates to:
+  /// **'This app requires at least one host folder mount before installation.'**
+  String get catAdditionalMountRequiredHint;
+
+  /// No description provided for @catAdditionalMountRequiredError.
+  ///
+  /// In en, this message translates to:
+  /// **'Please add at least one folder mount.'**
+  String get catAdditionalMountRequiredError;
+
+  /// No description provided for @healthOfflineStaleTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Showing Offline Cached Snapshot'**
+  String get healthOfflineStaleTitle;
+
+  /// No description provided for @healthOfflineStaleSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Reconnect to refresh live pool, drive, and alert status.'**
+  String get healthOfflineStaleSubtitle;
+
+  /// No description provided for @healthAllGoodWithInfoSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Pools and drives are healthy · {count} general notice(s) to review.'**
+  String healthAllGoodWithInfoSubtitle(int count);
+
+  /// No description provided for @guardrailSessionReadOnlyLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Session Read-Only'**
+  String get guardrailSessionReadOnlyLabel;
+
+  /// No description provided for @diskHealthBadgeRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Drive Removed'**
+  String get diskHealthBadgeRemoved;
+
+  /// No description provided for @diskHealthBadgeOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Drive Offline'**
+  String get diskHealthBadgeOffline;
+
+  /// No description provided for @bayIoErrorsCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'R:{r} W:{w} C:{c}'**
+  String bayIoErrorsCompact(int r, int w, int c);
+
+  /// No description provided for @datasetCompressionLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Compression: {val}'**
+  String datasetCompressionLabel(String val);
+
+  /// No description provided for @lxcBridgeAutoLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic (Managed Bridge)'**
+  String get lxcBridgeAutoLabel;
+
+  /// No description provided for @tmLabelAsciiHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Optional English note (e.g. before-cleanup)'**
+  String get tmLabelAsciiHint;
+
+  /// No description provided for @tmLabelNonAsciiNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'ZFS snapshot names support ASCII letters, digits, \'-\' and \'_\' only; non-ASCII characters are ignored.'**
+  String get tmLabelNonAsciiNotice;
+
+  /// No description provided for @auditBaselineApplicableCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Home Baseline ({applicable}/{total})'**
+  String auditBaselineApplicableCount(int applicable, int total);
+
+  /// No description provided for @nicLinkStateUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Unknown'**
+  String get nicLinkStateUnknown;
+
+  /// No description provided for @sec2faStep2PlaceholderTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Step 2: Scan QR Code & Verify 6-Digit Code'**
+  String get sec2faStep2PlaceholderTitle;
+
+  /// No description provided for @sec2faStep2PlaceholderBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Complete Step 1 first to generate your personal secret, then scan it in your authenticator app before enabling global 2FA.'**
+  String get sec2faStep2PlaceholderBody;
+
+  /// No description provided for @serverSwitcherDangerPowerSection.
+  ///
+  /// In en, this message translates to:
+  /// **'Host Power Actions (Reboot / Shutdown)'**
+  String get serverSwitcherDangerPowerSection;
+
+  /// No description provided for @alertLocalizedSystemUpdateAvailable.
+  ///
+  /// In en, this message translates to:
+  /// **'A TrueNAS system update is available. Open System → Update to review and install.'**
+  String get alertLocalizedSystemUpdateAvailable;
+
+  /// No description provided for @alertLocalizedPoolDegraded.
+  ///
+  /// In en, this message translates to:
+  /// **'Storage pool \"{pool}\" is DEGRADED — one or more drives are missing or unhealthy. Data is still readable, but redundancy is reduced; replace the affected drive promptly.'**
+  String alertLocalizedPoolDegraded(String pool);
+
+  /// No description provided for @alertLocalizedDemoScrubPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Monthly data health check (ZFS scrub) has not run for pool \"{pool}\" in over 30 days.'**
+  String alertLocalizedDemoScrubPending(String pool);
+
+  /// No description provided for @alertLocalizedDemoSmartTemp.
+  ///
+  /// In en, this message translates to:
+  /// **'Drive {disk} reported elevated temperature or SMART health warnings. Inspect drive details and back up important data.'**
+  String alertLocalizedDemoSmartTemp(String disk);
+
+  /// No description provided for @catHostNetworkingPlainHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Uses the NAS host network directly (shares NAS IP & ports)'**
+  String get catHostNetworkingPlainHint;
 }
 
 class _AppLocalizationsDelegate

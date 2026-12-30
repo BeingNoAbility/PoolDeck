@@ -911,11 +911,11 @@ const List<_Mutant> _curatedMutants = [
   ),
   _Mutant(
     id: 'ADR-03',
-    module: 'AlertDestinationResolver',
-    filePath: 'lib/domain/use_cases/alert_destination_resolver.dart',
-    description: 'Skip HTML tag stripping in stripHtmlInline',
-    target: '        .replaceAll(_htmlBlockTagRe, \' \')\n        .replaceAll(_htmlTagRe, \'\')',
-    replacement: '        .replaceAll(_htmlBlockTagRe, \' \')',
+    module: 'AlertTextSanitizer',
+    filePath: 'lib/domain/models/alert_text_sanitizer.dart',
+    description: 'Skip HTML tag stripping in AlertTextSanitizer._stripAllTags',
+    target: "  static String _stripAllTags(String text) => text.replaceAll(_htmlTagRe, '');",
+    replacement: '  static String _stripAllTags(String text) => text;',
     testFiles: ['test/ui/ui_ergonomics_disabled_colors_and_audit_filter_test.dart'],
   ),
   _Mutant(
@@ -1058,7 +1058,7 @@ const List<_Mutant> _curatedMutants = [
   _Mutant(
     id: 'PRIV-02',
     module: 'SessionRepository',
-    filePath: 'lib/data/repositories/session_repository.dart',
+    filePath: 'lib/data/repositories/session_repository_auth.dart',
     description: 'Overwrite persisted defaultReadOnly on disk during transparent reconnect while temporarily locked in RO',
     target: '      defaultReadOnly: isTransparentReconnect\n          ? (persistedProfile?.defaultReadOnly ?? profile.defaultReadOnly)\n          : readOnlyMode,',
     replacement: '      defaultReadOnly: readOnlyMode,',

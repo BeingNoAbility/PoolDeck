@@ -325,7 +325,7 @@ class _MobileDashboardPageState extends State<MobileDashboardPage> {
                     : (care?.isFullyCovered ?? false)
                         ? (AppLocalizations.of(context).mobReady)
                         : (AppLocalizations.of(context)
-                            .mobPending((care?.pendingCount ?? 1).toString())),
+                            .deskPending((care?.pendingCount ?? 1).toString())),
                 onTap: () => RecommendedCarePackSheet.show(context),
               ),
             ),

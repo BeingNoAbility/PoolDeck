@@ -12,6 +12,8 @@ import 'package:pooldeck/data/services/transport/truenas_readonly_whitelist.dart
 import 'package:pooldeck/data/services/transport/truenas_rpc_client_jobs.dart';
 import 'package:pooldeck/domain/guardrails/dataset_write_policy.dart';
 
+part 'truenas_rpc_client_transport.dart';
+
 class _PendingCall {
   _PendingCall({required this.method, required this.completer});
 
@@ -71,8 +73,12 @@ class TrueNasRpcClient {
   final bool enableIsolateDecode;
 
   RpcTransport? _transport;
+  // Lifecycle owned by WebSocketRpcTransport & closed via transport.close().
+  // ignore: close_sinks
   WebSocket? _socket;
   HttpClient? _httpClient;
+  // Cancelled in _detachDeadTransport() & _cleanupTransport() (part file).
+  // ignore: cancel_subscriptions
   StreamSubscription<dynamic>? _socketSub;
   Timer? _pingTimer;
   int _consecutivePingFailures = 0;
@@ -300,61 +306,6 @@ class TrueNasRpcClient {
         pinnedCertFingerprint: pinnedCertFingerprint,
       );
     }
-  }
-
-  Future<void> _connectDeferred(
-    Uri wsUri, {
-    required String? pinnedCertFingerprint,
-    required bool forceStrictNoSystemRoots,
-    required Duration connectTimeout,
-  }) async {
-    final intentEpoch = ++_connectIntentEpoch;
-    final opened = await openIsolatedTofuWebSocket(
-      certVerifier: certVerifier,
-      wsUri: wsUri,
-      pinnedCertFingerprint: pinnedCertFingerprint,
-      forceStrictNoSystemRoots: forceStrictNoSystemRoots,
-      connectTimeout: connectTimeout,
-    );
-    if (intentEpoch != _connectIntentEpoch) {
-      await _closeSupersededSocket(opened.socket, opened.client);
-      return;
-    }
-    final swapEpoch = _connectIntentEpoch + 1;
-    await disconnect();
-    if (swapEpoch != _connectIntentEpoch) {
-      await _closeSupersededSocket(opened.socket, opened.client);
-      return;
-    }
-    ++_transportEpoch;
-    _intentionalDisconnect = false;
-    _consecutivePingFailures = 0;
-    _httpClient = opened.client;
-    _attachConnectedWebSocket(opened.socket, opened.client, wsUri);
-  }
-
-  Future<void> _closeSupersededSocket(WebSocket socket, HttpClient client) async {
-    try {
-      await socket.close();
-    } catch (e) {
-      developer.log('Best-effort close of superseded WebSocket failed.', name: 'pooldeck.rpc', error: e);
-    }
-    client.close(force: true);
-  }
-
-  void _attachConnectedWebSocket(WebSocket socket, HttpClient client, Uri wsUri) {
-    socket.pingInterval = pingInterval;
-    _socket = socket;
-    _transport = WebSocketRpcTransport(socket: socket, httpClient: client);
-    _connectedUri = wsUri;
-    _socketSub = _transport!.incomingFrames.listen(
-      _handleMessage,
-      onError: _handleSocketError,
-      onDone: _handleSocketClosed,
-      cancelOnError: false,
-    );
-    _setState(RpcConnectionState.connected);
-    _startKeepalive();
   }
 
   /// Connects directly to an injected [RpcTransport] (such as
@@ -615,63 +566,15 @@ class TrueNasRpcClient {
 
   /// Pauses periodic keepalive pings while the host OS suspends the app in the
   /// background and resumes them immediately upon returning to foreground.
-  void setAppBackgrounded(bool backgrounded) {
-    if (_appBackgrounded == backgrounded) return;
-    _appBackgrounded = backgrounded;
-    if (backgrounded) {
-      _pingTimer?.cancel();
-      _pingTimer = null;
-      _consecutivePingFailures = 0;
-    } else if (isConnected) {
-      _startKeepalive();
-    }
-  }
+  void setAppBackgrounded(bool backgrounded) =>
+      _setAppBackgroundedImpl(backgrounded);
 
   /// Sends a single fast `core.ping` probe (e.g. immediately upon returning
   /// from Android background).
   Future<bool> probeConnectionHealth({
     Duration timeout = const Duration(seconds: 3),
-  }) async {
-    if (!isConnected) return false;
-    try {
-      await call('core.ping', const [], timeout, true);
-      _consecutivePingFailures = 0;
-      return true;
-    } catch (_) {
-      if (isConnected) {
-        await _handleZombieSocket();
-      }
-      return false;
-    }
-  }
-
-  void _startKeepalive() {
-    _pingTimer?.cancel();
-    _consecutivePingFailures = 0;
-    if (_appBackgrounded) return;
-    _pingTimer = Timer.periodic(pingInterval, (_) async {
-      if (!isConnected || _appBackgrounded) return;
-      try {
-        await call('core.ping', const [], const Duration(seconds: 5), true);
-        _consecutivePingFailures = 0;
-      } catch (_) {
-        if (_appBackgrounded) return;
-        _consecutivePingFailures++;
-        if (_consecutivePingFailures >= 2 && isConnected) {
-          await _handleZombieSocket();
-        }
-      }
-    });
-  }
-
-  Future<void> _handleZombieSocket() async {
-    await _cleanupTransport(
-      nextState: RpcConnectionState.reconnecting,
-      failError: const TrueNasConnectionException(
-        'Keepalive ping failed twice; resetting stale WebSocket connection.',
-      ),
-    );
-  }
+  }) =>
+      _probeConnectionHealthImpl(timeout: timeout);
 
   void _handleMessage(dynamic raw) {
     if (raw is! String) return;
@@ -762,64 +665,6 @@ class TrueNasRpcClient {
     }
   }
 
-  void _detachDeadTransport() {
-    _transportEpoch++;
-    _pingTimer?.cancel();
-    _pingTimer = null;
-    final sub = _socketSub;
-    _socketSub = null;
-    if (sub != null) unawaited(sub.cancel());
-    final client = _httpClient;
-    _httpClient = null;
-    client?.close();
-    _transport = null;
-    _socket = null;
-    _connectedUri = null;
-    _subscriptionServerIds.clear();
-    _subscribeInFlight.clear();
-  }
-
-  void _handleSocketError(Object error) {
-    _detachDeadTransport();
-    _setState(
-      _intentionalDisconnect
-          ? RpcConnectionState.disconnected
-          : RpcConnectionState.reconnecting,
-    );
-    _failAllPending(
-      TrueNasConnectionException('WebSocket stream error: $error', cause: error),
-    );
-  }
-
-  void _handleSocketClosed() {
-    _detachDeadTransport();
-    _setState(
-      _intentionalDisconnect
-          ? RpcConnectionState.disconnected
-          : RpcConnectionState.reconnecting,
-    );
-    _failAllPending(
-      const TrueNasConnectionException('WebSocket connection closed by TrueNAS.'),
-    );
-  }
-
-  void _failAllPending(Object error) {
-    final pendingSnapshot = _pending.values.toList(growable: false);
-    _pending.clear();
-    for (final pending in pendingSnapshot) {
-      if (!pending.completer.isCompleted) {
-        pending.completer.completeError(error);
-      }
-    }
-    while (_slotQueue.isNotEmpty) {
-      final waiter = _slotQueue.removeFirst();
-      if (!waiter.isCompleted) {
-        waiter.completeError(error);
-      }
-    }
-    _inFlight = 0;
-  }
-
   Future<void> disconnect() async {
     _connectIntentEpoch++;
     _intentionalDisconnect = true;
@@ -854,41 +699,6 @@ class TrueNasRpcClient {
   Future<void> dispose() async {
     await disconnect();
     await _stateController.close();
-  }
-
-  Future<void> _cleanupTransport({
-    RpcConnectionState nextState = RpcConnectionState.disconnected,
-    Object? failError,
-  }) async {
-    _transportEpoch++;
-    _consecutivePingFailures = 0;
-    _pingTimer?.cancel();
-    _pingTimer = null;
-    final socket = _socket;
-    _socket = null;
-    final transport = _transport;
-    _transport = null;
-    final httpClient = _httpClient;
-    _httpClient = null;
-    _connectedUri = null;
-    _subscriptionServerIds.clear();
-    _subscribeInFlight.clear();
-    _setState(nextState);
-    if (failError != null) _failAllPending(failError);
-    final subCancel = _socketSub?.cancel();
-    _socketSub = null;
-    try {
-      await subCancel;
-    } catch (e) {
-      developer.log('Socket stream cancel error during transport cleanup.', name: 'pooldeck.rpc', error: e);
-    }
-    try {
-      socket?.pingInterval = null;
-      await transport?.close().timeout(const Duration(milliseconds: 500), onTimeout: () => null);
-    } catch (e) {
-      developer.log('Transport close error during transport cleanup.', name: 'pooldeck.rpc', error: e);
-    }
-    httpClient?.close(force: true);
   }
 
   static Future<dynamic> _decodeJsonInIsolate(String raw) =>

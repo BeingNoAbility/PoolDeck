@@ -7385,7 +7385,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get fbrQuickViewerUploaderPreviewDownload =>
-      'Quick viewer & uploader (preview, download, new folder, <=50 MB upload without altering ACLs). Note: TrueNAS official API intentionally omits remote rename/delete — use FileBrowser or SMB mount below for bulk file management.';
+      'Quick viewer & uploader (preview, download, new folder, <=50 MB upload without altering ACLs). Note: TrueNAS official API intentionally omits remote rename/delete — install FileBrowser in Apps, or use the SMB mount guide below for bulk edits & large videos.';
 
   @override
   String get fbrReadOnlySafeModeBrowse =>
@@ -7970,11 +7970,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mobReady => 'Ready';
-
-  @override
-  String mobPending(String p0) {
-    return '$p0 pending';
-  }
 
   @override
   String get mobAudit => 'Audit';
@@ -14043,4 +14038,132 @@ class AppLocalizationsEn extends AppLocalizations {
   String jobScrubDispatchedToast(String poolName) {
     return 'Started online ZFS scrub on pool \"$poolName\" in the background.';
   }
+
+  @override
+  String get uiScrollForMore => 'Scroll for more';
+
+  @override
+  String get bannerAuthFailedTitle => 'Saved credentials rejected by TrueNAS';
+
+  @override
+  String get bannerUpdateCredentialsAction => 'Update Credentials';
+
+  @override
+  String get tofuMismatchMitmRisk =>
+      'If you did NOT just reinstall TrueNAS or replace its certificate, do NOT continue — someone on the network may be impersonating your NAS.';
+
+  @override
+  String get tofuFingerprintCopied => 'Certificate fingerprint copied.';
+
+  @override
+  String get connHostRequiredError => 'Please enter the LAN IP or hostname.';
+
+  @override
+  String get connPasswordRequiredError => 'Please enter your password.';
+
+  @override
+  String get connApiKeyRequiredError => 'Please enter an API key.';
+
+  @override
+  String get acctGroupNameRequiredError => 'Please enter a group name.';
+
+  @override
+  String get acctInvalidGidError =>
+      'GID must be a positive integer (e.g. 3000).';
+
+  @override
+  String get catFieldHintAdminPwd =>
+      'Auto-generated login password — reveal and copy it now, or enter your own password.';
+
+  @override
+  String get catAdditionalMountRequiredHint =>
+      'This app requires at least one host folder mount before installation.';
+
+  @override
+  String get catAdditionalMountRequiredError =>
+      'Please add at least one folder mount.';
+
+  @override
+  String get healthOfflineStaleTitle => 'Showing Offline Cached Snapshot';
+
+  @override
+  String get healthOfflineStaleSubtitle =>
+      'Reconnect to refresh live pool, drive, and alert status.';
+
+  @override
+  String healthAllGoodWithInfoSubtitle(int count) {
+    return 'Pools and drives are healthy · $count general notice(s) to review.';
+  }
+
+  @override
+  String get guardrailSessionReadOnlyLabel => 'Session Read-Only';
+
+  @override
+  String get diskHealthBadgeRemoved => 'Drive Removed';
+
+  @override
+  String get diskHealthBadgeOffline => 'Drive Offline';
+
+  @override
+  String bayIoErrorsCompact(int r, int w, int c) {
+    return 'R:$r W:$w C:$c';
+  }
+
+  @override
+  String datasetCompressionLabel(String val) {
+    return 'Compression: $val';
+  }
+
+  @override
+  String get lxcBridgeAutoLabel => 'Automatic (Managed Bridge)';
+
+  @override
+  String get tmLabelAsciiHint => 'Optional English note (e.g. before-cleanup)';
+
+  @override
+  String get tmLabelNonAsciiNotice =>
+      'ZFS snapshot names support ASCII letters, digits, \'-\' and \'_\' only; non-ASCII characters are ignored.';
+
+  @override
+  String auditBaselineApplicableCount(int applicable, int total) {
+    return 'Home Baseline ($applicable/$total)';
+  }
+
+  @override
+  String get nicLinkStateUnknown => 'Unknown';
+
+  @override
+  String get sec2faStep2PlaceholderTitle =>
+      'Step 2: Scan QR Code & Verify 6-Digit Code';
+
+  @override
+  String get sec2faStep2PlaceholderBody =>
+      'Complete Step 1 first to generate your personal secret, then scan it in your authenticator app before enabling global 2FA.';
+
+  @override
+  String get serverSwitcherDangerPowerSection =>
+      'Host Power Actions (Reboot / Shutdown)';
+
+  @override
+  String get alertLocalizedSystemUpdateAvailable =>
+      'A TrueNAS system update is available. Open System → Update to review and install.';
+
+  @override
+  String alertLocalizedPoolDegraded(String pool) {
+    return 'Storage pool \"$pool\" is DEGRADED — one or more drives are missing or unhealthy. Data is still readable, but redundancy is reduced; replace the affected drive promptly.';
+  }
+
+  @override
+  String alertLocalizedDemoScrubPending(String pool) {
+    return 'Monthly data health check (ZFS scrub) has not run for pool \"$pool\" in over 30 days.';
+  }
+
+  @override
+  String alertLocalizedDemoSmartTemp(String disk) {
+    return 'Drive $disk reported elevated temperature or SMART health warnings. Inspect drive details and back up important data.';
+  }
+
+  @override
+  String get catHostNetworkingPlainHint =>
+      'Uses the NAS host network directly (shares NAS IP & ports)';
 }

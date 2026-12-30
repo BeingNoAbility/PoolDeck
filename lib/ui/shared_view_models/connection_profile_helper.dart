@@ -18,6 +18,15 @@ enum SessionPhase {
   disconnected,
 }
 
+/// Origin of a [PendingCertificateChallenge] so the UI can distinguish a
+/// foreground manual connect form from a background server switch or automatic
+/// reconnect (preventing redundant background error banners on manual connect).
+enum ChallengeOrigin {
+  manualConnect,
+  serverSwitch,
+  autoReconnect,
+}
+
 /// Represents a pending TOFU TLS decision awaiting user approval in UI.
 class PendingCertificateChallenge {
   const PendingCertificateChallenge({
@@ -25,12 +34,14 @@ class PendingCertificateChallenge {
     required this.wsUri,
     this.expectedFingerprint,
     this.isKeychainUnavailable = false,
+    this.origin = ChallengeOrigin.autoReconnect,
   });
 
   final TofuCertificateInfo certificate;
   final Uri wsUri;
   final String? expectedFingerprint;
   final bool isKeychainUnavailable;
+  final ChallengeOrigin origin;
 }
 
 /// Optional credential update action when editing an existing saved server

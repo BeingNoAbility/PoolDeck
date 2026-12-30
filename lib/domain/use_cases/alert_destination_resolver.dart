@@ -1,4 +1,5 @@
 import 'package:pooldeck/data/models/truenas_dtos.dart';
+import 'package:pooldeck/domain/models/alert_text_sanitizer.dart';
 
 /// Semantic destination kinds resolved from a TrueNAS [AlertDto].
 enum AlertDestinationKind {
@@ -51,11 +52,6 @@ final class SheetAlertDestination extends AlertDestination {
 class AlertDestinationResolver {
   const AlertDestinationResolver._();
 
-  static final RegExp _htmlBlockTagRe = RegExp(
-    r'<(?:br\s*/?|/(?:p|div|li|tr|h[1-6]))>',
-    caseSensitive: false,
-  );
-  static final RegExp _htmlTagRe = RegExp(r'<[^>]+>');
   static final RegExp _quotedRe = RegExp(r'''["']([^"']{2,160})["']''');
   static final RegExp _quotedPoolRe = RegExp(
     r'''\bpool\s+["']([A-Za-z0-9._-]+)["']''',
@@ -85,21 +81,8 @@ class AlertDestinationResolver {
 
   /// Strips HTML tags and common entities from TrueNAS alert copy before
   /// extracting quoted identifiers or running fallback word-boundary matches.
-  static String stripHtmlInline(String raw) {
-    if (raw.isEmpty) return '';
-    return raw
-        .replaceAll(_htmlBlockTagRe, ' ')
-        .replaceAll(_htmlTagRe, '')
-        .replaceAll('&quot;', '"')
-        .replaceAll('&#39;', "'")
-        .replaceAll('&apos;', "'")
-        .replaceAll('&lt;', '<')
-        .replaceAll('&gt;', '>')
-        .replaceAll('&nbsp;', ' ')
-        .replaceAll('&amp;', '&')
-        .replaceAll(_wsCollapseRe, ' ')
-        .trim();
-  }
+  static String stripHtmlInline(String raw) =>
+      AlertTextSanitizer.toPlainInline(raw);
 
   /// Resolves [alert] to a structured destination, or `null` when unknown.
   static AlertDestination? resolve(AlertDto alert) {

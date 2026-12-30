@@ -6456,7 +6456,7 @@
     }
   },
   "fbrNewFolder": "New Folder",
-  "fbrQuickViewerUploaderPreviewDownload": "Quick viewer & uploader (preview, download, new folder, <=50 MB upload without altering ACLs). Note: TrueNAS official API intentionally omits remote rename/delete — use FileBrowser or SMB mount below for bulk file management.",
+  "fbrQuickViewerUploaderPreviewDownload": "Quick viewer & uploader (preview, download, new folder, <=50 MB upload without altering ACLs). Note: TrueNAS official API intentionally omits remote rename/delete — install FileBrowser in Apps, or use the SMB mount guide below for bulk edits & large videos.",
   "fbrReadOnlySafeModeBrowse": "Read-only safe mode: browse, preview images/text, and download without altering files or ACLs (TrueNAS official API also omits remote delete).",
   "fbrOpenFilebrowser": "Open FileBrowser",
   "fbrSmbMountGuide": "SMB Mount Guide",
@@ -6893,14 +6893,6 @@
   "deskWebui": "WebUI",
   "mobAutoCare": "Auto-Care",
   "mobReady": "Ready",
-  "mobPending": "{p0} pending",
-  "@mobPending": {
-    "placeholders": {
-      "p0": {
-        "type": "String"
-      }
-    }
-  },
   "mobAudit": "Audit",
   "mob21Checks": "21 Checks",
   "mobOfficialUpdateSafeRollback": "Official Update (Safe Rollback)",
@@ -10899,5 +10891,97 @@
         "type": "String"
       }
     }
-  }
+  },
+  "uiScrollForMore": "Scroll for more",
+  "bannerAuthFailedTitle": "Saved credentials rejected by TrueNAS",
+  "bannerUpdateCredentialsAction": "Update Credentials",
+  "tofuMismatchMitmRisk": "If you did NOT just reinstall TrueNAS or replace its certificate, do NOT continue — someone on the network may be impersonating your NAS.",
+  "tofuFingerprintCopied": "Certificate fingerprint copied.",
+  "connHostRequiredError": "Please enter the LAN IP or hostname.",
+  "connPasswordRequiredError": "Please enter your password.",
+  "connApiKeyRequiredError": "Please enter an API key.",
+  "acctGroupNameRequiredError": "Please enter a group name.",
+  "acctInvalidGidError": "GID must be a positive integer (e.g. 3000).",
+  "catFieldHintAdminPwd": "Auto-generated login password — reveal and copy it now, or enter your own password.",
+  "catAdditionalMountRequiredHint": "This app requires at least one host folder mount before installation.",
+  "catAdditionalMountRequiredError": "Please add at least one folder mount.",
+  "healthOfflineStaleTitle": "Showing Offline Cached Snapshot",
+  "healthOfflineStaleSubtitle": "Reconnect to refresh live pool, drive, and alert status.",
+  "healthAllGoodWithInfoSubtitle": "Pools and drives are healthy · {count} general notice(s) to review.",
+  "@healthAllGoodWithInfoSubtitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "guardrailSessionReadOnlyLabel": "Session Read-Only",
+  "diskHealthBadgeRemoved": "Drive Removed",
+  "diskHealthBadgeOffline": "Drive Offline",
+  "bayIoErrorsCompact": "R:{r} W:{w} C:{c}",
+  "@bayIoErrorsCompact": {
+    "placeholders": {
+      "r": {
+        "type": "int"
+      },
+      "w": {
+        "type": "int"
+      },
+      "c": {
+        "type": "int"
+      }
+    }
+  },
+  "datasetCompressionLabel": "Compression: {val}",
+  "@datasetCompressionLabel": {
+    "placeholders": {
+      "val": {
+        "type": "String"
+      }
+    }
+  },
+  "lxcBridgeAutoLabel": "Automatic (Managed Bridge)",
+  "tmLabelAsciiHint": "Optional English note (e.g. before-cleanup)",
+  "tmLabelNonAsciiNotice": "ZFS snapshot names support ASCII letters, digits, '-' and '_' only; non-ASCII characters are ignored.",
+  "auditBaselineApplicableCount": "Home Baseline ({applicable}/{total})",
+  "@auditBaselineApplicableCount": {
+    "placeholders": {
+      "applicable": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "nicLinkStateUnknown": "Unknown",
+  "sec2faStep2PlaceholderTitle": "Step 2: Scan QR Code & Verify 6-Digit Code",
+  "sec2faStep2PlaceholderBody": "Complete Step 1 first to generate your personal secret, then scan it in your authenticator app before enabling global 2FA.",
+  "serverSwitcherDangerPowerSection": "Host Power Actions (Reboot / Shutdown)",
+  "alertLocalizedSystemUpdateAvailable": "A TrueNAS system update is available. Open System → Update to review and install.",
+  "alertLocalizedPoolDegraded": "Storage pool \"{pool}\" is DEGRADED — one or more drives are missing or unhealthy. Data is still readable, but redundancy is reduced; replace the affected drive promptly.",
+  "@alertLocalizedPoolDegraded": {
+    "placeholders": {
+      "pool": {
+        "type": "String"
+      }
+    }
+  },
+  "alertLocalizedDemoScrubPending": "Monthly data health check (ZFS scrub) has not run for pool \"{pool}\" in over 30 days.",
+  "@alertLocalizedDemoScrubPending": {
+    "placeholders": {
+      "pool": {
+        "type": "String"
+      }
+    }
+  },
+  "alertLocalizedDemoSmartTemp": "Drive {disk} reported elevated temperature or SMART health warnings. Inspect drive details and back up important data.",
+  "@alertLocalizedDemoSmartTemp": {
+    "placeholders": {
+      "disk": {
+        "type": "String"
+      }
+    }
+  },
+  "catHostNetworkingPlainHint": "Uses the NAS host network directly (shares NAS IP & ports)"
 }

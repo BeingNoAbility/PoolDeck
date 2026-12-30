@@ -1,3 +1,4 @@
+import 'package:pooldeck/domain/models/alert_text_sanitizer.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 
 /// Safe cross-platform monospace fallback list preventing glyph missing-box
@@ -51,22 +52,6 @@ class PoolDeckFormatters {
 
   /// Strips raw HTML tags (e.g. `<br>`, `<ul>`, `<li>`, `<p>`) commonly emitted
   /// inside TrueNAS alert messages into clean, readable multi-line plain text.
-  static String stripHtml(String raw) {
-    if (!raw.contains('<') && !raw.contains('&')) return raw.trim();
-    var text = raw
-        .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
-        .replaceAll(RegExp(r'</p\s*>', caseSensitive: false), '\n')
-        .replaceAll(RegExp(r'<li[^>]*>', caseSensitive: false), '\n• ')
-        .replaceAll(RegExp(r'</li\s*>', caseSensitive: false), '')
-        .replaceAll(RegExp(r'</?(ul|ol|p|div|b|strong|i|em|code|pre|span|a)[^>]*>', caseSensitive: false), '')
-        .replaceAll(RegExp(r'<[^>]+>'), '')
-        .replaceAll('&nbsp;', ' ')
-        .replaceAll('&amp;', '&')
-        .replaceAll('&lt;', '<')
-        .replaceAll('&gt;', '>')
-        .replaceAll('&quot;', '"')
-        .replaceAll('&#39;', "'");
-    text = text.replaceAll(RegExp(r'\n{3,}'), '\n\n');
-    return text.trim();
-  }
+  static String stripHtml(String raw) =>
+      AlertTextSanitizer.toPlainMultiline(raw);
 }

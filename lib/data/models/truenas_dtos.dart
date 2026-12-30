@@ -1,6 +1,7 @@
 /// Strongly-typed DTOs mapping TrueNAS 25.10+ / 27.0+ JSON-RPC 2.0 payloads.
 library;
 
+import 'package:pooldeck/domain/models/alert_text_sanitizer.dart';
 
 export 'truenas_dtos_storage.dart';
 export 'truenas_dtos_workloads.dart';
@@ -126,12 +127,13 @@ class AlertDto {
     } else if (dt is String) {
       ts = DateTime.tryParse(dt);
     }
+    final rawFormatted = json['formatted']?.toString() ??
+        json['text']?.toString() ??
+        'System notice';
     return AlertDto(
       uuid: json['uuid']?.toString() ?? json['id']?.toString() ?? '',
       level: (json['level']?.toString() ?? 'INFO').toUpperCase(),
-      formatted: json['formatted']?.toString() ??
-          json['text']?.toString() ??
-          'System notice',
+      formatted: AlertTextSanitizer.toPlainMultiline(rawFormatted),
       klass: json['klass']?.toString() ?? 'General',
       dismissed: json['dismissed'] as bool? ?? false,
       timestamp: ts,
