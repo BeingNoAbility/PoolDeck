@@ -13444,6 +13444,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get shortcutReadOnlyLockedNotice => '已切换至只读安全模式。';
 
   @override
+  String get readOnlyUnlockedNotice => '已解锁完整管理模式';
+
+  @override
+  String tmPolicySavedNotice(String preset) {
+    return '已更新自动快照策略：$preset';
+  }
+
+  @override
   String get shortcutServerReadOnlyCannotUnlock =>
       '当前会话由 TrueNAS 服务端强制限制为只读，请使用管理员账号重新登录以解锁写入操作。';
 

@@ -17,6 +17,7 @@ class PoolDeckToolbarIconButton extends StatelessWidget {
     this.activeBackgroundColor,
     this.badgeCount,
     this.showPulseDot = false,
+    this.isLoading = false,
     this.ensureMobileTouchTarget = false,
   });
 
@@ -28,6 +29,7 @@ class PoolDeckToolbarIconButton extends StatelessWidget {
   final Color? activeBackgroundColor;
   final int? badgeCount;
   final bool showPulseDot;
+  final bool isLoading;
   final bool ensureMobileTouchTarget;
 
   @override
@@ -60,7 +62,14 @@ class PoolDeckToolbarIconButton extends StatelessWidget {
         alignment: Alignment.center,
         clipBehavior: Clip.none,
         children: [
-          Icon(icon, size: 18, color: fg),
+          if (isLoading)
+            SizedBox(
+              width: 15,
+              height: 15,
+              child: CircularProgressIndicator(strokeWidth: 2, color: fg),
+            )
+          else
+            Icon(icon, size: 18, color: fg),
           if (badgeCount != null && badgeCount! > 0)
             Positioned(
               top: -4,

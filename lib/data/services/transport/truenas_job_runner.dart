@@ -100,7 +100,7 @@ class TrueNasJobRunner {
   Future<int?> dispatchBackgroundJob(
     String method, [
     List<dynamic> params = const [],
-    Duration initialGrace = const Duration(seconds: 3),
+    Duration initialGrace = const Duration(milliseconds: 600),
   ]) async {
     final raw = await rpcClient.call(method, params);
     if (raw is! num) return null;
@@ -154,7 +154,7 @@ class TrueNasJobRunner {
         .trackJobById(
           jobId,
           methodLabel: method,
-          pollInterval: const Duration(milliseconds: 500),
+          pollInterval: const Duration(milliseconds: 250),
         )
         .listen(
           (progress) {

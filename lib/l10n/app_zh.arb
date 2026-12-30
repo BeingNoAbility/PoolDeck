@@ -3722,6 +3722,8 @@
   "bioErrLockedOut": "尝试次数过多，生物识别已被系统暂时锁定，请稍后再试或先解锁设备。",
   "bioErrUnavailable": "当前设备的生物识别服务暂不可用。",
   "shortcutReadOnlyLockedNotice": "已切换至只读安全模式。",
+  "readOnlyUnlockedNotice": "已解锁完整管理模式",
+  "tmPolicySavedNotice": "已更新自动快照策略：{preset}",
   "shortcutServerReadOnlyCannotUnlock": "当前会话由 TrueNAS 服务端强制限制为只读，请使用管理员账号重新登录以解锁写入操作。",
   "settingsAppVersionLabel": "应用版本",
   "settingsCheckForUpdates": "检查更新",

@@ -18,6 +18,8 @@ class DemoServerState {
   final Set<String> apiKeys = {};
   final Set<String> ephemeralAuthTokens = {};
   final Set<String> reconnectTokens = {};
+  final Map<String, DemoPeerChannel> reconnectTokenOwners = {};
+  final Set<String> taintedReadOnlyReconnectTokens = {};
   final Set<DemoPeerChannel> downgradedReadOnlySockets = {};
   int nextTokenSeq = 1;
 

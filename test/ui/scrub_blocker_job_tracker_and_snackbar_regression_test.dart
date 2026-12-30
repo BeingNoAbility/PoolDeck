@@ -496,7 +496,7 @@ void main() {
   });
 
   group('3. PoolDeckActionRunner — single vs detached multi-step backgrounding & session cancel', () {
-    testWidgets('single @job cancels stream on backgrounding & releases _inFlight with 4s persist:false toast', (tester) async {
+    testWidgets('single @job cancels stream on backgrounding & releases _inFlight with 5s persist:false toast', (tester) async {
       final runner = PoolDeckActionRunner();
       var streamCancelled = false;
       final ctrl = StreamController<TrueNasJobProgress>(
@@ -552,7 +552,7 @@ void main() {
 
       final bar = tester.widget<SnackBar>(find.byType(SnackBar));
       expect(bar.persist, isFalse);
-      expect(bar.duration, const Duration(seconds: 4));
+      expect(bar.duration, const Duration(seconds: 5));
       expect(bar.showCloseIcon, isTrue);
       expect(bar.action, isNotNull);
     });
@@ -895,7 +895,7 @@ void main() {
       expect(find.byType(SnackBar), findsOneWidget);
       final toast = tester.widget<SnackBar>(find.byType(SnackBar));
       expect(toast.persist, isFalse);
-      expect(toast.duration, const Duration(seconds: 4));
+      expect(toast.duration, const Duration(seconds: 5));
       expect(find.text('View Background Jobs'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());

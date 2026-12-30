@@ -205,10 +205,12 @@ class EmbeddedDemoTrueNasServer {
           onDone: () {
             state.clients.remove(peer);
             state.subscriptions.remove(peer);
+            state.reconnectTokenOwners.removeWhere((_, owner) => owner == peer);
           },
           onError: (_) {
             state.clients.remove(peer);
             state.subscriptions.remove(peer);
+            state.reconnectTokenOwners.removeWhere((_, owner) => owner == peer);
           },
         );
       } else if (request.uri.path.startsWith('/_download/')) {
@@ -242,6 +244,7 @@ class EmbeddedDemoTrueNasServer {
     peer = _InMemoryDemoPeer(controller, () {
       state.clients.remove(peer);
       state.subscriptions.remove(peer);
+      state.reconnectTokenOwners.removeWhere((_, owner) => owner == peer);
     });
     state.clients.add(peer);
     state.subscriptions[peer] = {};
@@ -482,6 +485,11 @@ class EmbeddedDemoTrueNasServer {
       if (isV27OrNewer && wantsReconnectToken) {
         final rt = 'v27-rt-${state.nextTokenSeq++}';
         state.reconnectTokens.add(rt);
+        state.reconnectTokenOwners[rt] = socket;
+        if (simulateReadOnlyUser ||
+            state.downgradedReadOnlySockets.contains(socket)) {
+          state.taintedReadOnlyReconnectTokens.add(rt);
+        }
         resp['reconnect_token'] = rt;
       }
       return resp;
@@ -529,10 +537,20 @@ class EmbeddedDemoTrueNasServer {
       }
     } else if (mech == 'TOKEN_PLAIN' && isV27OrNewer) {
       final token = payload['token']?.toString() ?? '';
-      if (state.reconnectTokens.contains(token)) {
+      // Model real TrueNAS 27 `generate_token_impl(single_use=True)` &
+      // `Token.root_credentials` binding: consume token on use, and if the
+      // parent session called `privilege.become_readonly`, inherit READONLY_ADMIN!
+      if (state.reconnectTokens.remove(token)) {
+        final taintedReadOnly =
+            state.taintedReadOnlyReconnectTokens.remove(token);
+        state.reconnectTokenOwners.remove(token);
         lastReconnectTokenAuthCount++;
         markAuthenticated();
-        state.downgradedReadOnlySockets.remove(socket);
+        if (taintedReadOnly) {
+          state.downgradedReadOnlySockets.add(socket);
+        } else {
+          state.downgradedReadOnlySockets.remove(socket);
+        }
         replyOk(buildSuccessResp());
       } else {
         replyOk({'response_type': 'EXPIRED'});

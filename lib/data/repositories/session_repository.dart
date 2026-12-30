@@ -194,21 +194,28 @@ class SessionRepository {
     CredentialPersistenceMode? credentialMode,
     RpcTransport? customTransport,
     bool isTransparentReconnect = false,
+    bool isPrivilegeElevation = false,
   }) async {
     final epoch = ++_connectEpoch;
     final previousSession = _session;
     final isSwitchingServer = previousSession != null &&
         previousSession.profile.id != profile.id &&
         customTransport == null;
+    final isSameServerElevation = isPrivilegeElevation &&
+        !readOnlyMode &&
+        previousSession != null &&
+        previousSession.profile.id == profile.id &&
+        customTransport == null;
+    final deferDisconnect = isSwitchingServer || isSameServerElevation;
     final prevOwner = _lastSubscriptionOwner;
     final preserveTransportSubs = isTransparentReconnect &&
-        !isSwitchingServer &&
+        !deferDisconnect &&
         prevOwner != null &&
         prevOwner.profileId == profile.id &&
         (prevOwner.requestedReadOnly == readOnlyMode ||
             prevOwner.effectiveReadOnly == readOnlyMode);
 
-    if (!isSwitchingServer) {
+    if (!deferDisconnect) {
       _session = null;
       if (!preserveTransportSubs) _lastSubscriptionOwner = null;
       rpcClient.readOnlyEnforced = readOnlyMode;
@@ -219,13 +226,13 @@ class SessionRepository {
       customTransport,
       epoch: epoch,
       preserveSubscriptions: preserveTransportSubs,
-      deferDisconnectUntilConnected: isSwitchingServer,
+      deferDisconnectUntilConnected: deferDisconnect,
     );
     if (resolved == null || await _abortIfStale(epoch)) return;
-    if (isSwitchingServer) {
+    if (deferDisconnect) {
       _session = null;
       _lastSubscriptionOwner = null;
-      rpcClient.readOnlyEnforced = readOnlyMode;
+      rpcClient.readOnlyEnforced = isSameServerElevation ? true : readOnlyMode;
     }
 
     final bootstrapClient = TrueNasSessionClient(
@@ -234,7 +241,7 @@ class SessionRepository {
     );
     final hintVersion = TrueNasVersion.tryParse(profile.lastKnownServerVersion);
     final requestReconnectToken =
-        hintVersion != null && hintVersion.isAtLeast(27, 0);
+        !readOnlyMode && hintVersion != null && hintVersion.isAtLeast(27, 0);
 
     final _AuthBootstrapOutcome auth;
     try {
@@ -310,6 +317,7 @@ class SessionRepository {
       username: username,
       password: password,
       otpToken: otpToken,
+      readOnlyMode: readOnlyMode,
     );
     if (await isStale()) return;
 
@@ -321,7 +329,8 @@ class SessionRepository {
       profile,
       negotiatedClient,
       auth,
-      resolvedMode: privilege.mode,
+      readOnlyMode: readOnlyMode,
+      isTransparentReconnect: isTransparentReconnect,
       epoch: epoch,
     );
     if (await isStale()) return;
@@ -350,7 +359,9 @@ class SessionRepository {
       sessionApiKey: auth.effectiveKey,
       accessMode: privilege.mode,
       serverDowngradedReadOnly: privilege.serverDowngradedReadOnly,
-      reconnectToken: bootstrapClient.lastReconnectToken,
+      reconnectToken: privilege.serverDowngradedReadOnly
+          ? null
+          : bootstrapClient.lastReconnectToken,
     );
     if (canResubscribe) {
       unawaited(rpcClient.resubscribeAllActive());
@@ -611,8 +622,10 @@ class SessionRepository {
     required String? username,
     required String? password,
     required String? otpToken,
+    required bool readOnlyMode,
   }) async {
-    if (profile.isDemo ||
+    if (readOnlyMode ||
+        profile.isDemo ||
         !negotiatedClient.capabilities.version.isAtLeast(27, 0) ||
         bootstrapClient.lastReconnectToken != null) {
       return;
@@ -671,7 +684,8 @@ class SessionRepository {
     NasServerProfile profile,
     TrueNasSessionClient negotiatedClient,
     _AuthBootstrapOutcome auth, {
-    required SessionAccessMode resolvedMode,
+    required bool readOnlyMode,
+    required bool isTransparentReconnect,
     required int epoch,
   }) async {
     var effectiveCredentialMode = auth.effectiveCredentialMode;
@@ -700,7 +714,9 @@ class SessionRepository {
     final updatedProfile = profile.copyWith(
       username: auth.user.username,
       apiKeyId: auth.provisionedApiKeyId ?? profile.apiKeyId,
-      defaultReadOnly: resolvedMode.isReadOnly,
+      defaultReadOnly: isTransparentReconnect
+          ? (persistedProfile?.defaultReadOnly ?? profile.defaultReadOnly)
+          : readOnlyMode,
       credentialMode: effectiveCredentialMode,
       lastConnectedAt: DateTime.now(),
       lastKnownServerVersion: negotiatedClient.capabilities.version.raw,
@@ -759,22 +775,13 @@ class SessionRepository {
     }
   }
 
-  void trustCertificateForSessionOnly({
-    required Uri wsUri,
-    required String sha256Fingerprint,
-  }) {
-    final key = TofuCertVerifier.serverKeyFor(wsUri);
-    _sessionOnlyCertPins[key] =
+  void trustCertificateForSessionOnly({required Uri wsUri, required String sha256Fingerprint}) {
+    _sessionOnlyCertPins[TofuCertVerifier.serverKeyFor(wsUri)] =
         TofuCertVerifier.normalizeFingerprint(sha256Fingerprint);
   }
 
-  Future<void> trustCertificateFingerprint({
-    required Uri wsUri,
-    required String sha256Fingerprint,
-  }) async {
-    final key = TofuCertVerifier.serverKeyFor(wsUri);
-    await vaultService.savePinnedFingerprint(key, sha256Fingerprint);
-  }
+  Future<void> trustCertificateFingerprint({required Uri wsUri, required String sha256Fingerprint}) =>
+      vaultService.savePinnedFingerprint(TofuCertVerifier.serverKeyFor(wsUri), sha256Fingerprint);
 
   Future<void> awaitPendingReadOnlyDowngrade() async {
     final inFlight = _readOnlyDowngradeInFlight;
@@ -792,8 +799,7 @@ class SessionRepository {
       return;
     }
     _session = current.copyWith(
-      accessMode:
-          enabled ? SessionAccessMode.clientReadOnly : SessionAccessMode.fullAdmin,
+      accessMode: enabled ? SessionAccessMode.clientReadOnly : SessionAccessMode.fullAdmin,
     );
     rpcClient.readOnlyEnforced = enabled;
   }
@@ -815,6 +821,7 @@ class SessionRepository {
           _session = _session!.copyWith(
             accessMode: SessionAccessMode.clientReadOnly,
             serverDowngradedReadOnly: true,
+            clearReconnectToken: true,
           );
           rpcClient.readOnlyEnforced = true;
         }
@@ -846,10 +853,7 @@ class SessionRepository {
   }) async {
     final profile = activeProfile;
     if (profile == null) return null;
-    final updated = profile.copyWith(
-      remoteHost: remoteHost.trim(),
-      remotePort: remotePort,
-    );
+    final updated = profile.copyWith(remoteHost: remoteHost.trim(), remotePort: remotePort);
     _session = _session?.copyWith(profile: updated);
     if (!updated.isDemo) {
       await vaultService.saveProfile(updated);
@@ -862,11 +866,7 @@ class SessionRepository {
     final activeClient = client;
     final profile = activeProfile;
     final keyId = profile?.apiKeyId;
-    if (activeClient == null ||
-        profile == null ||
-        keyId == null ||
-        profile.isDemo ||
-        isReadOnlySession) {
+    if (activeClient == null || profile == null || keyId == null || profile.isDemo || isReadOnlySession) {
       return;
     }
     try {

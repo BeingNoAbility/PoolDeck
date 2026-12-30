@@ -13936,6 +13936,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shortcutReadOnlyLockedNotice => 'Switched to Read-Only Safe Mode.';
 
   @override
+  String get readOnlyUnlockedNotice => 'Full management mode unlocked';
+
+  @override
+  String tmPolicySavedNotice(String preset) {
+    return 'Updated automatic snapshot policy: $preset';
+  }
+
+  @override
   String get shortcutServerReadOnlyCannotUnlock =>
       'This session is enforced read-only by TrueNAS. Sign in with an administrator account to unlock write actions.';
 

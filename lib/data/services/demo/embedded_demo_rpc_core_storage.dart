@@ -55,6 +55,13 @@ extension DemoRpcCoreStorageExtension on EmbeddedDemoTrueNasServer {
           replyErr(-32601, 'Method "privilege.become_readonly" does not exist');
         } else {
           state.downgradedReadOnlySockets.add(socket);
+          // Model real TrueNAS 27 in-place mutation of `root_credentials`:
+          // taint every reconnect_token previously minted by this session.
+          for (final entry in state.reconnectTokenOwners.entries) {
+            if (entry.value == socket) {
+              state.taintedReadOnlyReconnectTokens.add(entry.key);
+            }
+          }
           replyOk(null);
         }
       case 'auth.me':

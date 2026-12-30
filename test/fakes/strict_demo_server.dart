@@ -59,6 +59,11 @@ StrictTrueNasSchemaValidator createOfficialSchemaValidator({
   Set<String> simulatedRemovedMethods = const {},
   bool throwOnViolation = false,
   DemoScalePreset scalePreset = DemoScalePreset.standard,
+  ({int code, String message})? Function(
+    String method,
+    List<dynamic> params, {
+    required bool isReadOnlySession,
+  })? onBeforeDispatch,
 }) {
   final validator = createOfficialSchemaValidator(
     versionString: versionString,
@@ -79,6 +84,12 @@ StrictTrueNasSchemaValidator createOfficialSchemaValidator({
     simulatedMethodSchemaOverrides: simulatedMethodSchemaOverrides,
     simulatedRemovedMethods: simulatedRemovedMethods,
     onBeforeDispatch: (method, params, {required isReadOnlySession}) {
+      final customErr = onBeforeDispatch?.call(
+        method,
+        params,
+        isReadOnlySession: isReadOnlySession,
+      );
+      if (customErr != null) return customErr;
       final violation = validator.validateCall(
         method: method,
         params: params,

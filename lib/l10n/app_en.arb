@@ -10809,6 +10809,15 @@
   "bioErrLockedOut": "Biometric authentication is temporarily locked after too many attempts. Wait a moment or unlock your device first.",
   "bioErrUnavailable": "Biometric authentication is currently unavailable on this device.",
   "shortcutReadOnlyLockedNotice": "Switched to Read-Only Safe Mode.",
+  "readOnlyUnlockedNotice": "Full management mode unlocked",
+  "tmPolicySavedNotice": "Updated automatic snapshot policy: {preset}",
+  "@tmPolicySavedNotice": {
+    "placeholders": {
+      "preset": {
+        "type": "String"
+      }
+    }
+  },
   "shortcutServerReadOnlyCannotUnlock": "This session is enforced read-only by TrueNAS. Sign in with an administrator account to unlock write actions.",
   "settingsAppVersionLabel": "App Version",
   "settingsCheckForUpdates": "Check for Updates",

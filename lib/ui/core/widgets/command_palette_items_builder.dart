@@ -474,7 +474,7 @@ extension _PoolDeckCommandPaletteItems on _PoolDeckCommandPaletteState {
           route: '',
           customExecute: (rootCtx) async {
             if (locking) {
-              await conn.setClientReadOnly(true);
+              await UnlockFullAdminCoordinator.lockToReadOnly(rootCtx);
             } else {
               await UnlockFullAdminCoordinator
                   .unlockWithConfirmationAndBiometrics(rootCtx);

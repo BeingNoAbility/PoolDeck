@@ -331,17 +331,19 @@ class MobileDevicePage extends StatelessWidget {
                   : l10n.loginModeFullAdminTitle,
             ),
             value: conn.isReadOnlySession,
-            onChanged: (lock) async {
-              if (lock) {
-                await conn.setClientReadOnly(true);
-                return;
-              }
-              await UnlockFullAdminCoordinator
-                  .unlockWithConfirmationAndBiometrics(
-                context,
-                skipConfirmDialog: true,
-              );
-            },
+            onChanged: conn.isElevatingPrivilege
+                ? null
+                : (lock) async {
+                    if (lock) {
+                      await UnlockFullAdminCoordinator.lockToReadOnly(context);
+                      return;
+                    }
+                    await UnlockFullAdminCoordinator
+                        .unlockWithConfirmationAndBiometrics(
+                      context,
+                      skipConfirmDialog: true,
+                    );
+                  },
           ),
           const Divider(height: 1),
         ],

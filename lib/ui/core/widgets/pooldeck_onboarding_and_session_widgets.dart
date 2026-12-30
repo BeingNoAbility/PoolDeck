@@ -540,9 +540,7 @@ class _SessionConnectionStatusBannerState
     }
 
     final otpUser = conn.pendingTwoFactorUsername;
-    if (conn.pendingTwoFactorChallenge &&
-        otpUser != null &&
-        phase != SessionPhase.disconnected) {
+    if (conn.pendingTwoFactorChallenge && otpUser != null) {
       if (isCurrentRoute &&
           _promptedOtpUser != otpUser &&
           !_otpDialogOpen &&

@@ -59,6 +59,7 @@ class PoolDeckActionRunner {
   late final PoolDeckDetachedJobTracker _detachedTracker;
 
   static const Duration _defaultToastDuration = Duration(seconds: 4);
+  static const Duration _backgroundJobToastDuration = Duration(seconds: 5);
 
   /// Resolves the app-scoped [PoolDeckActionRunner] from [Provider], falling
   /// back to an ephemeral instance in isolated widget tests without [PoolDeckApp].
@@ -84,7 +85,7 @@ class PoolDeckActionRunner {
   static double? _resolveSnackBarWidth(double? screenWidth) =>
       (screenWidth != null && screenWidth >= 720.0) ? 520.0 : null;
 
-  /// Displays a floating, auto-dismissing (`persist: false`) 4-second Toast
+  /// Displays a floating, auto-dismissing (`persist: false`) 5-second Toast
   /// with a root-navigator `[View Background Jobs]` action opening Activity
   /// Center directly on the Background Jobs tab (`initialTab: 1`).
   void showBackgroundJobSnackBar({
@@ -102,7 +103,7 @@ class PoolDeckActionRunner {
           content: Text(message),
           behavior: SnackBarBehavior.floating,
           width: _resolveSnackBarWidth(screenWidth),
-          duration: _defaultToastDuration,
+          duration: _backgroundJobToastDuration,
           persist: false,
           showCloseIcon: true,
           action: SnackBarAction(

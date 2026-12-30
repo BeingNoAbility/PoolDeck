@@ -23,8 +23,15 @@ class ReadOnlyModePill extends StatelessWidget {
     BuildContext context,
     ConnectionViewModel conn,
   ) async {
+    // Security invariant: server-enforced Read-Only sessions short-circuit
+    // immediately and NEVER enter UnlockFullAdminCoordinator or setClientReadOnly(false).
+    if (conn.accessMode == SessionAccessMode.serverReadOnly) {
+      UnlockFullAdminCoordinator.showServerReadOnlyNotice(context);
+      return;
+    }
+    if (conn.isElevatingPrivilege) return;
     if (!conn.isReadOnlySession) {
-      await conn.setClientReadOnly(true);
+      await UnlockFullAdminCoordinator.lockToReadOnly(context);
       return;
     }
     await UnlockFullAdminCoordinator.unlockWithConfirmationAndBiometrics(
@@ -79,6 +86,7 @@ class ReadOnlyModePill extends StatelessWidget {
 
     final isServerRo = mode == SessionAccessMode.serverReadOnly;
     final isServerDowngraded = conn.isServerDowngradedReadOnly;
+    final isElevating = conn.isElevatingPrivilege;
     final pillTooltip = isServerRo
         ? l10n.readOnlyBadgeServer
         : (isServerDowngraded
@@ -92,8 +100,9 @@ class ReadOnlyModePill extends StatelessWidget {
         active: true,
         activeColor: guardrailColor,
         activeBackgroundColor: colors.guardrailContainer,
+        isLoading: isElevating,
         ensureMobileTouchTarget: true,
-        onPressed: isServerRo ? null : () => _confirmToggle(context, conn),
+        onPressed: isElevating ? null : () => _confirmToggle(context, conn),
       );
     }
     final badgeText =
@@ -105,7 +114,7 @@ class ReadOnlyModePill extends StatelessWidget {
         height: 34,
         child: OutlinedButton.icon(
           key: const Key('readonly_status_pill'),
-          onPressed: isServerRo ? null : () => _confirmToggle(context, conn),
+          onPressed: isElevating ? null : () => _confirmToggle(context, conn),
           style: OutlinedButton.styleFrom(
             minimumSize: Size.zero,
             padding: const EdgeInsets.symmetric(horizontal: 11),
@@ -120,10 +129,16 @@ class ReadOnlyModePill extends StatelessWidget {
               borderRadius: BorderRadius.circular(8),
             ),
           ),
-          icon: const Icon(
-            Icons.lock_outline_rounded,
-            size: 15,
-          ),
+          icon: isElevating
+              ? const SizedBox(
+                  width: 15,
+                  height: 15,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(
+                  Icons.lock_outline_rounded,
+                  size: 15,
+                ),
           label: Text(
             badgeText,
             style: const TextStyle(

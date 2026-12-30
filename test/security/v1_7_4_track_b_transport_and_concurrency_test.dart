@@ -254,6 +254,7 @@ class _ControlledTokenFallbackSessionRepo extends SessionRepository {
     CredentialPersistenceMode? credentialMode,
     RpcTransport? customTransport,
     bool isTransparentReconnect = false,
+    bool isPrivilegeElevation = false,
   }) async {
     if (reconnectToken != null && reconnectToken.isNotEmpty) {
       tokenAttempts++;

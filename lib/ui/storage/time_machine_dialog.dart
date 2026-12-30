@@ -1,12 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/truenas_dtos.dart';
 import 'package:pooldeck/domain/models/dashboard_snapshot.dart';
+import 'package:pooldeck/domain/models/execution_plan.dart';
 import 'package:pooldeck/domain/use_cases/snapshot_time_machine_use_case.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
 import 'package:pooldeck/ui/core/formatters.dart';
 import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/core/theme/app_theme.dart';
 import 'package:pooldeck/ui/core/widgets/pooldeck_action_sheet.dart';
+import 'package:pooldeck/ui/core/widgets/pooldeck_widgets.dart';
 import 'package:pooldeck/ui/core/controllers/pooldeck_action_runner.dart';
 import 'package:pooldeck/ui/shared_view_models/app_preferences_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
@@ -36,6 +38,16 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
   bool _shareRecoveryOverSmb = true;
   String? _error;
   String? _bannerMessage;
+  ExecutionPlan? _bannerAuditPlan;
+
+  String _presetLabel(AppLocalizations l10n, TimeMachinePreset preset) =>
+      switch (preset) {
+        TimeMachinePreset.off => l10n.statusOff,
+        TimeMachinePreset.light7Days => l10n.timeMachinePresetLight,
+        TimeMachinePreset.daily14Days => l10n.timeMachinePresetDaily14,
+        TimeMachinePreset.intensiveHourly => l10n.timeMachinePresetHourly,
+        TimeMachinePreset.custom => l10n.timeMachinePresetCustom,
+      };
 
   @override
   void initState() {
@@ -78,6 +90,7 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
     if (state == null || _busy) return;
     if (preset == state.activePreset) return;
 
+    final l10n = AppLocalizations.of(context);
     final vm = context.read<DashboardViewModel>();
     final plan = vm.timeMachineUseCase.buildApplyPresetPlan(
       dataset: widget.space.dataset.name,
@@ -103,6 +116,13 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
             existingTasks: state.tasks,
           );
           await _load();
+          if (mounted) {
+            setState(() {
+              _bannerMessage =
+                  l10n.tmPolicySavedNotice(_presetLabel(l10n, preset));
+              _bannerAuditPlan = null;
+            });
+          }
         } finally {
           if (mounted) setState(() => _busy = false);
         }
@@ -117,6 +137,10 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
 
   Future<void> _takeManualSnapshot() async {
     if (_busy) return;
+    final l10n = AppLocalizations.of(context);
+    final prefs = Provider.of<AppPreferencesViewModel?>(context, listen: false);
+    final showInlineRpcAudit =
+        (prefs?.isProMode == true) && !(prefs?.alwaysPreviewLowRiskRpc ?? false);
     final vm = context.read<DashboardViewModel>();
     final snapName = vm.timeMachineUseCase.generateManualSnapshotName(
       label: _labelCtrl.text,
@@ -126,7 +150,8 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
       snapshotName: snapName,
     );
 
-    await PoolDeckActionRunner.of(context).runAction(context,
+    await PoolDeckActionRunner.of(context).runAction(
+      context,
       plan: plan,
       riskTier: OperationRiskTier.low,
       action: () async {
@@ -144,11 +169,16 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
           if (!mounted) return;
           _labelCtrl.clear();
           await _load();
+          if (mounted) {
+            setState(() {
+              _bannerMessage = l10n.tmWizCapturedSnapshot(snapName);
+              _bannerAuditPlan = showInlineRpcAudit ? plan : null;
+            });
+          }
         } finally {
           if (mounted) setState(() => _busy = false);
         }
       },
-      successMessage: AppLocalizations.of(context).tmWizCapturedSnapshot((snapName).toString()),
     );
   }
 
@@ -208,6 +238,7 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
           if (mounted) {
             setState(() {
               _bannerMessage = l10n.timeMachineSafeCloneSuccess(targetDataset);
+              _bannerAuditPlan = null;
             });
           }
           return true;
@@ -250,6 +281,7 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
             setState(() {
               _bannerMessage =
                   l10n.timeMachineRollbackSuccess(snapshot.dataset);
+              _bannerAuditPlan = null;
             });
           }
         } finally {
@@ -291,6 +323,7 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
                   .tmWizDeletedHistoricalSnapshotLiveFiles(
                 snapshot.snapshotName.toString(),
               );
+              _bannerAuditPlan = null;
             });
           }
         } finally {
@@ -312,6 +345,75 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
     return '${local.year}-${two(local.month)}-${two(local.day)} '
         '${two(local.hour)}:${two(local.minute)}';
   }
+
+  Widget _buildInlineSuccessBanner(BuildContext context, AppLocalizations l10n) =>
+      Container(
+        key: const Key('tm_inline_success_banner'),
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: context.semanticColors.healthy.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: context.semanticColors.healthy.withValues(alpha: 0.4),
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.check_circle_outline_rounded,
+              size: 16,
+              color: context.semanticColors.healthy,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                _bannerMessage!,
+                style: TextStyle(
+                  color: context.semanticColors.healthy,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+            if (_bannerAuditPlan != null)
+              TextButton(
+                key: const Key('tm_banner_view_rpc_btn'),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  foregroundColor: context.semanticColors.healthy,
+                ),
+                onPressed: () {
+                  final plan = _bannerAuditPlan;
+                  if (plan == null) return;
+                  showDialog<void>(
+                    context: context,
+                    builder: (dialogCtx) => DryRunPreviewDialog(
+                      plan: plan,
+                      initiallyExpanded: true,
+                      readOnlyPreview: true,
+                    ),
+                  );
+                },
+                child: Text(l10n.opsViewRpc),
+              ),
+            IconButton(
+              key: const Key('tm_banner_dismiss_btn'),
+              tooltip: l10n.appWizDismissBanner,
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              color: context.semanticColors.healthy,
+              onPressed: () => setState(() {
+                _bannerMessage = null;
+                _bannerAuditPlan = null;
+              }),
+              icon: const Icon(Icons.close_rounded, size: 16),
+            ),
+          ],
+        ),
+      );
 
   List<Widget> _buildStatusBanners(
     BuildContext context,
@@ -361,25 +463,7 @@ class _TimeMachineDialogState extends State<TimeMachineDialog> {
           const SizedBox(height: 12),
         ],
         if (_bannerMessage != null) ...[
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: context.semanticColors.healthy.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: context.semanticColors.healthy.withValues(alpha: 0.4),
-              ),
-            ),
-            child: Text(
-              _bannerMessage!,
-              style: TextStyle(
-                color: context.semanticColors.healthy,
-                fontWeight: FontWeight.w600,
-                fontSize: 13,
-              ),
-            ),
-          ),
+          _buildInlineSuccessBanner(context, l10n),
           const SizedBox(height: 12),
         ],
         if (state != null && state.isProtectedByInheritedPoolTask) ...[

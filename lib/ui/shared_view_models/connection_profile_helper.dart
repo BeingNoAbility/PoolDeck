@@ -158,6 +158,44 @@ abstract final class ConnectionProfileHelper {
     return null;
   }
 
+  /// Classifies a non-2FA-exception connection failure into either a TOFU
+  /// certificate challenge, a 2FA OTP retry prompt (when an invalid OTP was
+  /// submitted), or a plain localized error message.
+  static ({
+    PendingCertificateChallenge? certChallenge,
+    String? retryTwoFactorUser,
+    String? errorMessage,
+  }) classifyConnectError(
+    Object error, {
+    required NasServerProfile profile,
+    String? username,
+    String? otpToken,
+  }) {
+    final challenge = buildCertChallenge(error, profile);
+    if (challenge != null) {
+      return (certChallenge: challenge, retryTwoFactorUser: null, errorMessage: null);
+    }
+    if (error is TrueNasAuthException &&
+        (otpToken?.trim().isNotEmpty ?? false) &&
+        error.message.toLowerCase().contains('two-factor')) {
+      final resolvedUser = (username?.trim().isNotEmpty ?? false)
+          ? username!.trim()
+          : ((profile.username?.trim().isNotEmpty ?? false)
+              ? profile.username!.trim()
+              : 'truenas_admin');
+      return (
+        certChallenge: null,
+        retryTwoFactorUser: resolvedUser,
+        errorMessage: unwrapPoolDeckErrorMessage(error),
+      );
+    }
+    return (
+      certChallenge: null,
+      retryTwoFactorUser: null,
+      errorMessage: unwrapPoolDeckErrorMessage(error),
+    );
+  }
+
   /// Applies profile metadata and optional keychain credential updates and
   /// saves the updated [NasServerProfile] via [vaultService].
   static Future<NasServerProfile> persistProfileUpdate({
@@ -317,10 +355,14 @@ abstract final class ConnectionProfileHelper {
     );
   }
 
-  /// Attempts to unlock a TrueNAS 27.0+ `privilege.become_readonly` session
-  /// using the volatile reconnect token first, falling back to stored/volatile
-  /// credentials on auth or JSON-RPC errors (never swallowing TLS/TOFU/network
-  /// failures).
+  /// Resolves the strongest primary credential (`savedKey` -> `savedPwd` ->
+  /// `volatileApiKey` -> `volatileUser/Pwd`) to re-establish a fresh
+  /// `FULL_ADMIN` WebSocket after TrueNAS 27.0+ `privilege.become_readonly`.
+  ///
+  /// Security/Protocol invariant: NEVER uses `TOKEN_PLAIN` (`reconnect_token`)
+  /// here because TrueNAS 27 mutates `root_credentials` in place on
+  /// `become_readonly`, permanently tainting any session-derived token as
+  /// `READONLY_ADMIN`.
   static Future<
       ({
         bool unlocked,
@@ -341,36 +383,19 @@ abstract final class ConnectionProfileHelper {
     required String? volatileSessionPassword,
     bool Function()? isCancelled,
   }) async {
-    var token = volatileReconnectToken;
-    if (token != null && token.isNotEmpty) {
-      try {
-        await repository.connect(
-          profile: profile,
-          reconnectToken: token,
-          readOnlyMode: false,
-        );
-        if ((isCancelled?.call() ?? false) || !repository.isConnected) {
-          return (
-            unlocked: false,
-            nextReconnectToken: null,
-            fallbackConnectParams: null,
-          );
-        }
-        return (
-          unlocked: true,
-          nextReconnectToken: repository.activeSession?.reconnectToken,
-          fallbackConnectParams: null,
-        );
-      } on TrueNasAuthException {
-        token = null;
-      } on TrueNasRpcException {
-        token = null;
-      }
-    }
     if (isCancelled?.call() ?? false) {
       return (
         unlocked: false,
         nextReconnectToken: null,
+        fallbackConnectParams: null,
+      );
+    }
+    if (repository.isConnected &&
+        repository.accessMode == SessionAccessMode.fullAdmin &&
+        !repository.isServerDowngradedReadOnly) {
+      return (
+        unlocked: true,
+        nextReconnectToken: repository.activeSession?.reconnectToken,
         fallbackConnectParams: null,
       );
     }
@@ -386,7 +411,7 @@ abstract final class ConnectionProfileHelper {
     if (savedKey != null && savedKey.isNotEmpty) {
       return (
         unlocked: false,
-        nextReconnectToken: token,
+        nextReconnectToken: null,
         fallbackConnectParams: (
           username: null,
           password: null,
@@ -408,7 +433,7 @@ abstract final class ConnectionProfileHelper {
         (profile.username?.isNotEmpty ?? false)) {
       return (
         unlocked: false,
-        nextReconnectToken: token,
+        nextReconnectToken: null,
         fallbackConnectParams: (
           username: profile.username,
           password: savedPwd,
@@ -420,7 +445,7 @@ abstract final class ConnectionProfileHelper {
     if (volatileSessionApiKey != null && volatileSessionApiKey.isNotEmpty) {
       return (
         unlocked: false,
-        nextReconnectToken: token,
+        nextReconnectToken: null,
         fallbackConnectParams: (
           username: null,
           password: null,
@@ -435,7 +460,7 @@ abstract final class ConnectionProfileHelper {
         volatileSessionPassword.isNotEmpty) {
       return (
         unlocked: false,
-        nextReconnectToken: token,
+        nextReconnectToken: null,
         fallbackConnectParams: (
           username: volatileSessionUsername,
           password: volatileSessionPassword,
@@ -446,7 +471,7 @@ abstract final class ConnectionProfileHelper {
     }
     return (
       unlocked: false,
-      nextReconnectToken: token,
+      nextReconnectToken: null,
       fallbackConnectParams: null,
     );
   }
@@ -495,6 +520,8 @@ abstract final class ConnectionProfileHelper {
       return (connected: false, nextReconnectToken: token);
     }
 
+    final hasPrimaryCredential =
+        hasKey || hasSavedPwd || hasVolatileKey || hasVolatilePass;
     if (hasReconnectTok) {
       try {
         await repository.connect(
@@ -506,10 +533,18 @@ abstract final class ConnectionProfileHelper {
         if (aborted() || !repository.isConnected) {
           return (connected: false, nextReconnectToken: null);
         }
-        return (
-          connected: true,
-          nextReconnectToken: repository.activeSession?.reconnectToken,
-        );
+        // Safety fallback: if a tainted reconnect_token unexpectedly landed on
+        // serverReadOnly while primary credentials are available, discard the
+        // tainted token and immediately retry with primary credentials.
+        if (repository.accessMode == SessionAccessMode.serverReadOnly &&
+            hasPrimaryCredential) {
+          token = null;
+        } else {
+          return (
+            connected: true,
+            nextReconnectToken: repository.activeSession?.reconnectToken,
+          );
+        }
       } on TrueNasAuthException {
         token = null;
       } on TrueNasRpcException {

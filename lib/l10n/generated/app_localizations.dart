@@ -22450,6 +22450,18 @@ abstract class AppLocalizations {
   /// **'Switched to Read-Only Safe Mode.'**
   String get shortcutReadOnlyLockedNotice;
 
+  /// No description provided for @readOnlyUnlockedNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Full management mode unlocked'**
+  String get readOnlyUnlockedNotice;
+
+  /// No description provided for @tmPolicySavedNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Updated automatic snapshot policy: {preset}'**
+  String tmPolicySavedNotice(String preset);
+
   /// No description provided for @shortcutServerReadOnlyCannotUnlock.
   ///
   /// In en, this message translates to:

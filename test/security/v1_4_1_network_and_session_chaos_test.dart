@@ -250,43 +250,66 @@ void main() {
       await vault.saveProfile(profile);
       await vault.savePassword(profile.id, 'demo-password');
 
-      // Connect in Read-Only mode on 27.0 (acquires reconnect_token + privilege.become_readonly)
+      // Phase A: Connect in Full Admin on 27.0 -> acquires clean FULL_ADMIN reconnect_token
       final ok = await connVm.connectServer(
         profile: profile,
         username: 'truenas_admin',
         password: 'demo-password',
-        readOnlyMode: true,
+        readOnlyMode: false,
       );
       expect(ok, isTrue);
       expect(connVm.isConnected, isTrue);
-      expect(connVm.isReadOnlySession, isTrue);
-      expect(strict.server.downgradedReadOnlyCount, greaterThanOrEqualTo(1));
+      expect(connVm.accessMode, SessionAccessMode.fullAdmin);
+      expect(connVm.hasVolatileReconnectToken, isTrue);
 
       // Simulate mobile OS suspending app & killing underlying TCP socket silently!
       connVm.onAppPaused();
       proxy.severAllActiveConnections();
       await Future<void>.delayed(const Duration(milliseconds: 150));
 
-      // Resume foreground -> must auto-recover using 27.0 reconnect_token AND preserve Read-Only!
+      // Resume foreground -> must auto-recover using 27.0 TOKEN_PLAIN fast-resume!
       await connVm.onAppResumed();
       expect(connVm.isConnected, isTrue);
-      expect(
-        connVm.isReadOnlySession,
-        isTrue,
-        reason: 'Read-Only isolation MUST survive mobile background reconnect!',
-      );
+      expect(connVm.accessMode, SessionAccessMode.fullAdmin);
       expect(
         strict.server.lastReconnectTokenAuthCount,
         greaterThanOrEqualTo(1),
-        reason: 'Expected TrueNAS 27.0 TOKEN_PLAIN fast-resume on reconnect',
+        reason: 'Expected TrueNAS 27.0 TOKEN_PLAIN fast-resume on FULL_ADMIN reconnect',
       );
+
+      // Phase B: Engage Read-Only lock (`privilege.become_readonly`), sever TCP,
+      // resume -> must preserve unlockable `clientReadOnly` (never falsely locked
+      // into permanent `serverReadOnly`) and keep disk `defaultReadOnly == false`!
+      expect(await connVm.setClientReadOnly(true), isTrue);
+      expect(connVm.accessMode, SessionAccessMode.clientReadOnly);
+      expect(connVm.isServerDowngradedReadOnly, isTrue);
+      expect(connVm.hasVolatileReconnectToken, isFalse);
+      expect(strict.server.downgradedReadOnlyCount, greaterThanOrEqualTo(1));
+
+      connVm.onAppPaused();
+      proxy.severAllActiveConnections();
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+
+      await connVm.onAppResumed();
+      expect(connVm.isConnected, isTrue);
+      expect(
+        connVm.accessMode,
+        SessionAccessMode.clientReadOnly,
+        reason: 'Read-Only isolation MUST survive mobile background reconnect without false serverReadOnly lock!',
+      );
+      expect(connVm.isServerDowngradedReadOnly, isTrue);
+      final persistedAfterRoReconnect =
+          (await vault.loadProfiles()).firstWhere((p) => p.id == profile.id);
+      expect(persistedAfterRoReconnect.defaultReadOnly, isFalse);
       // Verify live RPC works after recovery
       expect(await StorageAndSpacesRepository(sessionRepository: repo).fetchPools(), isNotEmpty);
 
       // Now explicitly unlock Full Admin -> cleanly re-authenticates with full write rights
       final unlocked = await connVm.setClientReadOnly(false);
       expect(unlocked, isTrue);
+      expect(connVm.accessMode, SessionAccessMode.fullAdmin);
       expect(connVm.isReadOnlySession, isFalse);
+      expect(connVm.isServerDowngradedReadOnly, isFalse);
 
       expect(strict.validator.violations, isEmpty);
     });

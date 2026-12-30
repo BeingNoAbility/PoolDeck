@@ -110,6 +110,7 @@ class _ControllableDemoConnectionViewModel extends ConnectionViewModel {
     bool readOnlyMode = false,
     String? versionString,
     String? displayName,
+    bool isPrivilegeElevation = false,
   }) async {
     demoCalls++;
     _fakeConnecting = true;
@@ -241,6 +242,7 @@ void main() {
       expect(nasRepo.capabilities.supportsSmbStatus, isTrue);
       expect(nasRepo.capabilities.supportsSmbMinimumProtocol, isTrue);
       expect(nasRepo.activeSession?.serverDowngradedReadOnly, isTrue);
+      expect(nasRepo.activeSession?.reconnectToken, isNull);
       expect(server.downgradedReadOnlyCount, greaterThanOrEqualTo(1));
 
       // 2. API Compatibility inspection in server-downgraded Read-Only mode must have ZERO false locks
@@ -272,8 +274,10 @@ void main() {
       // 5. Unlock Full Admin transparently re-authenticates WebSocket session on 27.0+
       final unlocked = await connVm.setClientReadOnly(false);
       expect(unlocked, isTrue);
+      expect(nasRepo.accessMode, SessionAccessMode.fullAdmin);
       expect(nasRepo.isReadOnlySession, isFalse);
       expect(nasRepo.activeSession?.serverDowngradedReadOnly, isFalse);
+      expect(nasRepo.activeSession?.reconnectToken, isNotNull);
 
       // 6. SMB global config reads/writes minimum_protocol (never enable_smb1)
       final smbCfg = await opsRepo.fetchSmbGlobalConfig();

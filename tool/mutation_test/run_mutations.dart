@@ -1046,6 +1046,33 @@ const List<_Mutant> _curatedMutants = [
     replacement: '    if (false && !isAllowedReleaseUrl(htmlUrl)) {',
     testFiles: ['test/security/v1_7_4_track_a_sec_platform_and_update_test.dart'],
   ),
+  _Mutant(
+    id: 'PRIV-01',
+    module: 'SessionRepository',
+    filePath: 'lib/data/repositories/session_repository.dart',
+    description: 'Mint reconnect_token during Read-Only connect on TrueNAS 27 (causes become_readonly token tainting)',
+    target: '    final requestReconnectToken =\n        !readOnlyMode && hintVersion != null && hintVersion.isAtLeast(27, 0);',
+    replacement: '    final requestReconnectToken =\n        hintVersion != null && hintVersion.isAtLeast(27, 0);',
+    testFiles: ['test/security/v1_7_5_blocker2_readonly_unlock_and_ux_regression_test.dart'],
+  ),
+  _Mutant(
+    id: 'PRIV-02',
+    module: 'SessionRepository',
+    filePath: 'lib/data/repositories/session_repository.dart',
+    description: 'Overwrite persisted defaultReadOnly on disk during transparent reconnect while temporarily locked in RO',
+    target: '      defaultReadOnly: isTransparentReconnect\n          ? (persistedProfile?.defaultReadOnly ?? profile.defaultReadOnly)\n          : readOnlyMode,',
+    replacement: '      defaultReadOnly: readOnlyMode,',
+    testFiles: ['test/security/v1_7_5_blocker2_readonly_unlock_and_ux_regression_test.dart'],
+  ),
+  _Mutant(
+    id: 'PRIV-03',
+    module: 'ConnectionProfileHelper',
+    filePath: 'lib/ui/shared_view_models/connection_profile_helper.dart',
+    description: 'Skip primary-credential fallback in reconnectWithBestCredential when tainted TOKEN_PLAIN lands on serverReadOnly',
+    target: '        if (repository.accessMode == SessionAccessMode.serverReadOnly &&\n            hasPrimaryCredential) {\n          token = null;\n        } else {',
+    replacement: '        if (false && repository.accessMode == SessionAccessMode.serverReadOnly &&\n            hasPrimaryCredential) {\n          token = null;\n        } else {',
+    testFiles: ['test/security/v1_7_5_blocker2_readonly_unlock_and_ux_regression_test.dart'],
+  ),
 ];
 
 void _copyDirSync(Directory src, Directory dst, {Set<String> skipNames = const {}}) {

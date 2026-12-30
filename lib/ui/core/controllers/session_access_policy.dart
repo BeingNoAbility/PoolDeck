@@ -3,6 +3,7 @@ import 'package:pooldeck/data/models/server_profile.dart';
 import 'package:pooldeck/domain/models/api_compatibility_models.dart';
 import 'package:pooldeck/domain/models/biometric_auth_result.dart';
 import 'package:pooldeck/l10n/generated/app_localizations.dart';
+import 'package:pooldeck/ui/core/l10n/l10n_message_resolver.dart';
 import 'package:pooldeck/ui/shared_view_models/api_compatibility_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/connection_view_model.dart';
 import 'package:pooldeck/ui/shared_view_models/dashboard_view_model.dart';
@@ -193,6 +194,61 @@ class SessionAccessPolicy {
 class UnlockFullAdminCoordinator {
   const UnlockFullAdminCoordinator._();
 
+  static void _showFloatingNotice(BuildContext context, String message) {
+    if (!context.mounted || message.isEmpty) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (messenger == null || !messenger.mounted) return;
+    final width = MediaQuery.maybeSizeOf(context)?.width;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          behavior: SnackBarBehavior.floating,
+          width: (width != null && width >= 720.0) ? 520.0 : null,
+          duration: const Duration(seconds: 4),
+          persist: false,
+          showCloseIcon: true,
+        ),
+      );
+  }
+
+  /// Displays a floating 4s notice explaining that the current TrueNAS session
+  /// is server-enforced Read-Only and cannot be unlocked locally.
+  static void showServerReadOnlyNotice(BuildContext context) {
+    if (!context.mounted) return;
+    _showFloatingNotice(
+      context,
+      AppLocalizations.of(context).shortcutServerReadOnlyCannotUnlock,
+    );
+  }
+
+  /// Canonical entry point for locking an active session into Read-Only Safe
+  /// Mode with unified floating 4s Toast feedback across all UI triggers.
+  static Future<bool> lockToReadOnly(BuildContext context) async {
+    final conn = Provider.of<ConnectionViewModel?>(context, listen: false);
+    final dash = Provider.of<DashboardViewModel?>(context, listen: false);
+    final hasActiveConn = conn != null && conn.hasActiveSession;
+    final bool locked;
+    if (hasActiveConn) {
+      if (conn.isReadOnlySession) return true;
+      locked = await conn.setClientReadOnly(true);
+    } else if (dash != null) {
+      dash.sessionRepository.setClientReadOnly(true);
+      dash.notifySessionChanged();
+      locked = true;
+    } else {
+      return false;
+    }
+    if (locked && context.mounted) {
+      _showFloatingNotice(
+        context,
+        AppLocalizations.of(context).shortcutReadOnlyLockedNotice,
+      );
+    }
+    return locked;
+  }
+
   static Future<bool> unlockWithConfirmationAndBiometrics(
     BuildContext context, {
     bool skipConfirmDialog = false,
@@ -200,6 +256,7 @@ class UnlockFullAdminCoordinator {
     final conn = Provider.of<ConnectionViewModel?>(context, listen: false);
     final dash = Provider.of<DashboardViewModel?>(context, listen: false);
     final hasActiveConn = conn != null && conn.hasActiveSession;
+    if (hasActiveConn && conn.isElevatingPrivilege) return false;
     final canUnlock = hasActiveConn
         ? conn.canUnlockFullAdmin
         : (dash?.canUnlockFullAdmin ?? conn?.canUnlockFullAdmin ?? false);
@@ -240,15 +297,12 @@ class UnlockFullAdminCoordinator {
       if (!result.authenticated) {
         if (context.mounted) {
           final msgL10n = AppLocalizations.of(context);
-          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-            SnackBar(
-              content: Text(
-                localizeBiometricFailure(
-                  msgL10n,
-                  result,
-                  fallback: msgL10n.vaultBiometricAuthenticationFailedStayingIn,
-                ),
-              ),
+          _showFloatingNotice(
+            context,
+            localizeBiometricFailure(
+              msgL10n,
+              result,
+              fallback: msgL10n.vaultBiometricAuthenticationFailedStayingIn,
             ),
           );
         }
@@ -259,17 +313,24 @@ class UnlockFullAdminCoordinator {
     if (hasActiveConn) {
       final unlocked = await conn.setClientReadOnly(false);
       if (!unlocked) {
+        if (conn.pendingTwoFactorChallenge ||
+            conn.pendingCertChallenge != null) {
+          return false;
+        }
         if (context.mounted) {
-          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-            SnackBar(
-              content: Text(
-                AppLocalizations.of(context)
-                    .vaultServerEnforcedReadOnlySession,
-              ),
-            ),
-          );
+          final l10n = AppLocalizations.of(context);
+          final msg = conn.errorMessage == null
+              ? l10n.vaultServerEnforcedReadOnlySession
+              : l10n.formatUserError(conn.errorMessage!);
+          _showFloatingNotice(context, msg);
         }
         return false;
+      }
+      if (context.mounted) {
+        _showFloatingNotice(
+          context,
+          AppLocalizations.of(context).readOnlyUnlockedNotice,
+        );
       }
       return true;
     }
@@ -277,6 +338,12 @@ class UnlockFullAdminCoordinator {
     if (dash != null) {
       dash.sessionRepository.setClientReadOnly(false);
       dash.notifySessionChanged();
+      if (context.mounted) {
+        _showFloatingNotice(
+          context,
+          AppLocalizations.of(context).readOnlyUnlockedNotice,
+        );
+      }
       return true;
     }
     return false;
