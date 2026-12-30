@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:pooldeck/data/models/endpoint_address.dart';
@@ -101,7 +102,7 @@ class _QuickPasswordReconnectDialogState
       }
       if (!mounted) return;
       if (ok) {
-        await dash.refresh();
+        unawaited(dash.refresh());
         if (mounted) Navigator.of(context).pop(true);
         return;
       }

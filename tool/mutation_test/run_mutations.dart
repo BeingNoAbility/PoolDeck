@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 /// Zero-dependency sandboxed source-level mutation testing runner for PoolDeck's
-/// highest-stakes security, protocol, concurrency & domain safety modules (105 curated mutants).
+/// highest-stakes security, protocol, concurrency & domain safety modules (116 curated mutants).
 ///
 /// Never mutates the live workspace: stages an isolated temporary sandbox
 /// reusing `.dart_tool/package_config.json` (zero `pub get` overhead) and runs
@@ -1060,8 +1060,8 @@ const List<_Mutant> _curatedMutants = [
     module: 'SessionRepository',
     filePath: 'lib/data/repositories/session_repository_auth.dart',
     description: 'Overwrite persisted defaultReadOnly on disk during transparent reconnect while temporarily locked in RO',
-    target: '      defaultReadOnly: isTransparentReconnect\n          ? (persistedProfile?.defaultReadOnly ?? profile.defaultReadOnly)\n          : readOnlyMode,',
-    replacement: '      defaultReadOnly: readOnlyMode,',
+    target: '      defaultReadOnly: (!persistDefaultReadOnly || isTransparentReconnect)\n          ? persistedDefaultReadOnly\n          : readOnlyMode,',
+    replacement: '      defaultReadOnly: !persistDefaultReadOnly\n          ? persistedDefaultReadOnly\n          : readOnlyMode,',
     testFiles: ['test/security/v1_7_5_blocker2_readonly_unlock_and_ux_regression_test.dart'],
   ),
   _Mutant(
@@ -1072,6 +1072,80 @@ const List<_Mutant> _curatedMutants = [
     target: '        if (repository.accessMode == SessionAccessMode.serverReadOnly &&\n            hasPrimaryCredential) {\n          token = null;\n        } else {',
     replacement: '        if (false && repository.accessMode == SessionAccessMode.serverReadOnly &&\n            hasPrimaryCredential) {\n          token = null;\n        } else {',
     testFiles: ['test/security/v1_7_5_blocker2_readonly_unlock_and_ux_regression_test.dart'],
+  ),
+
+  // 33. v1.7.5 Staging Auth, Session Lock, AUTH-01, VM 27.0, Snapshots & HTML Hygiene (+8 mutants)
+  _Mutant(
+    id: 'STAG-01',
+    module: 'SessionStagingHelper',
+    filePath: 'lib/data/repositories/session_staging_helper.dart',
+    description: 'Skip best-effort api_key.delete revocation on staging failure or stale connect epoch',
+    target: '  if (provisionedApiKeyId != null &&\n      bootstrapClient != null &&\n      stagingRpc.isConnected) {',
+    replacement: '  if (provisionedApiKeyId != null &&\n      bootstrapClient != null &&\n      false) {',
+    testFiles: ['test/security/v1_7_5_track_a_staging_auth_and_session_lock_test.dart'],
+  ),
+  _Mutant(
+    id: 'STAG-02',
+    module: 'SessionStagingHelper',
+    filePath: 'lib/data/repositories/session_staging_helper.dart',
+    description: 'Fail to close/dispose staging WebSocket on TwoFactorRequiredException or staging failure',
+    target: '  await stagingRpc.dispose();\n}',
+    replacement: '  // mutated: staging WS leaked without dispose\n}',
+    testFiles: ['test/security/v1_7_5_track_a_staging_auth_and_session_lock_test.dart'],
+  ),
+  _Mutant(
+    id: 'STAG-03',
+    module: 'SessionRepository',
+    filePath: 'lib/data/repositories/session_repository.dart',
+    description: 'Bypass staging for same-server elevation, prematurely relaxing primary rpcClient.readOnlyEnforced before atomic handoff',
+    target: '    final useStaging =\n        (isSwitchingServer || isSameServerElevation) && customTransport == null;',
+    replacement: '    final useStaging = isSwitchingServer && customTransport == null;',
+    testFiles: ['test/security/v1_7_5_track_a_staging_auth_and_session_lock_test.dart'],
+  ),
+  _Mutant(
+    id: 'PRIV-04',
+    module: 'SessionRepository',
+    filePath: 'lib/data/repositories/session_repository_auth.dart',
+    description: 'Ignore !persistDefaultReadOnly in _persistProfileAndCredentials, letting in-memory RO switch lock poison disk defaultReadOnly',
+    target: '      defaultReadOnly: (!persistDefaultReadOnly || isTransparentReconnect)\n          ? persistedDefaultReadOnly\n          : readOnlyMode,',
+    replacement: '      defaultReadOnly: isTransparentReconnect\n          ? persistedDefaultReadOnly\n          : readOnlyMode,',
+    testFiles: ['test/security/v1_7_5_track_a_staging_auth_and_session_lock_test.dart'],
+  ),
+  _Mutant(
+    id: 'AUTH-01',
+    module: 'ConnectionViewModelReconnect',
+    filePath: 'lib/ui/shared_view_models/connection_view_model_reconnect.dart',
+    description: 'Bypass on TrueNasAuthException 0-retry stop-loss in _attemptAutoReconnectOnce',
+    target: '    } on TrueNasAuthException catch (e) {\n      if (_isStaleReconnectEpoch(epoch)) return;\n      _cancelAutoReconnect();\n      _errorMessage = unwrapPoolDeckErrorMessage(e);\n      _authFailedProfileId = profile.id;\n      _volatileReconnectToken = null;\n      _volatileSessionPassword = null;\n      _volatileSessionApiKey = null;\n      notifyListeners();\n      return;',
+    replacement: '    } on FormatException catch (_) {\n      return;',
+    testFiles: ['test/security/v1_7_5_track_a_staging_auth_and_session_lock_test.dart'],
+  ),
+  _Mutant(
+    id: 'VM27-01',
+    module: 'TrueNasVirtChoicesParser',
+    filePath: 'lib/data/adapters/truenas_virt_choices_parser.dart',
+    description: 'Degrade TrueNAS 27 grouped NIC map back to v.toString() / map key "MACVLAN" in parseNicAttachChoices',
+    target: '  final isGrouped = raw.values.any((v) => v is List || v is Map);',
+    replacement: '  final isGrouped = false;',
+    testFiles: ['test/ui/v1_7_5_track_b_session_loader_vm27_and_snapshots_test.dart'],
+  ),
+  _Mutant(
+    id: 'SNAP-01',
+    module: 'SnapshotTimeMachineRepository',
+    filePath: 'lib/data/repositories/snapshot_time_machine_repository.dart',
+    description: 'Omit extra.properties (creation/createtxg) and restore -id truncation in fetchSnapshots',
+    target: "    final queryOptions = <String, dynamic>{\n      'extra': const {\n        'properties': ['creation', 'used', 'referenced', 'createtxg'],\n      },\n    };",
+    replacement: "    final queryOptions = <String, dynamic>{\n      'order_by': ['-id'],\n      'limit': limit,\n    };",
+    testFiles: ['test/ui/v1_7_5_track_b_session_loader_vm27_and_snapshots_test.dart'],
+  ),
+  _Mutant(
+    id: 'HTML-01',
+    module: 'AlertTextSanitizer',
+    filePath: 'lib/domain/models/alert_text_sanitizer.dart',
+    description: 'Bypass <[^>]+> and <br><ul><li> HTML tag stripping in AlertTextSanitizer.toPlainMultiline',
+    target: "    text = text\n        .replaceAll(_listContainerTagRe, '')\n        .replaceAll(_multilineBreakTagRe, '\\n')\n        .replaceAll(_listItemOpenRe, '\\n• ');\n    text = _stripAllTags(text);",
+    replacement: '    // mutated: bypassed HTML tag stripping so <br><ul><li> leaks into alerts',
+    testFiles: ['test/ui/phase0_foundation_primitives_test.dart'],
   ),
 ];
 

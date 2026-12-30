@@ -422,9 +422,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get timeMachineTakeNowAction => '立即拍一张快照';
 
   @override
-  String get timeMachineLabelHint => '可选备注（例如 整理前备份）';
-
-  @override
   String timeMachineSnapshotsTitle(int count) {
     return '历史恢复点（$count）';
   }

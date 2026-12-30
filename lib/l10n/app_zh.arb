@@ -130,7 +130,6 @@
   "timeMachinePresetHourly": "高频 (每小时+30天)",
   "timeMachinePresetCustom": "自定义（来自 TrueNAS 原生）",
   "timeMachineTakeNowAction": "立即拍一张快照",
-  "timeMachineLabelHint": "可选备注（例如 整理前备份）",
   "timeMachineSnapshotsTitle": "历史恢复点（{count}）",
   "timeMachineNoSnapshots": "暂无历史快照。点击“立即拍一张快照”或开启自动留档策略。",
   "timeMachineSafeCloneAction": "安全克隆恢复（推荐）",

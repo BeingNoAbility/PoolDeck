@@ -878,12 +878,6 @@ abstract class AppLocalizations {
   /// **'Take Snapshot Now'**
   String get timeMachineTakeNowAction;
 
-  /// No description provided for @timeMachineLabelHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Optional note (e.g. before-cleanup)'**
-  String get timeMachineLabelHint;
-
   /// No description provided for @timeMachineSnapshotsTitle.
   ///
   /// In en, this message translates to:

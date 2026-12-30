@@ -29,7 +29,7 @@ mkdir -p "$OUT_DIR"
 echo "==> [1/8] Static Analysis (flutter analyze)"
 flutter analyze
 
-echo "==> [2/8] Architecture, Security & Design-System Guardrail Gate (AG-01..AG-26)"
+echo "==> [2/8] Architecture, Security & Design-System Guardrail Gate (AG-01..AG-27)"
 dart run tool/arch_guard/check_architecture.dart
 
 echo "==> [3/8] Full Automated Test Suite (flutter test)"

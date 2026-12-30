@@ -456,9 +456,14 @@ void main() {
         await tester.tap(find.text(AppLocalizationsEn().tofuCancel));
         await _pumpFrames(tester, count: 8);
 
+        // STAG-02: Canceling Server B's 2FA dialog immediately closes the
+        // staging socket, wipes pending retry credentials, and preserves
+        // healthy Server A live and connected.
         final conn = _readConnVm(tester);
-        expect(conn.isConnected, isFalse);
-        expect(conn.hasActiveSession, isFalse);
+        expect(conn.isConnected, isTrue);
+        expect(conn.hasActiveSession, isTrue);
+        expect(conn.activeProfile?.id, equals('srv-a'));
+        expect(serverB.activeClientCount, equals(0));
         expect(conn.pendingTwoFactorChallenge, isFalse);
         expect(conn.hasRetainedRetryCredentials, isFalse);
         expect(find.byType(TwoFactorOtpDialog), findsNothing);
@@ -1153,8 +1158,15 @@ void main() {
         expect(find.byType(TwoFactorOtpDialog), findsOneWidget);
         expect(_readConnVm(tester).hasRetainedRetryCredentials, isTrue);
 
-        await tester.tap(find.text(AppLocalizationsEn().tofuCancel));
+        await tester.tap(
+          find.descendant(
+            of: find.byType(TwoFactorOtpDialog),
+            matching: find.text(AppLocalizationsEn().tofuCancel),
+          ),
+        );
         await _pumpFrames(tester, count: 8);
+        expect(_readConnVm(tester).isConnected, isTrue);
+        expect(_readConnVm(tester).activeProfile?.id, equals('srv-a'));
         expect(_readConnVm(tester).pendingTwoFactorChallenge, isFalse);
         expect(_readConnVm(tester).hasRetainedRetryCredentials, isFalse);
         expect(find.byType(TwoFactorOtpDialog), findsNothing);

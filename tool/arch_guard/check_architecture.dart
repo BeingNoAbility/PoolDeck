@@ -1,6 +1,6 @@
 #!/usr/bin/env dart
 // Permanent zero-allowlist, zero-ratchet AST Architecture, Security, A11y,
-// Test-Honesty & Design-System Guardrail Gate (AG-01 .. AG-26) for PoolDeck v1.7.0+.
+// Test-Honesty & Design-System Guardrail Gate (AG-01 .. AG-27) for PoolDeck v1.7.0+.
 //
 // Powered by `package:analyzer` `parseString()` syntactic AST visitors.
 //
@@ -54,6 +54,22 @@ const Set<String> _vaultPrefMethods = {
 const Set<String> _vaultTargetNames = {
   'SecureVaultService', 'KeychainSecureVaultService',
   'InMemorySecureVaultService', 'vaultService', 'vault',
+};
+
+const Set<String> _sessionScopedDomainLoaderMethods = {
+  'loadAll',
+  'loadNfsAndBlock',
+  'loadAccounts',
+  'loadSmbStatus',
+  'loadWebShare',
+  'loadS3',
+  'loadNetwork',
+  'loadAutomation',
+  'loadNotifications',
+  'loadServices',
+  'loadSecurity',
+  'loadGeneralAndKeys',
+  'loadDeepAuditContext',
 };
 
 final RegExp _hostTargetPattern = RegExp(
@@ -425,7 +441,57 @@ class _LibFileAstChecker extends RecursiveAstVisitor<void> {
       _checkSyncSetStateInDidUpdateWidget(node.body);
     }
 
+    // AG-27(a): Never invoke SessionScopedViewModel domain loaders inside initState()
+    // (including inside addPostFrameCallback / microtask closures nested in initState).
+    if (isUiDir && !isViewModelDir && name == 'initState') {
+      _checkSessionLoaderInInitState(node.body);
+    }
+
     super.visitMethodDeclaration(node);
+  }
+
+  @override
+  void visitFieldDeclaration(FieldDeclaration node) {
+    // AG-27(b): Ban `_initialLoadRequested` boolean fields in lib/ui/ State classes.
+    if (isUiDir && !isViewModelDir) {
+      for (final variable in node.fields.variables) {
+        if (variable.name.lexeme == '_initialLoadRequested') {
+          _add(
+            'AG-27',
+            variable.offset,
+            'Declaring `_initialLoadRequested` in lib/ui/ State classes breaks across server switches in IndexedStack; use SessionScopedLoader<T> instead.',
+          );
+        }
+      }
+    }
+    super.visitFieldDeclaration(node);
+  }
+
+  void _checkSessionLoaderInInitState(FunctionBody body) {
+    body.accept(
+      _ClosureVisitor(
+        onNode: (n) {
+          String? methodName;
+          if (n is MethodInvocation &&
+              _sessionScopedDomainLoaderMethods.contains(n.methodName.name)) {
+            methodName = n.methodName.name;
+          } else if (n is PropertyAccess &&
+              _sessionScopedDomainLoaderMethods.contains(n.propertyName.name)) {
+            methodName = n.propertyName.name;
+          } else if (n is PrefixedIdentifier &&
+              _sessionScopedDomainLoaderMethods.contains(n.identifier.name)) {
+            methodName = n.identifier.name;
+          }
+          if (methodName != null) {
+            _add(
+              'AG-27',
+              n.offset,
+              'Calling SessionScopedViewModel domain loader `$methodName` inside initState() breaks server switches in IndexedStack; wrap the view in SessionScopedLoader<T> instead.',
+            );
+          }
+        },
+      ),
+    );
   }
 
   @override
@@ -1380,7 +1446,7 @@ class _TestFileAstChecker extends RecursiveAstVisitor<void> {
   }
 }
 
-/// Exposes single-file AST linting for unit tests verifying AG-01..AG-26 rules
+/// Exposes single-file AST linting for unit tests verifying AG-01..AG-27 rules
 /// against synthetic regressions without spawning a subprocess.
 List<GuardViolation> checkLibSourceForTesting({
   required String path,
@@ -1576,7 +1642,7 @@ void main() {
       .length;
   if (violations.isEmpty) {
     stdout.writeln(
-      'PASS: PoolDeck AST Architecture Guardrail Gate (AG-01..AG-26) — '
+      'PASS: PoolDeck AST Architecture Guardrail Gate (AG-01..AG-27) — '
       '$checkedCount hand-written lib/*.dart files + ${testFiles.length} test files verified, 0 violations, 0 allowlists.',
     );
     exit(0);

@@ -199,7 +199,6 @@
   "timeMachinePresetHourly": "Hourly + 30d",
   "timeMachinePresetCustom": "Custom (TrueNAS WebUI)",
   "timeMachineTakeNowAction": "Take Snapshot Now",
-  "timeMachineLabelHint": "Optional note (e.g. before-cleanup)",
   "timeMachineSnapshotsTitle": "Recovery Points ({count})",
   "@timeMachineSnapshotsTitle": {
     "placeholders": {

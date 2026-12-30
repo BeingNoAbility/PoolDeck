@@ -450,9 +450,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get timeMachineTakeNowAction => 'Take Snapshot Now';
 
   @override
-  String get timeMachineLabelHint => 'Optional note (e.g. before-cleanup)';
-
-  @override
   String timeMachineSnapshotsTitle(int count) {
     return 'Recovery Points ($count)';
   }
