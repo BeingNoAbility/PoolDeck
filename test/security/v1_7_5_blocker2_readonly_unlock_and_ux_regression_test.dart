@@ -54,6 +54,21 @@ Future<void> _pumpAppReady(WidgetTester tester, {int ticks = 18}) async {
   await tester.pump(const Duration(milliseconds: 350));
 }
 
+Future<void> _pumpUntil(
+  WidgetTester tester,
+  bool Function() predicate, {
+  int maxTicks = 160,
+}) async {
+  for (var i = 0; i < maxTicks; i++) {
+    if (predicate()) break;
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+  }
+  await tester.pump(const Duration(milliseconds: 200));
+}
+
 Future<void> _teardownPoolDeckApp(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.runAsync(
@@ -687,11 +702,19 @@ void main() {
 
         // Lock -> unlock with saved API key -> displays readOnlyUnlockedNotice
         await tester.tap(find.byKey(const Key('lock_readonly_btn')));
-        await _pumpAppReady(tester, ticks: 10);
+        await _pumpUntil(
+          tester,
+          () => adminConn.accessMode == SessionAccessMode.clientReadOnly &&
+              find.byKey(const Key('readonly_status_pill')).evaluate().isNotEmpty,
+        );
         await tester.tap(find.byKey(const Key('readonly_status_pill')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('confirm_unlock_admin_btn')));
-        await _pumpAppReady(tester, ticks: 12);
+        await _pumpUntil(
+          tester,
+          () => adminConn.accessMode == SessionAccessMode.fullAdmin &&
+              find.text(AppLocalizationsZh().readOnlyUnlockedNotice).evaluate().isNotEmpty,
+        );
         expect(adminConn.accessMode, SessionAccessMode.fullAdmin);
         expect(
           find.text(AppLocalizationsZh().readOnlyUnlockedNotice),
@@ -700,13 +723,22 @@ void main() {
 
         // Lock again, delete persisted API key so fallback == null -> localized ZH notice, errorMessage stays null!
         await tester.tap(find.byKey(const Key('lock_readonly_btn')));
-        await _pumpAppReady(tester, ticks: 10);
+        await _pumpUntil(
+          tester,
+          () => adminConn.accessMode == SessionAccessMode.clientReadOnly &&
+              find.byKey(const Key('readonly_status_pill')).evaluate().isNotEmpty,
+        );
         await tester.runAsync(() => adminVault.deleteApiKey(adminProfile.id));
 
         await tester.tap(find.byKey(const Key('readonly_status_pill')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('confirm_unlock_admin_btn')));
-        await _pumpAppReady(tester, ticks: 10);
+        await _pumpUntil(
+          tester,
+          () => find.text(AppLocalizationsZh().vaultServerEnforcedReadOnlySession)
+              .evaluate()
+              .isNotEmpty,
+        );
 
         expect(adminConn.errorMessage, isNull);
         expect(
@@ -721,7 +753,15 @@ void main() {
         await tester.tap(find.byKey(const Key('readonly_status_pill')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('confirm_unlock_admin_btn')));
-        await _pumpAppReady(tester, ticks: 12);
+        await _pumpUntil(
+          tester,
+          () => adminConn.errorMessage != null &&
+              !adminConn.isElevatingPrivilege &&
+              find.text(AppLocalizationsZh().vaultServerEnforcedReadOnlySession)
+                  .evaluate()
+                  .isEmpty &&
+              find.byType(SnackBar).evaluate().isNotEmpty,
+        );
 
         expect(adminConn.errorMessage, isNotNull);
         expect(
@@ -780,14 +820,23 @@ void main() {
             readOnlyMode: false,
           ),
         );
-        await _pumpAppReady(tester, ticks: 25);
+        await _pumpUntil(
+          tester,
+          () => opsVm.generalLoaded && netVm.automationLoaded,
+        );
 
         expect(opsVm.generalLoaded, isTrue);
         expect(netVm.automationLoaded, isTrue);
 
         // Direction 1: FULL_ADMIN -> become_readonly (lock)
         await tester.tap(find.byKey(const Key('lock_readonly_btn')));
-        await _pumpAppReady(tester, ticks: 25);
+        await _pumpUntil(
+          tester,
+          () => connVm.accessMode == SessionAccessMode.clientReadOnly &&
+              connVm.isServerDowngradedReadOnly &&
+              opsVm.generalLoaded &&
+              netVm.automationLoaded,
+        );
         expect(connVm.accessMode, SessionAccessMode.clientReadOnly);
         expect(connVm.isServerDowngradedReadOnly, isTrue);
         expect(
@@ -805,7 +854,13 @@ void main() {
         await tester.tap(find.byKey(const Key('readonly_status_pill')));
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('confirm_unlock_admin_btn')));
-        await _pumpAppReady(tester, ticks: 25);
+        await _pumpUntil(
+          tester,
+          () => connVm.accessMode == SessionAccessMode.fullAdmin &&
+              !connVm.isServerDowngradedReadOnly &&
+              opsVm.generalLoaded &&
+              netVm.automationLoaded,
+        );
         expect(connVm.accessMode, SessionAccessMode.fullAdmin);
         expect(connVm.isServerDowngradedReadOnly, isFalse);
         expect(
