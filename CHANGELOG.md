@@ -5,6 +5,24 @@ Every GitHub Release automatically extracts its corresponding version section fr
 
 ---
 
+## [v1.7.4] - 2026-12-31
+
+### English
+- Added zero-telemetry app version display and a manual-only "Check for Updates" button under Settings (GitHub channel only; never polls in the background), alongside broad security, biometric lock, and accessibility hardening ([`a4d45c1`](https://github.com/BeingNoAbility/PoolDeck/commit/a4d45c11aed7f8a8841d8cdee6516572783994ae)).
+- Fixed `ZFS Scrub` getting stuck at 0% on screen, added universal "Run in Background" and readable failure details to progress dialogs, fixed sticky bottom notifications, and resolved a TrueNAS 27 issue where unlocking from Read-Only mode could trap full admins as read-only ([`33bcf69`](https://github.com/BeingNoAbility/PoolDeck/commit/33bcf6942c6bcee3e6c639c8949a436a3e1aabda), [`8a0e814`](https://github.com/BeingNoAbility/PoolDeck/commit/8a0e81409a6d35b40601c0b8bdc1cc1a54903591)).
+- Made multi-server switching (`25.10 ↔ 27.0`) seamless and safe: fixed Virtualization and other tabs getting stuck loading after switching servers, kept your current server online when a switch or new login fails, stopped endless retries on revoked API keys with a one-tap "Update Credentials" button, preserved per-server read-only locks during switches, and added clearer certificate-change warnings with fingerprint copy ([`f1b06c9`](https://github.com/BeingNoAbility/PoolDeck/commit/f1b06c97a6fc058d517beb460752992b9520cb76), [`bf5519f`](https://github.com/BeingNoAbility/PoolDeck/commit/bf5519f5ba002d0ec397cf761e24829a8f9110ea)).
+- Fixed TrueNAS 27 KVM VM network interface choices, localized LXC automatic bridge labels, restored accurate snapshot timestamps and newest-first ordering with ASCII-note guidance, prevented LXC containers from flickering during reconnects, and improved Linux one-click SMB mount fallback, Compose re-parsing, and Android Back navigation ([`bf5519f`](https://github.com/BeingNoAbility/PoolDeck/commit/bf5519f5ba002d0ec397cf761e24829a8f9110ea)).
+- Polished mobile and desktop ergonomics: fixed Android landscape status-bar overlap and sidebar scrolling, replaced overlapping sheet scroll pills with non-obstructing cues and pinned Connect buttons with password reveal, made Marketplace admin passwords viewable/copyable and required mounts visible up front, auto-switched to Installed after Featured app installs, stripped raw HTML tags from drive alerts with natural disk ordering and clear offline/read-only banners, and expanded automated guardrails (`AG-26`/`AG-27`, 116 security mutations) ([`4d17040`](https://github.com/BeingNoAbility/PoolDeck/commit/4d1704080365c538eb2fd33f4d827a478d584c0e), [`2911473`](https://github.com/BeingNoAbility/PoolDeck/commit/291147342747bbef3c516a81cd5096c024b679ca), [`00c84cc`](https://github.com/BeingNoAbility/PoolDeck/commit/00c84cc5549550ea428a2ba1901a2ab3ecb049ff)).
+
+### 简体中文
+- 在设置与启动页新增零遥测的应用版本展示与纯手动「检查更新」入口（仅 GitHub 渠道可用、绝不后台联网），并同步完成全应用安全、生物识别与无障碍深度加固（[`a4d45c1`](https://github.com/BeingNoAbility/PoolDeck/commit/a4d45c11aed7f8a8841d8cdee6516572783994ae)）。
+- 修复「立即校验 (Scrub)」弹窗永久卡死在 0% 的问题、为进度框补全「后台运行」与清晰失败原因、根治底部提示条常驻不消失，并彻底修复 TrueNAS 27 锁定只读后再解锁被误判为永久只读的阻断问题（[`33bcf69`](https://github.com/BeingNoAbility/PoolDeck/commit/33bcf6942c6bcee3e6c639c8949a436a3e1aabda)、[`8a0e814`](https://github.com/BeingNoAbility/PoolDeck/commit/8a0e81409a6d35b40601c0b8bdc1cc1a54903591)）。
+- 全面加固多机与跨版本（`25.10 ↔ 27.0`）切换体验：根治切服后虚拟化等页面永久空白转圈、切机或输错密码失败不再踢出当前健康服务器或清空表单、API 密钥失效立刻止损并直出「更新凭据」、跨机切回保留当前会话只读锁，并为证书变更弹窗补齐风险提醒与一键复制指纹（[`f1b06c9`](https://github.com/BeingNoAbility/PoolDeck/commit/f1b06c97a6fc058d517beb460752992b9520cb76)、[`bf5519f`](https://github.com/BeingNoAbility/PoolDeck/commit/bf5519f5ba002d0ec397cf761e24829a8f9110ea)）。
+- 修复 TrueNAS 27 新建 KVM 虚拟机网卡下拉错乱与 LXC 网桥原始 `[AUTO]` 展示、恢复 27.0 快照真实时间戳与最新置顶排序并提示英文备注规范、消除切后台重连时 LXC 容器短暂跳变，并优化 Linux 一键挂载降级提示、Compose 重新解析改名与 Android 非首页单按返回回总览（[`bf5519f`](https://github.com/BeingNoAbility/PoolDeck/commit/bf5519f5ba002d0ec397cf761e24829a8f9110ea)）。
+- 全面打磨双端视觉与新手易用性：修复 Android 横屏状态栏重叠与侧栏滚动条、取消遮挡按钮的悬浮滚动气泡并将连接主按钮固定到底栏加配密码小眼睛、支持应用市场管理员密码查看/复制并外露必填目录挂载、精选装完自动切至「已装」防丢密码、清除硬盘告警中的原始 HTML 标签并统一盘符自然序与离线/只读状态显示，同时补齐 `AG-26`/`AG-27` 与 116 项变异测试守卫（[`4d17040`](https://github.com/BeingNoAbility/PoolDeck/commit/4d1704080365c538eb2fd33f4d827a478d584c0e)、[`2911473`](https://github.com/BeingNoAbility/PoolDeck/commit/291147342747bbef3c516a81cd5096c024b679ca)、[`00c84cc`](https://github.com/BeingNoAbility/PoolDeck/commit/00c84cc5549550ea428a2ba1901a2ab3ecb049ff)）。
+
+---
+
 ## [v1.7.3] - 2026-12-25
 
 ### English
